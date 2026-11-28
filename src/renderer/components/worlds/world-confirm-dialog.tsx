@@ -10,6 +10,8 @@ export interface WorldConfirmDialogProps {
   readonly pending: boolean;
   readonly tone?: Extract<ButtonVariant, 'primary' | 'danger'>;
   readonly onClose: () => void;
+  /** Error inline de la confirmación; no cierra el diálogo. */
+  readonly error?: string | undefined;
   /** La confirmación la ejecuta el padre y cierra el diálogo si termina bien. */
   readonly onConfirm: () => void;
 }
@@ -18,8 +20,8 @@ export interface WorldConfirmDialogProps {
  * Diálogo de confirmación para archivar, restaurar o mover a la papelera.
  *
  * El texto explica qué ocurre y si hay recuperación. El botón destructivo usa
- * la variante de peligro y el foco inicial sigue el orden natural del `<dialog>`
- * nativo, sin trampas de foco propias.
+ * la variante de peligro y el foco inicial está en Cancelar mediante
+ * `data-autofocus`, nunca en la acción destructiva.
  */
 export function WorldConfirmDialog({
   open,
@@ -30,6 +32,7 @@ export function WorldConfirmDialog({
   tone = 'primary',
   onClose,
   onConfirm,
+  error,
 }: WorldConfirmDialogProps) {
   const messages = useMessages();
 
@@ -38,9 +41,16 @@ export function WorldConfirmDialog({
       open={open}
       onClose={onClose}
       title={title}
+      dismissible={!pending}
+      busy={pending}
       actions={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
+          <Button
+            variant="ghost"
+            onClick={onClose}
+            disabled={pending}
+            data-autofocus
+          >
             {messages.worlds.confirm.cancel}
           </Button>
           <Button variant={tone} onClick={onConfirm} loading={pending}>
@@ -50,6 +60,11 @@ export function WorldConfirmDialog({
       }
     >
       <p>{body}</p>
+      {error === undefined ? null : (
+        <p className="wc-form__error" role="alert">
+          {error}
+        </p>
+      )}
     </Dialog>
   );
 }

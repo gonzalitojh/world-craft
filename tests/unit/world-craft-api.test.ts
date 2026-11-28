@@ -103,6 +103,7 @@ describe('world-craft-api', () => {
       'tags',
       'relationTypes',
       'relations',
+      'maps',
       'search',
       'assets',
       'trash',
@@ -164,6 +165,7 @@ describe('world-craft-api', () => {
     expect(Object.isFrozen(api.tags)).toBe(true);
     expect(Object.isFrozen(api.relationTypes)).toBe(true);
     expect(Object.isFrozen(api.relations)).toBe(true);
+    expect(Object.isFrozen(api.maps)).toBe(true);
     expect(Object.isFrozen(api.search)).toBe(true);
     expect(Object.isFrozen(api.assets)).toBe(true);
     expect(Object.isFrozen(api.transfer)).toBe(true);
@@ -227,11 +229,58 @@ describe('world-craft-api', () => {
     const broken = createWorldCraftApi({
       invoke: async () => ({
         ok: true,
-        data: { ...response, items: [{ ...response.items[0], kind: 'map' }] },
+        data: {
+          ...response,
+          items: [{ ...response.items[0], kind: 'manuscript' }],
+        },
       }),
     });
 
     await expect(broken.search.query({ query: 'gand' })).resolves.toEqual({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR' },
+    });
+  });
+
+  it('valida la página de mapas y degrada una forma inesperada', async () => {
+    const page = {
+      items: [
+        {
+          id: '01900000-0000-7000-8000-000000000010',
+          worldId: world.id,
+          name: 'Costa norte',
+          description: null,
+          layerCount: 3,
+          featureCount: 2,
+          thumbnailAssetId: null,
+          revision: 1,
+          createdAt: 1_760_000_000_000,
+          updatedAt: 1_760_000_000_001,
+        },
+      ],
+      nextCursor: null,
+      available: true,
+    };
+    const api = createWorldCraftApi({
+      invoke: async (channel) => {
+        if (channel === IPC_CHANNELS.mapsList) {
+          return { ok: true, data: page };
+        }
+
+        return {
+          ok: true,
+          data: { ...page, items: [{ ...page.items[0], revision: 0 }] },
+        };
+      },
+    });
+
+    await expect(api.maps.list({ worldId: world.id })).resolves.toEqual({
+      ok: true,
+      data: page,
+    });
+    await expect(
+      api.maps.get({ worldId: world.id, id: page.items[0]?.id ?? '' }),
+    ).resolves.toEqual({
       ok: false,
       error: { code: 'INTERNAL_ERROR' },
     });

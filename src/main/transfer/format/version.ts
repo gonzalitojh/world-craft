@@ -1,7 +1,7 @@
 /**
  * Comprobación temprana de la versión del formato.
  *
- * Los esquemas Zod exigen `formatVersion: 1`, pero un archivo creado por una
+ * Los esquemas Zod exigen una versión concreta, pero un archivo creado por una
  * versión futura merece un error específico que invite a actualizar la
  * aplicación. La inspección se hace antes del parse estricto y solo cuando el
  * identificador de formato coincide; si no coincide, el error sigue siendo el

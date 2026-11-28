@@ -121,7 +121,7 @@ ejecutable. No se usan extensiones Pro ni servicios de colaboración.
 
 | Componente | Versión | Licencia | Origen |
 |---|---|---|---|
-| `maplibre-gl` | 6.20.0 | BSD-3-Clause | https://github.com/maplibre/maplibre-gl-js |
+| `maplibre-gl` | 6.19.0 | BSD-3-Clause | https://github.com/maplibre/maplibre-gl-js |
 | `terra-draw` | 1.40.0 | MIT | https://github.com/JamesLMilner/terra-draw |
 | `terra-draw-maplibre-gl-adapter` | 1.5.0 | MIT | https://github.com/JamesLMilner/terra-draw |
 

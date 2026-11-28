@@ -10,6 +10,8 @@ import type { DataService } from '../../data/service';
 import { createUnavailableDataService } from '../../data/unavailable';
 import type { EntitiesService } from '../../entities/service';
 import type { EntityTypesService } from '../../entity-types/service';
+import type { MapsService } from '../../maps/service';
+import { createUnavailableMapsService } from '../../maps/service';
 import type { PreferencesService } from '../../preferences/service';
 import type { RelationsService } from '../../relations/service';
 import type { SearchService } from '../../search/service';
@@ -25,6 +27,7 @@ import { createAssetIpcHandlers } from './assets';
 import { createDataIpcHandlers } from './data';
 import { createEntityIpcHandlers } from './entities';
 import { createEntityTypeIpcHandlers } from './entity-types';
+import { createMapsIpcHandlers } from './maps';
 import { createMapsSpikeIpcHandlers } from './maps-spike';
 import { createPreferencesIpcHandlers } from './preferences';
 import { createRelationIpcHandlers } from './relations';
@@ -45,6 +48,8 @@ export interface IpcDependencies {
   readonly entityTypes: EntityTypesService;
   readonly entities: EntitiesService;
   readonly relations: RelationsService;
+  /** Si falta, se usa el servicio inerte de modo seguro. */
+  readonly maps?: MapsService;
   readonly search: SearchService;
   readonly assets: AssetsService;
   readonly trash: TrashService;
@@ -68,6 +73,9 @@ export function createIpcHandlers(dependencies: IpcDependencies): IpcHandlers {
     ...createEntityTypeIpcHandlers(dependencies.entityTypes),
     ...createEntityIpcHandlers(dependencies.entities),
     ...createRelationIpcHandlers(dependencies.relations),
+    ...createMapsIpcHandlers(
+      dependencies.maps ?? createUnavailableMapsService(),
+    ),
     ...createSearchIpcHandlers(dependencies.search),
     ...createTrashIpcHandlers(dependencies.trash),
     ...createVersionsIpcHandlers(dependencies.versions),

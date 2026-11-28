@@ -29,6 +29,7 @@ export interface WorldPageProps {
   readonly onRetry: () => void;
   readonly onRetryActivity: () => void;
   readonly onOpenEntities: () => void;
+  readonly onOpenMaps: () => void;
   readonly onOpenEntity: (entityId: string) => void;
   /**
    * Persiste la portada elegida o quitada en la página. Un fallo lo comunica el
@@ -55,6 +56,7 @@ export function WorldPage({
   onRetry,
   onRetryActivity,
   onOpenEntities,
+  onOpenMaps,
   onOpenEntity,
   onChangeCover,
 }: WorldPageProps) {
@@ -218,6 +220,7 @@ export function WorldPage({
       <WorldModuleNav
         entityCount={entityCount}
         onOpenEntities={onOpenEntities}
+        onOpenMaps={onOpenMaps}
       />
 
       <section className="wc-page__section" aria-labelledby={summaryId}>

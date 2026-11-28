@@ -9,7 +9,7 @@ histórico de la conversación y del plan.
 > **Nota de alcance.** Las entradas anteriores al 18/11/2026 correspondían a la
 > etapa web (Next.js, Supabase, Vercel y Cloudflare R2) y se conservan en el
 > historial de git. Este registro se reinicia con el pivote a escritorio: las
-> decisiones vigentes son las de esta página y las de los ADRs 0001–0033.
+> decisiones vigentes son las de esta página y las de los ADRs 0001–0034.
 
 ## 2026-11-18 — Pivote a aplicación de escritorio Windows
 
@@ -466,3 +466,55 @@ go/no-go y un plan B con editor SVG propio.
   `docs/arquitectura.md`, `docs/calidad/plan-de-pruebas.md`,
   `docs/continuidad.md`, `docs/plan-desarrollo.md`, `CHANGELOG.md`,
   `THIRD-PARTY-NOTICES.md`, `resources/licenses/` y `pnpm-workspace.yaml`.
+
+## 2026-11-28 — Editor de mapas: alcance por fases y persistencia (#81, M2-02)
+
+**Estado:** aceptada (ADR 0034).
+
+**Contexto.** El ADR 0008 eligió MapLibre GL JS y Terra Draw, y el spike M2-01
+(#80) cerró con GO y límites (ADR 0033): SVG v1 sin etiquetas, `Multi*` y
+agujeros no editables, dibujo con ratón, 2.000 features sin medir y una
+excepción de antigüedad de `maplibre-gl@6.20.0`. M2-02 (#81) nació como épica XL
+con migración, dominio, IPC, editor, herramientas cartográficas, accesibilidad y
+formato portable. El usuario aprobó el 2026-11-28 el plan de `task-architect`,
+que recomendó dividirla en tres issues secuenciales y fijar un contrato común
+antes de implementar.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-058 | Editor de mapas M2-02 | **Tres sub-issues secuenciales:** #153 (`M2-02a`, `variant: max`) con migración `0010_maps`, tablas, dominio, CRUD, miniatura, papelera, búsqueda, transferencia v3 y visor de solo lectura; #154 (`M2-02b`, `variant: high`) con el editor base, capas, cinco geometrías, selección/vértices, deshacer/rehacer, autoguardado y exportación/importación GeoJSON/SVG/PNG; #155 (`M2-02c`, `variant: high`) con etiquetas, snap, alineación, medida, escala, leyenda, fondo raster, teclado AA, política `Multi*`/agujeros, medición de 2.000 y exportación a extensión completa. **Documento v1 `world-craft-map`** en JSON validado con Zod: capas ordenadas para el orden Z, features planas con `layerId`, IDs estables, solo `Point`/`LineString`/`Polygon`; estilo v1 `world-craft-map-style` con colores nulos resueltos por tokens del tema; `bounds` guarda el viewport. **Persistencia:** `maps` añade `revision` (concurrencia optimista) y `feature_count` denormalizado; `map_entity_links` se difiere a #82; límites de 8 MiB de documento, 64 capas, 2.000 features, 10.000 vértices por feature y 5 MiB/2.000 features de importación. **Render:** MapLibre pinta las features confirmadas y Terra Draw solo edita la feature activa, no es el store; el documento es la fuente de verdad; exportación con diálogo nativo en el proceso principal sin rutas al renderer e importación GeoJSON atómica. **C:** etiquetas y fondo raster; `Multi*` se aplana con aviso, los agujeros se conservan como solo lectura y `GeometryCollection` se rechaza; 500 garantizados y 2.000 por medir en C; teclado AA mínimo; visor básico en A; sin ítem global «Mapas» en el rail. **`maplibre-gl`:** evaluar `6.19.0` al abrir A con la suite del spike y `verify:build`; si sigue verde, bajar y retirar la exclusión de antigüedad; si no, mantener `6.20.0` con el riesgo documentado. **Laboratorio:** `maps-spike` se retira al final de B, cuando el producto cubra la exportación. **Migración y transferencia:** `0010_maps` crea `maps`, índices, `CHECK`, vista/triggers FTS y reemplaza el trigger de borrado de mundos, con copia previa, rollback de referencia y preservación; `TRANSFER_FORMAT_VERSION` pasa a 3 con mapas y miniaturas, compatible en lectura con v1/v2. | El editor se entrega en tres pasos revisables, con el modelo de datos y el visor cerrados antes de habilitar la edición. La revisión evita sobrescrituras y el documento único evita divergencias entre MapLibre y Terra Draw. La importación es atómica y acotada, la exportación no expone rutas y el formato v3 conserva mapas y miniaturas. El SVG de B no lleva etiquetas y el fondo raster llega en C; `Multi*` pierde identidad al aplanarse y los agujeros no se editan. 2.000 no se promete hasta medirlo y la exclusión de `maplibre-gl@6.20.0` sigue como riesgo MEDIUM si falla la bajada. La migración toca el índice FTS y la miniatura añade un asset `kind: 'map'`. Sin servicios de pago, tiles ni telemetría; coste 0 €/mes. ADR 0034. |
+
+- **Relación con D-028 y D-057:** D-058 **desarrolla** la elección de MapLibre y
+  Terra Draw del ADR 0008 y los límites del spike del ADR 0033; **no los
+  supersede**. El motor y las versiones se mantienen y la bajada a `6.19.0` es
+  una evaluación condicionada al abrir A.
+- **Relación con D-021, D-040, D-042, D-051 y D-056:** la migración `0010_maps`
+  sigue el runner y las copias del ADR 0016 (D-040), la tabla raíz de mundos de
+  D-042, la papelera del ADR 0028 (D-051) y la integridad de assets del ADR 0032
+  (D-056); `user_version` pasa de 10 a 11 y `map_entity_links` queda para #82.
+- **Relación con D-052 y D-054:** `TRANSFER_FORMAT_VERSION` pasa de 2 a 3 con
+  mapas y miniaturas, mantiene la lectura de v1/v2 y actualiza `schemaVersion` a
+  11; no supersede la exportación de mundos del ADR 0029 ni el formato v2 del
+  ADR 0031.
+- **Relación con D-024 y ADR 0004:** los canales `maps:*` entran en la allowlist
+  con Zod, remitente confiable y sin rutas al renderer; el diálogo de exportación
+  vive en el proceso principal y la importación es atómica.
+- Referencias: ADR 0034, ADR 0004, ADR 0008, ADR 0016, ADR 0028, ADR 0029,
+  ADR 0031, ADR 0032, ADR 0033, #81, #153, #154, #155, #82,
+  `tasks/task-issue-81.json`, `tasks/task-issue-153.json`,
+  `tasks/task-issue-154.json`, `tasks/task-issue-155.json`,
+  `docs/mapas/spike-m2-01.md`, `docs/base-de-datos/esquema.md`,
+  `docs/base-de-datos/migraciones.md`, `docs/persistencia.md`,
+  `docs/formato-de-exportacion.md`, `docs/arquitectura.md`,
+  `docs/calidad/plan-de-pruebas.md` y `docs/manual-de-usuario.md`.
+
+> **Nota de seguimiento (2026-11-28).** La fase A de D-058 se implementó en
+> #153: migración `0010_maps` (`user_version` 11), documento y estilo v1, CRUD
+> por mundo, miniatura `kind: 'map'`, papelera, búsqueda, transferencia v3 y
+> visor MapLibre de solo lectura. Al abrir A se evaluó `maplibre-gl@6.19.0` con
+> la suite del spike, typecheck, unitarias, integración, build y `verify:build`;
+> el resultado fue verde, así que la dependencia se fijó en `6.19.0` exacto y se
+> retiró la exclusión de antigüedad de `pnpm-workspace.yaml`. La cláusula de
+> reevaluación de D-058 queda cerrada; **la decisión de motor no cambia**. Las
+> fases B (#154) y C (#155), los marcadores (#82) y `map_entity_links` siguen
+> pendientes.

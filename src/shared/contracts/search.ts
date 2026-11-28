@@ -13,7 +13,7 @@
 import type { IpcResult } from './result';
 
 /** Tipos de documento indexados. */
-export const SEARCH_KINDS = ['world', 'entity', 'relation'] as const;
+export const SEARCH_KINDS = ['world', 'entity', 'relation', 'map'] as const;
 
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 

@@ -1,0 +1,110 @@
+/**
+ * Esquemas Zod de los canales de mapas.
+ *
+ * El router valida la forma y los límites; las reglas de dominio (mundo vivo,
+ * pertenencia, nombre duplicado, revisión) viven en el servicio. Los esquemas
+ * son estrictos: no se aceptan rutas, nombres de archivo ni propiedades extra.
+ */
+import { z } from 'zod';
+
+import {
+  MAP_DESCRIPTION_MAX_LENGTH,
+  MAP_NAME_MAX_LENGTH,
+  MAP_THUMBNAIL_MAX_BYTES,
+  MAPS_PAGE_LIMIT_MAX,
+  MAPS_CURSOR_PATTERN,
+} from '../../../shared/contracts/maps';
+import { mapBoundsSchema } from '../../../shared/maps/bounds';
+import { mapDocumentSchema } from '../../../shared/maps/document';
+import { mapStyleSchema } from '../../../shared/maps/style';
+import { UUID_V7_PATTERN } from '../../db/ids';
+
+const idSchema = z.string().regex(UUID_V7_PATTERN);
+
+const nameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAP_NAME_MAX_LENGTH)
+  .refine((name) => !/[\p{Cc}]/u.test(name));
+
+const descriptionSchema = z
+  .string()
+  .max(MAP_DESCRIPTION_MAX_LENGTH)
+  .nullable()
+  .optional();
+
+/** Payload de `maps:list`. */
+export const mapsListPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  cursor: z.string().regex(MAPS_CURSOR_PATTERN).optional(),
+  limit: z.number().int().min(1).max(MAPS_PAGE_LIMIT_MAX).optional(),
+});
+
+/** Payload de `maps:get`. */
+export const mapGetPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+});
+
+/** Payload de `maps:create`. */
+export const mapCreatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  name: nameSchema,
+  description: descriptionSchema,
+});
+
+/** Payload de `maps:update`. */
+export const mapUpdatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+  name: nameSchema,
+  description: descriptionSchema,
+});
+
+/** Payload de `maps:duplicate`. */
+export const mapDuplicatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+  name: nameSchema,
+});
+
+/** Payload de `maps:save`. */
+export const mapSavePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+  document: mapDocumentSchema,
+  style: mapStyleSchema,
+  bounds: mapBoundsSchema.nullable(),
+  baseRevision: z.number().int().min(1),
+});
+
+/** Payload de `maps:setThumbnail`; el máximo se repite en el servicio. */
+export const mapSetThumbnailPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+  content: z
+    .instanceof(Uint8Array)
+    .refine(
+      (content) =>
+        content.byteLength > 0 && content.byteLength <= MAP_THUMBNAIL_MAX_BYTES,
+      { message: 'La miniatura no tiene un tamaño admitido.' },
+    ),
+});
+
+/** Payload de `maps:remove`. */
+export const mapRemovePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+});
+
+export type MapsListPayload = z.infer<typeof mapsListPayloadSchema>;
+export type MapGetPayload = z.infer<typeof mapGetPayloadSchema>;
+export type MapCreatePayload = z.infer<typeof mapCreatePayloadSchema>;
+export type MapUpdatePayload = z.infer<typeof mapUpdatePayloadSchema>;
+export type MapDuplicatePayload = z.infer<typeof mapDuplicatePayloadSchema>;
+export type MapSavePayload = z.infer<typeof mapSavePayloadSchema>;
+export type MapSetThumbnailPayload = z.infer<
+  typeof mapSetThumbnailPayloadSchema
+>;
+export type MapRemovePayload = z.infer<typeof mapRemovePayloadSchema>;

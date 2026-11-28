@@ -12,6 +12,7 @@ import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 import { assets, assetsQuarantine, assetsQuarantineReferences } from './assets';
 import { entities, entityGallery, entityTags, tags } from './entities';
 import { entityTypes } from './entity-types';
+import { maps } from './maps';
 import { relationTypes, relations } from './relations';
 import { searchDocuments } from './search';
 import { entityVersions } from './versions';
@@ -27,6 +28,7 @@ export {
   entityTags,
   entityTypes,
   entityVersions,
+  maps,
   relationTypes,
   relations,
   searchDocuments,
@@ -66,4 +68,5 @@ export const schema = {
   relations,
   searchDocuments,
   entityVersions,
+  maps,
 } as const;

@@ -52,6 +52,7 @@ const countsTransfer = {
   relations: 0,
   versions: 0,
   assets: 5,
+  maps: 0,
 };
 
 describe('contratos compartidos de datos', () => {

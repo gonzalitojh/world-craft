@@ -311,6 +311,7 @@ export function createSearchRepository(
               SELECT id FROM search_world_documents
               UNION SELECT id FROM search_entity_documents
               UNION SELECT id FROM search_relation_documents
+              UNION SELECT id FROM search_map_documents
             )`,
           )
           .run();
@@ -319,6 +320,7 @@ export function createSearchRepository(
           'search_world_documents',
           'search_entity_documents',
           'search_relation_documents',
+          'search_map_documents',
         ]) {
           sqlite
             .prepare(

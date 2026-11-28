@@ -5,15 +5,16 @@ import { Badge } from '../badge';
 export interface WorldModuleNavProps {
   readonly entityCount: EntityCountSnapshot;
   readonly onOpenEntities: () => void;
+  readonly onOpenMaps: () => void;
 }
 
 /**
  * Navegación modular del mundo.
  *
- * `Resumen` es la sección actual (`aria-current="page"`) y `Fichas` el único
- * módulo implementado al que se puede navegar. Mapas, Manuscrito y Grafo siguen
- * como texto estático con la insignia «Previsto»: no son botones, no entran en
- * el orden de tabulación y no generan enlaces muertos.
+ * `Resumen` es la sección actual (`aria-current="page"`); `Fichas` y `Mapas`
+ * son módulos implementados a los que se puede navegar. Manuscrito y Grafo
+ * siguen como texto estático con la insignia «Previsto»: no son botones, no
+ * entran en el orden de tabulación y no generan enlaces muertos.
  *
  * El recuento solo aparece cuando la lectura terminó bien; en carga o error se
  * omite sin bloquear la página.
@@ -21,6 +22,7 @@ export interface WorldModuleNavProps {
 export function WorldModuleNav({
   entityCount,
   onOpenEntities,
+  onOpenMaps,
 }: WorldModuleNavProps) {
   const { messages } = useI18n();
   const modules = messages.worlds.detail.modules;
@@ -31,7 +33,7 @@ export function WorldModuleNav({
       : entityCount.capped
         ? messages.entities.list.countAtLeast(count)
         : messages.entities.list.count(count);
-  const plannedModules = [modules.maps, modules.manuscript, modules.graph];
+  const plannedModules = [modules.manuscript, modules.graph];
 
   return (
     <div className="wc-world-modules">
@@ -58,6 +60,15 @@ export function WorldModuleNav({
               {countLabel === null ? null : (
                 <span className="wc-world-modules__meta">{countLabel}</span>
               )}
+            </button>
+          </li>
+          <li className="wc-world-modules__item">
+            <button
+              type="button"
+              className="wc-world-modules__button"
+              onClick={onOpenMaps}
+            >
+              <span className="wc-world-modules__label">{modules.maps}</span>
             </button>
           </li>
           {plannedModules.map((label) => (

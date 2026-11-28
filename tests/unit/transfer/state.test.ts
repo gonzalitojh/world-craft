@@ -25,6 +25,7 @@ const counts = {
   relations: 1,
   versions: 1,
   assets: 1,
+  maps: 0,
 };
 
 function event(

@@ -22,6 +22,7 @@ import {
   tags,
 } from '../../db/schema/entities';
 import { entityTypes } from '../../db/schema/entity-types';
+import { maps } from '../../db/schema/maps';
 import { relationTypes, relations } from '../../db/schema/relations';
 import { entityVersions } from '../../db/schema/versions';
 import { worlds } from '../../db/schema/worlds';
@@ -30,6 +31,7 @@ import {
   TRANSFER_MAX_ASSETS,
   TRANSFER_MAX_ENTITIES,
   TRANSFER_MAX_ENTITY_TYPES,
+  TRANSFER_MAX_MAPS,
   TRANSFER_MAX_RELATIONS,
   TRANSFER_MAX_RELATION_TYPES,
   TRANSFER_MAX_TAGS,
@@ -155,6 +157,21 @@ export interface SnapshotGalleryItem {
   readonly position: number;
 }
 
+/** Mapa vivo con sus JSON tal como están guardados. */
+export interface SnapshotMap {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly document: string;
+  readonly style: string;
+  readonly bounds: string | null;
+  readonly thumbnailAssetId: string | null;
+  readonly revision: number;
+  readonly featureCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
 /** Instantánea completa. */
 export interface WorldSnapshot {
   readonly world: SnapshotWorld;
@@ -167,6 +184,7 @@ export interface WorldSnapshot {
   readonly versions: readonly SnapshotVersion[];
   readonly relations: readonly SnapshotRelation[];
   readonly assets: readonly SnapshotAsset[];
+  readonly maps: readonly SnapshotMap[];
 }
 
 /** Opciones de la instantánea. */
@@ -357,6 +375,30 @@ function buildSnapshot(options: SnapshotOptions): WorldSnapshot {
     ];
   });
 
+  const liveMaps = options.database
+    .select()
+    .from(maps)
+    .where(and(eq(maps.worldId, world.id), isNull(maps.deletedAt)))
+    .orderBy(asc(maps.createdAt), asc(maps.id))
+    .all()
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      document: row.document,
+      style: row.style,
+      bounds: row.bounds,
+      thumbnailAssetId: row.thumbnailAssetId,
+      revision: row.revision,
+      featureCount: row.featureCount,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    })) satisfies readonly SnapshotMap[];
+
+  if (liveMaps.length > TRANSFER_MAX_MAPS) {
+    throw new TransferError('TRANSFER_LIMIT_EXCEEDED');
+  }
+
   const referencedAssetIds = new Set<string>();
 
   if (world.coverAssetId !== null) {
@@ -371,6 +413,12 @@ function buildSnapshot(options: SnapshotOptions): WorldSnapshot {
 
   for (const item of gallery) {
     referencedAssetIds.add(item.assetId);
+  }
+
+  for (const map of liveMaps) {
+    if (map.thumbnailAssetId !== null) {
+      referencedAssetIds.add(map.thumbnailAssetId);
+    }
   }
 
   if (referencedAssetIds.size > TRANSFER_MAX_ASSETS) {
@@ -394,6 +442,7 @@ function buildSnapshot(options: SnapshotOptions): WorldSnapshot {
     versions,
     relations: relationRows,
     assets: assetRows,
+    maps: liveMaps,
   };
 }
 

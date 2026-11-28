@@ -135,7 +135,7 @@ export async function exportWorld(
 
       if (
         record === undefined ||
-        record.kind !== 'image' ||
+        (record.kind !== 'image' && record.kind !== 'map') ||
         record.mime !== 'image/webp' ||
         record.size < 0 ||
         record.size > ASSET_MAX_FILE_BYTES

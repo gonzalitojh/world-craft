@@ -75,6 +75,25 @@ import {
   type SpikeExportResult,
 } from './maps-spike';
 import {
+  isMapCreateResult,
+  isMapDetail,
+  isMapDuplicateResult,
+  isMapPage,
+  isMapRemoveResult,
+  isMapSaveResult,
+  isMapThumbnailResult,
+  isMapUpdateResult,
+  type MapCreateInput,
+  type MapDetail,
+  type MapDuplicateInput,
+  type MapGetInput,
+  type MapListInput,
+  type MapSaveInput,
+  type MapThumbnailInput,
+  type MapUpdateInput,
+  type WorldCraftMapsApi,
+} from './maps';
+import {
   isUiPreferences,
   type UiPreferences,
   type UiPreferencesPatch,
@@ -265,6 +284,7 @@ export interface WorldCraftApi {
   readonly tags: WorldCraftTagsApi;
   readonly relationTypes: WorldCraftRelationTypesApi;
   readonly relations: WorldCraftRelationsApi;
+  readonly maps: WorldCraftMapsApi;
   readonly search: WorldCraftSearchApi;
   readonly assets: WorldCraftAssetsApi;
   readonly trash: WorldCraftTrashApi;
@@ -370,6 +390,10 @@ function isNullableEntityTypeSummary(
 
 function isNullableEntityDetail(value: unknown): value is EntityDetail | null {
   return value === null || isEntityDetail(value);
+}
+
+function isNullableMapDetail(value: unknown): value is MapDetail | null {
+  return value === null || isMapDetail(value);
 }
 
 function isNullableRelationType(value: unknown): value is RelationType | null {
@@ -650,6 +674,33 @@ export function createWorldCraftApi(
       ),
   });
 
+  const maps: WorldCraftMapsApi = Object.freeze({
+    list: (input: MapListInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsList, input, isMapPage),
+    get: (input: MapGetInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsGet, input, isNullableMapDetail),
+    create: (input: MapCreateInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsCreate, input, isMapCreateResult),
+    update: (input: MapUpdateInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsUpdate, input, isMapUpdateResult),
+    duplicate: (input: MapDuplicateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapsDuplicate,
+        input,
+        isMapDuplicateResult,
+      ),
+    save: (input: MapSaveInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsSave, input, isMapSaveResult),
+    setThumbnail: (input: MapThumbnailInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapsSetThumbnail,
+        input,
+        isMapThumbnailResult,
+      ),
+    remove: (input: MapGetInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsRemove, input, isMapRemoveResult),
+  });
+
   const search: WorldCraftSearchApi = Object.freeze({
     query: (input: SearchQueryInput) =>
       invokeWorldCommand(IPC_CHANNELS.searchQuery, input, isSearchResponse),
@@ -803,6 +854,7 @@ export function createWorldCraftApi(
     tags,
     relationTypes,
     relations,
+    maps,
     search,
     assets,
     trash,

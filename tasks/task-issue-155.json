@@ -1,0 +1,73 @@
+{
+  "title": "Mapas M2-02c: etiquetas, herramientas avanzadas y exportación cartográfica",
+  "description": "M2-02c, sub-issue de #81. Cierra las herramientas avanzadas del editor de mapas: etiquetas, snap, alineación, medida, escala, leyenda, fondo raster georreferenciado, teclado AA, política Multi*/agujeros, medición de 2.000 elementos y exportación a extensión completa. Depende de M2-02b (#154).",
+  "status": "created",
+  "model_variant": "high",
+  "issue": {
+    "number": 155,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/155",
+    "title": "Mapas M2-02c: etiquetas, herramientas avanzadas y exportación cartográfica"
+  },
+  "acceptance_criteria": [
+    "Las etiquetas se crean, editan, ocultan y exportan sin HTML ni contenido remoto; el texto se escapa.",
+    "Snap, alineación, medida, escala y leyenda funcionan y tienen pruebas de geometría.",
+    "El fondo raster se carga desde un asset local, se georreferencia con bounds y se exporta o se declara su límite.",
+    "El teclado permite seleccionar, inspeccionar, mover y editar coordenadas; el dibujo complejo queda documentado como limitación.",
+    "`Multi*` se aplana con aviso; los agujeros se renderizan y no se editan en vértices; `GeometryCollection` se rechaza con mensaje.",
+    "2.000 elementos están medidos; si no cumplen 60 fps, el límite se rebaja y se documenta.",
+    "La exportación a extensión completa incluye todas las capas y no acumula archivos en `userData`.",
+    "Existen pruebas de etiquetas, snap, medida, escala, raster, `Multi*`/agujeros y rendimiento."
+  ],
+  "definition_of_done": [
+    "Criterios de aceptación cumplidos con evidencia en este task file.",
+    "Typecheck, lint, tests unitarios, de componentes, de integración y build en verde.",
+    "E2E del flujo crítico de herramientas avanzadas ejecutado sobre el build real.",
+    "Ventana comprobada a 1024, 1280 y 1600 px, sin scroll horizontal de página y con contenido largo realista.",
+    "Los dos temas (Claro y Oscuro) comprobados, con contraste AA y sin elementos invisibles.",
+    "Accesibilidad revisada: teclado, foco visible, axe sin errores críticos y `prefers-reduced-motion`.",
+    "Seguridad Electron revisada: IPC validado con Zod, CSP, assets raster y sin contenido remoto.",
+    "Preservación de datos verificada: etiquetas, agujeros y fondo raster sobreviven a guardar, recargar y reiniciar.",
+    "Funcionamiento offline comprobado: etiquetas, raster y exportación funcionan sin red.",
+    "Manual de usuario actualizado con etiquetas, herramientas, fondo raster, exportación y límites.",
+    "ADR/documentación actualizados si el fondo raster o Multi*/agujeros cambian decisiones.",
+    "Datos exportables e importables con las nuevas geometrías y estilos.",
+    "Sin servicios de pago ni dependencias injustificadas.",
+    "Variante recomendada y usada registrada en este task file.",
+    "Agentes obligatorios invocados y registrados en `agents`: task-architect, tdd-ddd-architect y ui-ux-designer.",
+    "QA, seguridad y documentación registrados en este task file.",
+    "Task file actualizado con estados, agentes, QA, seguridad y documentación.",
+    "Coste de contexto revisado: sin cambio de modelo o variante a mitad de sesión y sin editar AGENTS.md ni los agentes mientras se usaban.",
+    "Cambio en `review` para la revisión local del usuario."
+  ],
+  "plan": "Pendiente de plan detallado de task-architect al abrir la sub-issue. Base aprobada en #81 y ADR 0034: etiquetas y fondo raster en C; Multi* se aplana con aviso y los agujeros se conservan como solo lectura; GeometryCollection se rechaza; 2.000 se mide y se decide el límite; teclado AA mínimo con coordenadas, nudge y añadir punto; exportación a extensión completa con etiquetas, escala y leyenda.",
+  "validation": {
+    "result": "pending",
+    "date": "2026-11-28",
+    "notes": "Sub-issue creada al dividir #81 el 2026-11-28 con aprobación del usuario. Labels: `ai`, `type: feature`, `status: todo`, `priority: p2`, `size: l`, `area: maps`, `area: ui`, hito M2 y `variant: high`. Depende de #154."
+  },
+  "agents": {
+    "planning": "pendiente",
+    "implementation": "pendiente",
+    "ui": "pendiente",
+    "qa": "pendiente",
+    "security": "pendiente",
+    "documentation": "pendiente",
+    "publisher": "pendiente",
+    "notes": "Se abrirá tras cerrar #154."
+  },
+  "qa": {
+    "result": "pending",
+    "notes": "Pendiente de implementación."
+  },
+  "security": {
+    "result": "pending",
+    "findings": [],
+    "notes": "Pendiente de implementación."
+  },
+  "documentation": {
+    "adr": "docs/adr/0034-editor-mapas-m2-02.md",
+    "manual": "docs/manual-de-usuario.md",
+    "changelog": "CHANGELOG.md",
+    "agents": "no aplica"
+  }
+}

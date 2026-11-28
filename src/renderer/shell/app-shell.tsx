@@ -194,6 +194,8 @@ const WORLDS_VIEWS: readonly AppView[] = [
   'world',
   'entities',
   'entity',
+  'maps',
+  'map',
 ];
 
 /**

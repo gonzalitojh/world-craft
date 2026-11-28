@@ -11,6 +11,8 @@ export type AppView =
   | 'world'
   | 'entities'
   | 'entity'
+  | 'maps'
+  | 'map'
   | 'trash'
   | 'settings'
   | 'samples'

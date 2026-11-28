@@ -8,7 +8,8 @@
  * El formato del archivo es un ZIP abierto con `manifest.json`, `world.json` y
  * `assets/<uuidv7>.webp`. El manifiesto es la única fuente de verdad sobre los
  * archivos y sus checksums; `world.json` contiene el contenido del mundo sin
- * filas de papelera, actividad, búsqueda ni preferencias.
+ * filas de papelera, actividad, búsqueda ni preferencias. La versión 3 añade
+ * mapas y miniaturas; la lectura sigue aceptando v1 y v2.
  *
  * Los eventos y resultados que llegan al renderer no incluyen rutas, IDs
  * internos ni contenido del usuario: solo fase, progreso y recuentos.
@@ -31,11 +32,11 @@ export const TRANSFER_EVENT_CHANNEL = 'transfer:event';
 /**
  * Versión del formato que escribe esta versión de la aplicación.
  *
- * La lectura acepta también la versión 1 (descripción en texto plano) y
- * normaliza el paquete a la 2. Una versión superior se rechaza con
- * `TRANSFER_FORMAT_UNSUPPORTED`.
+ * La lectura acepta también la versión 1 (descripción en texto plano) y la 2
+ * (descripción en ProseMirror sin mapas); ambas se normalizan a la 3. Una
+ * versión superior se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`.
  */
-export const TRANSFER_FORMAT_VERSION = 2;
+export const TRANSFER_FORMAT_VERSION = 3;
 
 /** Operaciones de transferencia. */
 export const TRANSFER_OPERATIONS = ['export', 'import'] as const;
@@ -77,6 +78,7 @@ export const TRANSFER_WARNING_CODES = [
   'missing-entity-type',
   'missing-relation-type',
   'missing-tag',
+  'missing-map-thumbnail',
   'broken-relation-endpoint',
   'duplicate-relation',
   'unknown-version-origin',
@@ -101,6 +103,7 @@ export interface TransferCounts {
   readonly relations: number;
   readonly versions: number;
   readonly assets: number;
+  readonly maps: number;
 }
 
 /** Progreso de una operación, sin datos internos. */
@@ -204,6 +207,7 @@ export const TRANSFER_MAX_TAGS = 5_000;
 export const TRANSFER_MAX_ENTITY_TYPES = 1_000;
 export const TRANSFER_MAX_RELATION_TYPES = 1_000;
 export const TRANSFER_MAX_ASSETS = 8_000;
+export const TRANSFER_MAX_MAPS = 10_000;
 export const TRANSFER_MAX_PATH_LENGTH = 140;
 
 /**
@@ -335,7 +339,8 @@ export function isTransferCounts(value: unknown): value is TransferCounts {
     isNonNegativeInteger(value.tags) &&
     isNonNegativeInteger(value.relations) &&
     isNonNegativeInteger(value.versions) &&
-    isNonNegativeInteger(value.assets)
+    isNonNegativeInteger(value.assets) &&
+    isNonNegativeInteger(value.maps)
   );
 }
 

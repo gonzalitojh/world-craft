@@ -15,13 +15,14 @@ comprobación de integridad y modo seguro, el sistema de diseño con su shell de
 escritorio y un instalador NSIS por usuario con actualizaciones manuales.
 `pnpm dev` abre una ventana segura con la barra lateral, el tema Claro/Oscuro
 conmutable, el dashboard de mundos, el CRUD de mundos con actividad, las fichas
-con imágenes y relaciones, la búsqueda global con paleta de comandos y la
-exportación e importación de mundos con sus imágenes; `pnpm build`
+con imágenes y relaciones, la búsqueda global con paleta de comandos, los mapas
+por mundo con su visor de solo lectura y la exportación e importación de mundos
+con sus imágenes y mapas; `pnpm build`
 compila los tres procesos en `out/` y `pnpm dist` genera
 `release/world-craft-0.1.0-setup.exe`. **Todavía no hay una release pública**:
 el instalador se genera y se prueba en local, y la publicación oficial, la
-actualización real contra GitHub Releases y el resto de funciones de producto
-(mapas y escritura) llegan con las fases siguientes.
+actualización real contra GitHub Releases, el editor de dibujo de mapas y la
+escritura llegan con las fases siguientes.
 
 El inventario de lo eliminado y las cuentas externas que hay que cerrar están en
 [`docs/cambio-a-escritorio.md`](docs/cambio-a-escritorio.md). El plan aprobado,
@@ -42,9 +43,9 @@ en [`docs/plan-desarrollo.md`](docs/plan-desarrollo.md).
 | Relaciones | Aristas tipadas, etiquetas directa e inversa y backlinks | Implementado (#75) |
 | Búsqueda | FTS5 con prefijos, tolerancia tipográfica, filtros, recientes, favoritos y paleta `Ctrl+K` | Implementado (#76) |
 | Archivos | Sistema de archivos local bajo `app.getPath('userData')` con protocolo `wc-asset://` | Implementado (#66); lista e importación de imágenes con #74 |
-| Transferencia | ZIP abierto `world-craft-world` v1 con manifiesto, `world.json` y assets; `yauzl`/`yazl`; worker `utilityProcess` | Implementado (#78); importación siempre como mundo nuevo |
+| Transferencia | ZIP abierto `world-craft-world` v3 con manifiesto, `world.json`, assets y mapas; `yauzl`/`yazl`; worker `utilityProcess` | Implementado (#78); v3 con mapas en #153; importación siempre como mundo nuevo |
 | Editor | Tiptap 3 con formato básico y enlaces internos | Implementado (#74); manuscrito en M3 |
-| Mapas y grafo | MapLibre GL JS + Terra Draw; React Flow + ELK.js | Previsto (M2) |
+| Mapas y grafo | MapLibre GL JS 6.19.0 para el visor; Terra Draw 1.40.0 para el editor; React Flow + ELK.js | Mapas: CRUD y visor de solo lectura (#153); editor (#154), herramientas (#155) y grafo (#83) previstos |
 | Instalador | electron-builder 26.18.0 + NSIS por usuario | Implementado (#68); release pública en M5 |
 | Actualizaciones | electron-updater 6.8.11 + GitHub Releases | Implementado (#68) como comprobación manual; auto-check y ajustes en M1, release real en M5 |
 

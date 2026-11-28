@@ -1,4 +1,4 @@
-import { useId, type ChangeEvent } from 'react';
+import { useId, type ChangeEvent, type ReactNode } from 'react';
 
 import { cx } from '../lib/class-names';
 
@@ -18,6 +18,12 @@ export interface CheckboxProps {
   readonly describedBy?: string;
   /** Recibe el foco cuando se abre un diálogo. */
   readonly autoFocusOnOpen?: boolean;
+  /**
+   * Elemento decorativo antes de la casilla, como la muestra de color de una
+   * capa del mapa. Se pinta fuera de la etiqueta y va con `aria-hidden` en el
+   * consumidor; no sustituye al nombre visible.
+   */
+  readonly leading?: ReactNode;
 }
 
 /**
@@ -41,6 +47,7 @@ export function Checkbox({
   className,
   describedBy: describedByProp,
   autoFocusOnOpen = false,
+  leading,
 }: CheckboxProps) {
   const generatedId = useId();
   const fieldId = id ?? `wc-checkbox-${generatedId}`;
@@ -68,6 +75,11 @@ export function Checkbox({
       )}
     >
       <div className="wc-checkbox__row">
+        {leading === undefined ? null : (
+          <span className="wc-checkbox__leading" aria-hidden="true">
+            {leading}
+          </span>
+        )}
         <input
           {...checkedProps}
           id={fieldId}

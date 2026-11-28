@@ -953,7 +953,7 @@ test('movimiento reducido y navegación de producto', async ({
     };
   });
 
-  expect(modules.count).toBeGreaterThanOrEqual(3);
+  expect(modules.count).toBe(2);
   expect(modules.focusable, 'módulos previstos enfocables').toBe(false);
 
   await recordCheck(
@@ -967,7 +967,7 @@ test('movimiento reducido y navegación de producto', async ({
   );
   await recordCheck(
     'navegacion.previstos',
-    'Mapas, Manuscrito y Grafo no son botones ni enlaces y no son enfocables.',
+    'Manuscrito y Grafo no son botones ni enlaces y no son enfocables; Mapas ya navega.',
   );
   await recordCheck(
     'textos.fechas',

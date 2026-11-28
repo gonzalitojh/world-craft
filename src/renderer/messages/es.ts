@@ -28,6 +28,8 @@ export const es = {
       world: 'Mundo',
       entities: 'Fichas',
       entity: 'Ficha',
+      maps: 'Mapas',
+      map: 'Mapa',
       trash: 'Papelera',
       settings: 'Ajustes',
       samples: 'Muestras',
@@ -423,6 +425,11 @@ export const es = {
           other:
             'No se han podido incluir {count} portadas de mundo porque faltaban en el archivo.',
         },
+        'missing-map-thumbnail': {
+          one: 'Un mapa se ha quedado sin miniatura porque no estaba en el archivo.',
+          other:
+            '{count} mapas se han quedado sin miniatura porque no estaban en el archivo.',
+        },
         'missing-entity-type': {
           one: 'Se ha descartado {count} ficha porque su tipo no estaba en el archivo.',
           other:
@@ -514,8 +521,189 @@ export const es = {
         'Se canceló la importación. No se ha añadido ningún mundo.',
     },
   },
+  maps: {
+    relativeUpdated: (relative: string): string => `Actualizado ${relative}`,
+    list: {
+      title: 'Mapas',
+      lead: 'Los mapas reúnen las regiones, los caminos y los lugares de este mundo. Ábrelos para consultarlos y cambia sus capas visibles.',
+      backToWorld: 'Volver al mundo',
+      create: 'Crear mapa',
+      count: { one: '{count} mapa', other: '{count} mapas' },
+      countAtLeast: (count: string): string => `${count} o más mapas`,
+      trashNote:
+        'Los mapas que borres se guardan en la Papelera y puedes recuperarlos desde allí.',
+      loading: 'Cargando los mapas…',
+      emptyTitle: 'Todavía no hay mapas',
+      emptyDescription:
+        'Crea un mapa para reunir las regiones, los caminos y los lugares de este mundo. El editor de dibujo llegará en una próxima versión.',
+      errorTitle: 'No se pudieron cargar los mapas',
+      errorDescription:
+        'La aplicación no pudo leer los mapas de este mundo. Vuelve a intentarlo; tus datos siguen guardados en este equipo.',
+      retry: 'Volver a intentar',
+      loadMore: 'Cargar más mapas',
+      loadMoreError:
+        'No se pudieron cargar más mapas. Vuelve a intentarlo.',
+      loadedMore: {
+        one: 'Se ha añadido {count} mapa.',
+        other: 'Se han añadido {count} mapas.',
+      },
+    },
+    card: {
+      open: 'Abrir',
+      openNamed: (name: string): string => `Abrir «${name}»`,
+      actionsNamed: (name: string): string => `Acciones de «${name}»`,
+      edit: 'Editar datos',
+      duplicate: 'Duplicar',
+      delete: 'Eliminar',
+      noDescription: 'Sin descripción.',
+      layers: { one: '{count} capa', other: '{count} capas' },
+      layersNone: 'Sin capas',
+      features: { one: '{count} elemento', other: '{count} elementos' },
+      featuresNone: 'Sin elementos',
+    },
+    form: {
+      createTitle: 'Crear mapa',
+      editTitle: 'Editar datos del mapa',
+      lead: 'Ponle un nombre para reconocerlo en la lista. Podrás cambiar estos datos cuando quieras.',
+      nameLabel: 'Nombre',
+      namePlaceholder: 'Por ejemplo, «Costa norte»',
+      nameRequired: 'Escribe un nombre para el mapa.',
+      nameTooLong: (max: string): string =>
+        `El nombre no puede superar los ${max} caracteres.`,
+      nameTaken: 'Ya hay un mapa con ese nombre en este mundo.',
+      descriptionLabel: 'Descripción',
+      descriptionPlaceholder: 'Para qué sirve este mapa, qué región cubre…',
+      descriptionHint: 'Opcional. Hasta 1.000 caracteres.',
+      descriptionTooLong: (max: string): string =>
+        `La descripción no puede superar los ${max} caracteres.`,
+      counter: (count: string, max: string): string =>
+        `${count} / ${max} caracteres`,
+      createSubmit: 'Crear mapa',
+      editSubmit: 'Guardar cambios',
+      cancel: 'Cancelar',
+      createPending: 'Creando el mapa…',
+      editPending: 'Guardando los cambios…',
+      createError: 'No se pudo crear el mapa. Inténtalo de nuevo.',
+      editError:
+        'No se pudieron guardar los cambios. Inténtalo de nuevo.',
+      created: (name: string): string => `Se ha creado «${name}».`,
+      updated: (name: string): string =>
+        `Se han guardado los cambios de «${name}».`,
+    },
+    duplicate: {
+      title: (name: string): string => `Duplicar «${name}»`,
+      body: 'Se copiarán el nombre, la descripción, las capas y los elementos del mapa. La copia será independiente: los cambios en uno no afectarán al otro.',
+      nameLabel: 'Nombre del nuevo mapa',
+      defaultName: (name: string): string => `Copia de ${name}`,
+      submit: 'Duplicar mapa',
+      cancel: 'Cancelar',
+      pending: 'Duplicando el mapa…',
+      error: 'No se pudo duplicar el mapa. Inténtalo de nuevo.',
+      duplicated: (name: string): string => `Se ha creado «${name}».`,
+    },
+    delete: {
+      title: (name: string): string => `Eliminar «${name}»`,
+      body: 'El mapa se moverá a la Papelera con sus capas y elementos. Podrás recuperarlo desde allí; nada se borra de forma definitiva hasta que vacíes la papelera.',
+      submit: 'Mover a la papelera',
+      cancel: 'Cancelar',
+      pending: 'Moviendo el mapa a la papelera…',
+      error:
+        'No se pudo mover el mapa a la papelera. Inténtalo de nuevo.',
+      deleted: (name: string): string =>
+        `Se ha movido «${name}» a la papelera.`,
+    },
+    viewer: {
+      back: 'Volver a los mapas',
+      loading: 'Preparando el mapa…',
+      canvasLabel: (name: string): string => `Mapa «${name}»`,
+      help: 'Mapa de solo lectura. Flechas: mover. Más y menos: acercar y alejar. 0: encuadrar. Funciona sin conexión.',
+      plannedEdit: 'Editar',
+      plannedBadge: 'Previsto',
+      editGroupLabel: 'Edición',
+      plannedHint:
+        'El editor de dibujo llegará en una próxima versión. Este mapa es de solo lectura.',
+      zoomIn: 'Acercar',
+      zoomOut: 'Alejar',
+      fit: 'Encuadrar el mapa',
+      viewGroupLabel: 'Vista del mapa',
+      layersToggle: 'Capas',
+      status: (zoom: string): string => `Zoom ${zoom} · norte arriba`,
+      layersTitle: 'Capas',
+      layerSummary: (visible: string, total: string): string =>
+        `${visible} de ${total} capas visibles`,
+      layersNote: 'La visibilidad no se guarda.',
+      layerHint: (kind: string, count: string): string =>
+        `${kind} · ${count}`,
+      layerKind: {
+        region: 'Regiones',
+        path: 'Caminos',
+        place: 'Lugares',
+      },
+      layerItems: { one: '{count} elemento', other: '{count} elementos' },
+      layersEmptyTitle: 'Este mapa no tiene capas',
+      layersEmptyDescription:
+        'Cuando llegue el editor de dibujo podrás añadir capas y elementos.',
+      emptyTitle: 'Este mapa todavía no tiene elementos',
+      emptyDescription:
+        'El mapa está creado y guardado. El editor de dibujo llegará en una próxima versión.',
+      allHiddenTitle: 'Todas las capas están ocultas',
+      allHiddenDescription:
+        'Activa alguna capa en el panel de capas para ver el mapa.',
+      showAllLayers: 'Mostrar todas las capas',
+      errorTitle: 'No se pudo cargar el mapa',
+      errorDescription:
+        'La aplicación no pudo leer este mapa. Vuelve a intentarlo; los datos siguen guardados en este equipo.',
+      retry: 'Volver a intentar',
+      backToMaps: 'Volver a los mapas',
+      notFoundTitle: 'Este mapa ya no existe',
+      notFoundDescription:
+        'Puede que se haya eliminado o que su mundo ya no esté disponible. Vuelve a la lista de mapas.',
+      invalidTitle: 'El mapa no se puede mostrar',
+      invalidDescription:
+        'El documento guardado no tiene un formato válido. No se ha modificado nada.',
+      webglTitle: 'Este equipo no puede mostrar el mapa',
+      webglDescription:
+        'El visor necesita WebGL 2 y no está disponible en esta sesión. El mapa y sus datos están guardados.',
+      recheck: 'Volver a comprobar',
+      engineTitle: 'No se pudo iniciar el visor',
+      engineDescription:
+        'El motor del mapa no se pudo iniciar en esta ventana. El mapa y sus datos están guardados.',
+      chunkTitle: 'No se pudo cargar el visor',
+      chunkDescription:
+        'El código del visor no se pudo cargar del paquete local. Reintenta o vuelve a la lista de mapas.',
+      chunkRetry: 'Reintentar',
+      thumbnail: {
+        menuLabel: 'Acciones del mapa',
+        action: 'Guardar miniatura con este encuadre',
+        pending: 'Guardando la miniatura…',
+        success: 'Miniatura actualizada.',
+        error:
+          'No se pudo guardar la miniatura. El mapa no ha cambiado.',
+      },
+      announcedLayerShown: (
+        name: string,
+        visible: string,
+        total: string,
+      ): string =>
+        `Capa «${name}» visible. ${visible} de ${total} capas visibles.`,
+      announcedLayerHidden: (
+        name: string,
+        visible: string,
+        total: string,
+      ): string =>
+        `Capa «${name}» oculta. ${visible} de ${total} capas visibles.`,
+      announcedAllShown: (total: string): string =>
+        `Todas las capas visibles: ${total} de ${total}.`,
+      announcedFit: 'Vista encuadrada.',
+    },
+    safeMode: {
+      title: 'Los mapas no están disponibles en modo seguro',
+      description:
+        'La aplicación ha arrancado en modo seguro para proteger tus datos. Reinicia la aplicación o restaura una copia desde el aviso de inicio.',
+    },
+  },
   trash: {
-    lead: 'Aquí aparecen los mundos, las fichas y los tipos personalizados que has borrado. Puedes restaurarlos a su mundo y tipo originales o eliminarlos definitivamente con una copia de seguridad previa.',
+    lead: 'Aquí aparecen los mundos, las fichas, los mapas y los tipos personalizados que has borrado. Puedes restaurarlos a su mundo y tipo originales o eliminarlos definitivamente con una copia de seguridad previa.',
     loading: 'Cargando la papelera…',
     errorTitle: 'No se pudo cargar la papelera',
     errorDescription:
@@ -538,6 +726,11 @@ export const es = {
         empty: 'No hay fichas en la papelera.',
         loadError: 'No se pudieron cargar las fichas de la papelera.',
       },
+      maps: {
+        title: 'Mapas',
+        empty: 'No hay mapas en la papelera.',
+        loadError: 'No se pudieron cargar los mapas de la papelera.',
+      },
       entityTypes: {
         title: 'Tipos personalizados',
         empty: 'No hay tipos personalizados en la papelera.',
@@ -548,7 +741,7 @@ export const es = {
     empty: {
       title: 'La papelera está vacía',
       description:
-        'Los mundos, las fichas y los tipos personalizados que borres aparecerán aquí para poder recuperarlos.',
+        'Los mundos, las fichas, los mapas y los tipos personalizados que borres aparecerán aquí para poder recuperarlos.',
     },
     row: {
       restore: 'Restaurar',
@@ -558,6 +751,7 @@ export const es = {
         `Eliminar definitivamente «${name}»`,
       entityOrigin: (world: string, type: string): string =>
         `${world} · ${type}`,
+      mapOrigin: (world: string): string => `Mundo: ${world}`,
       typeOrigin: (world: string): string => `Mundo: ${world}`,
       deletedAt: (date: string): string => `Eliminado el ${date}`,
       worldInTrash: 'Mundo en la papelera',
@@ -566,6 +760,8 @@ export const es = {
       restored: (name: string): string => `Se ha restaurado «${name}».`,
       restoreTypeUnavailable:
         'No se puede restaurar la ficha porque su tipo ya no está disponible. Restaura primero el tipo personalizado o cambia la ficha de tipo.',
+      nameTaken:
+        'Ya hay un mapa con ese nombre en este mundo. Cambia el nombre del mapa actual o elimina uno de los dos antes de restaurar.',
       purged: (name: string): string =>
         `Se ha eliminado definitivamente «${name}».`,
       listUpdated: 'La lista se ha actualizado.',
@@ -578,6 +774,8 @@ export const es = {
         'Se eliminará este mundo y todo su contenido: fichas, tipos, etiquetas, relaciones e historial.',
       bodyEntity:
         'Se eliminará esta ficha junto con sus relaciones e historial de versiones.',
+      bodyMap:
+        'Se eliminará este mapa, sus capas y sus elementos, y su miniatura.',
       bodyEntityType:
         'Se eliminará este tipo personalizado si ya no tiene fichas asociadas.',
       copyNote:
@@ -620,6 +818,7 @@ export const es = {
       summaryLeadPartial: 'Se ha eliminado parte del contenido de la papelera.',
       worlds: { one: '{count} mundo', other: '{count} mundos' },
       entities: { one: '{count} ficha', other: '{count} fichas' },
+      maps: { one: '{count} mapa', other: '{count} mapas' },
       entityTypes: { one: '{count} tipo', other: '{count} tipos' },
       skipped: {
         one: 'Se conservó {count} elemento que todavía está en uso.',
@@ -1649,7 +1848,7 @@ export const es = {
   },
   search: {
     title: 'Búsqueda global',
-    lead: 'Encuentra mundos, fichas y relaciones por su título, su contenido, sus alias o sus notas. Todo se consulta en este equipo, sin conexión.',
+    lead: 'Encuentra mundos, fichas, mapas y relaciones por su título, su contenido, sus alias o sus notas. Todo se consulta en este equipo, sin conexión.',
     inputLabel: 'Buscar en tu biblioteca',
     inputPlaceholder: 'Nombre, alias, texto o nota…',
     filtersLabel: 'Filtros de búsqueda',
@@ -1661,6 +1860,7 @@ export const es = {
       world: 'Mundos',
       entity: 'Fichas',
       relation: 'Relaciones',
+      map: 'Mapas',
     },
     entityTypeLabel: 'Tipo de ficha',
     entityTypeAll: 'Todos los tipos de ficha',

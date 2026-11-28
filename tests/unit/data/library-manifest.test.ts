@@ -18,6 +18,7 @@ const COUNTS: TransferCounts = {
   relations: 3,
   versions: 2,
   assets: 5,
+  maps: 0,
 };
 
 const HASH = 'a'.repeat(64);

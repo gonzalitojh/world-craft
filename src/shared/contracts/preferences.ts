@@ -70,6 +70,8 @@ export const PERSISTED_APP_VIEWS = [
   'world',
   'entities',
   'entity',
+  'maps',
+  'map',
   'trash',
   'settings',
 ] as const;

@@ -1,7 +1,7 @@
 # Continuidad y recuperación
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 27/11/2026 con la integridad de assets (#116). El modo seguro, la
+> 28/11/2026 con los mapas (#153) y la integridad de assets (#116). El modo seguro, la
 > comprobación de integridad y la copia pre-migración se implementaron en M0-04
 > (#64); las copias automáticas con retención y la restauración desde el diálogo
 > de modo seguro, en M0-07 (#67); el instalador por usuario, la actualización
@@ -17,8 +17,9 @@
 > la auditoría visual de todas las pantallas en ambos temas y tres anchos, sin
 > cambios de datos ni de copias. #116 añadió la FK de assets, la cuarentena y la
 > purga sin huérfanos. El spike interno de mapas M2-01 (#80) validó MapLibre y
-> Terra Draw con límites y sin tocar datos de producto; el editor de mapas sigue
-> previsto (M2-02) y el grafo, también (M2, #83). Quedan previstas la
+> Terra Draw con límites; #153 añadió los mapas de producto (migración `0010`,
+> CRUD, miniatura, papelera, búsqueda y visor de solo lectura). El editor de
+> dibujo sigue previsto (#154) y el grafo, también (#83). Quedan previstas la
 > escritura (M3), las copias manuales y la restauración guiada desde Ajustes, los
 > avisos en la top layer de los diálogos modales (#144), el módulo actual no
 > interactivo de la página de mundo (#93) y la release pública con actualización
@@ -26,7 +27,7 @@
 > **Ámbito:** copias, restauración, modo seguro, recuperación ante corrupción,
 > preservación en actualizaciones y desinstalación.
 > **Decisiones:** ADR 0012, ADR 0016, ADR 0018, ADR 0019, ADR 0020, ADR 0021,
-> ADR 0028, ADR 0029, ADR 0030, ADR 0032 y ADR 0033.
+> ADR 0028, ADR 0029, ADR 0030, ADR 0032, ADR 0033 y ADR 0034.
 > La
 > estructura de datos está en [`persistencia.md`](persistencia.md).
 
@@ -98,10 +99,12 @@ reverifica antes de borrarla.
 Las **copias automáticas** contienen **solo la base SQLite y su manifiesto**: los
 assets no se incluyen ni se sustituyen al restaurar. La copia `pre-delete` es la
 excepción: incluye la base y una copia verificada de los assets porque el borrado
-total los elimina. Las exportaciones del laboratorio de mapas
-(`userData/data/spike-maps`) **no son datos de producto ni copias**: no entran en
-ningún manifiesto, se pueden borrar a mano y el borrado total las elimina junto
-con `data/`.
+total los elimina. Los **mapas de producto** viven en la base y sus miniaturas
+son assets del mundo: la fila del mapa viaja en las copias de la base y el
+archivo de la miniatura, en la exportación portable y en la copia `pre-delete`.
+Las exportaciones del laboratorio de mapas (`userData/data/spike-maps`) **no son
+datos de producto ni copias**: no entran en ningún manifiesto, se pueden borrar a
+mano y el borrado total las elimina junto con `data/`.
 
 ### 3.2 Manuales
 
@@ -277,10 +280,11 @@ cerrar la app y borrar ese archivo a mano; no es un archivo con datos.
   `assets-in-use`. El vaciado conserva los mundos bloqueados y los cuenta en
   `skipped` (ADR 0032).
 
-**Implementado en M1-06 (#77):** la **Papelera** es una vista global del rail con
-tres grupos (mundos, fichas y tipos personalizados), listado por cursor,
-restauración a su mundo y tipo originales y motivos de dominio explícitos
-(`not-found`, `already-restored`, `world-in-trash`, `type-unavailable`). Eliminar
+**Implementado en M1-06 (#77) y ampliado en #153:** la **Papelera** es una vista
+global del rail con cuatro grupos (mundos, fichas, mapas y tipos personalizados),
+listado por cursor, restauración a su mundo, tipo y lista originales y motivos de
+dominio explícitos (`not-found`, `already-restored`, `world-in-trash`,
+`type-unavailable`, `name-taken` para mapas). Eliminar
 definitivamente exige confirmación y crea antes una copia verificable en
 `backups/pre-purge` (manifiesto v2, motivo `pre-purge`, retención de 10 válidas);
 si la copia falla, no se borra nada. El borrado es una transacción en orden

@@ -60,6 +60,7 @@ export function TrashEmptyDialog({
             result.purged.entities,
             messages.trash.emptyDialog.entities,
           ),
+          formats.plural(result.purged.maps, messages.trash.emptyDialog.maps),
           formats.plural(
             result.purged.entityTypes,
             messages.trash.emptyDialog.entityTypes,
@@ -70,6 +71,7 @@ export function TrashEmptyDialog({
       ? 0
       : result.purged.worlds +
         result.purged.entities +
+        result.purged.maps +
         result.purged.entityTypes;
   const hasSkipped = result !== null && result.skipped > 0;
 

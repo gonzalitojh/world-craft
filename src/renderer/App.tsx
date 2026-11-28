@@ -21,7 +21,7 @@ import type {
 import type { EntityTypeSummary } from '../shared/contracts/entity-types';
 import type { UiPreferences } from '../shared/contracts/preferences';
 import type { SearchHit } from '../shared/contracts/search';
-import { ToastRegion, type Toast, type ToastTone } from './components';
+import { ToastRegion, Button, type Toast, type ToastTone } from './components';
 import { CommandPalette } from './components/command-palette';
 import { EntityQuickCreateDialog } from './components/entities/entity-quick-create-dialog';
 import type { MenuItem } from './components/menu';
@@ -39,6 +39,7 @@ import {
 import { EntitiesPage } from './pages/entities-page';
 import { EntityDetailPage } from './pages/entity-detail-page';
 import { HomePage, type WorldLibraryState } from './pages/home-page';
+import { MapsPage } from './pages/maps-page';
 import { SamplesPage } from './pages/samples-page';
 import { SearchPage } from './pages/search-page';
 import { SettingsPage } from './pages/settings-page';
@@ -68,6 +69,33 @@ const MapsSpikePage = lazy(async () => {
 });
 
 class MapsSpikeBoundary extends Component<
+  { readonly fallback: ReactNode; readonly children: ReactNode },
+  { readonly failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError(): { readonly failed: boolean } {
+    return { failed: true };
+  }
+
+  override render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+/**
+ * Visor de mapas de producto (#153).
+ *
+ * Se carga en un chunk aparte para que MapLibre y su worker no entren en el
+ * arranque. Terra Draw no forma parte de este chunk: llega con #154.
+ */
+const MapViewerPage = lazy(async () => {
+  const module = await import('./pages/map-viewer-page');
+
+  return { default: module.MapViewerPage };
+});
+
+class MapViewerBoundary extends Component<
   { readonly fallback: ReactNode; readonly children: ReactNode },
   { readonly failed: boolean }
 > {
@@ -137,6 +165,7 @@ export function App({ initialPreferences }: AppProps) {
     useState<WorldActivityState>('ready');
 
   const [entityId, setEntityId] = useState<string | null>(null);
+  const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteKey, setPaletteKey] = useState(0);
   const [searchSeed, setSearchSeed] = useState('');
@@ -398,6 +427,7 @@ export function App({ initialPreferences }: AppProps) {
       setSelectedActivity([]);
       setSelectedActivityState('ready');
       setEntityId(null);
+      setSelectedMapId(null);
     }
   }, [
     entitiesApi,
@@ -447,6 +477,7 @@ export function App({ initialPreferences }: AppProps) {
       setSelectedActivity([]);
       setSelectedActivityState('loading');
       setEntityId(null);
+      setSelectedMapId(null);
       goToView('world');
 
       const [detail, activityList] = await Promise.all([
@@ -584,6 +615,39 @@ export function App({ initialPreferences }: AppProps) {
   const openEntities = useCallback(() => {
     goToView('entities');
   }, [goToView]);
+
+  /**
+   * Abre la lista de mapas del mundo activo.
+   *
+   * El destino recordado baja a mundo: el mapa concreto no se persiste en
+   * #153, así que «Continuar» nunca intenta abrir un id caducado.
+   */
+  const openMaps = useCallback(() => {
+    setSelectedMapId(null);
+
+    const worldId = selectedWorldIdRef.current;
+
+    if (worldId !== null) {
+      updatePreferences({ recentLocation: { kind: 'world', worldId } });
+    }
+
+    goToView('maps');
+  }, [goToView, updatePreferences]);
+
+  const openMap = useCallback(
+    (id: string) => {
+      setSelectedMapId(id);
+
+      const worldId = selectedWorldIdRef.current;
+
+      if (worldId !== null) {
+        updatePreferences({ recentLocation: { kind: 'world', worldId } });
+      }
+
+      goToView('map');
+    },
+    [goToView, updatePreferences],
+  );
 
   const openEntity = useCallback(
     (id: string) => {
@@ -792,6 +856,11 @@ export function App({ initialPreferences }: AppProps) {
 
       await openWorld(hit.worldId);
 
+      if (hit.kind === 'map') {
+        openMap(hit.sourceId);
+        return;
+      }
+
       const entityTargetId =
         hit.kind === 'entity' ? hit.sourceId : hit.contextId;
 
@@ -799,7 +868,7 @@ export function App({ initialPreferences }: AppProps) {
         openEntity(entityTargetId);
       }
     },
-    [openEntity, openWorld],
+    [openEntity, openMap, openWorld],
   );
 
   const openQuickCreate = useCallback(() => {
@@ -1082,7 +1151,9 @@ export function App({ initialPreferences }: AppProps) {
       const clearsLastView =
         preferences.lastView === 'world' ||
         preferences.lastView === 'entities' ||
-        preferences.lastView === 'entity';
+        preferences.lastView === 'entity' ||
+        preferences.lastView === 'maps' ||
+        preferences.lastView === 'map';
 
       // Borrar el mundo recordado limpia el destino y, si la última vista era
       // suya, vuelve a Inicio como metadato. `lastView` nunca navega.
@@ -1104,6 +1175,7 @@ export function App({ initialPreferences }: AppProps) {
       setSelectedActivity([]);
       setSelectedActivityState('ready');
       setEntityId(null);
+      setSelectedMapId(null);
       goToView('home');
     }
   }, [
@@ -1188,7 +1260,11 @@ export function App({ initialPreferences }: AppProps) {
   }, [openDialog]);
 
   const title =
-    (view === 'world' || view === 'entities' || view === 'entity') &&
+    (view === 'world' ||
+      view === 'entities' ||
+      view === 'entity' ||
+      view === 'maps' ||
+      view === 'map') &&
     selectedWorld !== null
       ? selectedWorld.name
       : messages.shell.views[view];
@@ -1376,6 +1452,7 @@ export function App({ initialPreferences }: AppProps) {
               void refreshSelectedActivity();
             }}
             onOpenEntities={openEntities}
+            onOpenMaps={openMaps}
             onOpenEntity={(entityId) => {
               void openWorldDescriptionEntity(entityId);
             }}
@@ -1409,6 +1486,60 @@ export function App({ initialPreferences }: AppProps) {
             }}
             onNotify={notify}
           />
+        ) : view === 'maps' && selectedWorld !== null ? (
+          <MapsPage
+            key={selectedWorld.id}
+            world={selectedWorld}
+            onBack={() => {
+              goToView('world');
+            }}
+            onOpenMap={openMap}
+            onNotify={notify}
+          />
+        ) : view === 'map' &&
+          selectedWorld !== null &&
+          selectedMapId !== null ? (
+          <MapViewerBoundary
+            fallback={
+              <div className="wc-page">
+                <section className="wc-alert" role="alert">
+                  <h2 className="wc-alert__title">
+                    {messages.maps.viewer.chunkTitle}
+                  </h2>
+                  <p>{messages.maps.viewer.chunkDescription}</p>
+                  <div className="wc-alert__actions">
+                    <Button
+                      variant="secondary"
+                      onClick={() => {
+                        window.location.reload();
+                      }}
+                    >
+                      {messages.maps.viewer.chunkRetry}
+                    </Button>
+                    <Button variant="ghost" onClick={openMaps}>
+                      {messages.maps.viewer.backToMaps}
+                    </Button>
+                  </div>
+                </section>
+              </div>
+            }
+          >
+            <Suspense
+              fallback={
+                <p className="wc-page__status" role="status">
+                  {messages.maps.viewer.loading}
+                </p>
+              }
+            >
+              <MapViewerPage
+                key={selectedMapId}
+                world={selectedWorld}
+                mapId={selectedMapId}
+                onBack={openMaps}
+                onNotify={notify}
+              />
+            </Suspense>
+          </MapViewerBoundary>
         ) : view === 'settings' ? (
           <SettingsPage
             preferences={preferences}

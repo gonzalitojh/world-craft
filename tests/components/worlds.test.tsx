@@ -817,16 +817,18 @@ describe('página de mundo', () => {
         onRetry={noop}
         onRetryActivity={noop}
         onOpenEntities={noop}
+        onOpenMaps={noop}
         onChangeCover={noop}
         {...overrides}
       />,
     );
   }
 
-  it('organiza el mundo en módulos y solo Fichas navega', () => {
+  it('organiza el mundo en módulos y Fichas y Mapas navegan', () => {
     const onOpenEntities = vi.fn();
+    const onOpenMaps = vi.fn();
 
-    renderPage({ onOpenEntities });
+    renderPage({ onOpenEntities, onOpenMaps });
 
     const modules = messages.worlds.detail.modules;
     const nav = screen.getByRole('navigation', { name: modules.label });
@@ -836,7 +838,7 @@ describe('página de mundo', () => {
       within(nav).getByRole('button', { name: modules.summary }),
     ).toHaveAttribute('aria-current', 'page');
 
-    // «Fichas» es el único módulo implementado y conserva su recuento.
+    // «Fichas» conserva su recuento y navega.
     const entities = within(nav).getByRole('button', {
       name: new RegExp(`^${modules.entities}`),
     });
@@ -844,12 +846,17 @@ describe('página de mundo', () => {
     fireEvent.click(entities);
     expect(onOpenEntities).toHaveBeenCalledTimes(1);
 
-    // Los previstos son texto estático con insignia, no botones.
-    for (const label of [modules.maps, modules.manuscript, modules.graph]) {
+    // «Mapas» ya no es un previsto: es un botón que abre la lista.
+    const maps = within(nav).getByRole('button', { name: modules.maps });
+    fireEvent.click(maps);
+    expect(onOpenMaps).toHaveBeenCalledTimes(1);
+
+    // Manuscrito y Grafo siguen como texto estático con insignia.
+    for (const label of [modules.manuscript, modules.graph]) {
       expect(within(nav).queryByRole('button', { name: label })).toBeNull();
     }
 
-    expect(within(nav).getAllByText(modules.planned)).toHaveLength(3);
+    expect(within(nav).getAllByText(modules.planned)).toHaveLength(2);
     expect(screen.getByText(modules.plannedNote)).toBeInTheDocument();
   });
 

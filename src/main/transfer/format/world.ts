@@ -1,16 +1,18 @@
 /**
- * Contenido del mundo (`world.json`) del formato v1.
+ * Contenido del mundo (`world.json`) del formato v3.
  *
- * Solo viaja contenido vivo e implementado: mundo, tipos personalizados,
- * etiquetas, fichas vivas con sus versiones y galería, relaciones entre fichas
- * vivas y assets referenciados. La papelera, `activity_log`, la búsqueda FTS y
- * las preferencias no se exportan.
+ * La lectura acepta v1 (descripción en texto plano) y v2 (ProseMirror sin
+ * mapas) y las normaliza a v3. Solo viaja contenido vivo e implementado: mundo,
+ * tipos personalizados, etiquetas, fichas vivas con sus versiones y galería,
+ * relaciones entre fichas vivas, mapas vivos con su miniatura y assets
+ * referenciados. La papelera, `activity_log`, la búsqueda FTS y las preferencias
+ * no se exportan.
  *
  * Zod valida la forma y los límites globales. Las referencias que pueden estar
  * rotas en un paquete manipulado (enlaces internos, campos `reference`,
- * galería, portada, relaciones o tipos ausentes) se sanean en `plan.ts` con
- * avisos; los IDs repetidos, slugs repetidos y recuentos incoherentes invalidan
- * el paquete.
+ * galería, portada, miniaturas, relaciones o tipos ausentes) se sanean en
+ * `plan.ts` con avisos; los IDs repetidos, slugs repetidos y recuentos
+ * incoherentes invalidan el paquete.
  */
 import { z } from 'zod';
 
@@ -54,6 +56,7 @@ import {
   TRANSFER_MAX_ASSETS,
   TRANSFER_MAX_ENTITIES,
   TRANSFER_MAX_ENTITY_TYPES,
+  TRANSFER_MAX_MAPS,
   TRANSFER_MAX_RELATIONS,
   TRANSFER_MAX_RELATION_TYPES,
   TRANSFER_MAX_TAGS,
@@ -61,6 +64,17 @@ import {
   TRANSFER_WORLD_JSON_MAX_BYTES,
   type TransferCounts,
 } from '../../../shared/contracts/transfer';
+import {
+  MAP_DESCRIPTION_MAX_LENGTH,
+  MAP_NAME_MAX_LENGTH,
+  MAP_TIMESTAMP_MAX,
+} from '../../../shared/contracts/maps';
+import { mapBoundsSchema } from '../../../shared/maps/bounds';
+import {
+  mapDocumentSchema,
+  validateMapDocument,
+} from '../../../shared/maps/document';
+import { mapStyleSchema } from '../../../shared/maps/style';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
   WORLD_GENRES_MAX,
@@ -222,10 +236,28 @@ const tagSchema = z
 const assetSchema = z
   .strictObject({
     id: uuidSchema,
+    /** En v3 distingue imágenes de fichas y miniaturas de mapas. */
+    kind: z.enum(['image', 'map']),
     alt: z.string().max(500).nullable(),
     width: z.number().int().min(1).nullable(),
     height: z.number().int().min(1).nullable(),
     createdAt: z.number().int().min(0),
+  })
+  .strict();
+
+const mapSchema = z
+  .strictObject({
+    id: uuidSchema,
+    name: z.string().trim().min(1).max(MAP_NAME_MAX_LENGTH),
+    description: z.string().max(MAP_DESCRIPTION_MAX_LENGTH).nullable(),
+    document: mapDocumentSchema,
+    style: mapStyleSchema,
+    bounds: mapBoundsSchema.nullable(),
+    revision: z.number().int().min(1),
+    featureCount: z.number().int().min(0),
+    thumbnailAssetId: uuidSchema.nullable(),
+    createdAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
+    updatedAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
   })
   .strict();
 
@@ -294,10 +326,17 @@ const worldTransferShape = {
   coverAssetId: uuidSchema.nullable(),
 };
 
-/** Formato 1: la descripción del mundo era texto plano. */
+/** Formato 1: la descripción del mundo era texto plano y no había mapas. */
 const worldV1TransferSchema = z
   .strictObject({
     ...worldTransferShape,
+    assets: z
+      .array(
+        assetSchema.omit({ kind: true }).extend({
+          kind: z.literal('image').default('image'),
+        }),
+      )
+      .max(TRANSFER_MAX_ASSETS),
     formatVersion: z.literal(1),
     world: z
       .strictObject({
@@ -312,10 +351,17 @@ const worldV1TransferSchema = z
   .strict()
   .superRefine(refineWorldPayload);
 
-/** Formato 2: la descripción del mundo es un documento de ProseMirror. */
+/** Formato 2: descripción en ProseMirror, todavía sin mapas. */
 const worldV2TransferSchema = z
   .strictObject({
     ...worldTransferShape,
+    assets: z
+      .array(
+        assetSchema.omit({ kind: true }).extend({
+          kind: z.literal('image').default('image'),
+        }),
+      )
+      .max(TRANSFER_MAX_ASSETS),
     formatVersion: z.literal(2),
     world: z
       .strictObject({
@@ -327,8 +373,38 @@ const worldV2TransferSchema = z
   .strict()
   .superRefine(refineWorldPayload);
 
-export type WorldTransfer = z.infer<typeof worldV2TransferSchema>;
+/** Formato 3: mapas con documento, estilo, bounds y miniatura. */
+const worldV3TransferSchema = z
+  .strictObject({
+    ...worldTransferShape,
+    formatVersion: z.literal(3),
+    world: z
+      .strictObject({
+        ...worldFieldsShape,
+        description: entityDescriptionDocumentSchema.nullable(),
+      })
+      .strict(),
+    maps: z
+      .array(mapSchema)
+      .max(TRANSFER_MAX_MAPS)
+      .refine(
+        (maps) => new Set(maps.map((map) => map.id)).size === maps.length,
+        'El mundo repite el identificador de un mapa.',
+      )
+      .refine(
+        (maps) => new Set(maps.map((map) => map.name)).size === maps.length,
+        'El mundo repite el nombre de un mapa.',
+      ),
+  })
+  .strict()
+  .superRefine((payload, context) => {
+    refineWorldPayload(payload, context);
+    refineMapThumbnails(payload, context);
+  });
+
+export type WorldTransfer = z.infer<typeof worldV3TransferSchema>;
 export type WorldTransferV1 = z.infer<typeof worldV1TransferSchema>;
+export type WorldTransferV2 = z.infer<typeof worldV2TransferSchema>;
 
 interface WorldPayloadShape {
   readonly entities: readonly {
@@ -430,11 +506,52 @@ function refineWorldPayload(
   }
 }
 
+interface MapThumbnailPayload {
+  readonly assets: readonly {
+    readonly id: string;
+    readonly kind: 'image' | 'map';
+  }[];
+  readonly maps: readonly {
+    readonly thumbnailAssetId: string | null;
+  }[];
+}
+
+/**
+ * Una miniatura de mapa solo puede apuntar a un asset `kind:'map'` del paquete.
+ *
+ * Un asset ausente se sanea en el plan con aviso, como el resto de referencias
+ * rotas; un asset presente con otro tipo es un paquete incoherente.
+ */
+function refineMapThumbnails(
+  payload: MapThumbnailPayload,
+  context: RefinementContext,
+): void {
+  const kindsById = new Map(
+    payload.assets.map((asset) => [asset.id, asset.kind]),
+  );
+
+  for (const [index, map] of payload.maps.entries()) {
+    if (map.thumbnailAssetId === null) {
+      continue;
+    }
+
+    const kind = kindsById.get(map.thumbnailAssetId);
+
+    if (kind !== undefined && kind !== 'map') {
+      context.addIssue({
+        code: 'custom',
+        message: 'La miniatura de un mapa debe ser un asset de tipo mapa.',
+        path: ['maps', index, 'thumbnailAssetId'],
+      });
+    }
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Convierte el paquete v1 a la forma normalizada v2. */
+/** Convierte el paquete v1 a la forma normalizada v3. */
 function normalizeWorldV1(payload: WorldTransferV1): WorldTransfer {
   const document =
     payload.world.description === null
@@ -448,11 +565,29 @@ function normalizeWorldV1(payload: WorldTransferV1): WorldTransfer {
 
   return {
     ...payload,
-    formatVersion: 2,
+    assets: payload.assets.map((asset) => ({
+      ...asset,
+      kind: 'image' as const,
+    })),
+    formatVersion: 3,
+    maps: [],
     world: {
       ...payload.world,
       description: validated.document,
     },
+  };
+}
+
+/** Convierte el paquete v2 (sin mapas) a la forma normalizada v3. */
+function normalizeWorldV2(payload: WorldTransferV2): WorldTransfer {
+  return {
+    ...payload,
+    assets: payload.assets.map((asset) => ({
+      ...asset,
+      kind: 'image' as const,
+    })),
+    formatVersion: 3,
+    maps: [],
   };
 }
 
@@ -471,13 +606,53 @@ function parseWorldValue(value: unknown): WorldTransfer {
     return normalizeWorldV1(parsedV1.data);
   }
 
-  const parsed = worldV2TransferSchema.safeParse(value);
+  if (isRecord(value) && value.formatVersion === 2) {
+    const parsedV2 = worldV2TransferSchema.safeParse(value);
+
+    if (!parsedV2.success) {
+      throw new TransferError('TRANSFER_WORLD_INVALID', {
+        cause: parsedV2.error,
+      });
+    }
+
+    return normalizeWorldV2(parsedV2.data);
+  }
+
+  const parsed = worldV3TransferSchema.safeParse(value);
 
   if (!parsed.success) {
     throw new TransferError('TRANSFER_WORLD_INVALID', { cause: parsed.error });
   }
 
+  assertMapDocuments(parsed.data.maps);
+
   return parsed.data;
+}
+
+/**
+ * Valida el documento completo de cada mapa, incluido el tamaño serializado.
+ *
+ * `mapDocumentSchema` comprueba la forma, pero no los límites globales del
+ * documento (8 MiB, capas, features y vértices). Sin esta comprobación un
+ * `world.json` podía insertar un mapa que luego `maps.get` marcaba inválido.
+ * Un exceso de tamaño es un límite de transferencia; el resto, contenido
+ * inválido.
+ */
+function assertMapDocuments(
+  maps: readonly { readonly document: unknown }[],
+): void {
+  for (const map of maps) {
+    const result = validateMapDocument(map.document);
+
+    if (!result.ok) {
+      throw new TransferError(
+        result.error.code === 'MAP_DOCUMENT_TOO_LARGE'
+          ? 'TRANSFER_LIMIT_EXCEEDED'
+          : 'TRANSFER_WORLD_INVALID',
+        { cause: result.error },
+      );
+    }
+  }
 }
 
 /** Lee y valida `world.json` desde texto. */
@@ -522,6 +697,7 @@ export function countWorldTransfer(world: WorldTransfer): TransferCounts {
       0,
     ),
     assets: world.assets.length,
+    maps: world.maps.length,
   };
 }
 
@@ -541,7 +717,8 @@ export function verifyWorldAgainstManifest(
     counts.tags !== manifest.counts.tags ||
     counts.relations !== manifest.counts.relations ||
     counts.versions !== manifest.counts.versions ||
-    counts.assets !== manifest.counts.assets
+    counts.assets !== manifest.counts.assets ||
+    counts.maps !== manifest.counts.maps
   ) {
     throw new TransferError('TRANSFER_MANIFEST_INVALID');
   }

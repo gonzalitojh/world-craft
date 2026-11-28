@@ -141,6 +141,8 @@ describe('contrato de preferencias', () => {
       'world',
       'entities',
       'entity',
+      'maps',
+      'map',
       'trash',
       'settings',
     ]) {

@@ -22,6 +22,7 @@ const counts = {
   relations: 0,
   versions: 0,
   assets: 0,
+  maps: 0,
 };
 
 const exportResult = {

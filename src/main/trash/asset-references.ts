@@ -48,9 +48,15 @@ export function countExternalAssetReferences(
     allowed.length === 0
       ? ''
       : ` AND e.world_id NOT IN (${placeholders(allowed.length)})`;
+  const excludedMap =
+    allowed.length === 0
+      ? ''
+      : ` AND m.world_id NOT IN (${placeholders(allowed.length)})`;
   // El orden posicional debe coincidir con la SQL: cada subconsulta recibe
   // primero el mundo que se comprueba y después los mundos permitidos.
   const parameters = [
+    worldId,
+    ...allowed,
     worldId,
     ...allowed,
     worldId,
@@ -72,7 +78,11 @@ export function countExternalAssetReferences(
         FROM entity_gallery g
         JOIN entities e ON e.id = g.entity_id
         JOIN assets a ON a.id = g.asset_id
-        WHERE a.world_id = ?${excludedEntity}) AS total`,
+        WHERE a.world_id = ?${excludedEntity}) +
+       (SELECT count(*)
+        FROM maps m
+        JOIN assets a ON a.id = m.thumbnail_asset_id
+        WHERE a.world_id = ?${excludedMap}) AS total`,
   );
   const row = statement.get(...parameters) as
     { readonly total: number } | undefined;
@@ -152,9 +162,14 @@ function listAssetReferences(
        FROM assets a
        JOIN entity_gallery g ON g.asset_id = a.id
        JOIN entities e ON e.id = g.entity_id
+       WHERE a.world_id IN (${marks})
+       UNION
+       SELECT DISTINCT a.world_id, m.world_id
+       FROM assets a
+       JOIN maps m ON m.thumbnail_asset_id = a.id
        WHERE a.world_id IN (${marks})`,
     )
-    .all(...worldIds, ...worldIds, ...worldIds) as unknown[];
+    .all(...worldIds, ...worldIds, ...worldIds, ...worldIds) as unknown[];
 
   const references = new Map<string, Set<string>>();
 

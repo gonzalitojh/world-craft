@@ -1,7 +1,7 @@
 # Esquema de base de datos
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 27/11/2026 con #116 (integridad de assets). La migración
+> 28/11/2026 con #153 (mapas). La migración
 > `0000_init` y las tablas `schema_migrations` y `app_settings` están
 > implementadas en M0-04 (#64); la tabla `assets` en `0001_assets` (M0-06, #66);
 > `worlds` y `activity_log` en `0002_worlds` (M1-01, #72); `entity_types` en
@@ -11,12 +11,14 @@
 > `search_documents`, `search_fts` y `search_vocabulary` en `0006_search`
 > (M1-05, #76); `entity_versions` con los índices de papelera en
 > `0007_trash_versions` (M1-06, #77); `worlds.description_text` con la vista
-> de búsqueda sobre texto plano en `0008_world_description` (#114); y la FK
+> de búsqueda sobre texto plano en `0008_world_description` (#114); la FK
 > `assets.world_id`, las tablas de cuarentena y los índices de referencia en
-> `0009_assets_world_fk` (#116). **La versión vigente es 10**: #78 y #79 no
-> cambiaron `user_version`, #114 lo subió al añadir la descripción enriquecida y
-> #116 lo sube al reconstruir `assets`. El resto de tablas de contenido llega en
-> M2, M3 y M4 con sus propias migraciones; hasta entonces figuran como previstas.
+> `0009_assets_world_fk` (#116); y `maps`, sus índices, `CHECK`, la vista y los
+> triggers FTS en `0010_maps` (#153). **La versión vigente es 11**: #78 y #79 no
+> cambiaron `user_version`, #114 lo subió al añadir la descripción enriquecida,
+> #116 lo subió al reconstruir `assets` y #153 lo sube al abrir los mapas.
+> `map_entity_links` sigue prevista para #82; el resto de tablas de contenido
+> llega en M3 y M4 con sus propias migraciones.
 > **Motor:** SQLite 3 con better-sqlite3, Drizzle ORM y FTS5.
 > **Ámbito:** diccionario de tablas, columnas, índices, relaciones y reglas de
 > integridad. Las migraciones se documentan en
@@ -48,7 +50,8 @@
 Modelo objetivo (implementadas hoy `schema_migrations`, `app_settings`,
 `assets`, `worlds`, `activity_log`, `entity_types`, `entities`, `tags`,
 `entity_tags`, `entity_gallery`, `relation_types`, `relations`,
-`search_documents` y `entity_versions`):
+`search_documents`, `entity_versions`, `assets_quarantine`,
+`assets_quarantine_references` y `maps`):
 
 ```text
 worlds
@@ -58,7 +61,8 @@ worlds
   │                                ├─< entity_versions      (historial, desde #77)
   │                                └─ image_asset_id ──> assets
   │      └─< assets                 (imagen principal y galería; FK desde #116)
-  ├─< maps >─< map_entity_links
+  ├─< maps                         (desde 0010)
+  │    └─< map_entity_links         (prevista #82)
   ├─< manuscripts >─< books >─< chapters >─< scenes >─< scene_versions
   ├─< game_tables >─< game_table_entries
   ├─< game_sessions
@@ -94,8 +98,9 @@ La migración inicial no crea tablas de dominio ni FTS5. `PRAGMA user_version`
 guarda el **número de migraciones aplicadas**: con `0000_init` vale 1, con
 `0001_assets` vale 2, con `0002_worlds` vale 3, con `0003_entity_types` vale 4,
 con `0004_entities` vale 5, con `0005_relations` vale 6, con `0006_search` vale 7,
-con `0007_trash_versions` vale 8, con `0008_world_description` vale 9 y con
-`0009_assets_world_fk` vale **10**; no es el prefijo de la etiqueta. El runner
+con `0007_trash_versions` vale 8, con `0008_world_description` vale 9, con
+`0009_assets_world_fk` vale 10 y con `0010_maps` vale **11**; no es el prefijo de
+la etiqueta. El runner
 contrasta ese valor con `schema_migrations` y entra en modo seguro si no
 coinciden.
 
@@ -484,7 +489,7 @@ CREATE TABLE `assets` (
 |---|---|---|---|
 | `id` | TEXT | PK | UUIDv7. |
 | `world_id` | TEXT | NOT NULL, FK `worlds(id)` `RESTRICT` | Mundo; desde #116 la base impide dejarlo huérfano. |
-| `kind` | TEXT | NOT NULL, CHECK | `image`, `map`, `document`, `other`. Hoy solo se inserta `image`. |
+| `kind` | TEXT | NOT NULL, CHECK | `image`, `map`, `document`, `other`. Hoy se insertan `image` (imágenes de fichas y portadas) y `map` (miniaturas de mapas desde #153). |
 | `relative_path` | TEXT | NOT NULL | Ruta relativa a `assets/`; en M0 `worlds/<uuidv7>/<uuidv7>.webp`. |
 | `mime` | TEXT | NOT NULL | MIME real; hoy siempre `image/webp`. |
 | `size` | INTEGER | NOT NULL, CHECK >= 0 | Bytes del WebP servido. |
@@ -581,23 +586,77 @@ Reglas:
 
 ### 4.8 `maps`
 
+**Implementada en `0010_maps` (#153).** Un mapa pertenece a un mundo y se borra
+de forma lógica. SQL real:
+
+```sql
+CREATE TABLE `maps` (
+	`id` text PRIMARY KEY NOT NULL,
+	`world_id` text NOT NULL,
+	`name` text NOT NULL,
+	`description` text,
+	`document` text NOT NULL,
+	`style` text NOT NULL,
+	`bounds` text,
+	`thumbnail_asset_id` text,
+	`revision` integer DEFAULT 1 NOT NULL,
+	`feature_count` integer DEFAULT 0 NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	`deleted_at` integer,
+	FOREIGN KEY (`world_id`) REFERENCES `worlds`(`id`) ON UPDATE no action ON DELETE cascade,
+	FOREIGN KEY (`thumbnail_asset_id`) REFERENCES `assets`(`id`) ON UPDATE no action ON DELETE set null,
+	CONSTRAINT "maps_name_check" CHECK(length("maps"."name") between 1 and 120),
+	CONSTRAINT "maps_document_check" CHECK(json_valid("maps"."document") AND json_type("maps"."document") = 'object'),
+	CONSTRAINT "maps_style_check" CHECK(json_valid("maps"."style") AND json_type("maps"."style") = 'object'),
+	CONSTRAINT "maps_bounds_check" CHECK("maps"."bounds" is null OR (json_valid("maps"."bounds") AND json_type("maps"."bounds") = 'object')),
+	CONSTRAINT "maps_revision_check" CHECK("maps"."revision" >= 1),
+	CONSTRAINT "maps_feature_count_check" CHECK("maps"."feature_count" >= 0),
+	CONSTRAINT "maps_timestamp_check" CHECK("maps"."created_at" >= 0 AND "maps"."updated_at" >= 0),
+	CONSTRAINT "maps_deleted_check" CHECK("maps"."deleted_at" is null OR "maps"."deleted_at" >= 0)
+);
+CREATE INDEX `maps_world_idx` ON `maps` (`world_id`,`deleted_at`);
+CREATE INDEX `maps_world_updated_idx` ON `maps` (`world_id`,"updated_at" desc,"id" desc);
+CREATE INDEX `maps_deleted_idx` ON `maps` ("deleted_at" desc,"updated_at" desc);
+CREATE INDEX `maps_thumbnail_asset_idx` ON `maps` (`thumbnail_asset_id`);
+```
+
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
-| `id` | TEXT | PK | UUIDv7. |
-| `world_id` | TEXT | NOT NULL, FK `worlds(id)` | Mundo. |
-| `name` | TEXT | NOT NULL | Nombre. |
-| `description` | TEXT | NULL | Descripción. |
-| `document` | TEXT | NOT NULL DEFAULT `'{}'` | JSON de capas y GeoJSON. |
-| `style` | TEXT | NOT NULL DEFAULT `'{}'` | Estilo del mapa. |
-| `bounds` | TEXT | NULL | JSON de límites. |
-| `thumbnail_asset_id` | TEXT | FK `assets(id)`, NULL | Miniatura. |
-| `created_at` | INTEGER | NOT NULL | Creación. |
-| `updated_at` | INTEGER | NOT NULL | Actualización. |
-| `deleted_at` | INTEGER | NULL | Papelera. |
+| `id` | TEXT | PK | UUIDv7 generado en el proceso principal. |
+| `world_id` | TEXT | NOT NULL, FK `worlds(id)` **ON DELETE CASCADE** | Mundo dueño; el borrado lógico del mundo no rompe la FK. |
+| `name` | TEXT | NOT NULL, CHECK 1–120 | Nombre visible; único entre los mapas vivos del mundo (lo aplica el servicio). |
+| `description` | TEXT | NULL | Descripción de hasta 1.000 caracteres (Zod). |
+| `document` | TEXT | NOT NULL, CHECK JSON objeto | Documento v1 `world-craft-map`: capas ordenadas y features planas con `layerId`. |
+| `style` | TEXT | NOT NULL, CHECK JSON objeto | Estilo v1 `world-craft-map-style` con roles de color cerrados. |
+| `bounds` | TEXT | NULL, CHECK JSON objeto o `NULL` | Encuadre del visor. |
+| `thumbnail_asset_id` | TEXT | FK `assets(id)` **ON DELETE SET NULL** | Miniatura capturada como asset `kind: 'map'`; si el asset desaparece, el mapa queda sin miniatura. |
+| `revision` | INTEGER | NOT NULL DEFAULT 1, CHECK ≥ 1 | Concurrencia optimista; se incrementa al guardar el documento. |
+| `feature_count` | INTEGER | NOT NULL DEFAULT 0, CHECK ≥ 0 | Recuento denormalizado para la lista; se recalcula al guardar. |
+| `created_at` | INTEGER | NOT NULL, CHECK ≥ 0 | Creación en milisegundos UTC. |
+| `updated_at` | INTEGER | NOT NULL, CHECK ≥ 0 | Última actualización. |
+| `deleted_at` | INTEGER | NULL, CHECK ≥ 0 | Papelera; `NULL` = vivo. |
 
-Índice: `maps_world_idx (world_id, deleted_at)`.
+**Búsqueda.** La migración crea la vista `search_map_documents`, que solo expone
+mapas vivos de mundos vivos con `kind = 'map'`, `title = name`, `body =
+coalesce(description, '')` y `status = 'active'`, y los triggers
+`maps_search_ai`, `maps_search_au` y `maps_search_ad` que mantienen
+`search_documents`. También reemplaza `worlds_search_deleted_au` para que el
+borrado o la restauración de un mundo refresque sus mapas además de sus fichas y
+relaciones. El índice FTS5 se comparte con el resto del contenido.
 
-### 4.9 `map_entity_links`
+**Reglas.** El documento y el estilo no se editan desde SQL: los valida Zod en el
+proceso principal y el servicio los serializa. `revision` protege el guardado del
+editor (#154): un `baseRevision` desactualizado devuelve `conflict` sin
+sobrescribir. La miniatura no cambia el documento ni la revisión. Purgar el mapa
+crea antes una copia `pre-purge`, borra la fila con sus capas y elementos y
+retira el metadato de la miniatura si ya no lo referencia ninguna fila; **el
+archivo de la miniatura no se borra** y queda para el análisis de huérfanas.
+
+### 4.9 `map_entity_links` (prevista, #82)
+
+**No existe todavía.** La tabla de vínculos entre un elemento del mapa y una
+ficha se difiere a #82 (marcadores). Su forma prevista es:
 
 | Columna | Tipo | Restricciones |
 |---|---|---|
@@ -606,7 +665,8 @@ Reglas:
 | `feature_id` | TEXT | NOT NULL |
 | `label` | TEXT | NULL |
 
-Índice: `map_entity_links_entity_idx (entity_id)`.
+Índice previsto: `map_entity_links_entity_idx (entity_id)`. La migración
+`0010_maps` **no** la crea; los mapas de #153 no enlazan fichas.
 
 ### 4.10 `manuscripts`, `books`, `chapters`, `scenes`, `scene_versions`
 
@@ -729,12 +789,12 @@ actividad de dos mundos.
 ### 4.13 `search_documents`, `search_fts` y `search_vocabulary`
 
 `search_documents` es un índice materializado y reconstruible; nunca es la
-fuente de verdad. Cada fila resume un mundo, una ficha o una relación.
+fuente de verdad. Cada fila resume un mundo, una ficha, un mapa o una relación.
 
 | Columna | Tipo | Restricciones |
 |---|---|---|
 | `id` | TEXT | PK (`<kind>:<source_id>`) |
-| `kind` | TEXT | NOT NULL (`world`, `entity`, `relation`; reserva `map`, `manuscript`, `scene`) |
+| `kind` | TEXT | NOT NULL (`world`, `entity`, `relation`; `map` desde #153; reserva `manuscript`, `scene`) |
 | `source_id` | TEXT | NOT NULL |
 | `context_id` | TEXT | NULL; ficha de origen de una relación |
 | `related_id` | TEXT | NULL; ficha de destino de una relación |
@@ -771,13 +831,15 @@ CREATE VIRTUAL TABLE search_fts USING fts5(
 
 `search_vocabulary` usa `fts5vocab(search_fts, 'row')` para la expansión
 aproximada de términos. Las vistas `search_world_documents`,
-`search_entity_documents` y `search_relation_documents` definen qué texto y
+`search_entity_documents`, `search_relation_documents` y
+`search_map_documents` (desde `0010_maps`) definen qué texto y
 metadatos produce cada tipo; excluyen filas borradas y mundos en papelera. Desde
 `0008_world_description`, `search_world_documents` lee
 `coalesce(summary, '') || char(10) || coalesce(description_text, '')`:
 **el mundo nunca indexa el JSON de su descripción**. Los
-triggers de `worlds`, `entities`, `relations`, `relation_types`, `entity_tags` y
-`tags` mantienen `search_documents`, y los triggers `search_documents_ai`,
+triggers de `worlds`, `entities`, `maps`, `relations`, `relation_types`,
+`entity_tags` y `tags` mantienen `search_documents`, y los triggers
+`search_documents_ai`,
 `search_documents_ad` y `search_documents_au` mantienen `search_fts`. La reconstrucción completa sanea
 FTS5, elimina los documentos que ya no existen en las vistas, los repuebla desde
 ellas y vuelve a reconstruir el índice; se ofrece desde la paleta `Ctrl+K` y más
@@ -841,7 +903,7 @@ Reglas (ADR 0028):
 **No hay migración adicional para importar.** La importación usa las tablas
 existentes —incluida `description_text`, que se recalcula al escribir el mundo—
 en **una única transacción** y respeta las claves foráneas con este orden de
-inserción. `user_version` vale **10** desde `0009_assets_world_fk`. Antes de
+inserción. `user_version` vale **11** desde `0010_maps`. Antes de
 leer `world.json` o extraer assets, rechaza con `TRANSFER_FORMAT_UNSUPPORTED` un
 manifiesto cuyo `schemaVersion` supere el `user_version` instalado; los valores
 iguales o anteriores se aceptan.
@@ -854,22 +916,30 @@ El orden de inserción es:
    resuelven por clave y no se duplican).
 3. `relation_types` (solo los personalizados; los del sistema por clave).
 4. `tags`.
-5. `assets` (con `world_id` nuevo, `kind = 'image'`, `mime = 'image/webp'`, ruta
-   relativa reconstruida y SHA-256 verificado).
-6. `entities`.
-7. `entity_tags`.
-8. `entity_gallery`.
-9. `entity_versions`.
-10. `relations`.
-11. Renombrar `assets/.tmp/<operationId>/<worldId>` a
+5. `assets` (con `world_id` nuevo, `kind = 'image'` o `'map'`, `mime =
+   'image/webp'`, ruta relativa reconstruida y SHA-256 verificado).
+6. `maps` (documento, estilo, bounds, revisión y `thumbnail_asset_id` remapeado;
+   las miniaturas deben ser assets `kind = 'map'`).
+7. `entities`.
+8. `entity_versions`.
+9. `entity_tags`.
+10. `entity_gallery`.
+11. `relations`.
+12. Renombrar `assets/.tmp/<operationId>/<worldId>` a
     `assets/worlds/<worldId>` **antes del commit**.
-12. `UPDATE worlds SET cover_asset_id = …` con la portada remapeada.
-13. `activity_log` con `action = 'world.imported'`, `entity_type = 'world'`,
+13. `UPDATE worlds SET cover_asset_id = …` con la portada remapeada.
+14. `activity_log` con `action = 'world.imported'`, `entity_type = 'world'`,
     `entity_id = NULL` y un `diff` con los recuentos y el total de avisos.
 
 Después se confirma la transacción. Si algo falla antes del commit, la
 transacción revierte y el directorio publicado se elimina.
 
+> **Mapas en la importación.** Desde #153 el paquete v3 puede traer mapas y
+> miniaturas. El plan valida cada documento con los límites del mapa, remapea los
+> IDs de capas y elementos y exige que `thumbnailAssetId` apunte a un asset
+> `kind = 'map'`; un mapa sin miniatura se importa con el aviso
+> `missing-map-thumbnail`. Los paquetes v1/v2 se normalizan sin mapas.
+>
 > **FK de assets activa desde #116.** La tabla `assets` tiene
 > `world_id → worlds(id) ON DELETE RESTRICT` (sección 4.7). La importación ya
 > insertaba el mundo antes de los assets, así que el orden no cambia y la base
@@ -907,6 +977,9 @@ transacción revierte y el directorio publicado se elimina.
 ## 6. Índices y rendimiento
 
 - Toda consulta de lista filtra por `world_id` y `deleted_at`.
+- Los mapas usan `maps_world_updated_idx` para la página por cursor
+  (`updated_at DESC, id DESC`), `maps_deleted_idx` para la papelera y
+  `maps_thumbnail_asset_idx` para la referencia al asset.
 - Búsqueda por nombre con índice; búsqueda de texto completo con FTS5.
 - Grafos: se cargan por lotes y se filtran por tipo; no se hace `SELECT *` de
   todas las relaciones de un mundo grande.
@@ -941,3 +1014,4 @@ Cualquier cambio de tabla, columna, índice o trigger requiere:
 - [ADR 0028](../adr/0028-trash-versions-and-pre-purge-backup.md)
 - [ADR 0029](../adr/0029-world-export-import.md)
 - [ADR 0032](../adr/0032-assets-world-fk-quarantine.md)
+- [ADR 0034](../adr/0034-editor-mapas-m2-02.md)

@@ -3,13 +3,16 @@
 > **Estado:** implementado en #78 (M1-07) para el formato
 > `world-craft-world` **versión 1**; en #79 (M1-08) para la biblioteca
 > `world-craft-library` **versión 1**; en #114 para el formato de mundo
-> **versión 2**, que mantiene la lectura de paquetes v1; y actualizado en #116
-> con `schemaVersion` 10 y la exclusión de las filas en cuarentena. La
+> **versión 2**, que mantiene la lectura de paquetes v1; actualizado en #116
+> con `schemaVersion` 10 y la exclusión de las filas en cuarentena; y en #153
+> con el formato de mundo **versión 3** (`maps`, miniaturas `kind: 'map'` y
+> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
-> [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) (D-054)
-> y el [ADR 0032](adr/0032-assets-world-fk-quarantine.md) (D-056) del
+> [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) (D-054),
+> el [ADR 0032](adr/0032-assets-world-fk-quarantine.md) (D-056) y el
+> [ADR 0034](adr/0034-editor-mapas-m2-02.md) (D-058) del
 > [registro](registro-decisiones.md).
 > **Ámbito:** estructura del ZIP de mundo y de la biblioteca total, campos de
 > `manifest.json`, `world.json` y `settings.json`, checksums, compatibilidad,
@@ -19,7 +22,7 @@
 
 Un archivo de mundo es un **ZIP abierto y legible** que contiene un mundo
 completo: su descripción, fichas, tipos personalizados, etiquetas, relaciones,
-versiones de la descripción e imágenes. Se puede inspeccionar con cualquier
+versiones de la descripción, imágenes y mapas con sus miniaturas. Se puede inspeccionar con cualquier
 herramienta de ZIP y con un editor de texto; no hace falta World Craft para leer
 los JSON.
 
@@ -33,8 +36,8 @@ SQLite. Se documenta en la sección 11 de este archivo.
 
 ## 2. Estructura del ZIP
 
-El ZIP contiene exactamente estas entradas, sin directorios, sin miniaturas y
-sin archivos desconocidos:
+El ZIP contiene exactamente estas entradas, sin directorios, sin miniaturas
+derivadas de imágenes y sin archivos desconocidos:
 
 ```text
 manifest.json
@@ -47,7 +50,7 @@ assets/<uuidv7>.webp
 | Entrada | Obligatoria | Contenido |
 |---|---|---|
 | `manifest.json` | Sí, exactamente una | Identidad del formato, versión, mundo de origen, recuentos, avisos y lista de archivos con tamaño y SHA-256. |
-| `world.json` | Sí, exactamente una | Mundo, tipos, etiquetas, assets, fichas con versiones y relaciones. |
+| `world.json` | Sí, exactamente una | Mundo, tipos, etiquetas, assets, fichas con versiones, relaciones y mapas. |
 | `assets/<uuidv7>.webp` | Una por asset referenciado | Imagen canónica en WebP. El nombre es el UUIDv7 del asset y la extensión es siempre `.webp`. |
 
 ### 2.1 Política de nombres
@@ -80,15 +83,15 @@ la política o un recuento incoherente invalidan el paquete entero.
 | Campo | Tipo | Regla |
 |---|---|---|
 | `format` | string | Literal `world-craft-world`. |
-| `formatVersion` | number | `1` o `2`; la escritura usa siempre `2`. El lector acepta `1` para los paquetes anteriores con la descripción del mundo en texto plano. |
-| `schemaVersion` | number | `PRAGMA user_version` de la base de origen (hoy **10**); entero ≥ 1. Si supera el `user_version` instalado, la importación lo rechaza con `TRANSFER_FORMAT_UNSUPPORTED` antes de leer `world.json` o extraer assets. |
+| `formatVersion` | number | `1`, `2` o `3`; la escritura usa siempre `3`. El lector acepta `1` (descripción del mundo en texto plano) y `2` (ProseMirror sin mapas). |
+| `schemaVersion` | number | `PRAGMA user_version` de la base de origen (hoy **11**); entero ≥ 1. Si supera el `user_version` instalado, la importación lo rechaza con `TRANSFER_FORMAT_UNSUPPORTED` antes de leer `world.json` o extraer assets. |
 | `appVersion` | string | Versión de World Craft que exportó, de 1 a 40 caracteres. |
 | `exportedAt` | string | Fecha ISO 8601 en UTC, de 20 a 40 caracteres y parseable. |
 | `assetsIncluded` | boolean | Siempre `true`. |
 | `world.sourceId` | UUIDv7 | ID del mundo en la instalación de origen. Es informativo: la importación genera uno nuevo. |
 | `world.name` | string | Nombre del mundo, 1–120 caracteres; debe coincidir con `world.json`. |
 | `world.slug` | string | Slug del mundo, 1–80 caracteres; debe coincidir con `world.json`. |
-| `counts` | objeto | `entities`, `entityTypes`, `relationTypes`, `tags`, `relations`, `versions` y `assets`, enteros ≥ 0. Deben coincidir con `world.json`. |
+| `counts` | objeto | `entities`, `entityTypes`, `relationTypes`, `tags`, `relations`, `versions`, `assets` y `maps` (desde v3), enteros ≥ 0. Deben coincidir con `world.json`. |
 | `files` | array | Uno o más archivos; no incluye el propio manifiesto. |
 | `warnings` | array | Avisos agregados del saneado; sin códigos repetidos. Puede estar vacío. |
 
@@ -123,6 +126,7 @@ cerrada:
 | `broken-gallery-asset` | Imagen de galería que no está en el paquete. |
 | `missing-entity-image` | Imagen principal ausente. |
 | `missing-world-cover` | Portada del mundo ausente. |
+| `missing-map-thumbnail` | Miniatura de un mapa ausente o no disponible; el mapa se importa sin ella. |
 | `missing-entity-type` | Ficha cuyo tipo personalizado no está en el paquete. |
 | `missing-relation-type` | Relación con un tipo que no está en el paquete. |
 | `missing-tag` | Etiqueta de una ficha que no está en el paquete. |
@@ -142,8 +146,8 @@ real debe contener el SHA-256 verdadero de sus bytes descomprimidos.
 ```json
 {
   "format": "world-craft-world",
-  "formatVersion": 2,
-  "schemaVersion": 10,
+  "formatVersion": 3,
+  "schemaVersion": 11,
   "appVersion": "0.1.0",
   "exportedAt": "2026-11-25T10:00:00.000Z",
   "assetsIncluded": true,
@@ -159,7 +163,8 @@ real debe contener el SHA-256 verdadero de sus bytes descomprimidos.
     "tags": 1,
     "relations": 1,
     "versions": 1,
-    "assets": 1
+    "assets": 1,
+    "maps": 0
   },
   "files": [
     {
@@ -187,12 +192,13 @@ este archivo y el nombre y el slug del mundo deben ser los mismos.
 
 | Bloque | Contenido |
 |---|---|
-| `format` / `formatVersion` | Literales `world-craft-world` y `2` al escribir; el lector acepta `1`. |
+| `format` / `formatVersion` | Literales `world-craft-world` y `3` al escribir; el lector acepta `1` y `2`. |
 | `world` | `name`, `slug`, `summary`, `description`, `genres` (máx. 8), `language` (`es`, `en` o `it`), `createdAt`, `updatedAt`. **No** incluye estado de archivo. En v2, `description` es un documento de ProseMirror o `null`; en v1 era texto plano. |
 | `entityTypes` | `{ "version": 1, "types": [...] }` con los tipos **personalizados** (`entity-types.v1`). Los 18 del sistema son implícitos. |
 | `relationTypes` | `{ "version": 1, "types": [...] }` con los tipos de relación **personalizados** (`relation-types.v1`). Los 18 del sistema son implícitos. |
 | `tags` | Etiquetas del mundo: `name`, `color`, `createdAt`. |
-| `assets` | Metadatos de los assets referenciados: `id`, `alt` (hasta 500 caracteres o `null`), `width` y `height` (enteros ≥ 1 o `null`) y `createdAt`. El archivo está en `assets/<id>.webp`. |
+| `assets` | Metadatos de los assets referenciados: `id`, `kind` (`image` o `map` desde v3), `alt` (hasta 500 caracteres o `null`), `width` y `height` (enteros ≥ 1 o `null`) y `createdAt`. El archivo está en `assets/<id>.webp`. |
+| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v1), `style` (`world-craft-map-style` v1), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. |
 | `entities` | Fichas vivas con `id`, `typeKey`, `name`, `slug`, `aliases`, `summary`, `description`, `attributes`, `status`, `isFavorite`, `imageAssetId`, `gallery`, `tagNames`, `createdAt`, `updatedAt` y `versions`. |
 | `relations` | Relaciones entre fichas vivas: `sourceId`, `targetId`, `typeKey`, `label`, `inverseLabel`, `notes`, `strength` (1–5), `metadata`, `createdAt`, `updatedAt`. |
 | `coverAssetId` | Asset de portada o `null`. |
@@ -236,7 +242,7 @@ una clave del sistema.
 
 ### 4.3.1 Descripción del mundo
 
-En `formatVersion 2`, `world.description` es un documento de ProseMirror o
+Desde `formatVersion 2`, `world.description` es un documento de ProseMirror o
 `null`, con la misma lista cerrada de nodos y marcas que la descripción de una
 ficha. Los enlaces internos son `wc-entity://<uuidv7>` y solo apuntan a fichas
 del propio paquete; al exportar e importar se remapean con el resto de IDs. Un
@@ -324,6 +330,7 @@ tipo de relación, una etiqueta, un asset, una versión y una relación.
   "assets": [
     {
       "id": "0193b4c2-7d20-7e4f-a5b6-1728394a5b6c",
+      "kind": "image",
       "alt": "Retrato de Aria",
       "width": 800,
       "height": 1000,
@@ -401,9 +408,32 @@ tipo de relación, una etiqueta, un asset, una versión y una relación.
       "updatedAt": 1760060000000
     }
   ],
+  "maps": [],
   "coverAssetId": "0193b4c2-7d20-7e4f-a5b6-1728394a5b6c"
 }
 ```
+
+### 4.5 Mapas y miniaturas (v3)
+
+Un mapa del paquete conserva el documento y el estilo con la misma forma que la
+base, pero con los IDs de sus capas y elementos ya remapeados al importar:
+
+- `document`: `format: "world-craft-map"`, `version: 1`, capas ordenadas y
+  features planas con `layerId`. Solo `Point`, `LineString` y `Polygon`; se
+  rechazan `Multi*`, `GeometryCollection` y polígonos con agujeros.
+- `style`: `format: "world-craft-map-style"`, `version: 1` y roles de color
+  cerrados o `null`. No hay hex libres.
+- `bounds`: objeto con el encuadre o `null`.
+- `revision` y `featureCount`: se conservan y se validan; el documento no puede
+  superar **8 MiB** ni superar **64 capas**, **2.000 elementos** o **10.000
+  vértices por elemento**.
+- `thumbnailAssetId`: apunta a un asset del bloque `assets` con
+  `kind: "map"`. Si falta o no es válido, el mapa se importa **sin miniatura** y
+  se cuenta `missing-map-thumbnail`; no se rechaza el mundo entero.
+
+Los nombres de los mapas importados son únicos dentro del mundo; la validación
+v3 rechaza duplicados. El asset de la miniatura se remapea como cualquier otro
+asset y su archivo viaja en `assets/<uuidv7>.webp`.
 
 ## 5. Checksums
 
@@ -448,27 +478,29 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 
 ## 7. Compatibilidad y evolución
 
-- **`formatVersion` superior a 2:** se rechaza con
+- **`formatVersion` superior a 3:** se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED` antes del parse estricto, para invitar a
   actualizar World Craft.
 - **`formatVersion` 1:** se acepta y se convierte. Su `world.description` de
   texto plano se transforma en documento párrafo a párrafo antes de validarse; el
-  resto del paquete se lee con la misma política que v2. La escritura siempre usa
-  `2`.
-- **`formatVersion` distinto de 1 o 2** (por ejemplo `0`): el Zod estricto lo
+  resto del paquete se lee con la misma política que v2 y los mapas quedan vacíos.
+  La escritura siempre usa `3`.
+- **`formatVersion` 2:** se acepta y se normaliza a v3 con `maps: []` y assets
+  sin `kind` explícito tratados como `image`.
+- **`formatVersion` distinto de 1, 2 o 3** (por ejemplo `0`): el Zod estricto lo
   rechaza como manifiesto o mundo inválido.
 - **`schemaVersion` superior al de la aplicación:** se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED` después de validar el manifiesto y antes de leer
   `world.json` o extraer assets. La versión instalada se compara con la del
   manifiesto; los valores iguales o anteriores se aceptan y su contenido se
   valida con Zod estricto. Un cambio de esquema que altere el contenido exigirá
-  además un `formatVersion` nuevo. **`schemaVersion` 10** corresponde a la FK de
-  assets y a la cuarentena de #116; el formato v2 no cambia porque las filas en
-  cuarentena no forman parte de ningún mundo.
+  además un `formatVersion` nuevo. **`schemaVersion` 11** corresponde a `maps` y
+  a la migración `0010_maps`; los paquetes v2 con `schemaVersion` 10 se siguen
+  aceptando porque no traen mapas.
 - **Campos desconocidos:** se rechazan. No hay campos opcionales fuera de los
   documentados.
-- **Bloques futuros:** mapas, manuscritos, escenas y juego no existen en v2 y no
-  se aceptan aunque estén vacíos.
+- **Bloques futuros:** manuscritos, escenas y juego no existen en v3 y no se
+  aceptan aunque estén vacíos; los mapas sí forman parte del formato.
 - **Un mundo archivado** puede exportarse, pero el formato no guarda su estado:
   al importarlo queda activo.
 
@@ -482,27 +514,29 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 | `activity_log` | Historial local de la instalación, no contenido del mundo. |
 | Índice FTS5 y `search_documents` | Es reconstruible; los triggers lo repueblan al importar. |
 | Preferencias de aplicación (`app_settings`, claves `ui.*`) | Son de la aplicación, no del mundo. |
-| Miniaturas `.thumb.webp` | Se regeneran al importar con los límites del servicio de assets. |
-| Assets no referenciados | Solo viajan portada, imágenes principales y galería. |
+| Miniaturas derivadas `.thumb.webp` de las imágenes | Se regeneran al importar con los límites del servicio de assets. La miniatura de un mapa **sí** viaja como asset `kind: 'map'`. |
+| Assets no referenciados | Solo viajan portada, imágenes principales, galería y miniaturas de mapas. |
 | IDs internos de los tipos del sistema | Los 18 tipos de entidad y los 18 de relación se resuelven por clave. |
 | `description_text` | Se recalcula en la importación a partir de la descripción. |
 | `relative_path` | La ruta canónica se reconstruye con el nuevo `worldId` y el nuevo `assetId`. |
 | Fechas de borrado o archivo (`deleted_at`, `archived_at`) | El paquete solo contiene filas vivas y el mundo importado queda activo. |
 | Rutas del sistema y estado de archivo | No se exponen rutas ni estados de la instalación. |
-| Mapas, manuscritos, escenas y juego | No están implementados en el MVP; no se añaden bloques vacíos. |
+| Manuscritos, escenas y juego | No están implementados en el MVP; no se añaden bloques vacíos. |
 | Preferencias de ventana, tema o idioma | Son de la aplicación y viven en `app_settings`. |
 
 ## 9. Política de importación
 
 1. **Siempre un mundo nuevo.** No se fusiona ni se sobrescribe nada. Los IDs
    internos se regeneran: mundo, tipos personalizados, tipos de relación,
-   etiquetas, assets, fichas, versiones, relaciones y la fila de actividad.
+   etiquetas, assets, **mapas y los IDs de sus capas y elementos**, fichas,
+   versiones, relaciones y la fila de actividad.
 2. **Referencias remapeadas.** Enlaces `wc-entity://`, campos `reference`,
-   galería, imagen principal, portada y relaciones se reescriben con el mapa de
-   IDs. Las etiquetas se resuelven por nombre exacto (las mayúsculas importan) y
-   los tipos del sistema por clave. Un enlace del mundo o de una ficha que no se
-   puede resolver se quita conservando el texto y se cuenta como
-   `broken-entity-link`.
+   galería, imagen principal, portada, miniatura de mapa y relaciones se
+   reescriben con el mapa de IDs. Las etiquetas se resuelven por nombre exacto
+   (las mayúsculas importan) y los tipos del sistema por clave. Un enlace del
+   mundo o de una ficha que no se puede resolver se quita conservando el texto y
+   se cuenta como `broken-entity-link`; una miniatura de mapa ausente deja el
+   mapa sin imagen y se cuenta como `missing-map-thumbnail`.
 3. **Descripción del mundo.** `world.description` se valida como documento (v2) o
    se convierte desde texto plano (v1) antes de insertarse; `description_text` se
    recalcula y no se copia del paquete. La descripción importada se indexa con el
@@ -517,8 +551,8 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
    inválido se quita; un campo obligatorio ausente no se inventa.
 6. **Fechas y estado.** El mundo, los tipos personalizados y los tipos de
    relación usan la fecha de importación; las fichas, etiquetas, versiones,
-   assets y relaciones conservan sus fechas originales. El mundo queda `active` y
-   la actividad registra `world.imported`.
+   assets, mapas y relaciones conservan sus fechas originales. El mundo queda
+   `active` y la actividad registra `world.imported` con `counts.maps`.
 7. **Un mundo a la vez.** Solo hay una operación activa. La importación se
    prepara en `imports/.tmp/<operationId>` y los assets en
    `assets/.tmp/<operationId>/<worldId>`; la transacción y el renombrado ocurren
@@ -544,6 +578,11 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 | Tipos de entidad personalizados | 1.000 |
 | Tipos de relación personalizados | 1.000 |
 | Assets | 8.000 |
+| Mapas | 10.000 |
+| Documento de un mapa | 8 MiB |
+| Capas por mapa | 64 |
+| Elementos por mapa | 2.000 |
+| Vértices por elemento | 10.000 |
 | Longitud de ruta | 140 caracteres |
 | Ratio de compresión por entrada (importación) | 100:1 |
 | Imagen | 25 MiB, 8192 px por lado, 24 Mpx |
@@ -582,7 +621,7 @@ worlds/<slug>.zip
 | `manifest.json` | Sí, exactamente una | Identidad de la biblioteca, versiones, fecha, metadatos de la base y de `settings.json`, lista de mundos con tamaño y SHA-256, recuentos y avisos agregados. No se lista a sí mismo. |
 | `settings.json` | Sí, exactamente una | Preferencias de apariencia y vista de ficha (sección 11.3). |
 | `database/world-craft.sqlite` | Sí, exactamente una | Copia completa y verificada de la base SQLite de la aplicación (sección 11.4). |
-| `worlds/<slug>.zip` | Una por mundo vivo | Paquete `world-craft-world` de #78, en v2 desde #114, con el contenido vivo del mundo y sus imágenes. |
+| `worlds/<slug>.zip` | Una por mundo vivo | Paquete `world-craft-world` de #78, en v3 desde #153, con el contenido vivo del mundo, sus imágenes y sus mapas. |
 
 No hay entradas de directorio, archivos sueltos, miniaturas ni rutas fuera de
 esas cuatro formas. La lista blanca es cerrada: se rechazan rutas absolutas, `\`,
@@ -596,7 +635,7 @@ mundo**, el manifiesto no puede superar **16 MiB** y `settings.json`, **64 KiB**
 {
   "format": "world-craft-library",
   "formatVersion": 1,
-  "schemaVersion": 10,
+  "schemaVersion": 11,
   "appVersion": "0.1.0",
   "exportedAt": "2026-11-26T10:00:00.000Z",
   "database": {
@@ -604,7 +643,7 @@ mundo**, el manifiesto no puede superar **16 MiB** y `settings.json`, **64 KiB**
     "size": 4096,
     "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
     "integrity": "ok",
-    "schemaVersion": 10
+    "schemaVersion": 11
   },
   "settings": {
     "path": "settings.json",
@@ -625,7 +664,8 @@ mundo**, el manifiesto no puede superar **16 MiB** y `settings.json`, **64 KiB**
         "tags": 2,
         "relations": 1,
         "versions": 4,
-        "assets": 6
+        "assets": 6,
+        "maps": 0
       },
       "warnings": []
     }
@@ -637,17 +677,18 @@ mundo**, el manifiesto no puede superar **16 MiB** y `settings.json`, **64 KiB**
     "tags": 2,
     "relations": 1,
     "versions": 4,
-    "assets": 6
+    "assets": 6,
+    "maps": 0
   },
   "warnings": []
 }
 ```
 
 - **`schemaVersion`** es el `user_version` de la base en el momento de exportar.
-  Debe coincidir con `database.schemaVersion`; hoy es 10.
+  Debe coincidir con `database.schemaVersion`; hoy es 11.
 - **La biblioteca sigue en `formatVersion: 1`.** No cambia su manifiesto, pero
-  cada `worlds/<slug>.zip` se escribe con `world-craft-world` v2; la validación
-  del manifiesto interno de cada paquete acepta v1 y v2.
+  cada `worlds/<slug>.zip` se escribe con `world-craft-world` v3; la validación
+  del manifiesto interno de cada paquete acepta v1, v2 y v3.
 - **`database.integrity`** es siempre `"ok"`: la copia se verificó antes de
   publicar.
 - **`counts` y `warnings`** de la biblioteca son la suma y la fusión por código
@@ -693,10 +734,10 @@ Es una **copia completa** de la base, no un subconjunto de los mundos:
 - Se obtiene con la API online de SQLite (`sqlite.backup`) sobre la conexión
   viva, se escribe como archivo temporal, se comprueba con `integrity_check` y
   `user_version`, y solo entonces se renombra a su nombre definitivo.
-- Incluye **todo**: mundos, fichas, tipos, etiquetas, relaciones, versiones,
-  papelera, actividad, índice de búsqueda, preferencias (`app_settings`,
-  incluidos `lastView` y `recentLocation`) y las tablas de cuarentena
-  `assets_quarantine` y `assets_quarantine_references`.
+- Incluye **todo**: mundos, fichas, mapas, tipos, etiquetas, relaciones,
+  versiones, papelera, actividad, índice de búsqueda, preferencias
+  (`app_settings`, incluidos `lastView` y `recentLocation`) y las tablas de
+  cuarentena `assets_quarantine` y `assets_quarantine_references`.
 - Los paquetes `worlds/*.zip` **no** incluyen papelera, actividad ni
   preferencias; esas tres cosas solo están en esta copia.
 - Se puede abrir con cualquier herramienta SQLite y verificar con el SHA-256 del
@@ -741,17 +782,19 @@ instalación.
 **No hay importación de la biblioteca completa.** La importación sigue siendo
 **mundo a mundo** con `transfer:importWorld` (sección 9): se abre el paquete
 `worlds/<slug>.zip` que se quiera y se crea un mundo nuevo, con IDs regenerados y
-sin fusionar ni sobrescribir. La copia `database/world-craft.sqlite` se conserva
-como vía de recuperación manual, no como una restauración automática.
+sin fusionar ni sobrescribir, conservando sus mapas y miniaturas. La copia
+`database/world-craft.sqlite` se conserva como vía de recuperación manual, no
+como una restauración automática.
 
 ## 12. Documentos relacionados
 
 - [ADR 0029](adr/0029-world-export-import.md)
 - [ADR 0030](adr/0030-settings-data-and-full-deletion.md)
 - [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md)
+- [ADR 0034](adr/0034-editor-mapas-m2-02.md)
 - [Persistencia](persistencia.md), secciones 5 y 8
-- [Arquitectura](arquitectura.md), secciones 2.17, 2.18 y 3.6
+- [Arquitectura](arquitectura.md), secciones 2.17, 2.18, 2.23 y 3.7
 - [Continuidad](continuidad.md), sección 3.4
-- [Esquema de base de datos](base-de-datos/esquema.md), sección 4.15
-- [Plan de pruebas](calidad/plan-de-pruebas.md), sección 3.20
-- [Manual de usuario](manual-de-usuario.md), secciones 4.6 y 12.5
+- [Esquema de base de datos](base-de-datos/esquema.md), secciones 4.8 y 4.15
+- [Plan de pruebas](calidad/plan-de-pruebas.md), secciones 3.20 y 3.23
+- [Manual de usuario](manual-de-usuario.md), secciones 4.6, 8.6 y 12.5

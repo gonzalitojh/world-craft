@@ -502,12 +502,16 @@ test('la vista de mundo es modular', async ({ page }) => {
     nav.getByRole('button', { name: modules.summary }),
   ).toHaveAttribute('aria-current', 'page');
 
-  for (const label of [modules.maps, modules.manuscript, modules.graph]) {
+  const mapsButton = nav.getByRole('button', { name: modules.maps });
+
+  await expect(mapsButton).toBeVisible();
+
+  for (const label of [modules.manuscript, modules.graph]) {
     await expect(nav.getByRole('button', { name: label })).toHaveCount(0);
     await expect(nav.getByText(label, { exact: true })).toBeVisible();
   }
 
-  await expect(nav.getByText(modules.planned)).toHaveCount(3);
+  await expect(nav.getByText(modules.planned)).toHaveCount(2);
 
   const entitiesButton = nav.getByRole('button', { name: modules.entities });
 

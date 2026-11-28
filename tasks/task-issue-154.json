@@ -1,0 +1,74 @@
+{
+  "title": "Mapas M2-02b: editor base, capas y autoguardado",
+  "description": "M2-02b, sub-issue de #81. Convierte el visor de M2-02a en el editor base de producto: toolbar, capas, cinco geometrías, selección y vértices, deshacer/rehacer, autoguardado con revisión, estilos básicos y exportación/importación GeoJSON, SVG y PNG. Retira el laboratorio interno del spike. No incluye etiquetas, snap, medida, escala, leyenda ni fondo raster (M2-02c).",
+  "status": "created",
+  "model_variant": "high",
+  "issue": {
+    "number": 154,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/154",
+    "title": "Mapas M2-02b: editor base, capas y autoguardado"
+  },
+  "acceptance_criteria": [
+    "Se crea un mapa con varias capas y geometrías, se guarda, se recarga y no se pierde ningún dato.",
+    "Dibujar, seleccionar, mover, editar vértices, duplicar y borrar funciona de forma predecible.",
+    "Deshacer/rehacer revierte y reaplica operaciones sin dejar el documento inconsistente.",
+    "Ocultar una capa la excluye del render y de la selección; bloquearla impide editarla.",
+    "El autoguardado guarda sin bloquear la UI, muestra estado y resuelve conflictos sin sobrescribir.",
+    "SVG es vectorial y determinista; PNG tiene al menos 2× el tamaño CSS (mínimo 1920 px de ancho); GeoJSON se importa y exporta con validación atómica.",
+    "Un mapa de 500 elementos mantiene pan p95 ≤ 33 ms y cero long tasks; la carga ≤ 1,5 s.",
+    "El editor funciona a 1024/1280/1600 px, en Claro/Oscuro, con axe sin errores críticos, foco visible y movimiento reducido.",
+    "El laboratorio `maps-spike` ya no existe en el producto ni en la allowlist."
+  ],
+  "definition_of_done": [
+    "Criterios de aceptación cumplidos con evidencia en este task file.",
+    "Typecheck, lint, tests unitarios, de componentes, de integración y build en verde.",
+    "E2E del flujo crítico del editor ejecutado sobre el build real.",
+    "Ventana comprobada a 1024, 1280 y 1600 px, sin scroll horizontal de página y con contenido largo realista.",
+    "Los dos temas (Claro y Oscuro) comprobados, con contraste AA y sin elementos invisibles.",
+    "Accesibilidad revisada: teclado, foco visible, axe sin errores críticos y `prefers-reduced-motion`.",
+    "Seguridad Electron revisada: IPC validado con Zod, CSP, worker local y sin contenido remoto.",
+    "Preservación de datos verificada: guardar, recargar, reiniciar y actualizar no pierden mapas.",
+    "Funcionamiento offline comprobado: el editor funciona sin red ni tiles remotos.",
+    "Manual de usuario actualizado con el editor, las capas y la exportación; las herramientas avanzadas se marcan como previstas.",
+    "ADR/documentación actualizados si cambia el contrato de datos o la arquitectura.",
+    "Datos exportables e importables con GeoJSON, SVG y PNG.",
+    "Sin servicios de pago ni dependencias injustificadas.",
+    "Variante recomendada y usada registrada en este task file.",
+    "Agentes obligatorios invocados y registrados en `agents`: task-architect, tdd-ddd-architect y ui-ux-designer.",
+    "QA, seguridad y documentación registrados en este task file.",
+    "Task file actualizado con estados, agentes, QA, seguridad y documentación.",
+    "Coste de contexto revisado: sin cambio de modelo o variante a mitad de sesión y sin editar AGENTS.md ni los agentes mientras se usaban.",
+    "Cambio en `review` para la revisión local del usuario."
+  ],
+  "plan": "Pendiente de plan detallado de task-architect al abrir la sub-issue. Base aprobada en #81 y ADR 0034: MapLibre pinta las features confirmadas y Terra Draw solo edita la feature activa; el documento es la fuente de verdad. Incluye toolbar, panel de capas, panel de propiedades, barra de estado, cinco geometrías, selección/movimiento/vértices/duplicado/borrado, historial de 50 comandos, autoguardado con debounce y revisión optimista, estilos básicos, exportación GeoJSON/SVG/PNG con diálogo nativo e importación GeoJSON atómica por capa, atajos y retirada del laboratorio del spike.",
+  "validation": {
+    "result": "pending",
+    "date": "2026-11-28",
+    "notes": "Sub-issue creada al dividir #81 el 2026-11-28 con aprobación del usuario. Labels: `ai`, `type: feature`, `status: todo`, `priority: p1`, `size: l`, `area: maps`, `area: ui`, hito M2 y `variant: high`. Depende de #153."
+  },
+  "agents": {
+    "planning": "pendiente",
+    "implementation": "pendiente",
+    "ui": "pendiente",
+    "qa": "pendiente",
+    "security": "pendiente",
+    "documentation": "pendiente",
+    "publisher": "pendiente",
+    "notes": "Se abrirá tras cerrar #153."
+  },
+  "qa": {
+    "result": "pending",
+    "notes": "Pendiente de implementación."
+  },
+  "security": {
+    "result": "pending",
+    "findings": [],
+    "notes": "Pendiente de implementación."
+  },
+  "documentation": {
+    "adr": "docs/adr/0034-editor-mapas-m2-02.md",
+    "manual": "docs/manual-de-usuario.md",
+    "changelog": "CHANGELOG.md",
+    "agents": "no aplica"
+  }
+}

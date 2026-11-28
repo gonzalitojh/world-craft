@@ -43,7 +43,9 @@ export function TrashPurgeDialog({
       ? messages.trash.purgeDialog.bodyWorld
       : item.kind === 'entity'
         ? messages.trash.purgeDialog.bodyEntity
-        : messages.trash.purgeDialog.bodyEntityType;
+        : item.kind === 'map'
+          ? messages.trash.purgeDialog.bodyMap
+          : messages.trash.purgeDialog.bodyEntityType;
 
   return (
     <Dialog

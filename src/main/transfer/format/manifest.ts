@@ -1,8 +1,8 @@
 /**
- * Manifiesto del formato `world-craft-world` versión 2.
+ * Manifiesto del formato `world-craft-world` versión 3.
  *
- * La lectura acepta también la versión 1 (paquetes anteriores con la
- * descripción del mundo en texto plano). La escritura siempre usa la 2.
+ * La lectura acepta también las versiones 1 y 2 (paquetes anteriores sin mapas
+ * o con la descripción del mundo en texto plano). La escritura siempre usa la 3.
  *
  * Es la única fuente de verdad del paquete: identifica el formato, la versión
  * de esquema de la base de origen, el mundo, los recuentos y cada archivo con
@@ -47,7 +47,7 @@ const warningSchema = z
 export const transferManifestSchema = z
   .strictObject({
     format: z.literal(TRANSFER_FORMAT),
-    formatVersion: z.union([z.literal(1), z.literal(2)]),
+    formatVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     schemaVersion: z.number().int().min(1),
     appVersion: z.string().min(1).max(40),
     exportedAt: z
@@ -72,6 +72,7 @@ export const transferManifestSchema = z
         relations: z.number().int().min(0),
         versions: z.number().int().min(0),
         assets: z.number().int().min(0),
+        maps: z.number().int().min(0).default(0),
       })
       .strict(),
     files: z
@@ -299,4 +300,5 @@ export const EMPTY_TRANSFER_COUNTS: TransferCounts = {
   relations: 0,
   versions: 0,
   assets: 0,
+  maps: 0,
 };

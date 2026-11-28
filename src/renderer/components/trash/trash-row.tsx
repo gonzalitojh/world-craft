@@ -22,6 +22,24 @@ function TrashKindIcon({ kind }: { readonly kind: TrashItem['kind'] }) {
     );
   }
 
+  if (kind === 'map') {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2Z" />
+        <path d="M9 4v14M15 6v14" />
+      </svg>
+    );
+  }
+
   if (kind === 'entityType') {
     return (
       <svg
@@ -76,9 +94,11 @@ export function TrashRow({
   const origin =
     item.kind === 'entity'
       ? messages.trash.row.entityOrigin(item.worldName, item.typeName)
-      : item.kind === 'entityType'
-        ? messages.trash.row.typeOrigin(item.worldName)
-        : null;
+      : item.kind === 'map'
+        ? messages.trash.row.mapOrigin(item.worldName)
+        : item.kind === 'entityType'
+          ? messages.trash.row.typeOrigin(item.worldName)
+          : null;
   const worldName = item.kind === 'world' ? null : item.worldName;
   const worldDeleted =
     worldName !== null && item.kind !== 'world' && item.worldDeletedAt !== null;

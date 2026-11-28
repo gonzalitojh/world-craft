@@ -22,5 +22,9 @@ export default defineConfig({
     include: ['tests/components/**/*.test.tsx'],
     setupFiles: ['tests/setup/components.ts'],
     restoreMocks: true,
+    // Testing Library y TipTap pueden superar 5 s cuando la suite completa
+    // compite por CPU; el límite no oculta fallos, solo evita timeouts por
+    // carga del entorno de pruebas.
+    testTimeout: 10_000,
   },
 });

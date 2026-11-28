@@ -87,7 +87,7 @@ describe('AppShell', () => {
   });
 
   it('marca Mundos como actual también en mundo, fichas y ficha', () => {
-    for (const view of ['worlds', 'world', 'entities', 'entity'] as const) {
+    for (const view of ['worlds', 'world', 'entities', 'entity', 'maps', 'map'] as const) {
       const { unmount } = renderShell({ view: view as AppView });
 
       expect(

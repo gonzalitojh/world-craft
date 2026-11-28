@@ -185,7 +185,7 @@ describe('runner de migraciones con claves foráneas', () => {
       }
 
       try {
-        expect(result.schemaVersion).toBe(10);
+        expect(result.schemaVersion).toBe(11);
         expect(
           result.client.sqlite.pragma('foreign_keys', { simple: true }),
         ).toBe(1);

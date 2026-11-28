@@ -125,7 +125,7 @@ export function remapOptionalAssetId(
   warnings: TransferWarningCollector,
   warningCode: Extract<
     TransferWarningCode,
-    'missing-entity-image' | 'missing-world-cover'
+    'missing-entity-image' | 'missing-world-cover' | 'missing-map-thumbnail'
   >,
 ): string | null {
   if (assetId === null) {
