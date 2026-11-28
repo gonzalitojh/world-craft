@@ -1,7 +1,7 @@
 {
   "title": "Mapas M2-02a: persistencia, CRUD y visor de solo lectura",
   "description": "M2-02a, sub-issue de #81. Abre el dominio de mapas con la migración `0010_maps`, el modelo de documento/estilo/bounds validado con Zod, el CRUD por mundo, la miniatura, la papelera, la búsqueda, la transferencia portable v3 y un visor de solo lectura con MapLibre. No incluye el editor de dibujo (M2-02b) ni las herramientas avanzadas (M2-02c).",
-  "status": "review",
+  "status": "published",
   "model_variant": "max",
   "issue": {
     "number": 153,
@@ -81,6 +81,13 @@
     "manual": "docs/manual-de-usuario.md",
     "changelog": "CHANGELOG.md",
     "agents": "no aplica",
-    "notes": "Documentación de #153 (documentation-sync, 2026-11-28). No se crea un ADR: el ADR 0034 y D-058 siguen vigentes y solo reciben una nota de seguimiento con la implementación de A y la bajada a `maplibre-gl@6.19.0`. Se actualizan `docs/manual-de-usuario.md` (sección 8 real, editor y #155 como previstos, papelera de cuatro grupos, búsqueda, transferencia v3 y tabla de estado), `CHANGELOG.md`, `docs/persistencia.md` (esquema 11, tabla `maps`, miniatura `kind:'map'`, papelera, FTS, transferencia v3 y `map_entity_links` pendiente de #82), `docs/base-de-datos/esquema.md` (§4.8 real y §4.9 prevista), `docs/base-de-datos/migraciones.md` (`0010_maps`), `docs/formato-de-exportacion.md` (v3), `docs/arquitectura.md` (§2.22 histórica y §2.23/§3.7 nuevas), `docs/calidad/plan-de-pruebas.md` (§3.23 y recuentos), `docs/diseno/sistema-de-diseno.md` (mapas reales y editor previsto), `docs/diseno/mapas-issue-153.md` (estado implementado y evidencia), `docs/adr/README.md`, `docs/registro-decisiones.md`, `docs/plan-desarrollo.md` (D7 y M2) y este task file. No se editaron `AGENTS.md` ni `.opencode/agents/*`. Verificación: JSON válido, enlaces locales, fences Markdown y `git diff --check`. No se cierra la issue ni se crea PR: el publisher queda pendiente."
+    "notes": "Publicación (publisher, 2026-11-28): rama `feat/issue-153-map-persistence` subida y PR #156 abierta contra `dev` (no contra `main`) sin keywords de cierre; la issue #153 se cierra al fusionar. `gitleaks` no está instalado en local: el escaneo de secretos del diff real queda para la CI/PR. Documentación de #153 (documentation-sync, 2026-11-28). No se crea un ADR: el ADR 0034 y D-058 siguen vigentes y solo reciben una nota de seguimiento con la implementación de A y la bajada a `maplibre-gl@6.19.0`. Se actualizan `docs/manual-de-usuario.md` (sección 8 real, editor y #155 como previstos, papelera de cuatro grupos, búsqueda, transferencia v3 y tabla de estado), `CHANGELOG.md`, `docs/persistencia.md` (esquema 11, tabla `maps`, miniatura `kind:'map'`, papelera, FTS, transferencia v3 y `map_entity_links` pendiente de #82), `docs/base-de-datos/esquema.md` (§4.8 real y §4.9 prevista), `docs/base-de-datos/migraciones.md` (`0010_maps`), `docs/formato-de-exportacion.md` (v3), `docs/arquitectura.md` (§2.22 histórica y §2.23/§3.7 nuevas), `docs/calidad/plan-de-pruebas.md` (§3.23 y recuentos), `docs/diseno/sistema-de-diseno.md` (mapas reales y editor previsto), `docs/diseno/mapas-issue-153.md` (estado implementado y evidencia), `docs/adr/README.md`, `docs/registro-decisiones.md`, `docs/plan-desarrollo.md` (D7 y M2) y este task file. No se editaron `AGENTS.md` ni `.opencode/agents/*`. Verificación: JSON válido, enlaces locales, fences Markdown y `git diff --check`. El publisher publicó la rama y la PR #156 el 2026-11-28."
+  },
+  "pr": {
+    "number": 156,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/156",
+    "title": "feat(maps): persistencia, CRUD y visor de mapas (#153)",
+    "branch": "feat/issue-153-map-persistence",
+    "commit": "f07c965"
   }
 }
