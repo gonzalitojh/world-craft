@@ -555,9 +555,56 @@ primera versión estable.
   ([ADR 0033](docs/adr/0033-spike-mapas-m2-01.md)); el editor de mapas sigue
   pendiente en M2-02. La suite queda en 852 unitarias (5 omitidas), 308 de
   componentes y 265 de integración (1 omitida), más 6 E2E del laboratorio.
+- Migración `0010_maps` (#153): crea `maps` con `document`, `style`, `bounds`,
+  `thumbnail_asset_id`, `revision`, `feature_count`, timestamps, `deleted_at`,
+  sus `CHECK` e índices; añade la vista `search_map_documents` y los triggers
+  FTS de mapas, reemplaza `worlds_search_deleted_au` y deja `user_version` 11.
+  Incluye copia `pre-migration`, rollback de referencia y preservación de una
+  base v10 con datos.
+- Mapas de producto por mundo (#153): lista con tarjetas y miniatura 16:9 o
+  marca procedural, creación y edición de nombre y descripción, duplicado con
+  remapeo de IDs y nombres únicos entre mapas vivos, eliminación con
+  confirmación y restauración desde la Papelera. El módulo **Mapas** deja de ser
+  «Previsto» y navega desde la página del mundo.
+- Visor de mapas de solo lectura (#153): MapLibre con worker local y sin teselas
+  ni red, pan/zoom, encuadre, panel de capas con visibilidad de sesión,
+  navegación por teclado, ambos temas y layout a 1024/1280/1600. «Editar» queda
+  deshabilitado y marcado como **Previsto** hasta #154.
+- Miniatura de mapa capturada con una acción explícita del visor (#153): menú
+  `⋯` → **Guardar miniatura con este encuadre**; el proceso principal valida la
+  firma PNG y las dimensiones, re-codifica con el pipeline de assets como
+  `kind: 'map'` y no toca el documento ni la revisión.
+- Papelera y búsqueda de mapas (#153): cuarto grupo **Mapas** con restauración,
+  bloqueo si el mundo está en papelera y rechazo `name-taken` si hay un homónimo
+  vivo; la búsqueda encuentra mapas por nombre y descripción y los actualiza al
+  crear, editar, borrar o restaurar.
+- Transferencia portable v3 (#153): `world.json` incluye `maps` y miniaturas con
+  assets `kind: 'map'`, `counts.maps` y el aviso `missing-map-thumbnail`; la
+  lectura sigue aceptando paquetes v1 y v2. Límites de 8 MiB, 64 capas, 2.000
+  elementos y 10.000 vértices por elemento.
+- Dependencias de mapas (#153): `maplibre-gl` baja a `6.19.0` exacto tras
+  revalidar worker local, CSP estricta y build, y se retira la exclusión de
+  antigüedad de `pnpm-workspace.yaml`; Terra Draw sigue reservado para el editor
+  de #154.
+- Pruebas de mapas (#153): unitarias de documento, estilo, bounds, GeoJSON,
+  remapeo, contratos, handlers y visor; componentes de lista, diálogos, tarjeta,
+  capas y captura; integración de migración, preservación, CRUD, concurrencia,
+  miniatura, papelera, búsqueda y transferencia v3; E2E de CRUD, papelera,
+  restauración, visor con 500 elementos, capas, teclado, temas, miniatura,
+  offline, layout y axe. La suite queda en 909 unitarias (5 omitidas), 335 de
+  componentes y 291 de integración (1 omitida); E2E de mapas 7/7, papelera 2/2,
+  transferencia 1/1 y búsqueda 2/2.
 
 ### Cambiado
 
+- El esquema de la base sube a `user_version` 11 y el formato de mundo a
+  `formatVersion` 3 (#153); las instalaciones anteriores migran con copia previa
+  y los paquetes v1/v2 se siguen importando. El manifiesto usa `schemaVersion`
+  11 y `counts.maps`.
+- **Mapas** deja de ser un módulo previsto en la página del mundo (#153): ahora
+  es navegable, muestra el recuento de mapas y abre la lista del mundo. La
+  insignia **Previsto** se queda solo en Manuscrito y Grafo; el editor de dibujo
+  de mapas sigue previsto en #154.
 - Ajustes deja de ser una función prevista (#79): tema, densidad, tamaño de
   texto, idioma informativo, atajos, actualizaciones y datos tienen pantalla
   propia, entrada en el pie del rail y comando en la paleta. La aplicación sigue

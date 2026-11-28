@@ -77,6 +77,8 @@ describe('catálogo de mensajes', () => {
           world: 'World',
           entities: 'Entries',
           entity: 'Entry',
+          maps: 'Maps',
+          map: 'Map',
           trash: 'Trash',
           samples: 'Samples',
           'maps-spike': 'Maps lab',

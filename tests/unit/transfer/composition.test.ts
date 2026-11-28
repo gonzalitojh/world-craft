@@ -60,6 +60,7 @@ const counts: TransferCounts = {
   relations: 1,
   versions: 1,
   assets: 1,
+  maps: 0,
 };
 
 class FakeWorker implements TransferWorkerHandle {

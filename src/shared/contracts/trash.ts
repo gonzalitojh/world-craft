@@ -5,8 +5,8 @@
  * principal valida la entrada con Zod, el preload comprueba la forma de las
  * respuestas con estas guardas y el renderer consume los tipos sin duplicarlos.
  *
- * La papelera agrupa mundos, fichas y tipos personalizados con borrado lógico
- * (`deleted_at`). Un elemento en papelera conserva su mundo y su tipo
+ * La papelera agrupa mundos, fichas, mapas y tipos personalizados con borrado
+ * lógico (`deleted_at`). Un elemento en papelera conserva su mundo y su tipo
  * originales: no se mueve a otra carpeta ni se reasigna. Restaurar devuelve el
  * elemento a su contexto y purgar lo elimina de forma definitiva tras crear una
  * copia recuperable de la base.
@@ -14,12 +14,17 @@
 import type { IpcResult } from './result';
 
 /** Grupos visibles de la papelera, en el orden de la interfaz. */
-export const TRASH_GROUPS = ['worlds', 'entities', 'entityTypes'] as const;
+export const TRASH_GROUPS = [
+  'worlds',
+  'entities',
+  'maps',
+  'entityTypes',
+] as const;
 
 export type TrashGroup = (typeof TRASH_GROUPS)[number];
 
 /** Tipos de elemento que pueden estar en la papelera. */
-export const TRASH_KINDS = ['world', 'entity', 'entityType'] as const;
+export const TRASH_KINDS = ['world', 'entity', 'map', 'entityType'] as const;
 
 export type TrashKind = (typeof TRASH_KINDS)[number];
 
@@ -68,8 +73,21 @@ export interface TrashEntityTypeItem {
   readonly deletedAt: number;
 }
 
+/** Mapa en papelera, con su mundo de origen resuelto. */
+export interface TrashMapItem {
+  readonly kind: 'map';
+  readonly id: string;
+  readonly name: string;
+  readonly worldId: string;
+  readonly worldName: string;
+  /** Momento en que el mundo de origen entró en papelera; `null` si está vivo. */
+  readonly worldDeletedAt: number | null;
+  readonly deletedAt: number;
+}
+
 /** Un elemento de la papelera. */
-export type TrashItem = TrashWorldItem | TrashEntityItem | TrashEntityTypeItem;
+export type TrashItem =
+  TrashWorldItem | TrashEntityItem | TrashMapItem | TrashEntityTypeItem;
 
 /** Página de un grupo de la papelera. */
 export interface TrashPage {
@@ -92,7 +110,11 @@ export interface TrashRestoreInput {
 
 /** Motivos de dominio por los que una restauración no se aplica. */
 export type TrashRestoreFailure =
-  'not-found' | 'already-restored' | 'world-in-trash' | 'type-unavailable';
+  | 'not-found'
+  | 'already-restored'
+  | 'world-in-trash'
+  | 'type-unavailable'
+  | 'name-taken';
 
 /** Resultado de restaurar: o se restauró, o el motivo es explícito. */
 export type TrashRestoreResult =
@@ -130,6 +152,7 @@ export interface TrashEmptyResult {
   readonly purged: {
     readonly worlds: number;
     readonly entities: number;
+    readonly maps: number;
     readonly entityTypes: number;
   };
   /**
@@ -195,14 +218,21 @@ export function isTrashItem(value: unknown): value is TrashItem {
     return true;
   }
 
-  return (
-    typeof value.worldId === 'string' &&
-    typeof value.worldName === 'string' &&
-    (value.worldDeletedAt === null || isTimestamp(value.worldDeletedAt)) &&
-    (value.kind === 'entity'
-      ? typeof value.typeName === 'string'
-      : typeof value.key === 'string')
-  );
+  if (
+    typeof value.worldId !== 'string' ||
+    typeof value.worldName !== 'string' ||
+    !(value.worldDeletedAt === null || isTimestamp(value.worldDeletedAt))
+  ) {
+    return false;
+  }
+
+  if (value.kind === 'map') {
+    return true;
+  }
+
+  return value.kind === 'entity'
+    ? typeof value.typeName === 'string'
+    : typeof value.key === 'string';
 }
 
 /** Comprueba la forma de una página de papelera. */
@@ -231,7 +261,8 @@ export function isTrashRestoreResult(
     value.reason === 'not-found' ||
     value.reason === 'already-restored' ||
     value.reason === 'world-in-trash' ||
-    value.reason === 'type-unavailable'
+    value.reason === 'type-unavailable' ||
+    value.reason === 'name-taken'
   );
 }
 
@@ -267,6 +298,7 @@ export function isTrashEmptyResult(value: unknown): value is TrashEmptyResult {
     value.skipped >= 0 &&
     typeof value.purged.worlds === 'number' &&
     typeof value.purged.entities === 'number' &&
+    typeof value.purged.maps === 'number' &&
     typeof value.purged.entityTypes === 'number'
   );
 }

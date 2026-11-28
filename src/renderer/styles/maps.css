@@ -1,0 +1,503 @@
+/* ==========================================================================
+ * Mapas de producto (#153).
+ * --------------------------------------------------------------------------
+ * Lista de mapas por mundo y visor de solo lectura. Solo usa tokens
+ * existentes; el visor declara una capa local de alias para el fondo, el marco
+ * y los tres tipos de capa. Sin colores hex libres y sin overrides por tema:
+ * los roles ya se resuelven en `semantic.css`.
+ *
+ * Layout: rejilla auto-fill de tarjetas de 17 rem; visor con panel de capas en
+ * columna de 240 px por debajo de 1280 y 280 px a partir de ahí. El lienzo no
+ * baja de 480 px a 1024 expandido. Nada de drawer ni overlay.
+ * ========================================================================== */
+
+/* --- Lista de mapas ------------------------------------------------------ */
+
+.wc-page--maps {
+  max-inline-size: 84rem;
+}
+
+.wc-maps__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.wc-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wc-map-grid__item {
+  display: flex;
+  min-width: 0;
+}
+
+.wc-map-card {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-width: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  overflow: hidden;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.wc-map-card:hover,
+.wc-map-card:focus-within {
+  background-color: var(--surface-raised);
+}
+
+.wc-map-card__media {
+  display: block;
+  flex: 0 0 auto;
+  aspect-ratio: 16 / 9;
+  min-width: 0;
+  background-color: var(--surface-sunken);
+  border-block-end: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.wc-map-card__media > .wc-world-mark,
+.wc-map-card__media > .wc-world-mark--wide {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.wc-map-card__image {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.wc-map-card__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.wc-map-card__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-card__title {
+  min-width: 0;
+  font-family: var(--font-content);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-card__description {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.wc-map-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.wc-map-card__meta-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-card__meta-item:not(:last-child)::after {
+  content: '·';
+  margin-inline: var(--space-2);
+  color: var(--muted);
+}
+
+.wc-map-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-start: auto;
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.wc-map-card--skeleton {
+  overflow: hidden;
+}
+
+.wc-map-card--skeleton > .wc-skeleton--block {
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+}
+
+.wc-maps__more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-maps__loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+/* --- Formulario de metadatos -------------------------------------------- */
+
+.wc-map-form {
+  min-width: 0;
+}
+
+.wc-map-form__description {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-form__counter {
+  align-self: flex-end;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Visor --------------------------------------------------------------- */
+
+.wc-map-viewer {
+  --wc-map-bg: var(--surface-sunken);
+  --wc-map-frame: var(--border-strong);
+
+  gap: var(--space-3);
+  max-inline-size: 96rem;
+  block-size: calc(
+    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
+  );
+  min-block-size: 24rem;
+  min-width: 0;
+}
+
+.wc-map-viewer__bar {
+  min-block-size: 2.5rem;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+}
+
+.wc-map-viewer__identity {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.wc-map-viewer__title {
+  min-width: 0;
+  font-family: var(--font-content);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-viewer__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.wc-map-viewer__meta-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-viewer__meta-item:not(:last-child)::after {
+  content: '·';
+  margin-inline: var(--space-2);
+  color: var(--muted);
+}
+
+.wc-map-viewer__tools {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.wc-map-viewer__edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-viewer__zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-viewer__menu {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.wc-map-viewer__hint {
+  max-inline-size: 68ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-viewer__thumbnail-status {
+  max-inline-size: 68ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-viewer__thumbnail-status--error {
+  color: var(--danger);
+}
+
+.wc-map-viewer__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  flex: 1;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+}
+
+.wc-map-viewer__body[data-layers='closed'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wc-map-viewer__stage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+}
+
+.wc-map-viewer__canvas-frame {
+  position: relative;
+  flex: 1;
+  min-block-size: 20rem;
+  min-width: 0;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  overflow: hidden;
+}
+
+/* El relleno de 2 px deja una superficie de contraste bajo el anillo. */
+.wc-map-viewer__canvas-frame:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.wc-map-viewer__canvas-frame:has(.maplibregl-canvas-container:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.wc-map-viewer__canvas {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  min-width: 0;
+  background-color: var(--surface-sunken);
+}
+
+.wc-map-viewer__canvas .maplibregl-canvas-container:focus-visible {
+  outline: none;
+}
+
+.wc-map-viewer__canvas .maplibregl-canvas {
+  display: block;
+}
+
+.wc-map-viewer__plate {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-inline-size: min(28rem, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  color: var(--fg);
+  text-align: center;
+  overflow-wrap: anywhere;
+  transform: translate(-50%, -50%);
+}
+
+.wc-map-viewer__plate-title {
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.wc-map-viewer__status {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.wc-map-viewer__help {
+  max-inline-size: 68ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+/* --- Panel de capas ------------------------------------------------------ */
+
+.wc-map-layers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+/* El autor gana al `[hidden]` del user agent por especificidad: se declara
+ * explícitamente para que el plegado retire el panel del layout. */
+.wc-map-layers[hidden] {
+  display: none;
+}
+
+.wc-map-layers__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-layers__title {
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-layers__summary,
+.wc-map-layers__note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-layers__list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.wc-map-layers__item {
+  min-width: 0;
+}
+
+.wc-map-layers__swatch {
+  display: inline-block;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border-radius: 2px;
+  outline: 1px solid var(--border-strong);
+  outline-offset: 0;
+}
+
+.wc-map-layers__checkbox .wc-checkbox__hint {
+  margin-inline-start: calc(
+    0.75rem + var(--space-2) + 1.125rem + var(--space-2)
+  );
+}
+
+.wc-map-layers__empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-layers__empty-title {
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1280px) {
+  .wc-map-viewer__body {
+    grid-template-columns: minmax(0, 1fr) 17.5rem;
+  }
+
+  .wc-map-viewer__body[data-layers='closed'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-map-card {
+    transition: none;
+  }
+}

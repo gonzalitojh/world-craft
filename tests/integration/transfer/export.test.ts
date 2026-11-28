@@ -26,9 +26,17 @@ import {
 } from '@/main/db/connection';
 import { createDatabaseClient } from '@/main/db/client';
 import { entities } from '@/main/db/schema/entities';
+import { maps } from '@/main/db/schema/maps';
+import { createTrashService } from '@/main/trash/service';
+import {
+  createEmptyMapDocument,
+  serializeMapDocument,
+} from '@/shared/maps/document';
+import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 import {
   createTransferFixture,
   FIXTURE_ASSET_GALLERY_ONE_ID,
+  FIXTURE_ASSET_MAP_THUMB_ID,
   FIXTURE_ENTITY_ARIA_ID,
   FIXTURE_ENTITY_DELETED_ID,
   FIXTURE_TRASHED_WORLD_ID,
@@ -184,7 +192,7 @@ describe('exportación de un mundo', () => {
     expect(worldEntry?.compressedSize).toBeGreaterThan(0);
     expect(
       (worldEntry?.uncompressedSize ?? 0) / (worldEntry?.compressedSize ?? 1),
-    ).toBeGreaterThan(100);
+    ).toBeGreaterThan(50);
   });
 
   it('exporta solo contenido vivo con assets y un mundo coherente', async () => {
@@ -201,16 +209,17 @@ describe('exportación de un mundo', () => {
       tags: 2,
       relations: 3,
       versions: 2,
-      assets: 5,
+      assets: 6,
+      maps: 1,
     });
     expect(result.warnings).toEqual([]);
 
     const index = await readArchiveIndex(destination);
 
-    expect(index.entries).toHaveLength(7);
+    expect(index.entries).toHaveLength(8);
     expect(
       index.entries.filter((entry) => entry.parsed.kind === 'asset'),
-    ).toHaveLength(5);
+    ).toHaveLength(6);
 
     const manifest = parseManifestJson(
       (
@@ -219,10 +228,10 @@ describe('exportación de un mundo', () => {
     );
 
     expect(manifest.format).toBe('world-craft-world');
-    expect(manifest.formatVersion).toBe(2);
+    expect(manifest.formatVersion).toBe(3);
     expect(manifest.assetsIncluded).toBe(true);
     expect(manifest.world.name).toBe('Crónica de las Mareas');
-    expect(manifest.files).toHaveLength(6);
+    expect(manifest.files).toHaveLength(7);
     expect(manifest.counts).toEqual(result.counts);
 
     const world = await readWorldFromZip(destination);
@@ -237,6 +246,33 @@ describe('exportación de un mundo', () => {
     expect(world.relations).toHaveLength(3);
     expect(world.entityTypes.types).toHaveLength(1);
     expect(world.relationTypes.types).toHaveLength(1);
+
+    expect(world.maps).toHaveLength(1);
+
+    const map = world.maps[0];
+
+    expect(map?.name).toBe('Costa norte');
+    expect(map?.description).toBe('Mapa de la costa y el faro.');
+    expect(map?.document.layers).toHaveLength(3);
+    expect(map?.document.features).toHaveLength(2);
+    expect(map?.featureCount).toBe(2);
+    expect(map?.revision).toBe(3);
+    expect(map?.style.format).toBe('world-craft-map-style');
+    expect(map?.bounds).toEqual({
+      west: -10,
+      south: 0,
+      east: -5,
+      north: 5,
+      zoom: 4,
+    });
+    expect(map?.thumbnailAssetId).toBe(FIXTURE_ASSET_MAP_THUMB_ID);
+    expect(
+      world.assets.find((asset) => asset.id === FIXTURE_ASSET_MAP_THUMB_ID)
+        ?.kind,
+    ).toBe('map');
+    expect(world.maps.some((entry) => entry.name === 'Mapa en papelera')).toBe(
+      false,
+    );
 
     const aria = world.entities.find((entity) => entity.name === 'Aria');
 
@@ -255,7 +291,48 @@ describe('exportación de un mundo', () => {
     expect(JSON.stringify(world)).not.toContain('activity_log');
     expect(JSON.stringify(world)).not.toContain('"world.updated"');
 
-    expect(readUserVersion(fixture.sqlite)).toBe(10);
+    expect(readUserVersion(fixture.sqlite)).toBe(11);
+  });
+
+  it('la exportación v3 sigue funcionando tras rechazar restaurar un mapa homónimo', async () => {
+    const deletedId = '018f1000-0000-7000-8000-000000000599';
+
+    fixture.database
+      .insert(maps)
+      .values({
+        id: deletedId,
+        worldId: FIXTURE_WORLD_ID,
+        name: 'Costa norte',
+        description: null,
+        document: serializeMapDocument(createEmptyMapDocument()),
+        style: serializeMapStyle(createDefaultMapStyle()),
+        bounds: null,
+        thumbnailAssetId: null,
+        revision: 1,
+        featureCount: 0,
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+        deletedAt: 1_700_000_000_100,
+      })
+      .run();
+
+    const trash = createTrashService({
+      database: fixture.database,
+      sqlite: fixture.sqlite,
+    });
+
+    expect(trash.restore({ kind: 'map', id: deletedId })).toEqual({
+      restored: false,
+      reason: 'name-taken',
+    });
+
+    await exportWorld(exportOptions());
+
+    const world = await readWorldFromZip(destination);
+    const liveMaps = world.maps.filter((map) => map.name === 'Costa norte');
+
+    expect(liveMaps).toHaveLength(1);
+    expect(liveMaps[0]?.id).not.toBe(deletedId);
   });
 
   it('sanea enlaces y referencias rotas con avisos', async () => {

@@ -33,6 +33,7 @@ import {
   tags,
 } from '@/main/db/schema/entities';
 import { entityTypes } from '@/main/db/schema/entity-types';
+import { maps } from '@/main/db/schema/maps';
 import { relationTypes, relations } from '@/main/db/schema/relations';
 import { entityVersions } from '@/main/db/schema/versions';
 import { activityLog, worlds } from '@/main/db/schema/worlds';
@@ -54,6 +55,10 @@ export const FIXTURE_ASSET_GALLERY_TWO_ID =
   '018f1000-0000-7000-8000-000000000304';
 export const FIXTURE_ASSET_ORDER_ID = '018f1000-0000-7000-8000-000000000305';
 export const FIXTURE_ASSET_ORPHAN_ID = '018f1000-0000-7000-8000-000000000306';
+export const FIXTURE_ASSET_MAP_THUMB_ID =
+  '018f1000-0000-7000-8000-000000000307';
+export const FIXTURE_MAP_ID = '018f1000-0000-7000-8000-000000000501';
+export const FIXTURE_MAP_DELETED_ID = '018f1000-0000-7000-8000-000000000502';
 export const FIXTURE_ENTITY_ARIA_ID = '018f1000-0000-7000-8000-000000000401';
 export const FIXTURE_ENTITY_ORDER_ID = '018f1000-0000-7000-8000-000000000402';
 export const FIXTURE_ENTITY_DELETED_ID = '018f1000-0000-7000-8000-000000000403';
@@ -303,6 +308,105 @@ async function seedFixture(
     alt: null,
     createdAt: FIXED_TIME + 5,
   });
+
+  const mapThumbnail = await insertAsset(
+    database,
+    assetsDir,
+    FIXTURE_WORLD_ID,
+    {
+      id: FIXTURE_ASSET_MAP_THUMB_ID,
+      kind: 'map',
+      width: 960,
+      height: 540,
+      alt: null,
+      createdAt: FIXED_TIME + 6,
+    },
+  );
+
+  const mapDocument = JSON.stringify({
+    format: 'world-craft-map',
+    version: 1,
+    layers: [
+      { id: 'regions', name: 'Regiones', kind: 'region', visible: true },
+      { id: 'paths', name: 'Caminos', kind: 'path', visible: true },
+      { id: 'places', name: 'Lugares', kind: 'place', visible: true },
+    ],
+    features: [
+      {
+        id: 'costa-norte',
+        layerId: 'regions',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-10, 0],
+              [-5, 0],
+              [-5, 5],
+              [-10, 0],
+            ],
+          ],
+        },
+        properties: { nombre: 'Costa norte' },
+      },
+      {
+        id: 'faro',
+        layerId: 'places',
+        geometry: { type: 'Point', coordinates: [-6, 2] },
+        properties: { nombre: 'Faro' },
+      },
+    ],
+  });
+  const mapStyle = JSON.stringify({
+    format: 'world-craft-map-style',
+    version: 1,
+    background: null,
+    region: { color: null, strokeWidth: 1.5, opacity: 0.35 },
+    path: { color: null, strokeWidth: 2, opacity: 0.9 },
+    place: { color: null, strokeWidth: 2, opacity: 1 },
+  });
+  const mapBounds = JSON.stringify({
+    west: -10,
+    south: 0,
+    east: -5,
+    north: 5,
+    zoom: 4,
+  });
+
+  database
+    .insert(maps)
+    .values([
+      {
+        id: FIXTURE_MAP_ID,
+        worldId: FIXTURE_WORLD_ID,
+        name: 'Costa norte',
+        description: 'Mapa de la costa y el faro.',
+        document: mapDocument,
+        style: mapStyle,
+        bounds: mapBounds,
+        thumbnailAssetId: mapThumbnail.id,
+        revision: 3,
+        featureCount: 2,
+        createdAt: FIXED_TIME + 300,
+        updatedAt: FIXED_TIME + 301,
+        deletedAt: null,
+      },
+      {
+        id: FIXTURE_MAP_DELETED_ID,
+        worldId: FIXTURE_WORLD_ID,
+        name: 'Mapa en papelera',
+        description: null,
+        document: mapDocument,
+        style: mapStyle,
+        bounds: null,
+        thumbnailAssetId: null,
+        revision: 1,
+        featureCount: 2,
+        createdAt: FIXED_TIME + 310,
+        updatedAt: FIXED_TIME + 311,
+        deletedAt: FIXED_TIME + 400,
+      },
+    ])
+    .run();
 
   // La portada se referencia después de insertar el asset: la clave foránea
   // de `worlds.cover_asset_id` exige que exista.
@@ -591,6 +695,7 @@ interface InsertAssetInput {
   readonly height: number;
   readonly alt: string | null;
   readonly createdAt: number;
+  readonly kind?: 'image' | 'map';
 }
 
 async function insertAsset(
@@ -620,7 +725,7 @@ async function insertAsset(
     .values({
       id: input.id,
       worldId,
-      kind: 'image',
+      kind: input.kind ?? 'image',
       relativePath,
       mime: 'image/webp',
       size: data.byteLength,

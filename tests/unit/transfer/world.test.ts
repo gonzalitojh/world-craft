@@ -90,7 +90,28 @@ describe('world.json', () => {
       relations: 0,
       versions: 0,
       assets: 0,
+      maps: 0,
     });
+  });
+
+  it('normaliza la versión 2 sin mapas ni tipo de asset a la versión 3', () => {
+    const parsed = parseWorldTransfer(
+      world({
+        assets: [
+          {
+            id: '018f1000-0000-7000-8000-000000000301',
+            alt: null,
+            width: 10,
+            height: 10,
+            createdAt: 1,
+          },
+        ],
+      }),
+    );
+
+    expect(parsed.formatVersion).toBe(3);
+    expect(parsed.maps).toEqual([]);
+    expect(parsed.assets[0]).toMatchObject({ kind: 'image' });
   });
 
   it('lee la versión 1 y normaliza la descripción del mundo a documento', () => {
@@ -104,7 +125,7 @@ describe('world.json', () => {
     };
     const parsed = parseWorldTransfer(payload);
 
-    expect(parsed.formatVersion).toBe(2);
+    expect(parsed.formatVersion).toBe(3);
     expect(parsed.world.description).toEqual({
       type: 'doc',
       content: [
@@ -216,12 +237,12 @@ describe('world.json', () => {
     };
 
     expect(
-      code(() => parseWorldTransfer({ ...payload, formatVersion: 3 })),
+      code(() => parseWorldTransfer({ ...payload, formatVersion: 4 })),
     ).toBe('TRANSFER_FORMAT_UNSUPPORTED');
     expect(
       code(() =>
         parseWorldTransferJson(
-          JSON.stringify({ ...payload, formatVersion: 3 }),
+          JSON.stringify({ ...payload, formatVersion: 4 }),
         ),
       ),
     ).toBe('TRANSFER_FORMAT_UNSUPPORTED');

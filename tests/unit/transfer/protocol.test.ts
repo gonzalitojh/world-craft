@@ -134,6 +134,7 @@ describe('protocolo del worker', () => {
         relations: 0,
         versions: 0,
         assets: 0,
+        maps: 0,
       },
       warnings: [],
     };
@@ -176,6 +177,7 @@ describe('protocolo del worker', () => {
           relations: 0,
           versions: 0,
           assets: 0,
+          maps: 0,
         },
         warnings: [],
         totalAssetBytes: 0,

@@ -57,6 +57,7 @@ import {
   TRANSFER_MAX_ASSETS,
   TRANSFER_MAX_ENTITIES,
   TRANSFER_MAX_ENTITY_TYPES,
+  TRANSFER_MAX_MAPS,
   TRANSFER_MAX_RELATIONS,
   TRANSFER_MAX_RELATION_TYPES,
   TRANSFER_MAX_TAGS,
@@ -64,6 +65,18 @@ import {
   TRANSFER_WARNING_CODES,
   type TransferCounts,
 } from '../../../shared/contracts/transfer';
+import {
+  MAP_DESCRIPTION_MAX_LENGTH,
+  MAP_NAME_MAX_LENGTH,
+  MAP_TIMESTAMP_MAX,
+} from '../../../shared/contracts/maps';
+import { mapBoundsSchema } from '../../../shared/maps/bounds';
+import {
+  mapDocumentSchema,
+  validateMapDocument,
+} from '../../../shared/maps/document';
+import { mapStyleSchema } from '../../../shared/maps/style';
+import { remapMapDocument } from '../../../shared/maps/remap';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
   WORLD_GENRES_MAX,
@@ -87,6 +100,11 @@ import { validateEntityFieldValues } from '../../../shared/entity-types/fields';
 import { buildRelativePath } from '../../assets/paths';
 import { uniqueWorldSlug } from '../../worlds/slug';
 import { WorldInputError } from '../../worlds/errors';
+import { MapInputError } from '../../maps/errors';
+import {
+  normalizeMapDescription,
+  normalizeMapName,
+} from '../../maps/validation';
 import { TRANSFER_PLAN_FILE, TRANSFER_PLAN_MAX_BYTES } from '../constants';
 import { TransferError } from '../errors';
 import {
@@ -164,6 +182,7 @@ const planAssetSchema = z
   .strictObject({
     id: uuidSchema,
     sourceId: uuidSchema,
+    kind: z.enum(['image', 'map']),
     relativePath: z.string().min(1).max(128),
     thumbnailRelativePath: z.string().min(1).max(128),
     width: z.number().int().min(1),
@@ -175,6 +194,33 @@ const planAssetSchema = z
     createdAt: z.number().int().min(0),
   })
   .strict();
+
+const planMapSchema = z
+  .strictObject({
+    id: uuidSchema,
+    name: z.string().min(1).max(MAP_NAME_MAX_LENGTH),
+    description: z.string().max(MAP_DESCRIPTION_MAX_LENGTH).nullable(),
+    document: mapDocumentSchema,
+    style: mapStyleSchema,
+    bounds: mapBoundsSchema.nullable(),
+    revision: z.number().int().min(1),
+    featureCount: z.number().int().min(0),
+    thumbnailAssetId: uuidSchema.nullable(),
+    createdAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
+    updatedAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
+  })
+  .strict()
+  .superRefine((map, context) => {
+    const result = validateMapDocument(map.document);
+
+    if (!result.ok) {
+      context.addIssue({
+        code: 'custom',
+        message: 'El documento del mapa no es válido o supera el límite.',
+        path: ['document'],
+      });
+    }
+  });
 
 const planEntitySchema = z
   .strictObject({
@@ -312,6 +358,7 @@ export const importPlanSchema = z
       )
       .max(TRANSFER_MAX_ENTITIES * ENTITY_GALLERY_MAX),
     relations: z.array(planRelationSchema).max(TRANSFER_MAX_RELATIONS),
+    maps: z.array(planMapSchema).max(TRANSFER_MAX_MAPS),
     coverAssetId: uuidSchema.nullable(),
     counts: z
       .strictObject({
@@ -322,6 +369,7 @@ export const importPlanSchema = z
         relations: z.number().int().min(0),
         versions: z.number().int().min(0),
         assets: z.number().int().min(0),
+        maps: z.number().int().min(0),
       })
       .strict(),
     warnings: z
@@ -343,6 +391,7 @@ export const importPlanSchema = z
     const relationTypeIds = new Set<string>();
     const tagIds = new Set<string>();
     const assetIds = new Set<string>();
+    const assetKinds = new Map<string, 'image' | 'map'>();
 
     for (const type of plan.entityTypes) {
       if (entityTypeIds.has(type.id)) {
@@ -390,6 +439,7 @@ export const importPlanSchema = z
       }
 
       assetIds.add(asset.id);
+      assetKinds.set(asset.id, asset.kind);
     }
 
     for (const entity of plan.entities) {
@@ -498,6 +548,53 @@ export const importPlanSchema = z
       });
     }
 
+    const mapIds = new Set<string>();
+    const mapNames = new Set<string>();
+
+    for (const map of plan.maps) {
+      if (mapIds.has(map.id)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'El plan repite un mapa.',
+          path: ['maps'],
+        });
+      }
+
+      mapIds.add(map.id);
+
+      if (mapNames.has(map.name)) {
+        context.addIssue({
+          code: 'custom',
+          message: 'El plan repite el nombre de un mapa.',
+          path: ['maps'],
+        });
+      }
+
+      mapNames.add(map.name);
+
+      if (
+        map.thumbnailAssetId !== null &&
+        !assetIds.has(map.thumbnailAssetId)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'La miniatura de un mapa referencia un asset ausente.',
+          path: ['maps'],
+        });
+      }
+
+      if (
+        map.thumbnailAssetId !== null &&
+        assetKinds.get(map.thumbnailAssetId) === 'image'
+      ) {
+        context.addIssue({
+          code: 'custom',
+          message: 'La miniatura de un mapa debe ser un asset de tipo mapa.',
+          path: ['maps'],
+        });
+      }
+    }
+
     const expectedCounts = {
       entities: plan.entities.length,
       entityTypes: plan.entityTypes.length,
@@ -506,6 +603,7 @@ export const importPlanSchema = z
       relations: plan.relations.length,
       versions: plan.versions.length,
       assets: plan.assets.length,
+      maps: plan.maps.length,
     };
 
     for (const key of Object.keys(expectedCounts) as Array<
@@ -626,6 +724,12 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
     referencedAssetIds.add(staged.world.coverAssetId);
   }
 
+  for (const map of staged.world.maps) {
+    if (map.thumbnailAssetId !== null) {
+      referencedAssetIds.add(map.thumbnailAssetId);
+    }
+  }
+
   const assets: ImportPlan['assets'] = [];
   const assetIdMap = new Map<string, string>();
   let totalAssetBytes = 0;
@@ -642,6 +746,7 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
     assets.push({
       id,
       sourceId,
+      kind: stagedAsset.kind,
       relativePath: buildRelativePath({
         worldId,
         assetId: id,
@@ -840,6 +945,42 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
     'missing-world-cover',
   );
 
+  const maps: ImportPlan['maps'] = staged.world.maps.map((map) => {
+    const metadata = normalizeImportedMapMetadata(map);
+    const remapped = remapMapDocument(map.document, generateId);
+    const validatedDocument = validateMapDocument(remapped.document);
+
+    if (!validatedDocument.ok) {
+      throw new TransferError(
+        validatedDocument.error.code === 'MAP_DOCUMENT_TOO_LARGE'
+          ? 'TRANSFER_LIMIT_EXCEEDED'
+          : 'TRANSFER_WORLD_INVALID',
+        { cause: validatedDocument.error },
+      );
+    }
+
+    return {
+      id: generateId(),
+      name: metadata.name,
+      description: metadata.description,
+      document:
+        validatedDocument.document as unknown as ImportPlan['maps'][number]['document'],
+      style: map.style,
+      bounds: map.bounds,
+      revision: 1,
+      // El recuento denormalizado se recalcula y no se confía en el paquete.
+      featureCount: validatedDocument.document.features.length,
+      thumbnailAssetId: remapOptionalAssetId(
+        map.thumbnailAssetId,
+        assetIdMap,
+        warnings,
+        'missing-map-thumbnail',
+      ),
+      createdAt: map.createdAt,
+      updatedAt: map.updatedAt,
+    };
+  });
+
   const remappedWorldDescription =
     staged.world.world.description === null
       ? null
@@ -864,6 +1005,7 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
     relations: relations.length,
     versions: versions.length,
     assets: assets.length,
+    maps: maps.length,
   };
 
   const plan: ImportPlan = {
@@ -889,6 +1031,7 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
     entityTags,
     gallery,
     relations,
+    maps,
     coverAssetId,
     counts,
     warnings: [...warnings.toList()],
@@ -978,6 +1121,24 @@ export async function readImportPlan(
   }
 
   return parsed.data;
+}
+
+function normalizeImportedMapMetadata(map: {
+  readonly name: string;
+  readonly description: string | null;
+}): { readonly name: string; readonly description: string | null } {
+  try {
+    return {
+      name: normalizeMapName(map.name),
+      description: normalizeMapDescription(map.description),
+    };
+  } catch (error) {
+    if (error instanceof MapInputError) {
+      throw new TransferError('TRANSFER_WORLD_INVALID', { cause: error });
+    }
+
+    throw error;
+  }
 }
 
 function resolveWorldSlug(

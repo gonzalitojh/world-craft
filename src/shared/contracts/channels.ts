@@ -73,6 +73,14 @@ export const IPC_CHANNELS = {
   dataPlanOrphans: 'data:planOrphans',
   dataPurgeOrphans: 'data:purgeOrphans',
   mapsSpikeSaveExport: 'mapsSpike:saveExport',
+  mapsList: 'maps:list',
+  mapsGet: 'maps:get',
+  mapsCreate: 'maps:create',
+  mapsUpdate: 'maps:update',
+  mapsDuplicate: 'maps:duplicate',
+  mapsSave: 'maps:save',
+  mapsSetThumbnail: 'maps:setThumbnail',
+  mapsRemove: 'maps:remove',
 } as const;
 
 /** Unión de todos los canales admitidos. */

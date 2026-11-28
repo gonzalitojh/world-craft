@@ -466,7 +466,8 @@ function sameCounts(
     left.tags === right.tags &&
     left.relations === right.relations &&
     left.versions === right.versions &&
-    left.assets === right.assets
+    left.assets === right.assets &&
+    left.maps === right.maps
   );
 }
 

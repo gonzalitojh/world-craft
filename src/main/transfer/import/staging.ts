@@ -70,6 +70,7 @@ export interface StagedAsset {
   readonly hash: string;
   readonly thumbnailSize: number;
   readonly alt: string | null;
+  readonly kind: 'image' | 'map';
   readonly createdAt: number;
 }
 
@@ -323,6 +324,7 @@ export async function stageImport(
         hash: processed.hash,
         thumbnailSize: processed.thumbnail.size,
         alt: asset.alt,
+        kind: asset.kind,
         createdAt: asset.createdAt,
       });
 

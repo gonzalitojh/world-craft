@@ -28,6 +28,8 @@ describe('rutas por hash del shell', () => {
     expect(isPersistedView('maps-spike')).toBe(false);
     expect(isPersistedView('home')).toBe(true);
     expect(isPersistedView('settings')).toBe(true);
+    expect(isPersistedView('maps')).toBe(true);
+    expect(isPersistedView('map')).toBe(true);
   });
 
   it('devuelve null para hashes vacíos o desconocidos', () => {
@@ -41,6 +43,8 @@ describe('rutas por hash del shell', () => {
       '#/internal',
       '#/samples',
       '#/maps-spike',
+      '#/maps',
+      '#/map',
       '/settings',
       'settings',
     ]) {

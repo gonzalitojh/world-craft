@@ -322,6 +322,7 @@ export function SearchPage({
             { value: 'world', label: messages.search.kinds.world },
             { value: 'entity', label: messages.search.kinds.entity },
             { value: 'relation', label: messages.search.kinds.relation },
+            { value: 'map', label: messages.search.kinds.map },
           ]}
         />
         <SelectField

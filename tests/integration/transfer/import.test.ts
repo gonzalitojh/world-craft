@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import {
   mkdir,
@@ -18,6 +18,11 @@ import yazl from 'yazl';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { readUserVersion } from '@/main/db/connection';
+import {
+  MAP_DOCUMENT_LIMITS,
+  serializeMapDocument,
+  type MapDocument,
+} from '@/shared/maps/document';
 import { assets } from '@/main/db/schema/assets';
 import {
   entities,
@@ -26,6 +31,7 @@ import {
   tags,
 } from '@/main/db/schema/entities';
 import { entityTypes } from '@/main/db/schema/entity-types';
+import { maps } from '@/main/db/schema/maps';
 import { relations } from '@/main/db/schema/relations';
 import { entityVersions } from '@/main/db/schema/versions';
 import { activityLog, worlds } from '@/main/db/schema/worlds';
@@ -47,6 +53,7 @@ import {
   createTransferFixture,
   FIXTURE_ENTITY_ARIA_ID,
   FIXTURE_ENTITY_ORDER_ID,
+  FIXTURE_MAP_ID,
   FIXTURE_WORLD_ID,
   type TransferFixture,
 } from '../helpers/transfer-fixture';
@@ -106,6 +113,41 @@ async function countEntities(): Promise<number> {
   return fixture.database.select().from(entities).all().length;
 }
 
+async function countMaps(): Promise<number> {
+  return fixture.database.select().from(maps).all().length;
+}
+
+/**
+ * Documento de mapa con un tamaño controlado.
+ *
+ * Cada feature lleva 64 propiedades de 2.000 caracteres, dentro de los límites
+ * del contrato. 64 features quedan justo por debajo de 8 MiB serializados y 65
+ * lo superan.
+ */
+function buildLargeMapDocument(featureCount: number): MapDocument {
+  return {
+    format: 'world-craft-map',
+    version: 1,
+    layers: [{ id: 'places', name: 'Lugares', kind: 'place', visible: true }],
+    features: Array.from({ length: featureCount }, (_, index) => ({
+      id: `place-${index}`,
+      layerId: 'places',
+      geometry: {
+        type: 'Point' as const,
+        coordinates: [index % 180, 0] as const,
+      },
+      // Valores distintos y poco comprimibles: el paquete no debe rebotar por
+      // la heurística de ratio del ZIP antes de llegar a la validación del mapa.
+      properties: Object.fromEntries(
+        Array.from({ length: 64 }, (_, property) => [
+          `p${property}`,
+          randomBytes(2_000).toString('base64url').slice(0, 2_000),
+        ]),
+      ),
+    })),
+  };
+}
+
 describe('importación de un mundo', () => {
   it('crea un mundo nuevo con IDs regenerados y referencias remapeadas', async () => {
     const result = await importArchive();
@@ -120,7 +162,8 @@ describe('importación de un mundo', () => {
       tags: 2,
       relations: 3,
       versions: 2,
-      assets: 5,
+      assets: 6,
+      maps: 1,
     });
     expect(result.warnings).toEqual([]);
 
@@ -256,7 +299,7 @@ describe('importación de un mundo', () => {
       .where(eq(assets.worldId, result.worldId))
       .all();
 
-    expect(importedAssets).toHaveLength(5);
+    expect(importedAssets).toHaveLength(6);
 
     for (const asset of importedAssets) {
       const file = join(fixture.assetsDir, ...asset.relativePath.split('/'));
@@ -275,6 +318,54 @@ describe('importación de un mundo', () => {
       importedAssets.some((asset) => asset.id === world?.coverAssetId),
     ).toBe(true);
 
+    const importedMaps = fixture.database
+      .select()
+      .from(maps)
+      .where(eq(maps.worldId, result.worldId))
+      .all();
+
+    expect(importedMaps).toHaveLength(1);
+    expect(importedMaps[0]?.id).not.toBe(FIXTURE_MAP_ID);
+
+    const importedMap = importedMaps[0];
+
+    if (importedMap === undefined) {
+      throw new Error('La prueba esperaba un mapa importado.');
+    }
+
+    const importedDocument = JSON.parse(importedMap.document) as {
+      layers: { id: string }[];
+      features: { id: string; layerId: string }[];
+    };
+
+    expect(importedDocument.layers).toHaveLength(3);
+    expect(importedDocument.features).toHaveLength(2);
+    expect(importedDocument.layers[0]?.id).not.toBe('regions');
+    expect(importedDocument.features[0]?.id).not.toBe('costa-norte');
+    expect(
+      importedDocument.layers.some(
+        (layer) => layer.id === importedDocument.features[0]?.layerId,
+      ),
+    ).toBe(true);
+    expect(importedMap.featureCount).toBe(2);
+    expect(importedMap.revision).toBe(1);
+    expect(JSON.parse(importedMap.style)).toMatchObject({
+      format: 'world-craft-map-style',
+      version: 1,
+    });
+    expect(JSON.parse(importedMap.bounds ?? 'null')).toEqual({
+      west: -10,
+      south: 0,
+      east: -5,
+      north: 5,
+      zoom: 4,
+    });
+    expect(importedMap.thumbnailAssetId).not.toBeNull();
+    expect(
+      importedAssets.find((asset) => asset.id === importedMap.thumbnailAssetId)
+        ?.kind,
+    ).toBe('map');
+
     const activity = fixture.database
       .select()
       .from(activityLog)
@@ -288,9 +379,313 @@ describe('importación de un mundo', () => {
 
     expect(activity).toBeDefined();
 
-    expect(readUserVersion(fixture.sqlite)).toBe(10);
+    expect(readUserVersion(fixture.sqlite)).toBe(11);
     await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
     expect((await readdir(fixture.assetsTempDir)).length).toBe(0);
+  });
+
+  it('rechaza un world.json v3 con un mapa que supera 8 MiB sin insertar filas', async () => {
+    const oversized = join(fixture.rootDir, 'mapa-demasiado-grande.zip');
+    const document = buildLargeMapDocument(65);
+
+    expect(
+      Buffer.byteLength(serializeMapDocument(document), 'utf8'),
+    ).toBeGreaterThan(MAP_DOCUMENT_LIMITS.maxBytes);
+
+    await rebuildWithWorldReplacement(
+      oversized,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: { document: unknown }[];
+        };
+
+        world.maps[0]!.document = document;
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+    );
+
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+
+    await expect(createService().importWorld(oversized)).rejects.toMatchObject({
+      code: 'TRANSFER_LIMIT_EXCEEDED',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    expect(await countMaps()).toBe(mapsBefore);
+  });
+
+  it('importa un world.json v3 con un mapa justo por debajo de 8 MiB', async () => {
+    const nearLimit = join(fixture.rootDir, 'mapa-casi-limite.zip');
+    const document = buildLargeMapDocument(64);
+
+    expect(
+      Buffer.byteLength(serializeMapDocument(document), 'utf8'),
+    ).toBeLessThan(MAP_DOCUMENT_LIMITS.maxBytes);
+
+    await rebuildWithWorldReplacement(
+      nearLimit,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: { document: unknown }[];
+        };
+
+        world.maps[0]!.document = document;
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+    );
+
+    const result = await createService().importWorld(nearLimit);
+
+    expect(result.counts.maps).toBe(1);
+
+    const imported = fixture.database
+      .select()
+      .from(maps)
+      .where(eq(maps.worldId, result.worldId))
+      .all();
+
+    expect(imported).toHaveLength(1);
+    expect(imported[0]?.featureCount).toBe(64);
+    expect(
+      Buffer.byteLength(
+        serializeMapDocument(
+          JSON.parse(imported[0]?.document ?? '{}') as MapDocument,
+        ),
+        'utf8',
+      ),
+    ).toBeLessThanOrEqual(MAP_DOCUMENT_LIMITS.maxBytes);
+  });
+
+  it('rechaza dos mapas con el mismo nombre dentro del paquete', async () => {
+    const duplicated = join(fixture.rootDir, 'mapas-duplicados.zip');
+
+    await rebuildWithWorldReplacement(
+      duplicated,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: { id: string }[];
+        };
+
+        world.maps.push({
+          ...world.maps[0]!,
+          id: '018f1000-0000-7000-8000-000000000503',
+        });
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+      (manifest) => ({
+        ...manifest,
+        counts: { ...manifest.counts, maps: 2 },
+      }),
+    );
+
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+
+    await expect(createService().importWorld(duplicated)).rejects.toMatchObject(
+      { code: 'TRANSFER_WORLD_INVALID' },
+    );
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    expect(await countMaps()).toBe(mapsBefore);
+  });
+
+  it('rechaza nombres y descripciones de mapa con caracteres de control', async () => {
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+
+    for (const field of ['name', 'description'] as const) {
+      const file = join(fixture.rootDir, `mapa-control-${field}.zip`);
+
+      await rebuildWithWorldReplacement(
+        file,
+        (worldBuffer) => {
+          const world = JSON.parse(worldBuffer.toString('utf8')) as {
+            maps: Record<string, unknown>[];
+          };
+
+          world.maps[0]![field] = 'Costa\u0001norte';
+
+          return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+        },
+        false,
+      );
+
+      await expect(createService().importWorld(file)).rejects.toMatchObject({
+        code: 'TRANSFER_WORLD_INVALID',
+      });
+
+      expect(await countWorlds()).toBe(worldsBefore);
+      expect(await countMaps()).toBe(mapsBefore);
+    }
+  });
+
+  it('normaliza espacios del nombre y de la descripción al importar', async () => {
+    const file = join(fixture.rootDir, 'mapa-espacios.zip');
+
+    await rebuildWithWorldReplacement(
+      file,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: Record<string, unknown>[];
+        };
+
+        world.maps[0]!.name = '  Costa   norte  ';
+        world.maps[0]!.description = '  Costa   norte  ';
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+    );
+
+    const result = await createService().importWorld(file);
+    const imported = fixture.database
+      .select()
+      .from(maps)
+      .where(eq(maps.worldId, result.worldId))
+      .all();
+
+    expect(imported).toHaveLength(1);
+    expect(imported[0]?.name).toBe('Costa norte');
+    expect(imported[0]?.description).toBe('Costa   norte');
+  });
+
+  it('rechaza dos mapas cuyos nombres solo difieren en espacios', async () => {
+    const file = join(fixture.rootDir, 'mapas-espacios-duplicados.zip');
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+
+    await rebuildWithWorldReplacement(
+      file,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: { id: string; name: string }[];
+        };
+
+        world.maps[0]!.name = 'Costa  norte';
+        world.maps.push({
+          ...world.maps[0]!,
+          id: '018f1000-0000-7000-8000-000000000504',
+          name: 'Costa norte',
+        });
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+      (manifest) => ({
+        ...manifest,
+        counts: { ...manifest.counts, maps: 2 },
+      }),
+    );
+
+    await expect(createService().importWorld(file)).rejects.toMatchObject({
+      code: 'TRANSFER_WORLD_INVALID',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    expect(await countMaps()).toBe(mapsBefore);
+  });
+
+  it('rechaza timestamps de mapa fuera del rango de Date', async () => {
+    const file = join(fixture.rootDir, 'mapa-timestamp-invalido.zip');
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+
+    await rebuildWithWorldReplacement(
+      file,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: Record<string, unknown>[];
+        };
+
+        world.maps[0]!.createdAt = 9_000_000_000_000_000;
+        world.maps[0]!.updatedAt = 9_000_000_000_000_000;
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+    );
+
+    await expect(createService().importWorld(file)).rejects.toMatchObject({
+      code: 'TRANSFER_WORLD_INVALID',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    expect(await countMaps()).toBe(mapsBefore);
+  });
+
+  it('importa timestamps de mapa en el máximo admitido por Date', async () => {
+    const file = join(fixture.rootDir, 'mapa-timestamp-maximo.zip');
+    const maxTimestamp = 8_640_000_000_000_000;
+
+    await rebuildWithWorldReplacement(
+      file,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: Record<string, unknown>[];
+        };
+
+        world.maps[0]!.createdAt = maxTimestamp;
+        world.maps[0]!.updatedAt = maxTimestamp;
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+    );
+
+    const result = await createService().importWorld(file);
+    const imported = fixture.database
+      .select()
+      .from(maps)
+      .where(eq(maps.worldId, result.worldId))
+      .all();
+
+    expect(imported).toHaveLength(1);
+    expect(imported[0]?.createdAt).toBe(maxTimestamp);
+    expect(imported[0]?.updatedAt).toBe(maxTimestamp);
+  });
+
+  it('rechaza una miniatura de mapa que referencia un asset de imagen', async () => {
+    const file = join(fixture.rootDir, 'mapa-miniatura-imagen.zip');
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+    let imageAssetId: string | null = null;
+
+    await rebuildWithWorldReplacement(
+      file,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          assets: { id: string; kind: string }[];
+          maps: Record<string, unknown>[];
+        };
+        const image = world.assets.find((asset) => asset.kind === 'image');
+
+        if (image === undefined) {
+          throw new Error('La prueba esperaba un asset de imagen.');
+        }
+
+        imageAssetId = image.id;
+        world.maps[0]!.thumbnailAssetId = image.id;
+
+        return Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+      },
+      false,
+    );
+
+    expect(imageAssetId).not.toBeNull();
+
+    await expect(createService().importWorld(file)).rejects.toMatchObject({
+      code: 'TRANSFER_WORLD_INVALID',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    expect(await countMaps()).toBe(mapsBefore);
   });
 
   it('conserva intacto el mundo existente', async () => {
@@ -791,6 +1186,7 @@ describe('importación de un mundo', () => {
         relations: 0,
         versions: 0,
         assets: 0,
+        maps: 0,
       },
       warnings: [],
       totalAssetBytes: 0,
@@ -940,6 +1336,7 @@ describe('importación de un mundo', () => {
           relations: 0,
           versions: 0,
           assets: 0,
+          maps: 0,
         },
         warnings: [],
         totalAssetBytes: 0,
@@ -994,6 +1391,7 @@ describe('importación de un mundo', () => {
           relations: 0,
           versions: 0,
           assets: 0,
+          maps: 0,
         },
         warnings: [],
         totalAssetBytes: 0,
@@ -1135,6 +1533,9 @@ async function rebuildWithWorldReplacement(
   file: string,
   replace: (world: Buffer) => Buffer,
   keepManifest: boolean,
+  updateManifest?: (
+    manifest: ReturnType<typeof parseManifestJson>,
+  ) => ReturnType<typeof parseManifestJson>,
 ): Promise<void> {
   const index = await readArchiveIndex(archive);
   const manifestBuffer = await readArchiveEntry(
@@ -1160,7 +1561,9 @@ async function rebuildWithWorldReplacement(
             }
           : entry,
       );
-  const updatedManifest = { ...manifest, files };
+  const updatedManifest = updateManifest
+    ? updateManifest({ ...manifest, files })
+    : { ...manifest, files };
   const zip = new yazl.ZipFile();
 
   zip.addBuffer(

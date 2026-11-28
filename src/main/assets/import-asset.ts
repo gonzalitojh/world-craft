@@ -47,8 +47,8 @@ export type ImportAssetSource =
 /** Datos de una importación de imagen. */
 export interface ImportAssetInput {
   readonly worldId: string;
-  /** En M0 solo se importan imágenes; el resto de tipos llega con el dominio. */
-  readonly kind: 'image';
+  /** Tipo de asset; la miniatura de un mapa se guarda como `map`. */
+  readonly kind: 'image' | 'map';
   readonly alt?: string;
   readonly source: ImportAssetSource;
 }
@@ -177,7 +177,7 @@ async function importAssetLocked(
       const record: AssetRecord = {
         id: assetId,
         worldId,
-        kind: 'image',
+        kind: input.kind,
         relativePath,
         mime: ASSET_MIME_WEBP,
         size: processed.size,

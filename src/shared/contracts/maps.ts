@@ -1,0 +1,551 @@
+/**
+ * Contrato compartido de los mapas por mundo.
+ *
+ * Es un módulo puro: no importa Electron, Node, SQLite, Zod ni React. El
+ * proceso principal valida la entrada con Zod, el preload comprueba la forma de
+ * las respuestas con estas guardas y el renderer consume los tipos.
+ *
+ * El contrato no transporta rutas, SQL, stacks ni rutas de assets: solo IDs y
+ * metadatos. Las miniaturas se sirven con `wc-asset://` a partir de su ID.
+ */
+import type { MapBounds } from '../maps/bounds';
+import type {
+  MapDocument,
+  MapDocumentErrorCode,
+  MapGeometry,
+  MapLayer,
+  MapLayerKind,
+  MapPropertyValue,
+  MapFeature,
+} from '../maps/document';
+import type { MapStyle } from '../maps/style';
+import type { IpcResult } from './result';
+
+/** Límites de paginación por cursor. */
+export const MAPS_PAGE_LIMIT_DEFAULT = 50;
+export const MAPS_PAGE_LIMIT_MAX = 200;
+
+/** Cursor opaco `${updatedAt}:${id}` del listado de mapas. */
+export const MAPS_CURSOR_PATTERN = /^\d+:[0-9a-f-]{36}$/;
+
+/** Límites visibles de nombre y descripción. */
+export const MAP_NAME_MAX_LENGTH = 120;
+export const MAP_DESCRIPTION_MAX_LENGTH = 1_000;
+
+/** Límites de la miniatura PNG capturada por el visor. */
+export const MAP_THUMBNAIL_MAX_BYTES = 2 * 1024 * 1024;
+export const MAP_THUMBNAIL_MAX_DIMENSION = 1_024;
+
+/** Máximo timestamp representable por `Date`, en milisegundos. */
+export const MAP_TIMESTAMP_MAX = 8_640_000_000_000_000;
+
+/** Estado del servicio cuando la base no está disponible. */
+export const MAPS_SAFE_MODE = 'safe-mode' as const;
+
+/** Resumen de un mapa para listados y tarjetas. */
+export interface MapSummary {
+  readonly id: string;
+  readonly worldId: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly layerCount: number;
+  readonly featureCount: number;
+  readonly thumbnailAssetId: string | null;
+  readonly revision: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Detalle de un mapa con su documento ya validado. */
+export interface MapDetail extends MapSummary {
+  readonly document: MapDocument | null;
+  /** Código estable si el documento guardado no se pudo validar. */
+  readonly documentError: MapDocumentErrorCode | null;
+  readonly style: MapStyle;
+  readonly bounds: MapBounds | null;
+}
+
+/** Página de mapas de un mundo. */
+export interface MapPage {
+  readonly items: readonly MapSummary[];
+  readonly nextCursor: string | null;
+  /** `false` si la base no está disponible (modo seguro). */
+  readonly available: boolean;
+}
+
+/** Datos para listar los mapas de un mundo. */
+export interface MapListInput {
+  readonly worldId: string;
+  readonly cursor?: string | undefined;
+  readonly limit?: number | undefined;
+}
+
+/** Datos para leer un mapa. */
+export interface MapGetInput {
+  readonly worldId: string;
+  readonly id: string;
+}
+
+/** Datos para crear un mapa. */
+export interface MapCreateInput {
+  readonly worldId: string;
+  readonly name: string;
+  readonly description?: string | null | undefined;
+}
+
+/** Datos para editar los metadatos de un mapa. */
+export interface MapUpdateInput {
+  readonly worldId: string;
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string | null | undefined;
+}
+
+/** Datos para duplicar un mapa con un nombre nuevo. */
+export interface MapDuplicateInput {
+  readonly worldId: string;
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Datos para guardar el documento con concurrencia optimista. */
+export interface MapSaveInput {
+  readonly worldId: string;
+  readonly id: string;
+  readonly document: MapDocument;
+  readonly style: MapStyle;
+  readonly bounds: MapBounds | null;
+  readonly baseRevision: number;
+}
+
+/** Datos para guardar la miniatura PNG de un mapa. */
+export interface MapThumbnailInput {
+  readonly worldId: string;
+  readonly id: string;
+  readonly content: Uint8Array;
+}
+
+/** Resultado de crear un mapa. */
+export type MapCreateResult =
+  | { readonly status: 'created'; readonly map: MapDetail }
+  | { readonly status: 'name-taken' }
+  | { readonly status: 'not-found' };
+
+/** Resultado de editar los metadatos. */
+export type MapUpdateResult =
+  | { readonly status: 'updated'; readonly map: MapDetail }
+  | { readonly status: 'name-taken' }
+  | { readonly status: 'not-found' };
+
+/** Resultado de duplicar. */
+export type MapDuplicateResult =
+  | { readonly status: 'duplicated'; readonly map: MapDetail }
+  | { readonly status: 'name-taken' }
+  | { readonly status: 'not-found' };
+
+/** Resultado de guardar el documento. */
+export type MapSaveResult =
+  | { readonly status: 'saved'; readonly map: MapDetail }
+  | { readonly status: 'conflict'; readonly revision: number }
+  | { readonly status: 'not-found' };
+
+/** Resultado de guardar la miniatura. */
+export type MapThumbnailResult =
+  | { readonly status: 'saved'; readonly map: MapSummary }
+  | { readonly status: 'not-found' };
+
+/** Resultado de borrar un mapa (borrado lógico). */
+export type MapRemoveResult =
+  { readonly status: 'deleted' } | { readonly status: 'not-found' };
+
+/**
+ * Resultado de exportar un mapa.
+ *
+ * La exportación se implementa en M2-02b (#154); el contrato existe ya para
+ * que la UI y el proceso principal compartan la forma desde A.
+ */
+export type MapExportResult =
+  | { readonly status: 'saved'; readonly fileName: string }
+  | { readonly status: 'cancelled' };
+
+/** API tipada de mapas expuesta por el preload. */
+export interface WorldCraftMapsApi {
+  readonly list: (input: MapListInput) => Promise<IpcResult<MapPage>>;
+  readonly get: (input: MapGetInput) => Promise<IpcResult<MapDetail | null>>;
+  readonly create: (
+    input: MapCreateInput,
+  ) => Promise<IpcResult<MapCreateResult>>;
+  readonly update: (
+    input: MapUpdateInput,
+  ) => Promise<IpcResult<MapUpdateResult>>;
+  readonly duplicate: (
+    input: MapDuplicateInput,
+  ) => Promise<IpcResult<MapDuplicateResult>>;
+  readonly save: (input: MapSaveInput) => Promise<IpcResult<MapSaveResult>>;
+  readonly setThumbnail: (
+    input: MapThumbnailInput,
+  ) => Promise<IpcResult<MapThumbnailResult>>;
+  readonly remove: (input: MapGetInput) => Promise<IpcResult<MapRemoveResult>>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Guardas de forma del preload, sin Zod.
+ *
+ * El proceso principal sigue validando documentos, estilos y bounds con los
+ * esquemas Zod de `src/main`. El preload es un transporte: no puede requerir
+ * `zod` dentro del sandbox y solo comprueba que la respuesta tiene la forma del
+ * contrato antes de entregarla al renderer.
+ */
+const CONTRACT_MAP_LAYER_KINDS = ['region', 'path', 'place'] as const;
+const CONTRACT_MAP_COLOR_ROLES = [
+  'moss',
+  'ochre',
+  'prussian',
+  'danger',
+] as const;
+
+function isTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+/** Indica si un valor es un tipo de capa admitido. */
+export function isMapLayerKind(value: unknown): value is MapLayerKind {
+  return (
+    typeof value === 'string' &&
+    (CONTRACT_MAP_LAYER_KINDS as readonly string[]).includes(value)
+  );
+}
+
+/** Indica si un valor es un tipo de geometría admitido. */
+export function isMapGeometryType(
+  value: unknown,
+): value is MapGeometry['type'] {
+  return value === 'Point' || value === 'LineString' || value === 'Polygon';
+}
+
+/** Indica si un valor es una capa del documento con la forma esperada. */
+export function isMapLayer(value: unknown): value is MapLayer {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    isMapLayerKind(value.kind) &&
+    typeof value.visible === 'boolean'
+  );
+}
+
+function isMapPosition(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    typeof value[0] === 'number' &&
+    Number.isFinite(value[0]) &&
+    typeof value[1] === 'number' &&
+    Number.isFinite(value[1])
+  );
+}
+
+function isMapPropertyValue(value: unknown): value is MapPropertyValue {
+  return (
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  );
+}
+
+function isClosedPositionRing(
+  ring: readonly (readonly [number, number])[],
+): boolean {
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+
+  if (first === undefined || last === undefined) {
+    return false;
+  }
+
+  return (
+    Math.abs(first[0] - last[0]) <= 1e-9 && Math.abs(first[1] - last[1]) <= 1e-9
+  );
+}
+
+function isMapGeometry(value: unknown): value is MapGeometry {
+  if (!isRecord(value) || !isMapGeometryType(value.type)) {
+    return false;
+  }
+
+  const coordinates = value.coordinates;
+
+  switch (value.type) {
+    case 'Point':
+      return isMapPosition(coordinates);
+    case 'LineString':
+      return (
+        Array.isArray(coordinates) &&
+        coordinates.length >= 2 &&
+        coordinates.every(isMapPosition)
+      );
+    case 'Polygon':
+      return (
+        Array.isArray(coordinates) &&
+        coordinates.length >= 1 &&
+        coordinates.every(
+          (ring) =>
+            Array.isArray(ring) &&
+            ring.length >= 4 &&
+            ring.every(isMapPosition) &&
+            isClosedPositionRing(
+              ring as readonly (readonly [number, number])[],
+            ),
+        )
+      );
+  }
+}
+
+/** Indica si un valor es una feature del documento con la forma esperada. */
+export function isMapFeature(value: unknown): value is MapFeature {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.layerId === 'string' &&
+    isMapGeometry(value.geometry) &&
+    isRecord(value.properties) &&
+    Object.values(value.properties).every(isMapPropertyValue)
+  );
+}
+
+function isMapDocument(value: unknown): value is MapDocument {
+  return (
+    isRecord(value) &&
+    value.format === 'world-craft-map' &&
+    value.version === 1 &&
+    Array.isArray(value.layers) &&
+    value.layers.every(isMapLayer) &&
+    Array.isArray(value.features) &&
+    value.features.every(isMapFeature)
+  );
+}
+
+function isMapLayerStyle(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    (value.color === null ||
+      (typeof value.color === 'string' &&
+        (CONTRACT_MAP_COLOR_ROLES as readonly string[]).includes(
+          value.color,
+        ))) &&
+    typeof value.strokeWidth === 'number' &&
+    Number.isFinite(value.strokeWidth) &&
+    value.strokeWidth >= 0.5 &&
+    value.strokeWidth <= 8 &&
+    typeof value.opacity === 'number' &&
+    Number.isFinite(value.opacity) &&
+    value.opacity >= 0 &&
+    value.opacity <= 1
+  );
+}
+
+function isMapStyle(value: unknown): value is MapStyle {
+  return (
+    isRecord(value) &&
+    value.format === 'world-craft-map-style' &&
+    value.version === 1 &&
+    value.background === null &&
+    isMapLayerStyle(value.region) &&
+    isMapLayerStyle(value.path) &&
+    isMapLayerStyle(value.place)
+  );
+}
+
+function isNullableMapBounds(value: unknown): value is MapBounds | null {
+  if (value === null) {
+    return true;
+  }
+
+  return (
+    isRecord(value) &&
+    typeof value.west === 'number' &&
+    Number.isFinite(value.west) &&
+    value.west >= -180 &&
+    value.west <= 180 &&
+    typeof value.south === 'number' &&
+    Number.isFinite(value.south) &&
+    value.south >= -90 &&
+    value.south <= 90 &&
+    typeof value.east === 'number' &&
+    Number.isFinite(value.east) &&
+    value.east >= -180 &&
+    value.east <= 180 &&
+    typeof value.north === 'number' &&
+    Number.isFinite(value.north) &&
+    value.north >= -90 &&
+    value.north <= 90 &&
+    value.west <= value.east &&
+    value.south <= value.north &&
+    (value.zoom === null ||
+      (typeof value.zoom === 'number' &&
+        Number.isFinite(value.zoom) &&
+        value.zoom >= 0 &&
+        value.zoom <= 24))
+  );
+}
+
+/** Comprueba la forma de un resumen de mapa. */
+export function isMapSummary(value: unknown): value is MapSummary {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.worldId === 'string' &&
+    typeof value.name === 'string' &&
+    (value.description === null || typeof value.description === 'string') &&
+    isNonNegativeInteger(value.layerCount) &&
+    isNonNegativeInteger(value.featureCount) &&
+    (value.thumbnailAssetId === null ||
+      typeof value.thumbnailAssetId === 'string') &&
+    isPositiveInteger(value.revision) &&
+    isTimestamp(value.createdAt) &&
+    isTimestamp(value.updatedAt)
+  );
+}
+
+/** Comprueba la forma de una lista de resúmenes. */
+export function isMapSummaryList(
+  value: unknown,
+): value is readonly MapSummary[] {
+  return Array.isArray(value) && value.every(isMapSummary);
+}
+
+/** Comprueba la forma de un detalle de mapa. */
+export function isMapDetail(value: unknown): value is MapDetail {
+  if (!isMapSummary(value) || !isRecord(value)) {
+    return false;
+  }
+
+  return (
+    (value.document === null || isMapDocument(value.document)) &&
+    (value.documentError === null || typeof value.documentError === 'string') &&
+    isMapStyle(value.style) &&
+    isNullableMapBounds(value.bounds)
+  );
+}
+
+/** Comprueba la forma de una página de mapas. */
+export function isMapPage(value: unknown): value is MapPage {
+  return (
+    isRecord(value) &&
+    isMapSummaryList(value.items) &&
+    (value.nextCursor === null || typeof value.nextCursor === 'string') &&
+    typeof value.available === 'boolean'
+  );
+}
+
+/** Comprueba el resultado de crear. */
+export function isMapCreateResult(value: unknown): value is MapCreateResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'created') {
+    return isMapDetail(value.map);
+  }
+
+  return value.status === 'name-taken' || value.status === 'not-found';
+}
+
+/** Comprueba el resultado de editar. */
+export function isMapUpdateResult(value: unknown): value is MapUpdateResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'updated') {
+    return isMapDetail(value.map);
+  }
+
+  return value.status === 'name-taken' || value.status === 'not-found';
+}
+
+/** Comprueba el resultado de duplicar. */
+export function isMapDuplicateResult(
+  value: unknown,
+): value is MapDuplicateResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'duplicated') {
+    return isMapDetail(value.map);
+  }
+
+  return value.status === 'name-taken' || value.status === 'not-found';
+}
+
+/** Comprueba el resultado de guardar. */
+export function isMapSaveResult(value: unknown): value is MapSaveResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'saved') {
+    return isMapDetail(value.map);
+  }
+
+  if (value.status === 'conflict') {
+    return isPositiveInteger(value.revision);
+  }
+
+  return value.status === 'not-found';
+}
+
+/** Comprueba el resultado de la miniatura. */
+export function isMapThumbnailResult(
+  value: unknown,
+): value is MapThumbnailResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'saved') {
+    return isMapSummary(value.map);
+  }
+
+  return value.status === 'not-found';
+}
+
+/** Comprueba el resultado del borrado. */
+export function isMapRemoveResult(value: unknown): value is MapRemoveResult {
+  return (
+    isRecord(value) &&
+    (value.status === 'deleted' || value.status === 'not-found')
+  );
+}
+
+/** Comprueba el resultado de exportación futura. */
+export function isMapExportResult(value: unknown): value is MapExportResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'saved') {
+    return (
+      typeof value.fileName === 'string' &&
+      value.fileName.length > 0 &&
+      value.fileName.length <= 255
+    );
+  }
+
+  return value.status === 'cancelled';
+}
+
+export type { MapDocumentErrorCode };

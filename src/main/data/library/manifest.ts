@@ -39,6 +39,7 @@ const countsSchema = z
     relations: z.number().int().min(0),
     versions: z.number().int().min(0),
     assets: z.number().int().min(0),
+    maps: z.number().int().min(0).default(0),
   })
   .strict();
 
@@ -325,6 +326,7 @@ export function sumCounts(counts: readonly TransferCounts[]): TransferCounts {
     relations: 0,
     versions: 0,
     assets: 0,
+    maps: 0,
   };
 
   for (const item of counts) {
@@ -335,6 +337,7 @@ export function sumCounts(counts: readonly TransferCounts[]): TransferCounts {
     total.relations += item.relations;
     total.versions += item.versions;
     total.assets += item.assets;
+    total.maps += item.maps;
   }
 
   return total;
@@ -367,7 +370,8 @@ function countsEqual(left: TransferCounts, right: TransferCounts): boolean {
     left.tags === right.tags &&
     left.relations === right.relations &&
     left.versions === right.versions &&
-    left.assets === right.assets
+    left.assets === right.assets &&
+    left.maps === right.maps
   );
 }
 

@@ -1,4 +1,4 @@
-import { useId, type ChangeEvent } from 'react';
+import { useId, type ChangeEvent, type FocusEvent } from 'react';
 
 import { cx } from '../lib/class-names';
 import { useMessages } from '../i18n/provider';
@@ -27,6 +27,7 @@ export interface TextFieldProps {
   readonly value?: string;
   readonly defaultValue?: string;
   readonly onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
+  readonly onFocus?: (event: FocusEvent<HTMLInputElement>) => void;
   readonly className?: string;
 }
 
@@ -57,6 +58,7 @@ export function TextField({
   value,
   defaultValue,
   onChange,
+  onFocus,
   className,
 }: TextFieldProps) {
   const messages = useMessages();
@@ -102,6 +104,7 @@ export function TextField({
         autoFocus={autoFocus}
         data-autofocus={autoFocus || autoFocusOnOpen ? 'true' : undefined}
         maxLength={maxLength}
+        onFocus={onFocus}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy.length > 0 ? describedBy : undefined}
       />

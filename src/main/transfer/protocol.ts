@@ -49,6 +49,7 @@ export const transferCountsSchema = z
     relations: z.number().int().min(0),
     versions: z.number().int().min(0),
     assets: z.number().int().min(0),
+    maps: z.number().int().min(0),
   })
   .strict();
 

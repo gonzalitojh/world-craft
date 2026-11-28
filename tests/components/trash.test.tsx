@@ -16,6 +16,7 @@ import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const ENTITY_ID = '01900000-0000-7000-8000-000000000002';
 const TYPE_ID = '01900000-0000-7000-8000-000000000003';
+const MAP_ID = '01900000-0000-7000-8000-000000000004';
 const BASE_TIME = 1_760_000_000_000;
 
 beforeAll(() => {
@@ -54,9 +55,20 @@ const entityItem: TrashItem = {
   deletedAt: BASE_TIME,
 };
 
+const mapItem: TrashItem = {
+  kind: 'map',
+  id: MAP_ID,
+  name: 'Costa',
+  worldId: WORLD_ID,
+  worldName: 'Las Mareas Grises',
+  worldDeletedAt: null,
+  deletedAt: BASE_TIME,
+};
+
 interface Store {
   worlds: readonly TrashItem[];
   entities: readonly TrashItem[];
+  maps: readonly TrashItem[];
   entityTypes: readonly TrashItem[];
 }
 
@@ -68,6 +80,7 @@ function createApi(initial?: Partial<Store>) {
   const store: Store = {
     worlds: initial?.worlds ?? [],
     entities: initial?.entities ?? [],
+    maps: initial?.maps ?? [],
     entityTypes: initial?.entityTypes ?? [],
   };
 
@@ -109,7 +122,7 @@ function createApi(initial?: Partial<Store>) {
     ok: true as const,
     data: {
       backup: 'created' as const,
-      purged: { worlds: 1, entities: 1, entityTypes: 0 },
+      purged: { worlds: 1, entities: 1, maps: 0, entityTypes: 0 },
       skipped: 0,
     },
   }));
@@ -238,6 +251,34 @@ describe('página de la papelera', () => {
     });
   });
 
+  it('mantiene la fila y avisa si el mapa restaurado choca con un homónimo vivo', async () => {
+    const user = userEvent.setup();
+    const { restore, onNotify } = renderPage({ maps: [mapItem] });
+
+    restore.mockResolvedValueOnce({
+      ok: true,
+      data: { restored: false, reason: 'name-taken' },
+    } as never);
+
+    const button = await screen.findByRole('button', {
+      name: messages.trash.row.restoreNamed(mapItem.name),
+    });
+
+    await user.click(button);
+
+    expect(restore).toHaveBeenCalledWith({ kind: 'map', id: MAP_ID });
+    expect(
+      await screen.findByText(messages.trash.row.nameTaken),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(mapItem.name, { selector: '.wc-trash-row__name' }),
+    ).toBeInTheDocument();
+    expect(onNotify).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+  });
+
   it('explica el fallo de copia en el diálogo y no cierra', async () => {
     const user = userEvent.setup();
     const { purge } = renderPage({ entities: [entityItem] });
@@ -321,7 +362,7 @@ describe('página de la papelera', () => {
       ok: true,
       data: {
         backup: 'created',
-        purged: { worlds: 0, entities: 0, entityTypes: 0 },
+        purged: { worlds: 0, entities: 0, maps: 0, entityTypes: 0 },
         skipped: 2,
       },
     } as never);
@@ -378,7 +419,7 @@ describe('página de la papelera', () => {
       ok: true,
       data: {
         backup: 'created',
-        purged: { worlds: 1, entities: 1, entityTypes: 0 },
+        purged: { worlds: 1, entities: 1, maps: 0, entityTypes: 0 },
         skipped: 1,
       },
     } as never);
@@ -432,7 +473,7 @@ describe('página de la papelera', () => {
       ok: true,
       data: {
         backup: 'created',
-        purged: { worlds: 0, entities: 0, entityTypes: 0 },
+        purged: { worlds: 0, entities: 0, maps: 0, entityTypes: 0 },
         skipped: 0,
       },
     } as never);

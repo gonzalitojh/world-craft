@@ -1,0 +1,99 @@
+{
+  "title": "Editor de mapas vectorial",
+  "description": "M2-02. Editor de mapas vectorial por mundo con CRUD, capas, geometrías, estilos, pan/zoom, deshacer/rehacer, snap, medida, imagen raster de fondo georreferenciada, vista de solo lectura y exportación/importación SVG, PNG y GeoJSON. Parte del spike M2-01 (#80) con GO y límites (ADR 0033): MapLibre GL JS 6.20.0 + Terra Draw 1.40.0, worker local, CSP estricta y sin red. Debe definir la persistencia de producto (tablas `maps` y `map_entity_links`), resolver o declarar los límites conocidos (etiquetas SVG, `Multi*`/agujeros, 2.000 elementos, dibujo por teclado) y actualizar el manual. La issue es una épica XL: el plan debe decidir si se divide en editor base y herramientas avanzadas antes de implementar.",
+  "status": "planned",
+  "model_variant": "max",
+  "issue": {
+    "number": 81,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/81",
+    "title": "Editor de mapas vectorial"
+  },
+  "sub_issues": [
+    {
+      "number": 153,
+      "url": "https://github.com/gonzalitojh/world-craft/issues/153",
+      "title": "Mapas M2-02a: persistencia, CRUD y visor de solo lectura",
+      "task_file": "tasks/task-issue-153.json",
+      "status": "published",
+      "pr": {
+        "number": 156,
+        "url": "https://github.com/gonzalitojh/world-craft/pull/156"
+      }
+    },
+    {
+      "number": 154,
+      "url": "https://github.com/gonzalitojh/world-craft/issues/154",
+      "title": "Mapas M2-02b: editor base, capas y autoguardado",
+      "task_file": "tasks/task-issue-154.json",
+      "status": "created"
+    },
+    {
+      "number": 155,
+      "url": "https://github.com/gonzalitojh/world-craft/issues/155",
+      "title": "Mapas M2-02c: etiquetas, herramientas avanzadas y exportación cartográfica",
+      "task_file": "tasks/task-issue-155.json",
+      "status": "created"
+    }
+  ],
+  "acceptance_criteria": [
+    "Se pueden crear mapas con varias capas y geometrías y guardarlos sin pérdida.",
+    "Las herramientas de edición, deshacer/rehacer y snap funcionan de forma predecible.",
+    "La exportación SVG es vectorial y la PNG tiene resolución suficiente; GeoJSON se importa y exporta.",
+    "Un mapa de 500 elementos mantiene 60 fps en el equipo de referencia.",
+    "La vista de solo lectura y los controles son accesibles por teclado y en ambos temas.",
+    "Existen pruebas de geometría, exportación, importación y rendimiento.",
+    "El manual explica el editor, las capas y la exportación."
+  ],
+  "definition_of_done": [
+    "Criterios de aceptación cumplidos con evidencia en este task file.",
+    "Typecheck, lint, tests unitarios, de componentes, de integración y build en verde.",
+    "E2E del flujo crítico de mapas ejecutado sobre el build real.",
+    "Ventana comprobada a 1024, 1280 y 1600 px, sin scroll horizontal de página y con contenido largo realista.",
+    "Los dos temas (Claro y Oscuro) comprobados, con contraste AA y sin elementos invisibles.",
+    "Accesibilidad revisada: teclado, foco visible, axe sin errores críticos y `prefers-reduced-motion`.",
+    "Seguridad Electron revisada: contexto aislado, IPC validado con Zod, CSP, protocolo de assets y sin contenido remoto.",
+    "Preservación de datos verificada: migración transaccional con copia previa, actualización y reinicio sin pérdida de mapas existentes.",
+    "Funcionamiento offline comprobado: el editor y los mapas funcionan sin red ni tiles remotos.",
+    "Manual de usuario actualizado con el editor, las capas y la exportación.",
+    "ADR o actualización de ADR 0033 si hay decisiones de producto o arquitectura relevantes.",
+    "Datos exportables e importables si se añade o cambia el modelo de datos.",
+    "Sin servicios de pago ni dependencias injustificadas.",
+    "Variante recomendada y usada registrada en este task file.",
+    "Agentes obligatorios invocados y registrados en `agents`: task-architect, tdd-ddd-architect y ui-ux-designer.",
+    "QA, seguridad y documentación registrados en este task file.",
+    "Task file actualizado con estados, agentes, QA, seguridad y documentación.",
+    "Coste de contexto revisado: sin cambio de modelo o variante a mitad de sesión y sin editar AGENTS.md ni los agentes mientras se usaban.",
+    "Cambio en `review` para la revisión local del usuario."
+  ],
+  "plan": "Plan de task-architect (2026-11-28), pendiente de aprobación del usuario. Recomendación: dividir la épica en tres issues secuenciales — A «Persistencia, CRUD y visor de solo lectura» (migración 0010, tablas maps, dominio, IPC, CRUD, miniatura, papelera, búsqueda, transferencia v3 y visor; size l, variant max), B «Editor base, capas y autoguardado» (MapLibre + Terra Draw solo para la feature activa, capas, cinco geometrías, selección/vértices, deshacer/rehacer, estilos básicos, autoguardado con revisión y exportación/importación GeoJSON/SVG/PNG; size l, variant high) y C «Herramientas avanzadas y exportación cartográfica» (etiquetas, snap, alineación, medida, escala, leyenda, fondo raster, teclado AA, política Multi*/agujeros, medición de 2.000 y exportación a extensión completa; size l, variant high). El documento de mapa v1 vive en JSON validado con Zod, con `revision` para concurrencia y `feature_count` denormalizado; `map_entity_links` se difiere a #82. La migración crea `maps`, índices, CHECK, vista y triggers FTS, reemplaza el trigger de borrado de mundos y conserva los datos con copia previa. La exportación usa diálogo nativo en el proceso principal, sin rutas al renderer; la importación GeoJSON es atómica y acotada. Se retira el laboratorio del spike al final de B. Decisiones abiertas Q1-Q11 con recomendación: dividir en A/B/C; etiquetas en C; Multi* se aplana y agujeros se conservan como solo lectura en C; garantía de 500 y tope 2.000 medido en C; teclado AA mínimo en C; fondo raster en C; evaluar maplibre 6.19.0 al abrir A; visor básico en A; map_entity_links en #82; miniaturas y papelera en A; sin ítem global de Mapas en el rail.",
+  "validation": {
+    "result": "user-approved",
+    "date": "2026-11-28",
+    "notes": "Issue adoptada por sdd-master (2026-11-28). Comprobado: issue abierta con `ai`, `type: feature`, `status: todo`, `priority: p1`, `size: xl`, `area: maps`, `area: ui`, hito M2 y `variant: max`; sin `needs-decision`. Dependencias M2-01 (#80) y M0-06 (#66) cerradas. La issue advierte de que, si el spike revela complejidad excesiva, se divida en editor base y herramientas avanzadas antes de implementar. El spike #80 cerró con GO y límites (ADR 0033). Plan de task-architect (2026-11-28) aprobado por el usuario el mismo día: Q1 tres issues secuenciales A/B/C; Q2-Q11 se aceptan las recomendaciones (etiquetas y fondo raster en C; Multi* se aplana y agujeros se conservan como solo lectura en C; 500 garantizados y 2.000 medidos en C; teclado AA mínimo en C; visor básico en A; map_entity_links en #82; miniaturas y papelera en A; evaluar maplibre 6.19.0 al abrir A; sin ítem global de Mapas en el rail). Siguiente: crear las sub-issues y abrir A."
+  },
+  "agents": {
+    "planning": "task-architect",
+    "implementation": "pendiente",
+    "ui": "pendiente",
+    "qa": "pendiente",
+    "security": "pendiente",
+    "documentation": "pendiente",
+    "publisher": "pendiente",
+    "notes": "Adopción por sdd-master (2026-11-28) desde `origin/dev` 1c59bc3; el plan y el ADR 0034 viajan en la rama de la sub-issue A `feat/issue-153-map-persistence`. Plan de task-architect aprobado por el usuario el 2026-11-28: tres sub-issues secuenciales #153 (A), #154 (B) y #155 (C), con las recomendaciones Q2-Q11 aceptadas. #81 queda como épica de seguimiento. Seguimiento (2026-11-28): #153 (A) está implementada, con QA y seguridad PASS, y documentada; #154 (B) y #155 (C) siguen en `created`. La épica no se cierra hasta completar B y C. Publicación (2026-11-28): #153 (A) publicada en la PR #156 contra `dev`, sin keywords de cierre; se cierra al fusionar."
+  },
+  "qa": {
+    "result": "pending",
+    "notes": "Pendiente de implementación y revisión."
+  },
+  "security": {
+    "result": "pending",
+    "findings": [],
+    "notes": "Pendiente de implementación y revisión."
+  },
+  "documentation": {
+    "adr": "pendiente",
+    "manual": "pendiente",
+    "changelog": "pendiente",
+    "agents": "pendiente"
+  }
+}

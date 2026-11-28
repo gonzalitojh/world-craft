@@ -12,7 +12,8 @@
 > ADR 0027 (preferencias de interfaz persistentes) y ADR 0028 (papelera,
 > versiones y copia previa a la purga), y ADR 0029 (exportación e importación
 > de mundos), ADR 0030 (Ajustes y datos), ADR 0031 (formato v2) y ADR 0032
-> (integridad de assets, cuarentena y purga), y ADR 0033 (spike de mapas M2-01).
+> (integridad de assets, cuarentena y purga), ADR 0033 (spike de mapas M2-01) y
+> ADR 0034 (mapas de producto por fases y persistencia).
 
 ## 1. Principios
 
@@ -57,17 +58,17 @@ Library, Playwright Electron y axe se incorporaron con el arranque de pruebas
 
 - Base nueva → `0000_init` + `0001_assets` + `0002_worlds` + `0003_entity_types`
   + `0004_entities` + `0005_relations` + `0006_search` + `0007_trash_versions`
-  + `0008_world_description` + `0009_assets_world_fk` → `user_version` 10,
-  tablas del sistema, `assets`, `worlds`, `activity_log`, `entity_types`,
-  `entities`, `tags`, `entity_tags`, `entity_gallery`, `relation_types`,
-  `relations`, `search_documents`, `entity_versions`, `assets_quarantine` y
-  `assets_quarantine_references`, y sin copia previa (justificado: no hay datos
-  que preservar).
+  + `0008_world_description` + `0009_assets_world_fk` + `0010_maps` →
+  `user_version` 11, tablas del sistema, `assets`, `worlds`, `activity_log`,
+  `entity_types`, `entities`, `tags`, `entity_tags`, `entity_gallery`,
+  `relation_types`, `relations`, `search_documents`, `entity_versions`,
+  `assets_quarantine`, `assets_quarantine_references` y `maps`, y sin copia
+  previa (justificado: no hay datos que preservar).
 - Base existente en `0000` → esquema actual → `app_settings` intacto y tablas
   `assets`, `worlds`, `activity_log`, `entity_types`, `entities`, `tags`,
   `entity_tags`, `entity_gallery`, `relation_types`, `relations`,
-  `search_documents`, `entity_versions`, `assets_quarantine` y
-  `assets_quarantine_references` creadas.
+  `search_documents`, `entity_versions`, `assets_quarantine`,
+  `assets_quarantine_references` y `maps` creadas.
 - Base existente en `0002` con mundos y actividad → `0003` a `0006`
   conservan sus filas, siembran los 18 tipos del sistema y crean las tablas de
   fichas, relaciones e índice de búsqueda.
@@ -81,6 +82,10 @@ Library, Playwright Electron y axe se incorporaron con el arranque de pruebas
 - Base en `0008` con assets válidos y huérfanos → `0009`: filas y archivos
   válidos conservados, huérfanos en cuarentena, referencias auditadas, FK activa,
   `foreign_key_check` vacío y `user_version` 10; rollback y reaplicación.
+- Base v10 con mundos, fichas, relaciones, assets y ajustes → `0010_maps`: copia
+  `pre-migration`, filas conservadas columna a columna, tabla, índices, `CHECK`,
+  vista y triggers FTS de mapas, `foreign_key_check` vacío y `user_version` 11;
+  rollback deja v10 y la migración se reaplica.
 - Journal válido, secuencia sin huecos, etiqueta sin traversal y checksum
   SHA-256 normalizado.
 - Migración fallida → rollback del lote completo y modo seguro.
@@ -769,7 +774,7 @@ igual que la aplicación. El recuento vigente tras #132 está en §3.18.
   tipo personalizado, fichas, etiquetas, galería, relaciones y búsqueda: conserva
   las filas, los assets y el índice, crea `entity_versions` y los índices de
   papelera, deja `user_version` 8 y ejecuta el rollback de referencia.
-- **Papelera.** Listado por cursor de los tres grupos con mundo y tipo de origen;
+- **Papelera.** Listado por cursor de los grupos con mundo y tipo de origen (mapas incluidos desde #153);
   restauración de mundo, ficha y tipo con `world-in-trash`, `type-unavailable`,
   `already-restored` y `not-found`; purga de ficha, tipo y mundo en orden, con
   `activity_log` primero, y vaciado con contadores y tipos en uso omitidos. La
@@ -980,6 +985,71 @@ file. La suite de #80 deja 852 unitarias (5 omitidas), 308 de componentes, 265 d
 integración (1 omitida) y 6/6 E2E del laboratorio; typecheck, lint, build y
 `verify:build` en verde.
 
+### 3.23 Mapas M2-02a: persistencia, CRUD y visor (implementado, #153)
+
+**Alcance.** Persistencia `0010_maps`, documento v1 y estilo v1, CRUD por mundo,
+duplicado, miniatura, papelera, búsqueda, transferencia v3 y visor MapLibre de
+solo lectura. **No cubre** el editor (#154), las herramientas avanzadas (#155),
+los marcadores (#82) ni `map_entity_links`.
+
+**Unitarias (`tests/unit/maps/`, 15 archivos).**
+
+- `document`, `style` y `bounds`: Zod estricto, límites de 8 MiB/64 capas/2.000
+  elementos/10.000 vértices, coordenadas, IDs y rechazo de JSON inválido.
+- `geojson`: 5 MiB y 2.000 elementos, `Multi*`, `GeometryCollection` y agujeros
+  rechazados, coordenadas finitas y en rango.
+- `remap`: IDs nuevos deterministas y referencias de capas.
+- `contracts` y `handlers`: canales `maps:*`, validación, guardas del preload sin
+  Zod y modo seguro.
+- `viewer-*`: cámara, encuadre, capas, captura (960×540, tema y
+  `preserveDrawingBuffer:false` en el mapa principal), paleta, marca, logs sin
+  objetos de error y accesibilidad (teclado y anuncios).
+
+**Componentes (`tests/components/maps.test.tsx`, 21 pruebas).** Tarjeta con
+miniatura o marca procedural, descripción y acciones; diálogo de crear/editar con
+validación y `name-taken`; duplicado; panel de capas visible y plegable; visor con
+«Editar» previsto, placa de vacío, todas ocultas, captura pendiente y error;
+lista con carga, recuento, vacío, error, paginación y foco; axe en estados de
+error.
+
+**Integración (`tests/integration/maps/` y suites relacionadas).**
+
+- `migration.test.ts`: v10 con datos → `0010_maps` con copia `pre-migration`,
+  preservación columna a columna, `CHECK`, vista y triggers FTS, índice
+  sincronizado al crear/editar/borrar/restaurar y al borrar/restaurar el mundo,
+  rollback deja v10 y reaplicación.
+- `service.test.ts`: CRUD y cursor, duplicado con IDs nuevos, nombre ocupado,
+  conflicto de revisión sin sobrescribir, documento inválido sin romper la
+  lectura, mundo en papelera, miniatura como asset `kind: 'map'` sin tocar
+  `revision`, modo seguro inerte.
+- Papelera: cuarto grupo, restauración, purga con copia `pre-purge`, bloqueo por
+  mundo en papelera y `name-taken` con homónimo vivo sin perder la fila.
+- Búsqueda: alta, edición, borrado y restauración de mapas y de su mundo
+  actualizan `search_documents`.
+- Transferencia: round-trip v3 con mapas y miniaturas, límites, avisos
+  `missing-map-thumbnail`, lectura v1/v2 y mundo existente intacto.
+
+**E2E (`tests/e2e/maps.spec.ts`, 7/7).** CRUD, papelera, búsqueda y apertura del
+visor; restauración de homónimo con aviso y foco; plegado del panel de capas;
+«Mostrar todas» con el panel cerrado; visor con 502 elementos, capas, teclado,
+ambos temas, miniatura y sin red/worker local; axe y capturas estables en lista y
+visor; layout 1024/1280/1600 con nombre de 120 caracteres y descripción de 1.000.
+Se suman papelera 2/2, transferencia 1/1, búsqueda 2/2 y accesibilidad 7/7.
+
+**Rendimiento y offline.** El visor de 500 elementos mantiene la interacción sin
+long tasks perceptibles y sin scroll horizontal; MapLibre se carga en un chunk
+diferido (`lazy()`), el worker es local y no hay peticiones HTTP, teselas,
+glifos ni sprites remotos. El E2E corta la red y comprueba que el mapa sigue
+funcionando.
+
+**Recuentos y residuales al cerrar #153.** 909 unitarias (5 omitidas), 335 de
+componentes, 291 de integración (1 omitida), typecheck, lint, build,
+`verify:build` y `db:check` en verde. Residuales aceptados: flake preexistente de
+`tests/e2e/worlds.spec.ts` sobre la descripción enriquecida, axe de error de
+lista sin `color-contrast` en jsdom, capturas locales en `test-results/qa-153/`
+que `pnpm clean` elimina y miniaturas antiguas que el planificador de huérfanos
+puede limpiar.
+
 ## 4. Cobertura
 
 No se persigue un porcentaje global como meta. Se exige cobertura alta en:
@@ -1007,7 +1077,7 @@ descenso injustificado bloquea la puerta de QA.
 |---|---|---|
 | `lint` | Sí | ESLint + `format:check`. |
 | `typecheck` | Sí | `tsc --noEmit` por proyecto (`tsconfig.node`, `tsconfig.web` y `tsconfig.tests`). |
-| `test` | Sí | `pnpm test`: 852 unitarias (5 omitidas), 308 de componentes y 265 de integración (1 omitida). |
+| `test` | Sí | `pnpm test`: 909 unitarias (5 omitidas), 335 de componentes y 291 de integración (1 omitida). |
 | `build` | Sí desde #69 | `pnpm db:check`, `pnpm build` y `pnpm verify:build`: journal, artefactos, CSP, URLs remotas y externalización. |
 | `package` | No, hasta M5 | `windows-latest`: `verify:native`, `dist`, `verify:build`, `package:checksums` y `verify:package --installer`; sin publicar ni subir artefactos. |
 | `e2e` | No en CI | Sin job de PR: `pnpm test:e2e` se ejecuta en local antes de `review` y en el workflow de release de M5, en Windows. |

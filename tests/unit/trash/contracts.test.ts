@@ -78,6 +78,9 @@ describe('contrato de papelera', () => {
     expect(
       isTrashRestoreResult({ restored: false, reason: 'world-in-trash' }),
     ).toBe(true);
+    expect(
+      isTrashRestoreResult({ restored: false, reason: 'name-taken' }),
+    ).toBe(true);
     expect(isTrashRestoreResult({ restored: false, reason: 'inventado' })).toBe(
       false,
     );
@@ -92,7 +95,7 @@ describe('contrato de papelera', () => {
     expect(
       isTrashEmptyResult({
         backup: 'created',
-        purged: { worlds: 1, entities: 2, entityTypes: 0 },
+        purged: { worlds: 1, entities: 2, maps: 1, entityTypes: 0 },
         skipped: 0,
       }),
     ).toBe(true);
@@ -112,6 +115,9 @@ describe('esquemas Zod de papelera', () => {
       }).success,
     ).toBe(true);
     expect(trashListPayloadSchema.safeParse({ group: 'maps' }).success).toBe(
+      true,
+    );
+    expect(trashListPayloadSchema.safeParse({ group: 'nope' }).success).toBe(
       false,
     );
     expect(

@@ -40,7 +40,7 @@ import {
 describe('contrato de transferencia', () => {
   it('fija el formato, las fases y los límites aprobados', () => {
     expect(TRANSFER_FORMAT).toBe('world-craft-world');
-    expect(TRANSFER_FORMAT_VERSION).toBe(2);
+    expect(TRANSFER_FORMAT_VERSION).toBe(3);
     expect(TRANSFER_PHASES).toContain('importing');
     expect(TRANSFER_PHASES).toContain('saving');
     expect(TRANSFER_MAX_ZIP_BYTES).toBe(8 * 1024 ** 3);
@@ -126,6 +126,7 @@ describe('contrato de transferencia', () => {
       relations: 3,
       versions: 2,
       assets: 5,
+      maps: 0,
     };
 
     expect(isTransferCounts(counts)).toBe(true);
@@ -182,6 +183,7 @@ describe('contrato de transferencia', () => {
         relations: 0,
         versions: 0,
         assets: 0,
+        maps: 0,
       },
       warnings: [],
     };

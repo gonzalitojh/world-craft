@@ -1,7 +1,8 @@
 # Arquitectura de World Craft
 
 > **Estado:** vigente desde el 18/11/2026, tras el pivote a aplicación de
-> escritorio. Actualizado el 27/11/2026 con la integridad de assets (#116); la
+> escritorio. Actualizado el 28/11/2026 con los mapas de producto (#153) y la
+> integridad de assets (#116); la
 > exportación e importación de mundos llegó con #78 y la dirección visual v2 con
 > tokens, tipografía y primitivas (#125) y shell, navegación y barra superior
 > (#126).
@@ -41,9 +42,10 @@ el **shell v2 con navegación de producto y barra superior contextual** (#126) e
 **Inicio como mesa de trabajo con tarjetas de mundo** (#127). La galería visible
 está implementada desde #74 y la pantalla de Ajustes con la gestión de datos desde
 #79; las copias manuales y la restauración guiada desde Ajustes siguen previstas;
-el spike interno de mapas (#80) validó MapLibre y Terra Draw en M2-01 y el editor
-de mapas sigue previsto para M2-02; la release pública y la actualización real
-contra GitHub Releases, en M5.
+el spike interno de mapas (#80) validó MapLibre y Terra Draw en M2-01, y los
+mapas de producto ya tienen persistencia, CRUD y un visor de solo lectura
+(#153); el editor de dibujo sigue previsto para #154. La release pública y la
+actualización real contra GitHub Releases, en M5.
 Las secciones distinguen lo implementado de lo previsto.
 
 ## 1. Vista general
@@ -73,16 +75,16 @@ Las secciones distinguen lo implementado de lo previsto.
 | Assets locales y protocolo propio | Implementado (M0-06, #66): importación a WebP, miniatura, `wc-asset://` y purga recuperable; lista e importación con UI desde #74; FK a mundos, cuarentena y purga sin huérfanos desde #116 | [ADR 0005](adr/0005-local-assets-custom-protocol.md), [ADR 0017](adr/0017-assets-service-sharp-orphan-purge.md), [ADR 0032](adr/0032-assets-world-fk-quarantine.md) |
 | Dos temas y sistema de diseño | Implementado: tokens, temas, componentes base (#65) adaptados a la dirección v2 (#125), shell v2 con navegación Inicio/Mundos/Papelera y barra superior contextual (#126, #77) y preferencias de interfaz persistidas desde #132 | [ADR 0006](adr/0006-two-themes-desktop-design-system.md), [ADR 0025](adr/0025-visual-direction-v2.md), [ADR 0027](adr/0027-ui-preferences-persistence.md) |
 | Tiptap y exportadores | Tiptap 3 implementado en la descripción de fichas (#74) y convertido en editor reutilizable con barra mínima y menciones `@` / `[[ ]]` (#131); desde #114 también edita la descripción del mundo | [ADR 0007](adr/0007-tiptap-editor-exporters.md), [ADR 0026](adr/0026-minimal-editor-mentions.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) |
-| MapLibre/Terra Draw y React Flow/ELK | Spike de mapas validado con límites (M2-01, #80): MapLibre 6.20.0 + Terra Draw 1.40.0 en un prototipo interno; el editor de mapas sigue previsto (M2-02). React Flow/ELK, previsto (M2) | [ADR 0008](adr/0008-maplibre-terra-draw-react-flow-elk.md), [ADR 0033](adr/0033-spike-mapas-m2-01.md) |
+| MapLibre/Terra Draw y React Flow/ELK | Mapas de producto con MapLibre 6.19.0 (#153): persistencia, CRUD, visor de solo lectura y miniaturas; Terra Draw 1.40.0 queda para el editor de #154. React Flow/ELK, previsto (M2) | [ADR 0008](adr/0008-maplibre-terra-draw-react-flow-elk.md), [ADR 0033](adr/0033-spike-mapas-m2-01.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md) |
 | i18n centralizada | Implementado (M0-11, #71): catálogo tipado, proveedor y formatos `Intl`; faltan persistir el locale y las traducciones en/it | [ADR 0009](adr/0009-centralized-i18n.md) |
 | Tipos de entidad y campos personalizados | Implementado (M1-02, #73): catálogo de 18 tipos, CRUD por API, validación Zod y transferencia `entity-types.v1` en dominio; gestión visual con #74 | [ADR 0020](adr/0020-entity-types-custom-fields.md) |
 | Fichas, galería, etiquetas y favoritos | Implementado (M1-03, #74): CRUD, autoguardado, descripción Tiptap, imágenes y galería, etiquetas, filtros y tipos personalizados | [ADR 0021](adr/0021-entities-crud-gallery-tags-editor.md) |
 | Relaciones tipadas y backlinks | Implementado (M1-04, #75): tipos del sistema y personalizados, etiquetas directa e inversa, CRUD con notas y fuerza, backlinks navegables y API de aristas para el grafo de M2 | [ADR 0022](adr/0022-relations-backlinks-graph-api.md) |
 | Búsqueda global y paleta de comandos | Implementado (M1-05, #76): FTS5 con prefijos, tolerancia tipográfica, filtros, resaltado, recientes y favoritos, reconstrucción del índice y paleta `Ctrl+K` | [ADR 0023](adr/0023-global-search-fts5-command-palette.md) |
 | Papelera y versiones de contenido | Implementado (M1-06, #77): vista global de papelera, restauración, purga con copia `pre-purge`, vaciado y historial de la descripción de las fichas | [ADR 0028](adr/0028-trash-versions-and-pre-purge-backup.md) |
-| Exportación e importación de mundos | Implementado (M1-07, #78) y formato v2 desde #114: ZIP abierto `world-craft-world` con `manifest.json`, `world.json` y assets; worker `utilityProcess`; importación transaccional siempre como mundo nuevo y lectura de paquetes v1 | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) |
+| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114 y v3 desde #153: ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; importación transaccional siempre como mundo nuevo y lectura de paquetes v1/v2/v3 | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md) |
 | Ajustes y gestión de datos | Implementado (M1-08, #79): apariencia con densidad y tamaño, navegación `#/settings`, apertura de carpetas, uso de disco, biblioteca total `world-craft-library` v1 y borrado con copia `pre-delete` | [ADR 0030](adr/0030-settings-data-and-full-deletion.md) |
-| Pruebas y calidad | Implementado: 852 unitarias (5 omitidas), 308 de componentes y 265 de integración (1 omitida), más 76 E2E de producto y 6 del laboratorio de mapas (#62-#79, #114-#116, #125-#133 y #80); E2E de shell, ventana, temas, axe, mundos, fichas, relaciones, búsqueda, sistema v2, Inicio, editor, preferencias, papelera, transferencia, ajustes, cuarentena y laboratorio de mapas (#70, #72, #74, #75, #76, #77, #78, #79, #80, #114, #125, #126, #127, #131, #132, #133, #116) | [ADR 0010](adr/0010-testing-strategy.md), [ADR 0018](adr/0018-nsis-packaging-and-update-service.md) |
+| Pruebas y calidad | Implementado: 909 unitarias (5 omitidas), 335 de componentes y 291 de integración (1 omitida), más los E2E de producto (incluidos mapas 7/7, papelera 2/2, transferencia 1/1, búsqueda 2/2 y accesibilidad 7/7) y 6 del laboratorio de mapas (#62-#80, #114-#116, #125-#133 y #153); E2E de shell, ventana, temas, axe, mundos, fichas, relaciones, búsqueda, sistema v2, Inicio, editor, preferencias, papelera y mapas, transferencia, ajustes, cuarentena y laboratorio de mapas | [ADR 0010](adr/0010-testing-strategy.md), [ADR 0018](adr/0018-nsis-packaging-and-update-service.md) |
 | Modelo local de un solo usuario | Vigente | [ADR 0011](adr/0011-single-user-local-model.md) |
 | Copias, restauración y recuperación | Implementado (M0-07, #67): copias automáticas 7/4/12, pre-migración 5, pre-purga 10 (#77), pre-delete sin poda (#79), verificación y restauración desde modo seguro; Ajustes abre copias y muestra su uso desde #79, pero las copias manuales y la restauración guiada siguen previstas | [ADR 0012](adr/0012-backup-restore-recovery.md), [ADR 0016](adr/0016-sqlite-migrations-safe-mode.md), [ADR 0028](adr/0028-trash-versions-and-pre-purge-backup.md), [ADR 0030](adr/0030-settings-data-and-full-deletion.md) |
 | CI y releases | Parcial: lint, typecheck, test, build y package en Windows (#62–#68); releases previstos | [ADR 0013](adr/0013-ci-releases.md), [ADR 0018](adr/0018-nsis-packaging-and-update-service.md) |
@@ -109,31 +111,33 @@ Electron separa tres procesos con permisos distintos:
 | `src/main/db/` | Capa de datos pura: rutas, conexión, esquema Drizzle, journal, runner de migraciones, copia previa, integridad, logger y errores estables. No importa Electron (regla ESLint). | Node, better-sqlite3, Drizzle, Zod |
 | `src/main/worlds/` | Dominio de mundos puro: normalización y slugs, validación y normalización de la descripción enriquecida, repositorio Drizzle con filtros por `world_id` y `deleted_at`, servicio de CRUD y actividad con validación de enlaces internos del mundo, y errores de entrada. No importa Electron. | Drizzle, `src/shared/` |
 | `src/main/entity-types/` | Dominio de tipos de entidad puro: claves, validación con Zod, repositorio con aislamiento por mundo, servicio con protección de los tipos del sistema, duplicación y transferencia JSON versionada. No importa Electron. | Drizzle, Zod, `src/shared/` |
-| `src/main/trash/` | Papelera pura: listado por cursor de los tres grupos, restauración con motivos de dominio, purga física ordenada con copia previa obligatoria y vaciado serializado. No borra assets. No importa Electron. | Drizzle, `src/shared/` |
+| `src/main/trash/` | Papelera pura: listado por cursor de los cuatro grupos (mundos, fichas, mapas y tipos), restauración con motivos de dominio, purga física ordenada con copia previa obligatoria y vaciado serializado. No borra assets. No importa Electron. | Drizzle, `src/shared/` |
 | `src/main/versions/` | Historial de la descripción: repositorio Drizzle sobre `entity_versions`, servicio de listar, guardar manual y restaurar, y política pura de agrupación, retención y poda. Se engancha a la transacción de `entities.update`. No importa Electron. | Drizzle, `src/shared/` |
-| `src/main/transfer/` | Dominio de exportación e importación: contratos y límites, formato ZIP `world-craft-world` v2 con lectura de v1 (`format/`), lectura y escritura con `yauzl`/`yazl` (`archive/`), instantánea y dataset de exportación (`export/`), staging, plan, repositorio transaccional y servicio de importación (`import/`), protocolo del worker, coordinador, diálogos nativos, limpieza, log y contención de rutas. Es puro respecto a Electron salvo `composition.ts` y `dialogs.ts`; `worker-entry.ts` no importa Electron y se compila a `out/main/transfer-worker.cjs`. | Node, Drizzle, Zod, yauzl, yazl |
+| `src/main/maps/` | Dominio de mapas puro: repositorio con cursor y filtro de mundos vivos, servicio transaccional con revisión optimista, duplicado con remapeo, borrado lógico y miniatura, validación de entrada y errores estables. La miniatura se re-codifica y publica como asset `kind: 'map'` con el pipeline de assets. No importa Electron. | Drizzle, Zod, sharp, `src/shared/maps/` |
+| `src/main/transfer/` | Dominio de exportación e importación: contratos y límites, formato ZIP `world-craft-world` v3 con lectura de v1 y v2 (`format/`), lectura y escritura con `yauzl`/`yazl` (`archive/`), instantánea y dataset de exportación (`export/`), staging, plan, repositorio transaccional y servicio de importación (`import/`), protocolo del worker, coordinador, diálogos nativos, limpieza, log y contención de rutas. Es puro respecto a Electron salvo `composition.ts` y `dialogs.ts`; `worker-entry.ts` no importa Electron y se compila a `out/main/transfer-worker.cjs`. | Node, Drizzle, Zod, yauzl, yazl |
 | `src/main/data/` | Dominio de Ajustes → Datos: resumen, uso acotado, apertura de carpetas por enum, huérfanas, biblioteca `world-craft-library` v1 (`library/`), copia verificada de assets, borrado total con `pre-delete`, errores estables, diálogo nativo, composición y sustitución en modo seguro. Solo `composition.ts` y `dialogs.ts` conocen Electron. | Node, Drizzle, Zod, `src/shared/` |
 | `src/main/ipc/` | Router único, esquemas Zod de entrada, handlers por canal y errores estables. | `src/shared/`, Electron, Zod |
 | `src/main/security/` | CSP, guards de sesión y navegación, y política de enlaces externos. | Electron |
 | `src/main/updates/` | Máquina de estados del actualizador sin Electron, adaptador de electron-updater, allowlist de red y saneado de cabeceras, log JSONL y composición. | Node, electron-updater, `builder-util-runtime` |
 | `src/main/single-instance.ts` | Adquisición del lock de instancia única y foco de la ventana en `second-instance`; se prueba sin Electron. | — |
 | `src/main/messages/` | Textos tipados de los diálogos nativos del proceso principal (`es.ts`). | — |
-| `src/preload/` | `contextBridge` congelado que publica solo `window.worldCraft` (`appInfo`, `shell.openExternal`, `updates`, `worlds`, `entityTypes`, `entities`, `tags`, `relationTypes`, `relations`, `search`, `preferences`, `assets`, `trash`, `versions`, `transfer` y `data`); sin lógica de negocio, `ipcRenderer` ni `invoke` genérico. | `src/shared/`, Electron |
-| `src/renderer/` | UI React, mensajes tipados, tema y estilos; el CRUD de mundos (#72), las fichas con imágenes, etiquetas y editor (#74), el editor reutilizable con menciones (#131), la papelera (#77), el historial de versiones (#77), la transferencia de mundos (#78) y Ajustes con apariencia y datos (#79) están implementados. | `src/shared/`, API de `window.worldCraft` |
-| `src/renderer/components/` | Componentes base implementados en #65 y adaptados en #125 (`button`, `icon-button`, `menu`, `text-field`, `text-area-field`, `select-field`, `checkbox`, `radio`, `badge`, `card`, `panel`, `skeleton`, `empty-state`, `dialog`, `tabs`, `toast`, `tooltip`), control y diálogo de actualizaciones de #68, tarjetas, diálogos de mundo y lista de actividad de #72, componentes de fichas de #74 (tarjeta, creación rápida, editor Tiptap, atributos, etiquetas, galería y gestión de tipos), componentes de relaciones de #75, búsqueda de #76 (resaltado seguro, iconos y paleta de comandos), la tarjeta y marca de mundo v2 de #127, el editor de #131 (`editor/`: `rich-text-editor`, barra mínima y menú Formato, plugin de menciones sobre `@tiptap/pm`, popup combobox/listbox, consulta y contenido de menciones y diálogo de enlace), la descripción del mundo de #114 (`worlds/`: campo con editor compartido y vista de lectura), el selector de portada compartido y el bloque de portada de #115 (`assets/`: `asset-picker-dialog`; `worlds/`: `world-cover-field`), los componentes de papelera y el historial de #77 (`trash/` y `entities/entity-history-section`), el diálogo de transferencia de #78 (`transfer/`: `world-transfer-dialog`, `transfer-progress` y `transfer-summary`) y los componentes de Ajustes de #79 (`settings/`: apariencia, idioma, atajos, actualizaciones, resumen, carpetas, uso, exportación, huérfanas, zona de peligro, reinicio y restablecer preferencias); `editors/`, `maps/` y `graph/` son previstos. | Módulos del renderer, `src/shared/` |
+| `src/preload/` | `contextBridge` congelado que publica solo `window.worldCraft` (`appInfo`, `shell.openExternal`, `updates`, `worlds`, `entityTypes`, `entities`, `tags`, `relationTypes`, `relations`, `search`, `preferences`, `assets`, `trash`, `versions`, `transfer`, `maps` y `data`); sin lógica de negocio, `ipcRenderer` ni `invoke` genérico. | `src/shared/`, Electron |
+| `src/renderer/` | UI React, mensajes tipados, tema y estilos; el CRUD de mundos (#72), las fichas con imágenes, etiquetas y editor (#74), el editor reutilizable con menciones (#131), la papelera (#77), el historial de versiones (#77), la transferencia de mundos (#78), Ajustes con apariencia y datos (#79) y los mapas con su visor de solo lectura (#153) están implementados. | `src/shared/`, API de `window.worldCraft` |
+| `src/renderer/components/` | Componentes base implementados en #65 y adaptados en #125 (`button`, `icon-button`, `menu`, `text-field`, `text-area-field`, `select-field`, `checkbox`, `radio`, `badge`, `card`, `panel`, `skeleton`, `empty-state`, `dialog`, `tabs`, `toast`, `tooltip`), control y diálogo de actualizaciones de #68, tarjetas, diálogos de mundo y lista de actividad de #72, componentes de fichas de #74 (tarjeta, creación rápida, editor Tiptap, atributos, etiquetas, galería y gestión de tipos), componentes de relaciones de #75, búsqueda de #76 (resaltado seguro, iconos y paleta de comandos), la tarjeta y marca de mundo v2 de #127, el editor de #131 (`editor/`: `rich-text-editor`, barra mínima y menú Formato, plugin de menciones sobre `@tiptap/pm`, popup combobox/listbox, consulta y contenido de menciones y diálogo de enlace), la descripción del mundo de #114 (`worlds/`: campo con editor compartido y vista de lectura), el selector de portada compartido y el bloque de portada de #115 (`assets/`: `asset-picker-dialog`; `worlds/`: `world-cover-field`), los componentes de papelera y el historial de #77 (`trash/` y `entities/entity-history-section`), el diálogo de transferencia de #78 (`transfer/`: `world-transfer-dialog`, `transfer-progress` y `transfer-summary`); los componentes de Ajustes de #79 (`settings/`: apariencia, idioma, atajos, actualizaciones, resumen, carpetas, uso, exportación, huérfanas, zona de peligro, reinicio y restablecer preferencias); y los mapas de #153 (`maps/`: tarjeta, marca, diálogos, panel de capas y visor). `graph/` sigue previsto. | Módulos del renderer, `src/shared/` |
 | `src/renderer/transfer/` | Hook `use-world-transfer.ts` (máquina de estados, filtrado de eventos y cancelación), reducer puro `state.ts` y formateadores `format.ts` (bytes, progreso y plurales). Sin acceso a Node ni a rutas. | `src/shared/`, API tipada |
 | `src/renderer/updates/` | Hook compartido `use-updates.tsx` y textos de estado y acción principal del panel de actualizaciones, probados sin DOM con el idioma activo. La barra superior y Ajustes consumen el mismo estado. | `src/shared/` |
 | `src/renderer/preferences/` | `use-ui-preferences.ts`: snapshot inicial desde el bootstrap de `main.tsx`, actualización optimista con secuencia, adopción de la respuesta canónica y descarte de respuestas tardías; sin `localStorage`. | `src/shared/`, tema, API tipada |
 | `src/renderer/settings/` | `use-data-settings.ts` (resumen, uso, carpetas, huérfanas, exportación y borrado con secuencias y `DATA_BUSY`) y textos de error de datos. Sin acceso a Node ni a rutas. | `src/shared/`, API tipada |
 | `src/renderer/shell/` | Shell v2 (`app-shell.tsx`): rail plegable con navegación Inicio/Mundos/Papelera y Ajustes en el pie, barra superior con título contextual, disparador de la paleta, una acción primaria, menú `⋯` y utilidades de actualizaciones y tema, y `main` enfocable. `views.ts` declara las vistas de producto y la acción primaria; `routes.ts` resuelve `#/settings`; `internal-views.ts` resuelve la vista interna de Muestras por hash. | Componentes, mensajes, tema |
-| `src/renderer/pages/` | Vistas del shell: `home-page.tsx` (mesa de trabajo con Continuar, mundos recientes y actividad, y estado vacío), `worlds-page.tsx` (lista con búsqueda y filtros), `world-page.tsx` (ficha, progreso y actividad), `entities-page.tsx` (lista y filtros de fichas), `entity-detail-page.tsx` (ficha con autoguardado, galería, etiquetas e historial), `trash-page.tsx` (papelera global con tres grupos y diálogos destructivos), `search-page.tsx` (búsqueda global, filtros, recientes y favoritos), `settings-page.tsx` (Ajustes editorial con apariencia, idioma, atajos, actualizaciones, datos y restablecimiento) y `samples-page.tsx` (banco interno de desarrollo, solo por `#/internal/samples`). | Componentes, mensajes |
+| `src/renderer/pages/` | Vistas del shell: `home-page.tsx` (mesa de trabajo con Continuar, mundos recientes y actividad, y estado vacío), `worlds-page.tsx` (lista con búsqueda y filtros), `world-page.tsx` (ficha, progreso y actividad), `entities-page.tsx` (lista y filtros de fichas), `entity-detail-page.tsx` (ficha con autoguardado, galería, etiquetas e historial), `maps-page.tsx` (lista de mapas del mundo), `map-viewer-page.tsx` y `map-viewer-view.tsx` (visor de solo lectura), `trash-page.tsx` (papelera global con cuatro grupos y diálogos destructivos), `search-page.tsx` (búsqueda global, filtros, recientes y favoritos), `settings-page.tsx` (Ajustes editorial con apariencia, idioma, atajos, actualizaciones, datos y restablecimiento) y `samples-page.tsx` (banco interno de desarrollo, solo por `#/internal/samples`). | Componentes, mensajes |
 | `src/renderer/theme.ts` | Tipo `ThemeMode`, tema por defecto y `applyTheme()` sobre `data-theme`; el tema inicial llega del bootstrap de preferencias (#132). | — |
 | `src/renderer/modules/` | Casos de uso de UI por dominio: worlds, entities, relations, maps, graph, writing, game, search. El de mundos aún vive en `App.tsx` y sus componentes; las carpetas de dominio llegarán con las pantallas de M1. | API tipada, shared |
 | `src/renderer/messages/` | Catálogo tipado del renderer: `es.ts` (fuente del tipo), `index.ts` (registro de idiomas) y `translator.ts` (claves y parámetros tipados). | — |
 | `src/renderer/i18n/` | Composición del idioma: `create.ts` (`createI18n`), `provider.tsx` (`I18nProvider`, `useI18n`, `useMessages`) y `formats.ts` (fechas, números, listas y plurales con `Intl`). | Mensajes, `src/shared/` |
 | `src/renderer/styles/` | `fonts.css` (único `@font-face` local), `base.css` y `components.css` sobre los tokens de `styles/tokens/` (`palette.css`, `semantic.css` y `scales.css`). | — |
 | `src/shared/` | Identidad, contratos y utilidades puras sin Node ni React. | — |
-| `src/shared/contracts/` | Allowlist de canales, `IpcResult`, códigos de error, contrato de la API del preload, contrato del actualizador, contrato de idioma (`locale.ts`), contrato de mundos (`worlds.ts`), contrato de tipos de entidad (`entity-types.ts`), contrato de fichas y etiquetas (`entities.ts`), contrato de preferencias de interfaz (`preferences.ts`), contrato de assets (`assets.ts`), contrato de papelera (`trash.ts`), contrato de versiones (`versions.ts`) y contrato de transferencia (`transfer.ts`: formato, fases, límites, avisos, errores y guardas), todos con guardas estructurales. | - |
+| `src/shared/contracts/` | Allowlist de canales, `IpcResult`, códigos de error, contrato de la API del preload, contrato del actualizador, contrato de idioma (`locale.ts`), contrato de mundos (`worlds.ts`), contrato de tipos de entidad (`entity-types.ts`), contrato de fichas y etiquetas (`entities.ts`), contrato de preferencias de interfaz (`preferences.ts`), contrato de assets (`assets.ts`), contrato de papelera (`trash.ts`), contrato de versiones (`versions.ts`), contrato de mapas (`maps.ts`: CRUD, revisión, miniatura, límites y guardas) y contrato de transferencia (`transfer.ts`: formato, fases, límites, avisos, errores y guardas), todos con guardas estructurales. | - |
+| `src/shared/maps/` | Dominio puro de mapas: documento v1 `world-craft-map`, estilo v1 `world-craft-map-style`, bounds, GeoJSON acotado y remapeo de IDs. No conoce Electron, SQLite ni React. | Zod |
 | `src/shared/entity-types/` | Catálogo del sistema en código y validación compartida con Zod de plantillas y valores de campos, reutilizable por main y por la UI de fichas. | Zod |
 | `src/shared/entities/` | Validación cerrada de la descripción de ProseMirror, extracción de texto plano, eliminación de enlaces internos y patrón UUIDv7 compartido. | Zod |
 | `src/shared/worlds/` | Validación de la descripción enriquecida del mundo: límites de 4.000 caracteres de texto plano y 200.000 de JSON, normalización de vacío y lectura tolerante del JSON guardado; reutiliza el esquema de las fichas. | Zod |
@@ -815,21 +819,23 @@ Reglas de dependencia:
   (`transfer:exportWorld`, `transfer:importWorld` y `transfer:cancel`) y evento
   `transfer:event` fuera de la allowlist; API `transfer` en el preload; hook,
   reducer, diálogo y estilos en el renderer; pruebas; y
-  `out/main/transfer-worker.cjs` en el build. La migración de #114 sube
-  `user_version` a 9 y la de #116 a 10; el formato de mundo sigue en v2 y se
-  mantienen las dos dependencias MIT (`yauzl` y `yazl`).
-- **Formato.** ZIP abierto `world-craft-world` v2 desde #114, con
-  `manifest.json`, `world.json` y `assets/<uuidv7>.webp`; `formatVersion: 2`
-  (lectura de 1), `schemaVersion` = `user_version` (10), `assetsIncluded: true`,
-  recuentos, avisos y `files` con `path`, `size` y `sha256`; `world.json` con
-  mundo y su descripción como documento ProseMirror, tipos personalizados, tipos
-  de relación personalizados, etiquetas, assets, fichas con versiones, galería,
-  imagen principal, atributos y etiquetas, relaciones y portada. Solo contenido
-  vivo de mundos vivos y siempre con assets; fuera papelera, filas en
-  cuarentena, `activity_log`, FTS5, preferencias, `description_text`, miniaturas
-  y bloques futuros. Los paquetes v1 se convierten al leerlos. El detalle está en
-  [`formato-de-exportacion.md`](formato-de-exportacion.md), el ADR 0029, el ADR
-  0031 y el ADR 0032.
+  `out/main/transfer-worker.cjs` en el build. Las migraciones de #114, #116 y
+  #153 suben `user_version` a 9, 10 y 11; el formato de mundo pasa a v3 en #153
+  y se mantienen las dos dependencias MIT (`yauzl` y `yazl`).
+- **Formato.** ZIP abierto `world-craft-world` v3 desde #153, con
+  `manifest.json`, `world.json` y `assets/<uuidv7>.webp`; `formatVersion: 3`
+  (lectura de 1 y 2), `schemaVersion` = `user_version` (11), `assetsIncluded:
+  true`, recuentos (incluido `maps`), avisos y `files` con `path`, `size` y
+  `sha256`; `world.json` con mundo y su descripción como documento ProseMirror,
+  tipos personalizados, tipos de relación personalizados, etiquetas, assets
+  (`kind: 'image'` o `'map'`), fichas con versiones, galería, imagen principal,
+  atributos y etiquetas, relaciones, mapas con documento/estilo/bounds/miniatura
+  y portada. Solo contenido vivo de mundos vivos y siempre con assets; fuera
+  papelera, filas en cuarentena, `activity_log`, FTS5, preferencias,
+  `description_text`, miniaturas derivadas de imágenes y bloques futuros. La
+  miniatura de un mapa sí viaja. Los paquetes v1 y v2 se convierten al leerlos.
+  El detalle está en [`formato-de-exportacion.md`](formato-de-exportacion.md), el
+  ADR 0029, el ADR 0031, el ADR 0032 y el ADR 0034.
 - **Exportación.** `transfer:exportWorld` valida el UUID, resuelve el mundo vivo
   y abre el diálogo nativo de guardado. El worker abre SQLite en solo lectura,
   lee una instantánea diferida, construye un `world.json` determinista, verifica
@@ -843,9 +849,11 @@ Reglas de dependencia:
   el `user_version` instalado, que se propaga del proceso principal— y
   `world.json`, comprueba checksums,
   extrae y re-codifica los assets con los límites del servicio, genera un plan
-  con UUIDv7 nuevos y remapea referencias. El proceso principal revalida rutas,
+  con UUIDv7 nuevos y remapea referencias, incluidas las capas y elementos de
+  los mapas. El proceso principal revalida rutas,
   plan y assets, abre una única transacción, inserta en orden de claves
-  foráneas, renombra `assets/.tmp/<operationId>/<worldId>` a
+  foráneas (los mapas después de sus miniaturas), renombra
+  `assets/.tmp/<operationId>/<worldId>` a
   `assets/worlds/<worldId>` antes del commit y registra `world.imported`. Nunca
   fusiona ni sobrescribe: el mundo importado es nuevo, activo y con el slug
   global resuelto con sufijo si hacía falta.
@@ -953,7 +961,8 @@ Reglas de dependencia:
 - **Alcance.** Contrato en `src/shared/contracts/worlds.ts`; módulo compartido
   `src/shared/worlds/description.ts`; migración `0008_world_description` y
   rollback; cambios en `src/main/worlds/` (`validation`, `repository`, `service`);
-  formato portable v2 y remapeo en `src/main/transfer/format/`; envoltorios
+  formato portable v2 (hoy v3 desde #153) y remapeo en
+  `src/main/transfer/format/`; envoltorios
   `world-description-editor.tsx` y `world-description-view.tsx`; diálogo de
   mundo, página del mundo, mensajes y estilos. **No hay canales IPC nuevos ni
   dependencias nuevas.**
@@ -983,16 +992,18 @@ Reglas de dependencia:
 - **Migración.** `0008_world_description` añade `description_text`, convierte el
   texto plano párrafo a párrafo (`json_object`, `json_group_array` y
   `group_concat` con orden), recrea `search_world_documents` sobre texto plano,
-  repuebla `search_documents` y reconstruye FTS5. `user_version` pasa a 9 y #116
-  lo sube a 10. El runner crea la copia pre-migración y el rollback de referencia
-  degrada a texto plano y restaura la vista y los triggers de `0006`.
+  repuebla `search_documents` y reconstruye FTS5. `user_version` pasó a 9, #116
+  lo subió a 10 y #153 a 11. El runner crea la copia pre-migración y el rollback
+  de referencia degrada a texto plano y restaura la vista y los triggers de
+  `0006`.
 - **Búsqueda.** La búsqueda global no cambia de canal: `search:query` sigue
   leyendo `search_documents`, que ahora recibe el texto visible del mundo desde
   `description_text`. El JSON nunca se indexa.
-- **Transferencia.** `TRANSFER_FORMAT_VERSION` pasa a 2; el manifiesto acepta
-  `formatVersion` 1 y 2 y escribe 2. `world.json` guarda el documento o `null`;
-  un paquete v1 convierte su texto a párrafos antes de validarse y un
-  `formatVersion` mayor que 2 se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`. El
+- **Transferencia.** `TRANSFER_FORMAT_VERSION` pasó a 2 en #114 y a 3 en #153;
+  el manifiesto acepta `formatVersion` 1, 2 y 3 y escribe 3. `world.json` guarda
+  el documento o `null` y, desde #153, el bloque `maps`; un paquete v1 convierte
+  su texto a párrafos antes de validarse, uno v2 se normaliza sin mapas y un
+  `formatVersion` mayor que 3 se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`. El
   remapeo de enlaces usa el mismo mapa de IDs y cuenta `broken-entity-link` si no
   puede resolver un destino. `description_text` se recalcula al importar.
 - **UI.** `WorldDescriptionField` (crear/editar) y `WorldDescriptionView`
@@ -1096,18 +1107,21 @@ Reglas de dependencia:
   contrato visual en
   [`diseno/assets-cuarentena-issue-116.md`](diseno/assets-cuarentena-issue-116.md).
 
-### 2.22 Estado del spike de mapas (M2-01, #80)
+### 2.22 Estado histórico del spike de mapas (M2-01, #80)
 
-- **Naturaleza.** El prototipo es **interno**: se abre solo con
+- **Naturaleza histórica.** El prototipo fue **interno**: se abre solo con
   `#/internal/maps-spike`, no aparece en el rail, la paleta, `lastView` ni el
   manual y no se presenta como editor terminado. Vive en
   `src/renderer/maps-spike/` (dominio puro, hook y vista), `src/renderer/pages/`
   (página y vista presentacional), `src/renderer/styles/maps-spike.css`,
-  `src/main/spike-maps/` y los contratos `maps-spike.ts`. El editor de producto
-  sigue previsto para M2-02.
-- **Dependencias.** `maplibre-gl@6.20.0` (BSD-3-Clause), `terra-draw@1.40.0` y
+  `src/main/spike-maps/` y los contratos `maps-spike.ts`. **No es el producto**:
+  los mapas de producto se documentan en §2.23 y su laboratorio no se importa
+  desde el código de producto.
+- **Dependencias.** `maplibre-gl@6.19.0` (BSD-3-Clause), `terra-draw@1.40.0` y
   `terra-draw-maplibre-gl-adapter@1.5.0` (MIT), exactas y en `devDependencies`
-  porque Vite las empaqueta en el renderer. Los textos completos están en
+  porque Vite las empaqueta en el renderer. MapLibre bajó a `6.19.0` al abrir
+  #153 tras revalidar worker local, CSP estricta y `verify:build`; la exclusión
+  de antigüedad se retiró de `pnpm-workspace.yaml`. Los textos completos están en
   `resources/licenses/` y en [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 - **Worker y CSP.** El worker se importa con `?worker&url` y se registra con
   `setWorkerUrl`, se emite junto al renderer y se carga por `file://`. La CSP
@@ -1138,9 +1152,64 @@ Reglas de dependencia:
 - **Resultado.** GO con límites ([ADR 0033](adr/0033-spike-mapas-m2-01.md)):
   los cinco umbrales se cumplen. Se mantienen como límites el SVG v1 sin
   etiquetas, `Multi*` y agujeros no editables, dibujo/selección con ratón, 2.000
-  features pendiente de medir, `preserveDrawingBuffer`, exportaciones sin
-  retención y la excepción de antigüedad de `maplibre-gl@6.20.0`. El detalle
-  está en [`mapas/spike-m2-01.md`](mapas/spike-m2-01.md).
+  features pendiente de medir, `preserveDrawingBuffer` y exportaciones sin
+  retención. La **excepción de antigüedad de `maplibre-gl@6.20.0` queda
+  cerrada**: #153 revalidó y fijó `6.19.0` sin exclusión. El detalle está en
+  [`mapas/spike-m2-01.md`](mapas/spike-m2-01.md).
+
+### 2.23 Mapas de producto (M2-02a, #153)
+
+**Estado.** Implementados la persistencia, el CRUD por mundo, la miniatura, la
+papelera, la búsqueda, la transferencia v3 y un **visor de solo lectura**. El
+editor de dibujo (capas editables, cinco geometrías, autoguardado y GeoJSON) es
+#154; las etiquetas, snap, escala, medida y fondo raster son #155; los
+marcadores mapa-ficha y `map_entity_links` son #82. El laboratorio del spike
+(§2.22) sigue siendo interno y el producto no importa sus módulos.
+
+**Dominio compartido (`src/shared/maps/`).**
+
+- `document.ts`: documento v1 `world-craft-map` con Zod, capas ordenadas y
+  features planas. Límites de **8 MiB**, **64 capas**, **2.000 elementos** y
+  **10.000 vértices**; IDs opacos y coordenadas redondeadas.
+- `style.ts`: estilo v1 `world-craft-map-style`, roles `moss`, `ochre`,
+  `prussian` y `danger` resueltos con tokens `--entity-*`; sin hex libres.
+- `bounds.ts`: encuadre del visor. `geojson.ts`: lector/escritor GeoJSON puro de
+  **5 MiB** y **2.000 elementos** que rechaza `Multi*`, `GeometryCollection` y
+  agujeros; todavía no tiene UI. `remap.ts`: IDs deterministas para duplicar y
+  remapear.
+- `src/shared/contracts/maps.ts`: tipos, constantes, guardas de forma y API
+  `worldCraft.maps`; el preload no importa Zod dentro del sandbox y el proceso
+  principal conserva la validación estricta.
+
+**Proceso principal (`src/main/maps/`).**
+
+- `repository.ts` consulta `maps` por mundo con cursor `updatedAt:id`; solo
+  considera vivos mapas de mundos vivos.
+- `service.ts` orquesta validación, transacción, revisión optimista, duplicado,
+  borrado lógico y miniatura. Devuelve resultados de dominio (`name-taken`,
+  `conflict`, `not-found`) sin lanzar por reglas de negocio.
+- `thumbnail.ts` recibe los bytes PNG de `maps:setThumbnail`, valida firma,
+  tamaño (**2 MiB**) y dimensiones (**1.024×1.024**), re-codifica con `sharp` y
+  publica un asset `kind: 'map'` por el pipeline existente. No acepta rutas,
+  base64 ni data URLs.
+- La migración `0010_maps` crea la tabla, los índices, los `CHECK`, la vista
+  `search_map_documents` y los triggers FTS; reemplaza `worlds_search_deleted_au`
+  y deja `user_version` 11. `map_entity_links` no existe.
+
+**IPC y preload.** Ocho canales nominativos en la allowlist: `maps:list`, `get`,
+`create`, `update`, `duplicate`, `save`, `setThumbnail` y `remove`. Validan con
+Zod en el proceso principal, comprueban el remitente y devuelven `IpcResult`
+tipado; el renderer nunca recibe rutas ni SQL. En modo seguro el servicio es
+inerte.
+
+**Renderer.** `maps` y `map` son vistas del shell dentro del mundo; **no hay
+ítem de Mapas en el rail**. La lista usa tarjetas con miniatura 16:9 o marca
+procedural, paginación por cursor y diálogos de crear, editar, duplicar y
+eliminar. El visor (`use-map-viewer.ts` y `map-viewer-page.tsx`) se carga con
+`lazy()` y un boundary propio; incluye MapLibre con worker local, pan/zoom,
+encuadre, panel de capas de sesión, teclado, ambos temas y captura explícita de
+miniatura. **No hay Terra Draw ni edición**: «Editar» está deshabilitado y
+marcado como previsto. No se descargan teselas, glifos ni sprites remotos.
 
 ## 3. Flujo de una operación
 
@@ -1197,9 +1266,10 @@ de etiquetas (`tags:list` y `create`), los cuatro de tipos de relación
 (`preferences:get`, `update` y `reset`), los dos de assets (`assets:list` e
 `import`), los siete de papelera y versiones (`trash:list`, `restore`, `purge` y
 `empty`; `versions:list`, `create` y `restore`), los tres de transferencia
-(`transfer:exportWorld`, `transfer:importWorld` y `transfer:cancel`) y los siete
-de datos (`data:getSummary`, `getUsage`, `openFolder`, `exportAll`, `deleteAll`,
-`planOrphans` y `purgeOrphans`). El evento `transfer:event` va por
+(`transfer:exportWorld`, `transfer:importWorld` y `transfer:cancel`), los ocho
+de mapas (`maps:list`, `get`, `create`, `update`, `duplicate`, `save`,
+`setThumbnail` y `remove`) y los siete de datos (`data:getSummary`, `getUsage`,
+`openFolder`, `exportAll`, `deleteAll`, `planOrphans` y `purgeOrphans`). El evento `transfer:event` va por
 `webContents.send` y no está en la allowlist de `invoke`. Una llamada a `shell:openExternal` recorre esta ruta:
 
 ```text
@@ -1355,8 +1425,9 @@ versions.restore({ versionId })
     estado actual → aplica la versión → poda → { restored: true }
 ```
 
-Los flujos de relaciones, mapas, manuscrito y juego son el **objetivo** una vez
-existan sus tablas e issues; todavía no tienen canales ni consultas.
+Los mapas ya tienen IPC, dominio y visor (sección 3.7). Los flujos de manuscrito
+y juego son el **objetivo** una vez existan sus tablas e issues; todavía no
+tienen canales ni consultas.
 
 ### 3.5 Exportación e importación (implementado, #78)
 
@@ -1437,6 +1508,49 @@ resultados solo llevan recuentos, el nombre de la biblioteca elegido por el
 usuario y códigos estables. La copia `pre-delete` no se ofrece en la restauración
 guiada del modo seguro.
 
+### 3.7 Mapas (implementado, #153)
+
+```text
+Lista de mapas
+  renderer → worldCraft.maps.list({ worldId, cursor, limit })
+    → preload nominativo → maps:list → allowlist + Zod
+    → service: mundo vivo → repositorio (cursor updatedAt:id) → MapPage
+    → tarjetas; «Cargar más» conserva el foco
+
+Crear o editar metadatos
+  renderer → maps.create / maps.update ({ worldId, name, description })
+    → main: normaliza nombre/descripción → unicidad entre vivos
+    → transacción: fila con documento vacío (create) o campos (update)
+    → MapDetail; la lista actualiza la tarjeta sin reordenar
+
+Duplicar
+  renderer → maps.duplicate ({ worldId, id, name })
+    → main: nombre nuevo único → remapMapDocument (IDs nuevos de capas/features)
+    → transacción: nueva fila sin miniatura → MapDetail
+
+Guardar el documento (contrato del editor, #154)
+  renderer → maps.save ({ worldId, id, document, style, bounds, baseRevision })
+    → main: Zod + límites → revision actual == baseRevision
+    → sí: revisión +1, feature_count recalculado, updated_at → saved
+    → no: { status: 'conflict', revision } sin sobrescribir
+
+Capturar miniatura
+  visor → canvas PNG 960×540 del tema activo
+    → worldCraft.maps.setThumbnail({ worldId, id, content: Uint8Array })
+    → main: firma PNG, 2 MiB, 1.024×1.024, sharp → asset kind:'map'
+    → UPDATE maps.thumbnail_asset_id (document y revision intactos)
+
+Papelera y búsqueda
+  maps.remove → deleted_at → grupo trash 'maps' (restaurar/purgar)
+    → restaurar exige mundo vivo y nombre libre (name-taken)
+    → la vista search_map_documents y los triggers mantienen FTS5
+```
+
+El visor se monta con `lazy()` solo al abrir un mapa; el chunk incluye MapLibre
+y su worker local, pero no Terra Draw. `maps:save` existe y está probado, pero
+ningún control de #153 lo usa: la edición y el autoguardado con revisión llegan
+con #154.
+
 ## 4. Persistencia y datos
 
 La persistencia local está implementada desde M0-04 (#64), el servicio de assets
@@ -1460,10 +1574,11 @@ guiada desde Ajustes siguen previstas.
   sus vistas y triggers; `0007_trash_versions` crea `entity_versions` y los
   índices de papelera; `0008_world_description` añade `worlds.description_text`,
   convierte las descripciones planas y redirige la vista del mundo al texto plano;
-  y `0009_assets_world_fk` reconstruye `assets` con FK, crea
+  `0009_assets_world_fk` reconstruye `assets` con FK, crea
   `assets_quarantine` y `assets_quarantine_references` y añade los índices de
-  referencia. `PRAGMA user_version` guarda el número de migraciones aplicadas
-  (hoy 10).
+  referencia; y `0010_maps` crea `maps`, sus índices y `CHECK`, la vista y los
+  triggers FTS de mapas y reemplaza `worlds_search_deleted_au`.
+  `PRAGMA user_version` guarda el número de migraciones aplicadas (hoy 11).
 - **Copias** en `%APPDATA%\World Craft\backups\`: `daily` (7), `weekly` (4),
   `monthly` (12), `pre-migration` (5), `pre-purge` (10), `pre-delete` (sin poda)
   y `pre-restore` (sin poda). Cada copia lleva `manifest.json` v2, SHA-256 e
@@ -1473,22 +1588,23 @@ guiada desde Ajustes siguen previstas.
   M0-07; Ajustes abre la carpeta de copias pero no restaura. La purga de la
   papelera exige una copia `pre-purge` verificable y el borrado total, una
   `pre-delete` verificable.
-- **FTS5** está disponible en el binario; `search_fts` indexa mundos, fichas y
-  relaciones y se mantiene con triggers desde #76. Los tipos de mapa,
-  manuscrito y escena se añadirán a las vistas y triggers con sus migraciones de
-  M2 (mapas) y M3 (manuscritos y escenas).
+- **FTS5** está disponible en el binario; `search_fts` indexa mundos, fichas,
+  mapas y relaciones y se mantiene con triggers desde #76 y #153. Manuscrito y
+  escena se añadirán a las vistas y triggers con su migración de M3.
 - **Assets** en `%APPDATA%\World Craft\assets\worlds\<worldId>\<assetId>.webp`
   con miniatura `.thumb.webp`, `.tmp/` para escrituras y `backups/orphans/` para
-  la purga recuperable (implementado, #66). La purga de la papelera **no borra
+  la purga recuperable (implementado, #66). Las imágenes de fichas se guardan
+  como `kind: 'image'` y las miniaturas de mapas como `kind: 'map'` (#153). La
+  purga de la papelera **no borra
   archivos**: los metadatos de los assets no usados de un mundo purgado pasan a
   `assets_quarantine` y la FK `assets.world_id → worlds(id) ON DELETE RESTRICT`
   impide dejar un asset sin mundo (implementado, #116). Los archivos en
   cuarentena se eliminan solo con la purga de huérfanas, con confirmación y
   copia.
-- **Papelera y versiones** viven en la base: `deleted_at` en mundos, fichas y
-  tipos, y `entity_versions` con el estado saliente de la descripción. Entran en
-  las copias y una restauración las recupera; lo purgado solo se recupera desde
-  la copia `pre-purge`.
+- **Papelera y versiones** viven en la base: `deleted_at` en mundos, fichas,
+  mapas y tipos, y `entity_versions` con el estado saliente de la descripción.
+  Entran en las copias y una restauración las recupera; lo purgado solo se
+  recupera desde la copia `pre-purge`.
 - **Preferencias de interfaz** en `app_settings` con claves `ui.*` y valor JSON
   (`ui.theme`, `ui.density`, `ui.font-scale`, `ui.rail-collapsed`,
   `ui.entity-view`, `ui.last-view` y `ui.recent-location`), sin migración nueva
@@ -1496,15 +1612,17 @@ guiada desde Ajustes siguen previstas.
   transaccional y el reset solo borra ese prefijo. Como viven en la misma base,
   las copias automáticas las incluyen, la exportación de un mundo no y la
   biblioteca total sí, dentro de su copia completa de SQLite.
-- **Exportación e importación** de mundo implementadas (#78) y en formato v2
-  desde #114: ZIP abierto `world-craft-world` con `manifest.json`, `world.json`
-  (incluye la descripción del mundo como documento y los bloques
-  `entity-types.v1` y `relation-types.v1` con los tipos personalizados) y
-  `assets/<uuidv7>.webp`. El manifiesto usa `schemaVersion` 10 desde #116 y las
-  filas en cuarentena no se exportan. La exportación se publica en el destino
-  elegido por el usuario; el staging vive en `imports/.tmp` y `assets/.tmp` y se
-  limpia al arrancar. La importación siempre crea un mundo nuevo con IDs
-  regenerados y acepta paquetes v1. El detalle está en
+- **Exportación e importación** de mundo implementadas (#78), en formato v2
+  desde #114 y v3 desde #153: ZIP abierto `world-craft-world` con
+  `manifest.json`, `world.json` (incluye la descripción del mundo como documento,
+  los bloques `entity-types.v1` y `relation-types.v1` con los tipos
+  personalizados y el bloque `maps` con documentos, estilos, bounds y
+  miniaturas) y `assets/<uuidv7>.webp`. El manifiesto usa `schemaVersion` 11 y
+  `counts.maps`; las filas en cuarentena no se exportan. La exportación se
+  publica en el destino elegido por el usuario; el staging vive en
+  `imports/.tmp` y `assets/.tmp` y se limpia al arrancar. La importación siempre
+  crea un mundo nuevo con IDs regenerados y acepta paquetes v1, v2 y v3. El
+  detalle está en
   [`persistencia.md`](persistencia.md) §8 y
   [`formato-de-exportacion.md`](formato-de-exportacion.md).
 - **Biblioteca total y borrado** implementados en #79: `world-craft-library` v1
@@ -1710,7 +1828,7 @@ El detalle está en el [ADR 0003](adr/0003-nsis-installer-electron-updater-data-
 |---|---|
 | **M0** | Baseline, ventana segura, SQLite/Drizzle, IPC, diseño, assets, backups, CI, instalador y actualizador manual. |
 | **M1** | Mundos, fichas, tipos, etiquetas, relaciones, búsqueda, Ajustes con apariencia y datos, papelera, exportación e importación de mundos y biblioteca total. El interruptor de actualizaciones queda para M5-05. |
-| **M2** | Mapas vectoriales y grafo. El spike de mapas M2-01 (#80) está validado con límites; el editor de mapas (M2-02) y el grafo siguen pendientes. |
+| **M2** | Mapas vectoriales y grafo. Mapas de producto (#153): persistencia, CRUD y visor de solo lectura; el editor (#154), las herramientas avanzadas (#155), los marcadores (#82) y el grafo (#83) siguen pendientes. |
 | **M3** | Editor de manuscritos, herramientas de escritura y exportadores. |
 | **M4** | Dados, tablas de inspiración y packs de contenido. |
 | **M5** | Auditoría de a11y/temas/rendimiento, release, auto-update, manual y beta 1.0. |
@@ -1743,6 +1861,7 @@ decisiones está en [`docs/registro-decisiones.md`](registro-decisiones.md).
 - [ADR 0028: Papelera, versiones y copia previa a la purga](adr/0028-trash-versions-and-pre-purge-backup.md)
 - [ADR 0029: Exportación e importación de mundos](adr/0029-world-export-import.md)
 - [ADR 0032: Integridad de assets, FK y cuarentena](adr/0032-assets-world-fk-quarantine.md)
+- [ADR 0034: Editor de mapas M2-02 por fases](adr/0034-editor-mapas-m2-02.md)
 - [Formato de exportación](formato-de-exportacion.md)
 - [Continuidad y copias](continuidad.md)
 - [Plan de pruebas](calidad/plan-de-pruebas.md)

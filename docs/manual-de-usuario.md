@@ -21,13 +21,15 @@
 > su actividad; crear **fichas** de cualquier tipo con campos personalizados,
 > descripción enriquecida, imágenes, etiquetas y favoritos; **recuperarlas desde
 > la Papelera** y eliminar de verdad lo que ya no quieras; consultar y
-> restaurar el **historial de versiones** de la descripción de una ficha; y
-> **exportar e importar un mundo completo** en un archivo abierto que incluye
-> sus imágenes. También existe una pantalla de **Ajustes** para cambiar la
-> apariencia, consultar el idioma y los atajos, ver el estado de las
-> actualizaciones y **gestionar tus datos**: abrir las carpetas, ver el uso de
-> disco, exportar todo, limpiar imágenes huérfanas y eliminar todos los datos
-> con una copia recuperable. Todavía no hay mapas, manuscritos ni juego. La
+> restaurar el **historial de versiones** de la descripción de una ficha; crear
+> **mapas por mundo**, consultarlos en un **visor de solo lectura** y guardar su
+> miniatura; y **exportar e importar un mundo completo** en un archivo abierto
+> que incluye sus imágenes y sus mapas. También existe una pantalla de
+> **Ajustes** para cambiar la apariencia, consultar el idioma y los atajos, ver
+> el estado de las actualizaciones y **gestionar tus datos**: abrir las carpetas,
+> ver el uso de disco, exportar todo, limpiar imágenes huérfanas y eliminar
+> todos los datos con una copia recuperable. El **editor de dibujo de mapas**,
+> los manuscritos y el juego siguen previstos. La
 > aplicación **recuerda entre sesiones** el tema, la densidad, el tamaño del
 > texto, la barra lateral plegada, el panel de propiedades con su ancho y las
 > secciones de la ficha, y **Continuar** retoma el último mundo o ficha aunque
@@ -112,23 +114,28 @@ reúne los mundos recientes y la actividad en una mesa de trabajo. Dentro de
 cada mundo puedes **crear y editar fichas** con sus tipos, campos, descripción
 con formato y menciones, imágenes, etiquetas, favoritos y **relaciones tipadas con
 backlinks**. La página de un mundo ya es un **marco modular**: su cabecera reúne
-la identidad del mundo y una navegación de módulos donde **Resumen** y **Fichas**
-funcionan, con el recuento de fichas, mientras que **Mapas**, **Manuscrito** y
-**Grafo** aparecen como **Previsto** sin pantalla todavía. También existe la
+la identidad del mundo y una navegación de módulos donde **Resumen**, **Fichas**
+y **Mapas** funcionan, con el recuento de fichas, mientras que **Manuscrito** y
+**Grafo** aparecen como **Previsto** sin pantalla todavía. Los mapas se crean,
+editan sus datos, duplican y eliminan, se recuperan de la Papelera y se consultan
+en un visor de solo lectura (sección 8). También existe la
 **búsqueda global** con
-filtros, recientes y favoritos, y una **paleta de comandos** que se abre con
-`Ctrl+K`. La **Papelera** muestra los mundos, las fichas y los tipos
-personalizados que has borrado, permite **restaurarlos** a su sitio y
-**eliminarlos definitivamente** con una copia previa de la base. La descripción
+filtros, recientes y favoritos, que encuentra también mapas, y una **paleta de
+comandos** que se abre con `Ctrl+K`. La **Papelera** muestra los mundos, las
+fichas, los mapas y los tipos personalizados que has borrado, permite
+**restaurarlos** a su sitio y **eliminarlos definitivamente** con una copia
+previa de la base. La descripción
 de una ficha guarda un **historial de versiones** que puedes consultar y
 restaurar. También puedes **exportar un mundo completo** a un archivo y
 **volver a importarlo** en esta u otra instalación: el archivo incluye la
 descripción del mundo, sus fichas, los tipos personalizados, las etiquetas, las
-relaciones, las versiones y las imágenes (sección 4.6). La **descripción del
+relaciones, las versiones, las imágenes y los mapas con sus miniaturas (sección
+4.6). La **descripción del
 mundo** se escribe con el mismo editor que las fichas: formato básico, menciones
 a fichas del mundo y enlaces internos (sección 4.7). Cada mundo puede tener su
 **portada**, que se elige desde su propia página o al editarlo (sección 4.4).
-Todavía no hay ventanas de mapas, manuscritos ni grafo. **No hay una release
+El **editor de dibujo de mapas**, los manuscritos y el grafo todavía no existen;
+los mapas actuales son de solo lectura. **No hay una release
 pública**: el instalador se genera y se prueba en local, y la publicación oficial
 llegará con M5.
 
@@ -175,9 +182,10 @@ En la **ficha**, las acciones del documento —favorita, editar, guardar y el me
 documento y solo muestra campos cuando entras en edición (sección 5.2); no es un
 formulario permanente.
 
-Siguen **previstas**, para cuando existan mapas y escritura:
+Siguen **previstas**, para cuando existan escritura y juego:
 
-- **Mapas, escritura y juego** en la barra lateral.
+- **Escritura y juego** en la barra lateral. **Mapas** no es una entrada del
+  rail: es un módulo dentro de cada mundo.
 - **Paneles** de filtros o de detalles en otras pantallas.
 - **Barra de estado** con el guardado y los avisos.
 
@@ -275,9 +283,9 @@ Apariencia**, donde están el tema, la densidad y el tamaño del texto (sección
 La ventana se puede redimensionar y el tamaño mínimo es 1024×700. El diseño está
 preparado para que a 1024, 1280 y 1600 píxeles de ancho el contenido se adapte
 sin desplazamiento horizontal de página; el inicio, los mundos, las fichas,
-la búsqueda y el editor se comprueban en esos anchos. Solo las tablas y el lienzo
-del mapa
-podrán desplazarse dentro de su propio espacio. **Hoy la ventana aún no recuerda
+la búsqueda, el editor y los mapas se comprueban en esos anchos. Solo las tablas
+y el lienzo del mapa
+se desplazan dentro de su propio espacio. **Hoy la ventana aún no recuerda
 su tamaño ni su posición**: se abre con un tamaño inicial de 1280×800 y esa
 memoria llegará en una actualización posterior.
 
@@ -435,7 +443,10 @@ identidad del mundo y sus módulos.
     «1 ficha», «N fichas» o «200 o más fichas» cuando el mundo es muy grande.
     Ese recuento es solo informativo: si tarda o no se puede leer, simplemente
     no se muestra y la página sigue funcionando.
-  - **Mapas**, **Manuscrito** y **Grafo** llevan la insignia **Previsto** y no
+  - **Mapas** abre la lista de mapas del mundo (sección 8). Sus tarjetas
+    muestran la miniatura o una marca gráfica, el nombre, la descripción, el
+    número de capas y de elementos y la fecha de actualización.
+  - **Manuscrito** y **Grafo** llevan la insignia **Previsto** y no
     se pueden pulsar, porque sus pantallas todavía no existen. Una nota recuerda
     que llegarán en próximas versiones.
 - **Resumen:** la descripción del mundo con su formato —párrafos, títulos,
@@ -543,16 +554,17 @@ el [ADR 0029](adr/0029-world-export-import.md).
 formato**, los géneros y el idioma del mundo; sus fichas con los campos, la
 descripción, el estado, el favorito y las etiquetas; los tipos de ficha y de
 relación personalizados; las etiquetas; las relaciones; el historial de versiones
-de cada ficha exportada; la portada, las imágenes principales y las galerías; y
-los archivos de esas imágenes. Los enlaces internos de la descripción del mundo
-se conservan y apuntan a las fichas del propio paquete.
+de cada ficha exportada; la portada, las imágenes principales y las galerías; los
+archivos de esas imágenes; y los **mapas vivos** con sus capas, elementos,
+estilos, encuadre y **miniatura**. Los enlaces internos de la descripción del
+mundo se conservan y apuntan a las fichas del propio paquete.
 
 **Qué no incluye:** la papelera ni lo eliminado definitivamente, la actividad
 del mundo, el índice de búsqueda, las preferencias de la aplicación, las
-miniaturas (se regeneran al importar) ni las imágenes que no usa ninguna ficha o
-el mundo. Tampoco hay mapas, manuscritos ni escenas: esas funciones todavía no
-existen. **La papelera nunca se exporta** y solo viaja contenido vivo de mundos
-vivos.
+**miniaturas derivadas de las imágenes de fichas** (se regeneran al importar) ni
+las imágenes que no usa ninguna ficha o el mundo. Tampoco hay manuscritos,
+escenas, grafo ni juego: esas funciones todavía no existen. **La papelera nunca
+se exporta** y solo viaja contenido vivo de mundos vivos.
 
 La exportación se hace en segundo plano para que la ventana siga respondiendo.
 Puedes cancelarla mientras se prepara, se empaqueta o se comprueba; si cancelas,
@@ -577,7 +589,9 @@ copias y preferencias se quedan como estaban. El mundo importado queda
 **activo**, con la fecha de importación, y sus fichas conservan sus fechas
 originales. Los archivos creados con versiones anteriores de World Craft se
 siguen abriendo: si la descripción del mundo era texto sin formato, se convierte
-en párrafos y se conserva todo el texto.
+en párrafos y se conserva todo el texto; los paquetes anteriores a los mapas se
+importan sin mapas y los actuales los conservan. Los archivos de una versión más
+reciente que la instalada se rechazan con un aviso para actualizar la aplicación.
 
 - **Identificador:** si ya existe un mundo con el mismo identificador, la
   aplicación añade un sufijo: `-2`, `-3` y así sucesivamente. El resumen te dice
@@ -654,8 +668,10 @@ editar mundo. Usa el mismo editor que la descripción de una ficha (sección 5.3
 
 ### 4.8 Lo que llegará después
 
-- **Grafo, mapas y manuscrito:** siguen previstos y se explican en las secciones
-  7.4, 8 y 9.
+- **Grafo y manuscrito:** siguen previstos y se explican en las secciones 7.4 y
+  9.
+- **Editor de dibujo de mapas:** los mapas ya se crean y se consultan, pero
+  dibujar capas y elementos llega en una próxima versión (sección 8).
 
 ## 5. Fichas y entidades
 
@@ -888,26 +904,27 @@ que se recuerde entre sesiones.
 ## 6. Papelera y recuperación
 
 La **Papelera** reúne todo lo que has borrado en la aplicación: **mundos**,
-**fichas** y **tipos personalizados**. Está en la barra lateral, no dentro de un
-mundo, porque lo borrado puede venir de cualquiera. **Nada se borra del todo al
-moverlo a la papelera** y la papelera **no caduca sola**: lo que está dentro sigue
-ahí hasta que lo restaures o lo elimines definitivamente.
+**fichas**, **mapas** y **tipos personalizados**. Está en la barra lateral, no
+dentro de un mundo, porque lo borrado puede venir de cualquiera. **Nada se borra
+del todo al moverlo a la papelera** y la papelera **no caduca sola**: lo que está
+dentro sigue ahí hasta que lo restaures o lo elimines definitivamente.
 
 ### 6.1 Qué aparece y cómo se lee
 
-Al abrir **Papelera** ves tres grupos, cada uno con su encabezado:
+Al abrir **Papelera** ves cuatro grupos, cada uno con su encabezado:
 
 - **Mundos:** el nombre y la fecha en que lo eliminaste.
 - **Fichas:** el nombre, su mundo y su tipo de origen (`Mundo · Tipo`) y la fecha.
+- **Mapas:** el nombre, su mundo (`Mundo: …`) y la fecha.
 - **Tipos personalizados:** el nombre, su mundo (`Mundo: …`) y la fecha.
 
 Los tipos del sistema no aparecen: no se pueden borrar. Cada fila ofrece
 **Restaurar** y **Eliminar definitivamente**. Si un grupo está vacío, lo dice con
-su propio mensaje; si los tres lo están, la pantalla explica que la papelera está
-vacía. Con muchos elementos, **Cargar más** añade la siguiente tanda sin perder
-el foco. Mientras se carga se muestra un aviso para lectores de pantalla; si la
-lectura falla, la pantalla lo explica y ofrece **Volver a intentar**, sin tocar
-tus datos.
+su propio mensaje; si los cuatro lo están, la pantalla explica que la papelera
+está vacía. Con muchos elementos, **Cargar más** añade la siguiente tanda sin
+perder el foco. Mientras se carga se muestra un aviso para lectores de pantalla;
+si la lectura falla, la pantalla lo explica y ofrece **Volver a intentar**, sin
+tocar tus datos.
 
 Lo que está en la papelera **no aparece** en Inicio, en Mundos, en las listas, en
 las relaciones ni en la búsqueda. Al restaurarlo, vuelve a aparecer.
@@ -917,23 +934,28 @@ las relaciones ni en la búsqueda. Al restaurarlo, vuelve a aparecer.
 1. Abre **Papelera** y busca el elemento en su grupo.
 2. Pulsa **Restaurar**.
 3. El elemento vuelve a su sitio: un mundo a **Inicio** y **Mundos**; una ficha a
-   su mundo y su tipo originales; un tipo personalizado a su mundo.
+   su mundo y su tipo originales; un mapa a su mundo y a la lista de mapas; un
+   tipo personalizado a su mundo.
 4. La lista se actualiza, el resultado se anuncia y el foco pasa al siguiente
    elemento o al mensaje del grupo.
 
-Hay dos casos en los que la restauración no se aplica y la aplicación lo explica
+Hay tres casos en los que la restauración no se aplica y la aplicación lo explica
 con un mensaje claro:
 
-- **El mundo está en la papelera.** Una ficha o un tipo no pueden volver a un
-  mundo que sigue borrado. La fila lo avisa y la solución es **restaurar primero
-  el mundo** y después la ficha o el tipo.
+- **El mundo está en la papelera.** Una ficha, un mapa o un tipo no pueden volver
+  a un mundo que sigue borrado. La fila lo avisa y la solución es **restaurar
+  primero el mundo** y después el elemento.
 - **El tipo ya no está disponible.** Si el tipo personalizado de una ficha se
   borró y purgó, la ficha no puede volver tal cual; restaura antes el tipo o
   cambia la ficha de tipo.
+- **Ya hay un mapa con ese nombre.** Los mapas vivos de un mundo no pueden
+  repetir nombre. Si restauras un mapa y otro mapa vivo ya se llama igual, la
+  fila lo explica y no se restaura; cambia el nombre de uno de los dos y vuelve a
+  intentarlo. La fila del mapa sigue en la papelera y no se pierde nada.
 
-**Restaurar un mundo no restaura en cascada** las fichas o tipos que ya estaban
-en la papelera antes. Primero vuelve el mundo y después cada elemento que quieras
-recuperar. Nada se pierde por hacerlo en ese orden.
+**Restaurar un mundo no restaura en cascada** las fichas, mapas o tipos que ya
+estaban en la papelera antes. Primero vuelve el mundo y después cada elemento que
+quieras recuperar. Nada se pierde por hacerlo en ese orden.
 
 ### 6.3 Eliminar definitivamente y vaciar
 
@@ -944,8 +966,10 @@ aplicación:
    —por ejemplo, por falta de espacio—, **no se borra nada**.
 2. Borra el elemento y su contenido dependiente: una ficha se lleva sus
    relaciones, etiquetas, galería e historial; un mundo se lleva sus fichas,
-   tipos, etiquetas, relaciones, actividad e historial; un tipo solo se elimina
-   si ya no le quedan fichas.
+   mapas, tipos, etiquetas, relaciones, actividad e historial; un mapa se lleva
+   sus capas y sus elementos y deja de referenciar su miniatura; un tipo solo se
+   elimina si ya no le quedan fichas. Los archivos de imagen **no se borran**:
+   aparecen en el análisis de imágenes huérfanas (sección 12.5).
 3. Actualiza la lista y anuncia el resultado.
 
 El diálogo explica qué se va a borrar, avisa de que **la acción no se puede
@@ -966,8 +990,8 @@ puedes revisarlos y eliminarlos con confirmación y copia previa (sección 12.5)
 **Vaciar la papelera** está en la parte superior de la pantalla y elimina todo de
 una vez. Exige marcar una casilla —**Entiendo que se eliminará definitivamente
 todo el contenido de la papelera**— antes de habilitar el botón. Crea **una sola
-copia previa** y muestra un resumen con cuántos mundos, fichas y tipos se han
-eliminado. Los tipos que todavía tengan fichas y los mundos con imágenes usadas
+copia previa** y muestra un resumen con cuántos mundos, fichas, mapas y tipos se
+han eliminado. Los tipos que todavía tengan fichas y los mundos con imágenes usadas
 en otros mundos **se conservan** y se cuentan en el resumen; el mensaje distingue
 «se eliminó parte» de «no se eliminó nada porque todo sigue en uso» y de «la
 papelera ya estaba vacía».
@@ -996,8 +1020,8 @@ sean válidas; las dañadas no se borran solas y no cuentan para ese límite.
 - **Restaurar una copia desde Ajustes** sin pasar por el aviso de modo seguro.
   Hoy Ajustes solo abre la carpeta de copias y muestra su uso; crear, verificar
   y restaurar copias manuales desde ahí sigue previsto.
-- **Papelera de mapas y escenas** cuando existan esos módulos, reutilizando esta
-  misma pantalla.
+- **Papelera de manuscritos y escenas** cuando existan esos módulos, reutilizando
+  esta misma pantalla.
 - **Recuperar o limpiar las filas de la cuarentena de imágenes** con una pantalla
   propia; hoy es información histórica y no se restaura desde la interfaz.
 
@@ -1092,15 +1116,140 @@ Mientras el grafo esté previsto, la ficha **no incluye ningún botón, enlace n
 acción** para abrirlo: la sección Relaciones solo ofrece lo descrito en 6.1 y
 6.2. Cuando la vista llegue, se añadirá su acceso en la misma tarea.
 
-## 8. Mapas (previsto)
+## 8. Mapas
 
-- **Crear un mapa:** elige un nombre y un estilo de fondo.
-- **Dibujar:** punto, línea, polígono, rectángulo, círculo y trazo libre.
-- **Editar:** mueve, cambia el tamaño y edita vértices.
-- **Capas:** organiza el mapa en capas y ocúltalas cuando no las necesites.
-- **Marcadores:** enlaza un punto del mapa con una ficha.
-- **Imagen de fondo:** usa una imagen propia como referencia.
-- **Exportar:** guarda el mapa como SVG o PNG.
+Los mapas viven **dentro de cada mundo** y reúnen sus regiones, caminos y
+lugares. Se abren desde el módulo **Mapas** de la página del mundo. En esta
+versión puedes crear y organizar mapas y consultarlos en un **visor de solo
+lectura**; el **editor de dibujo** llegará en una próxima versión y el botón
+**Editar** del visor aparece deshabilitado con la insignia **Previsto**. Todo
+funciona sin conexión y no se descargan mapas ni imágenes de Internet.
+
+### 8.1 La lista de mapas
+
+Al entrar en **Mapas** ves una rejilla de tarjetas con los mapas de ese mundo,
+del más actualizado al más antiguo. Cada tarjeta muestra:
+
+- la **miniatura** del mapa o, si todavía no tiene, una marca gráfica
+  determinista;
+- el **nombre** y una **descripción** de hasta dos líneas, con el texto completo
+  disponible al pasar el ratón o con el lector de pantalla;
+- el número de **capas** y de **elementos**, y la fecha de actualización;
+- **Abrir** y un menú `⋯` con **Editar datos**, **Duplicar** y **Eliminar**.
+
+La cabecera indica cuántos mapas hay. Si hay más de una página, **Cargar más
+mapas** añade la siguiente tanda sin perder el foco. Mientras se leen los mapas
+se muestra un aviso de carga; si la lectura falla, la pantalla lo explica y
+ofrece **Volver a intentar** y **Volver al mundo**. Con el mundo sin mapas, el
+estado vacío explica que puedes crear el primero.
+
+### 8.2 Crear, editar, duplicar y eliminar
+
+- **Crear un mapa:** pulsa **Crear mapa**, escribe un **nombre** de hasta 120
+  caracteres y, si quieres, una **descripción** de hasta 1.000. El estilo y la
+  miniatura no se eligen aquí: el estilo se crea con el mapa y la miniatura se
+  captura desde el visor. **Crear mapa** guarda el mapa vacío y lo
+  deja listo para consultarlo.
+- **Editar datos:** cambia el nombre y la descripción. No es el editor de
+  dibujo: sirve para reconocer y describir el mapa en la lista.
+- **Duplicar:** crea una copia independiente con las capas y los elementos del
+  original. La copia propone el nombre «Copia de …» y puedes cambiarlo antes de
+  crearla; los cambios en uno no afectan al otro. La copia no hereda la
+  miniatura hasta que la guardes de nuevo desde el visor.
+- **Eliminar:** pide confirmación y mueve el mapa a la **Papelera** con sus capas
+  y elementos. Nada se borra de forma definitiva hasta que vacíes la papelera
+  (sección 6).
+- **Nombres:** dos mapas vivos del mismo mundo no pueden llamarse igual. Si el
+  nombre ya existe, el formulario lo avisa junto al campo y no guarda.
+
+La lista se actualiza al volver del visor, de modo que una miniatura nueva
+aparece sin recargar la aplicación.
+
+### 8.3 El visor de solo lectura
+
+Pulsa **Abrir** en una tarjeta para entrar en el visor. El mapa se dibuja en la
+propia ventana sobre un fondo del tema activo, **sin descargar teselas ni hacer
+peticiones a Internet**. La barra muestra el nombre, el número de capas y de
+elementos y la fecha de actualización.
+
+- **Mover y acercar:** arrastra con el ratón para desplazarte, usa la rueda o los
+  botones **Acercar** y **Alejar**. **Encuadrar el mapa** vuelve a encuadrar todo
+  el contenido visible.
+- **Capas:** el botón **Capas** abre un panel con la lista de capas. Cada fila
+  tiene una casilla, una muestra de color, el nombre, el tipo (Regiones,
+  Caminos o Lugares) y cuántos elementos contiene. Puedes ocultar y mostrar
+  capas para comparar zonas; **la visibilidad no se guarda** y al volver a abrir
+  el mapa se aplica la visibilidad por defecto. El propio panel lo recuerda con
+  una nota.
+- **Teclado:** el lienzo se enfoca con `Tab`. Las flechas mueven el mapa, `+` y
+  `-` acercan y alejan, y `0` encuadra. Los botones de la barra y el panel de
+  capas se recorren con `Tab`, se activan con `Enter` o espacio y se cierran con
+  `Escape`.
+- **Temas:** el fondo y los colores de las capas se adaptan a **Claro** y
+  **Oscuro**. Al cambiar el tema con el visor abierto, el mapa no se recrea ni
+  pierde la posición.
+- **Ventana:** el visor está probado a 1024, 1280 y 1600 px de ancho, con la
+  barra lateral expandida o plegada, y con nombres de mapa y descripciones
+  largas. La página no se desplaza en horizontal; el panel de capas y el lienzo
+  tienen su propio espacio.
+- **Estados:** si el mapa está vacío, si todas las capas están ocultas o si el
+  equipo no puede mostrar el mapa, una placa opaca lo explica y ofrece la acción
+  disponible. Los errores de lectura permiten **Volver a intentarlo** o volver a
+  la lista. El contenido guardado no se modifica.
+
+**El editor de dibujo sigue previsto.** En esta versión no se pueden añadir ni
+mover capas o elementos, ni dibujar puntos, líneas o polígonos. Por eso el botón
+**Editar** está deshabilitado y marcado como **Previsto**, y la ayuda del visor
+recuerda que el mapa es de solo lectura. La edición, el autoguardado y la
+exportación e importación de GeoJSON llegarán en la siguiente entrega del editor.
+Las etiquetas, la escala, la medida, el ajuste automático y el fondo raster
+llegarán después. Los **marcadores vinculados a fichas** también siguen
+previstos: hoy un mapa no se enlaza con fichas.
+
+### 8.4 Guardar la miniatura
+
+La miniatura es la imagen que representa el mapa en la lista. **No se genera
+sola**: se captura cuando tú lo pides.
+
+1. Abre el mapa y coloca la vista que quieras usar como miniatura.
+2. Abre el menú `⋯` de la barra del visor y elige **Guardar miniatura con este
+   encuadre**.
+3. Mientras se guarda verás **Guardando la miniatura…**. Al terminar aparece
+   **Miniatura actualizada.** y la tarjeta de la lista mostrará la imagen nueva.
+4. Si falla, el visor lo avisa y **el mapa no cambia**; puedes volver a
+   intentarlo.
+
+La captura usa el tema activo y un encuadre de 16:9. Es una imagen de datos: no
+se vuelve a generar al cambiar de tema y no se sube a ningún sitio. La acción se
+deshabilita mientras el mapa se está preparando o cuando no hay elementos
+visibles.
+
+### 8.5 Buscar mapas
+
+La **búsqueda global** (sección 11) encuentra mapas por su **nombre** y su
+**descripción**. En los filtros puedes elegir **Mapas** como tipo de contenido.
+Al abrir un resultado se entra en el mundo y se abre el mapa. Borrar o restaurar
+un mapa, o borrar o restaurar su mundo, actualiza el índice de búsqueda.
+
+### 8.6 Exportar e importar mapas
+
+Los mapas viajan con el mundo en **Exportar mundo…** e **Importar mundo…**
+(sección 4.6). El archivo actual usa el **formato v3** y guarda los mapas con sus
+capas, elementos, estilos, encuadre y miniatura; los paquetes v1 y v2 se siguen
+leyendo aunque no tengan mapas. **No hay una exportación de un mapa suelto**: la
+unidad portable es el mundo completo.
+
+### 8.7 Límites y datos
+
+- Un mapa admite hasta **64 capas** y **2.000 elementos**, y cada elemento hasta
+  **10.000 vértices**. El documento completo no supera **8 MiB**.
+- El nombre admite 120 caracteres y la descripción 1.000.
+- Los mapas y sus miniaturas se guardan en la base y en la carpeta de datos del
+  equipo, fuera de la carpeta de instalación. Actualizar o desinstalar la
+  aplicación no los borra.
+- **La importación de GeoJSON** (5 MiB y 2.000 elementos) forma parte del
+  contrato del editor y llegará con él; hoy no hay un botón para importar un
+  GeoJSON en un mapa.
 
 ## 9. Escritura (previsto)
 
@@ -1117,9 +1266,9 @@ acción** para abrirlo: la sección Relaciones solo ofrece lo descrito en 6.1 y
 ## 10. Juego de inspiración (previsto)
 
 El juego todavía no tiene un módulo propio en la navegación de un mundo: cuando
-exista su pantalla se incorporará a ella junto a **Mapas**, **Manuscrito** y
-**Grafo**, que hoy aparecen como **Previsto**. Estas son las funciones
-planeadas:
+exista su pantalla se incorporará a ella junto a **Manuscrito** y **Grafo**, que
+hoy aparecen como **Previsto**; **Mapas** ya tiene su propia pantalla. Estas son
+las funciones planeadas:
 
 - **Dados:** tira dados y guarda el resultado.
 - **Tablas:** consulta tablas de ideas por categoría.
@@ -1134,8 +1283,8 @@ planeadas:
 La pantalla de **Búsqueda** no tiene entrada en la barra lateral. Se entra por el
 buscador de la barra superior o con `Ctrl+K`; en la paleta puedes elegir **Abrir
 la página de búsqueda** o abrir directamente un resultado. La pantalla busca a la
-vez en mundos, fichas y relaciones. Escribe al menos una letra en **Buscar en tu
-biblioteca**: se encuentran coincidencias por el título, el resumen, la
+vez en mundos, fichas, mapas y relaciones. Escribe al menos una letra en **Buscar
+en tu biblioteca**: se encuentran coincidencias por el título, el resumen, la
 descripción, los alias, las notas de una relación y las etiquetas. No hace falta
 conexión a Internet.
 
@@ -1147,9 +1296,9 @@ conexión a Internet.
 - El texto encontrado aparece resaltado en el título o en el fragmento cuando la
   coincidencia está ahí; si coincide por un alias, una etiqueta o el nombre del
   tipo de relación, el resultado aparece igualmente sin marca en el texto.
-- Cada resultado indica si es un mundo, una ficha o una relación, a qué mundo
-  pertenece y cuándo se actualizó. Al pulsarlo se abre el mundo, la ficha o la
-  ficha de origen de la relación.
+- Cada resultado indica si es un mundo, una ficha, un mapa o una relación, a qué
+  mundo pertenece y cuándo se actualizó. Al pulsarlo se abre el mundo, la ficha,
+  el mapa o la ficha de origen de la relación.
 - Se muestran hasta 50 resultados por consulta; el recuento indica el total
   encontrado y el tiempo que tardó la búsqueda.
 
@@ -1158,7 +1307,7 @@ conexión a Internet.
 Los filtros se pueden combinar:
 
 - **Mundo:** limita a un mundo concreto.
-- **Tipo de contenido:** mundos, fichas o relaciones.
+- **Tipo de contenido:** mundos, fichas, mapas o relaciones.
 - **Tipo de ficha:** se activa al elegir un mundo y filtra por el tipo de sus
   fichas.
 - **Etiqueta:** también se activa con un mundo elegido.
@@ -1193,15 +1342,15 @@ El índice de búsqueda es una copia local que se actualiza sola al crear, edita
 borrar o restaurar contenido. Si sospechas que está desincronizado, abre el menú
 `⋯` de la pantalla de **Búsqueda** y elige **Reconstruir el índice de búsqueda**;
 también puedes abrir la paleta con `Ctrl+K`, escribir `reconstruir` y elegir el
-mismo comando. No borra ningún dato: solo vuelve a leer los mundos, las fichas y
-las relaciones. Ajustes no incluye hoy este botón; sigue disponible en los dos
-sitios anteriores.
+mismo comando. No borra ningún dato: solo vuelve a leer los mundos, las fichas,
+los mapas y las relaciones. Ajustes no incluye hoy este botón; sigue disponible
+en los dos sitios anteriores.
 
 ### 11.6 Lo que llegará después
 
-La búsqueda de mapas, manuscritos y escenas llegará con esas secciones. El grafo
-interactivo tendrá su propia búsqueda y navegación. La búsqueda es siempre local y
-no se envía a ningún servicio externo.
+La búsqueda de manuscritos y escenas llegará con esas secciones. Los mapas ya se
+buscan por nombre y descripción. El grafo interactivo tendrá su propia búsqueda y
+navegación. La búsqueda es siempre local y no se envía a ningún servicio externo.
 
 ## 12. Ajustes
 
@@ -1732,6 +1881,8 @@ las funciones correspondientes.
 | La importación termina con avisos | Es normal si el archivo traía enlaces, referencias, imágenes, etiquetas o tipos ausentes. El resumen indica cuántos elementos se han quitado o normalizado; el mundo se ha importado con el resto. |
 | El mundo importado tiene otro identificador | Ya existía un mundo con ese identificador y la aplicación añadió `-2`, `-3`… No se ha sobrescrito nada; puedes cambiar el identificador en **Editar**. |
 | No puedo restaurar una ficha o un tipo | Si su mundo está en la papelera, restaura primero el mundo. Si el tipo personalizado ya no existe, restaura el tipo o cambia la ficha de tipo (sección 6.2). |
+| No puedo restaurar un mapa | Si su mundo está en la papelera, restaura primero el mundo. Si ya hay un mapa vivo con el mismo nombre, cambia el nombre de uno de los dos y vuelve a intentarlo; la fila sigue en la papelera (sección 6.2). |
+| El visor no muestra el mapa | Comprueba que el equipo puede usar WebGL 2. Si el aviso habla de un documento inválido, el mapa no se ha modificado; vuelve a la lista. Si el mapa está vacío o todas las capas están ocultas, la placa del lienzo lo explica (sección 8.3). |
 | Quiero deshacer una eliminación definitiva | No hay un botón de deshacer en la papelera. La copia de `backups/pre-purge` es la red de recuperación: se restaura desde el aviso de modo seguro o a mano (secciones 13.3 y 13.4). |
 
 ## 17. Glosario
@@ -1740,6 +1891,11 @@ las funciones correspondientes.
 - **Ficha o entidad:** personaje, lugar, objeto o concepto del mundo.
 - **Relación:** vínculo entre dos fichas.
 - **Grafo:** representación visual de las relaciones.
+- **Mapa:** conjunto de capas y elementos geográficos de un mundo, con su estilo,
+  encuadre y miniatura. Se consulta en un visor de solo lectura y se edita en una
+  versión posterior.
+- **Miniatura del mapa:** imagen 16:9 que representa el mapa en la lista. Se
+  captura a mano desde el visor y se guarda con el mundo.
 - **Asset:** archivo (imagen, documento) asociado a un mundo.
 - **Manuscrito:** conjunto de textos organizados en libros, capítulos y escenas.
 - **Copia:** archivo de seguridad de la base de datos. Las copias automáticas no
@@ -1796,7 +1952,7 @@ las funciones correspondientes.
 | Lista de mundos con búsqueda y filtro por estado | Implementada (en desarrollo) |
 | CRUD de mundos: crear, editar, duplicar y archivar/restaurar | Implementado (en desarrollo); con validación y confirmación |
 | Borrado lógico de mundos con confirmación | Implementado (en desarrollo); se recupera desde la Papelera |
-| Página de mundo modular con identidad, navegación, preparación y actividad | Implementada (en desarrollo); Fichas navegable con recuento y Mapas, Manuscrito y Grafo como previstos sin enlace |
+| Página de mundo modular con identidad, navegación, preparación y actividad | Implementada (en desarrollo); Fichas navegable con recuento, Mapas navegable y Manuscrito y Grafo como previstos sin enlace |
 | Elegir, cambiar y quitar la portada del mundo | Implementada (en desarrollo) (#115); selector compartido con la ficha, guardado al elegir en la página y al guardar en el formulario, y encuadre 1:1 centrado |
 | Descripción enriquecida de mundos | Implementada (en desarrollo); editor compartido, contador de 4.000, enlaces a fichas y lectura con recuento de palabras |
 | Base de datos local y comprobación al arrancar | Implementada (en desarrollo) |
@@ -1813,19 +1969,25 @@ las funciones correspondientes.
 | Ficha como documento y panel de propiedades | Implementada (en desarrollo); lectura por defecto, edición en contexto, secciones plegables y panel de 280–360 px |
 | Editor de la descripción con barra mínima y menciones `@` / `[[` | Implementado (en desarrollo); barra de cinco acciones, menú Formato, selector de fichas con teclado y enlaces internos; el manuscrito sigue previsto |
 | Gestión visual de tipos personalizados | Implementada (en desarrollo) |
-| Papelera global de mundos, fichas y tipos personalizados, con restauración | Implementada (en desarrollo); tres grupos, paginación por cursor y motivos claros si el mundo o el tipo no están disponibles |
+| Papelera global de mundos, fichas, mapas y tipos personalizados, con restauración | Implementada (en desarrollo); cuatro grupos, paginación por cursor y motivos claros si el mundo, el nombre del mapa o el tipo no están disponibles |
 | Eliminación definitiva y vaciado de la papelera con copia previa | Implementados (en desarrollo); confirmación explícita, copia `pre-purge` verificable, metadatos de imágenes a cuarentena, rechazo si una imagen se usa en otro mundo y archivos intactos |
 | Integridad de imágenes: relación con su mundo y cuarentena | Implementada (en desarrollo) (#116); un mundo con imágenes no se borra por accidente, las imágenes sin mundo quedan auditadas y sus archivos no se borran |
 | Historial de versiones de la descripción de una ficha | Implementado (en desarrollo); automáticas 5 min/20/90 días, manuales con etiqueta hasta 50 y restauración que conserva el estado actual |
-| Exportación de un mundo a un ZIP abierto con imágenes | Implementada (en desarrollo); desde el menú del mundo, con progreso y cancelación |
-| Importación de un mundo como mundo nuevo | Implementada (en desarrollo); validación, avisos, progreso y cancelación; nunca sobrescribe |
+| Exportación de un mundo a un ZIP abierto con imágenes y mapas | Implementada (en desarrollo); desde el menú del mundo, con progreso y cancelación; formato v3 con lectura de v1/v2 |
+| Importación de un mundo como mundo nuevo | Implementada (en desarrollo); validación, avisos, progreso y cancelación; nunca sobrescribe; conserva mapas y miniaturas |
+| Mapas por mundo: crear, editar datos, duplicar, eliminar y restaurar | Implementados (en desarrollo) (#153); lista con tarjetas, miniatura explícita y nombres únicos entre mapas vivos |
+| Visor de mapas de solo lectura con pan/zoom, encuadre y capas | Implementado (en desarrollo) (#153); motor local sin red, teclado, ambos temas y 1024/1280/1600 |
+| Guardar la miniatura del mapa desde el visor | Implementado (en desarrollo) (#153); captura 16:9 con acción explícita, sin generación automática |
+| Editor de dibujo de mapas, capas editables y autoguardado | Previsto (#154) |
+| Etiquetas, snap, escala, medida, fondo raster y exportación cartográfica | Previstos (#155) |
+| Marcadores y vínculos entre mapas y fichas | Previstos (#82) |
 | Relaciones entre fichas, etiquetas inversas y backlinks | Implementada (en desarrollo); lectura por dirección y tipo, etiqueta recíproca, menú `⋯` con edición y borrado confirmado; los metadatos quedan en la API |
 | Búsqueda global con prefijos, acentos y errores tipográficos | Implementada (en desarrollo); índice local reconstruible |
 | Filtros de búsqueda por mundo, tipo, etiqueta y estado | Implementados (en desarrollo) |
 | Paleta de comandos `Ctrl+K` | Implementada (en desarrollo); sin entrada a Muestras |
 | Recientes y favoritos en la búsqueda | Implementados (en desarrollo) |
 | Grafo | Previsto |
-| Mapas | Prevista |
+| Mapas | Implementada (en desarrollo); visor de solo lectura; el editor de dibujo sigue previsto (#154) |
 | Escritura | Prevista |
 | Juego | Prevista |
 | Ajustes | Implementada (en desarrollo); apariencia, idioma informativo, atajos, actualizaciones, datos y restablecimiento |

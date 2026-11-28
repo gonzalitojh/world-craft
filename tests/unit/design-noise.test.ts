@@ -320,11 +320,19 @@ describe('selectores muertos', () => {
     ),
   ];
 
-  /** Clases generadas por Tiptap/ProseMirror, no por nuestro TSX. */
+  /** Clases generadas por Tiptap/ProseMirror y MapLibre, no por nuestro TSX. */
   const ALLOWLIST = new Map<string, string>([
     [
       'is-editor-empty',
       'La genera Tiptap para el placeholder del editor en lectura.',
+    ],
+    [
+      'maplibregl-canvas',
+      'La genera MapLibre dentro del contenedor del visor de mapas.',
+    ],
+    [
+      'maplibregl-canvas-container',
+      'La genera MapLibre; el visor la usa para el rol de aplicación y el foco.',
     ],
   ]);
 

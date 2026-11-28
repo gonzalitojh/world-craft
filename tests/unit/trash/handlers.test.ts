@@ -37,7 +37,7 @@ function createService(overrides: Partial<TrashService> = {}): TrashService {
     purge: vi.fn(async (): Promise<TrashPurgeResult> => ({ purged: true })),
     empty: vi.fn(async (): Promise<TrashEmptyResult> => ({
       backup: 'created',
-      purged: { worlds: 1, entities: 0, entityTypes: 0 },
+      purged: { worlds: 1, entities: 0, maps: 0, entityTypes: 0 },
       skipped: 0,
     })),
     ...overrides,
@@ -151,7 +151,7 @@ describe('handlers IPC de papelera', () => {
       ok: true,
       data: {
         backup: 'created',
-        purged: { worlds: 1, entities: 0, entityTypes: 0 },
+        purged: { worlds: 1, entities: 0, maps: 0, entityTypes: 0 },
         skipped: 0,
       },
     });

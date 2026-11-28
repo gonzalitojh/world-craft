@@ -22,6 +22,7 @@ import {
   tags,
 } from '../../db/schema/entities';
 import { entityTypes } from '../../db/schema/entity-types';
+import { maps } from '../../db/schema/maps';
 import { relationTypes, relations } from '../../db/schema/relations';
 import { entityVersions } from '../../db/schema/versions';
 import { activityLog, worlds } from '../../db/schema/worlds';
@@ -66,6 +67,7 @@ export function createImportRepository(
         insertRelationTypes(database, plan);
         insertTags(database, plan);
         insertAssets(database, plan);
+        insertMaps(database, plan);
         insertEntities(database, plan, maps);
         insertVersions(database, plan);
         insertEntityTags(database, plan);
@@ -269,7 +271,7 @@ function insertAssets(database: WorldCraftDatabase, plan: ImportPlan): void {
         chunk.map((asset) => ({
           id: asset.id,
           worldId: plan.worldId,
-          kind: 'image' as const,
+          kind: asset.kind,
           relativePath: asset.relativePath,
           mime: 'image/webp',
           size: asset.size,
@@ -278,6 +280,31 @@ function insertAssets(database: WorldCraftDatabase, plan: ImportPlan): void {
           alt: asset.alt,
           hash: asset.hash,
           createdAt: asset.createdAt,
+        })),
+      )
+      .run();
+  }
+}
+
+function insertMaps(database: WorldCraftDatabase, plan: ImportPlan): void {
+  for (const chunk of chunks(plan.maps, 200)) {
+    database
+      .insert(maps)
+      .values(
+        chunk.map((map) => ({
+          id: map.id,
+          worldId: plan.worldId,
+          name: map.name,
+          description: map.description,
+          document: JSON.stringify(map.document),
+          style: JSON.stringify(map.style),
+          bounds: map.bounds === null ? null : JSON.stringify(map.bounds),
+          thumbnailAssetId: map.thumbnailAssetId,
+          revision: 1,
+          featureCount: map.featureCount,
+          createdAt: map.createdAt,
+          updatedAt: map.updatedAt,
+          deletedAt: null,
         })),
       )
       .run();

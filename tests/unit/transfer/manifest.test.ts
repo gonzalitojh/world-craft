@@ -54,12 +54,30 @@ describe('manifiesto del mundo', () => {
 
     expect(parsed).toEqual(manifest);
     expect(parsed.format).toBe('world-craft-world');
-    expect(parsed.formatVersion).toBe(2);
+    expect(parsed.formatVersion).toBe(3);
     expect(parsed.assetsIncluded).toBe(true);
     expect(parsed.counts.assets).toBe(1);
     expect(parseManifest({ ...manifest, formatVersion: 1 }).formatVersion).toBe(
       1,
     );
+
+    const legacyCounts = {
+      entities: manifest.counts.entities,
+      entityTypes: manifest.counts.entityTypes,
+      relationTypes: manifest.counts.relationTypes,
+      tags: manifest.counts.tags,
+      relations: manifest.counts.relations,
+      versions: manifest.counts.versions,
+      assets: manifest.counts.assets,
+    };
+    const legacy = parseManifest({
+      ...manifest,
+      formatVersion: 2,
+      counts: legacyCounts,
+    });
+
+    expect(legacy.formatVersion).toBe(2);
+    expect(legacy.counts.maps).toBe(0);
   });
 
   it('rechaza campos desconocidos y versiones no soportadas', () => {
@@ -68,12 +86,12 @@ describe('manifiesto del mundo', () => {
     expect(() => parseManifest({ ...valid, extra: true })).toThrow(
       TransferError,
     );
-    expect(errorCode(() => parseManifest({ ...valid, formatVersion: 3 }))).toBe(
+    expect(errorCode(() => parseManifest({ ...valid, formatVersion: 4 }))).toBe(
       'TRANSFER_FORMAT_UNSUPPORTED',
     );
     expect(
       errorCode(() =>
-        parseManifestJson(JSON.stringify({ ...valid, formatVersion: 3 })),
+        parseManifestJson(JSON.stringify({ ...valid, formatVersion: 4 })),
       ),
     ).toBe('TRANSFER_FORMAT_UNSUPPORTED');
     expect(() => parseManifest({ ...valid, format: 'otro' })).toThrow(

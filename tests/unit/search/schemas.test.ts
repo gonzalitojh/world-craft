@@ -40,7 +40,7 @@ describe('esquemas IPC de búsqueda', () => {
     expect(
       searchQueryPayloadSchema.safeParse({
         query: 'mara',
-        filters: { kind: 'map' },
+        filters: { kind: 'manuscript' },
       }).success,
     ).toBe(false);
     expect(

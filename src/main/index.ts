@@ -43,6 +43,11 @@ import {
 import { createIpcHandlers } from './ipc/handlers';
 import { registerIpcHandlers } from './ipc/registry';
 import {
+  createMapsService,
+  createUnavailableMapsService,
+} from './maps/service';
+import { createMapThumbnailImporter } from './maps/thumbnail';
+import {
   createPreferencesService,
   createUnavailablePreferencesService,
 } from './preferences/service';
@@ -311,6 +316,18 @@ if (!hasSingleInstanceLock) {
               database: database.orm,
               sqlite: database.sqlite,
             });
+      const maps =
+        database === null
+          ? createUnavailableMapsService()
+          : createMapsService({
+              database: database.orm,
+              sqlite: database.sqlite,
+              thumbnailImporter: createMapThumbnailImporter({
+                userDataDir: app.getPath('userData'),
+                repository: createAssetRepository(database.orm),
+                logger: createAssetsLogger(app.getPath('userData')),
+              }),
+            });
       const search =
         database === null
           ? createUnavailableSearchService()
@@ -366,6 +383,7 @@ if (!hasSingleInstanceLock) {
           entityTypes,
           entities,
           relations,
+          maps,
           search,
           assets,
           trash,

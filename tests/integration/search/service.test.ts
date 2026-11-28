@@ -15,10 +15,16 @@ import {
   createRelationsService,
   type RelationsService,
 } from '@/main/relations/service';
+import { maps } from '@/main/db/schema/maps';
 import { createSearchService, type SearchService } from '@/main/search/service';
 import { createWorldsService, type WorldsService } from '@/main/worlds/service';
 import { SEARCH_HIGHLIGHT_START } from '@/shared/contracts/search';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
+import {
+  createEmptyMapDocument,
+  serializeMapDocument,
+} from '@/shared/maps/document';
+import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 
 import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
@@ -672,4 +678,69 @@ describe('servicio de búsqueda global', () => {
       await fixture.close();
     }
   }, 60_000);
+
+  it('indexa mapas por nombre y descripción y actualiza al borrar o restaurar', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Mundo con mapas' });
+      const mapId = '01900000-0000-7000-8000-000000000902';
+
+      fixture.database
+        .insert(maps)
+        .values({
+          id: mapId,
+          worldId: world.id,
+          name: 'Costa norte',
+          description: 'Un litoral de niebla',
+          document: serializeMapDocument(createEmptyMapDocument()),
+          style: serializeMapStyle(createDefaultMapStyle()),
+          bounds: null,
+          thumbnailAssetId: null,
+          revision: 1,
+          featureCount: 0,
+          createdAt: BASE_TIME,
+          updatedAt: BASE_TIME,
+          deletedAt: null,
+        })
+        .run();
+
+      const found = fixture.search.query({ query: 'niebla' });
+
+      expect(found.items).toEqual([
+        expect.objectContaining({
+          kind: 'map',
+          sourceId: mapId,
+          title: 'Costa norte',
+          worldId: world.id,
+        }),
+      ]);
+
+      fixture.sqlite
+        .prepare('UPDATE maps SET deleted_at = ? WHERE id = ?')
+        .run(BASE_TIME + 1, mapId);
+      expect(fixture.search.query({ query: 'niebla' }).items).toEqual([]);
+
+      fixture.sqlite
+        .prepare('UPDATE maps SET deleted_at = NULL WHERE id = ?')
+        .run(mapId);
+      expect(fixture.search.query({ query: 'niebla' }).items).toHaveLength(1);
+
+      fixture.worlds.remove(world.id);
+      expect(fixture.search.query({ query: 'niebla' }).items).toEqual([]);
+
+      fixture.sqlite
+        .prepare('UPDATE worlds SET deleted_at = NULL WHERE id = ?')
+        .run(world.id);
+      fixture.sqlite
+        .prepare('UPDATE maps SET deleted_at = NULL WHERE id = ?')
+        .run(mapId);
+
+      const rebuilt = fixture.search.rebuild();
+      expect(rebuilt.documents).toBeGreaterThanOrEqual(1);
+      expect(fixture.search.query({ query: 'niebla' }).items).toHaveLength(1);
+    } finally {
+      await fixture.close();
+    }
+  });
 });

@@ -34,6 +34,9 @@ import {
   type EntityFieldValue,
 } from '../../../shared/entity-types/fields';
 import { TransferError } from '../errors';
+import { parseMapBoundsJson } from '../../../shared/maps/bounds';
+import { parseMapDocumentJson } from '../../../shared/maps/document';
+import { parseMapStyleJson } from '../../../shared/maps/style';
 import {
   countWorldTransfer,
   parseWorldTransfer,
@@ -264,9 +267,60 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
         left.targetId.localeCompare(right.targetId),
     );
 
+  const mapEntries = snapshot.maps
+    .map((map) => {
+      const document = parseMapDocumentJson(map.document);
+
+      if (!document.ok) {
+        throw new TransferError('TRANSFER_WORLD_INVALID');
+      }
+
+      const style = parseMapStyleJson(map.style);
+
+      if (!style.ok) {
+        throw new TransferError('TRANSFER_WORLD_INVALID');
+      }
+
+      let bounds: WorldTransfer['maps'][number]['bounds'] = null;
+
+      if (map.bounds !== null) {
+        const parsed = parseMapBoundsJson(map.bounds);
+
+        if (!parsed.ok) {
+          throw new TransferError('TRANSFER_WORLD_INVALID');
+        }
+
+        bounds = parsed.bounds;
+      }
+
+      return {
+        id: map.id,
+        name: map.name,
+        description: map.description,
+        document: document.document,
+        style: style.style,
+        bounds,
+        revision: map.revision,
+        // El recuento denormalizado se recalcula: el documento manda.
+        featureCount: document.document.features.length,
+        thumbnailAssetId: remapOptionalAssetId(
+          map.thumbnailAssetId,
+          assetIdMap,
+          warnings,
+          'missing-map-thumbnail',
+        ),
+        createdAt: map.createdAt,
+        updatedAt: map.updatedAt,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.createdAt - right.createdAt || left.id.localeCompare(right.id),
+    );
+
   const payload = parseWorldTransfer({
     format: 'world-craft-world',
-    formatVersion: 2,
+    formatVersion: 3,
     world: {
       name: snapshot.world.name,
       slug: snapshot.world.slug,
@@ -283,6 +337,7 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
     assets,
     entities,
     relations,
+    maps: mapEntries,
     coverAssetId: remapOptionalAssetId(
       snapshot.world.coverAssetId,
       assetIdMap,
@@ -342,9 +397,9 @@ function buildAssets(
   source: readonly SnapshotAsset[],
 ): WorldTransfer['assets'] {
   return source
-    .filter((asset) => asset.kind === 'image')
     .map((asset) => ({
       id: asset.id,
+      kind: asset.kind === 'map' ? ('map' as const) : ('image' as const),
       alt: asset.alt,
       width: asset.width,
       height: asset.height,

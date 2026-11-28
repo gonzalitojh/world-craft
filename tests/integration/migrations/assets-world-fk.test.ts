@@ -254,8 +254,8 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
       const sqlite = upgraded.client.sqlite;
 
       try {
-        expect(upgraded.schemaVersion).toBe(10);
-        expect(upgraded.appliedMigrations).toBe(1);
+        expect(upgraded.schemaVersion).toBe(11);
+        expect(upgraded.appliedMigrations).toBe(2);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -267,7 +267,7 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
           });
         }
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(10);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(11);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
         expect(
@@ -555,6 +555,14 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
       });
 
       try {
+        // El esquema actual incluye 0010; se deshace primero para que 0009 no
+        // reconstruya `assets` con una FK entrante desde `maps`.
+        database.exec(
+          await readFile(
+            join(REPOSITORY_MIGRATIONS_DIR, 'rollback', '0010_maps.down.sql'),
+            'utf8',
+          ),
+        );
         database.exec(rollbackSql);
 
         expect(database.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -627,8 +635,8 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
       const sqlite = reapplied.client.sqlite;
 
       try {
-        expect(reapplied.schemaVersion).toBe(10);
-        expect(reapplied.appliedMigrations).toBe(1);
+        expect(reapplied.schemaVersion).toBe(11);
+        expect(reapplied.appliedMigrations).toBe(2);
         expect(
           sqlite.prepare('SELECT count(*) AS total FROM assets').get(),
         ).toEqual({ total: 5 });

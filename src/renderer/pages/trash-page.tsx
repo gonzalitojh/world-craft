@@ -54,6 +54,7 @@ function createInitialGroups(): GroupsState {
   return {
     worlds: EMPTY_GROUP,
     entities: EMPTY_GROUP,
+    maps: EMPTY_GROUP,
     entityTypes: EMPTY_GROUP,
   };
 }
@@ -65,8 +66,8 @@ function rowKey(item: TrashItem): string {
 /**
  * Vista global de la papelera.
  *
- * Carga los tres grupos por cursor, restaura a su contexto original y purga
- * con copia previa. Las mutaciones de un mundo recargan los tres grupos y
+ * Carga los cuatro grupos por cursor, restaura a su contexto original y purga
+ * con copia previa. Las mutaciones de un mundo recargan los cuatro grupos y
  * avisan a `App` para refrescar la biblioteca; el resto recarga solo su grupo.
  */
 export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
@@ -93,11 +94,13 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
   const requestRefs = useRef<Record<TrashGroup, number>>({
     worlds: 0,
     entities: 0,
+    maps: 0,
     entityTypes: 0,
   });
   const moreRefs = useRef<Record<TrashGroup, HTMLButtonElement | null>>({
     worlds: null,
     entities: null,
+    maps: null,
     entityTypes: null,
   });
 
@@ -107,6 +110,8 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
         return messages.trash.groups.worlds.title;
       case 'entities':
         return messages.trash.groups.entities.title;
+      case 'maps':
+        return messages.trash.groups.maps.title;
       case 'entityTypes':
         return messages.trash.groups.entityTypes.title;
     }
@@ -118,6 +123,8 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
         return messages.trash.groups.worlds.empty;
       case 'entities':
         return messages.trash.groups.entities.empty;
+      case 'maps':
+        return messages.trash.groups.maps.empty;
       case 'entityTypes':
         return messages.trash.groups.entityTypes.empty;
     }
@@ -129,6 +136,8 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
         return messages.trash.groups.worlds.loadError;
       case 'entities':
         return messages.trash.groups.entities.loadError;
+      case 'maps':
+        return messages.trash.groups.maps.loadError;
       case 'entityTypes':
         return messages.trash.groups.entityTypes.loadError;
     }
@@ -298,7 +307,9 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
       ? 'worlds'
       : kind === 'entity'
         ? 'entities'
-        : 'entityTypes';
+        : kind === 'map'
+          ? 'maps'
+          : 'entityTypes';
 
   const worldNameOf = (item: TrashItem): string =>
     item.kind === 'world' ? '' : item.worldName;
@@ -331,6 +342,12 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
       if (item.kind === 'world') {
         await onLibraryChanged();
       }
+      return;
+    }
+
+    if (result.data.reason === 'name-taken') {
+      setRowError(item, messages.trash.row.nameTaken);
+      setFocusRequest({ group, index });
       return;
     }
 
@@ -447,6 +464,7 @@ export function TrashPage({ onNotify, onLibraryChanged }: TrashPageProps) {
     const total =
       result.data.purged.worlds +
       result.data.purged.entities +
+      result.data.purged.maps +
       result.data.purged.entityTypes;
     const skipped = result.data.skipped;
 

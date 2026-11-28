@@ -1,8 +1,9 @@
 # Migraciones de base de datos
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 27/11/2026 con #116: reconstrucción de `assets` con FK a `worlds`, cuarentena,
-> auditoría de referencias y `user_version` 10.
+> 28/11/2026 con #153: `0010_maps`, tabla `maps`, vista y triggers FTS y
+> `user_version` 11. La reconstrucción de `assets` con FK, cuarentena y auditoría
+> de referencias llegó con #116 (`user_version` 10).
 > **Ámbito:** creación, aplicación, verificación y reversión de migraciones
 > SQLite. El esquema vigente está en [`esquema.md`](esquema.md).
 
@@ -60,10 +61,10 @@ migración `0009_assets_world_fk` (#116) reconstruye `assets` con
 `world_id → worlds(id) ON DELETE RESTRICT`, crea `assets_quarantine` y
 `assets_quarantine_references`, audita las referencias a huérfanos, añade
 `worlds_cover_asset_idx` y `entities_image_asset_idx` y deja `user_version` en
-**10**. El runner desactiva las FKs fuera de la transacción, comprueba
-`PRAGMA foreign_key_check` antes del commit y las restaura siempre (sección
-3.3). El resto de tablas de contenido llega en M2, M3 y M4 con migraciones
-`0010` y siguientes.
+**10**; `0010_maps` (#153) añade `maps`, su búsqueda y deja **11**. El runner
+desactiva las FKs fuera de la transacción, comprueba `PRAGMA foreign_key_check`
+antes del commit y las restaura siempre (sección 3.3). El resto de tablas de
+contenido llega en M3 y M4 con migraciones `0011` y siguientes.
 
 ## 3. Flujo de una migración
 
@@ -209,6 +210,7 @@ drizzle/
   0007_trash_versions.sql
   0008_world_description.sql
   0009_assets_world_fk.sql
+  0010_maps.sql
   meta/
     _journal.json
   rollback/
@@ -222,6 +224,7 @@ drizzle/
     0007_trash_versions.down.sql
     0008_world_description.down.sql
     0009_assets_world_fk.down.sql
+    0010_maps.down.sql
 ```
 
 - Cuatro dígitos, secuencia sin huecos y etiqueta en `snake_case` e inglés.
@@ -232,10 +235,11 @@ drizzle/
   entidad con su seed, `0004_entities` las fichas, etiquetas y galería,
   `0005_relations` los tipos de relación y las aristas, `0006_search` el índice
   de búsqueda, `0007_trash_versions` el historial de versiones y los índices de
-  papelera, `0008_world_description` la descripción enriquecida del mundo y
+  papelera, `0008_world_description` la descripción enriquecida del mundo,
   `0009_assets_world_fk` la FK de assets, la cuarentena y los índices de
-  referencia. Las siguientes (`0010` en adelante) son previstas para M2, M3 y M4
-  y no se reservan nombres de antemano.
+  referencia, y `0010_maps` los mapas de producto, sus índices y su búsqueda.
+  Las siguientes (`0011` en adelante) son previstas para M3 y M4 y no se
+  reservan nombres de antemano.
 - `0002_worlds` crea `worlds` antes que `activity_log` para que la clave foránea
   de la actividad siempre encuentre su tabla. Su rollback deshace primero
   `activity_log`, después `worlds` y deja `user_version` en 2.
@@ -343,6 +347,34 @@ drizzle/
   portada, imagen de ficha, galería, assets válidos, huérfanos y archivos reales,
   y otra base nueva sin cuarentena; después ejecuta el rollback y reaplica
   `0009`.
+- `0010_maps` es **aditiva** y abre el dominio de mapas (#153). Orden exacto:
+  1. Crea `maps` con `id`, `world_id`, `name`, `description`, `document`,
+     `style`, `bounds`, `thumbnail_asset_id`, `revision`, `feature_count`,
+     `created_at`, `updated_at` y `deleted_at`; FK `world_id → worlds(id) ON
+     DELETE CASCADE` y FK `thumbnail_asset_id → assets(id) ON DELETE SET NULL`;
+     `CHECK` de nombre 1–120, `document` y `style` como objetos JSON, `bounds`
+     como objeto o `NULL`, `revision >= 1`, `feature_count >= 0` y timestamps no
+     negativos.
+  2. Crea `maps_world_idx`, `maps_world_updated_idx`, `maps_deleted_idx` y
+     `maps_thumbnail_asset_idx`.
+  3. Crea la vista `search_map_documents` (solo mapas vivos de mundos vivos) y
+     los triggers `maps_search_ai`, `maps_search_au` y `maps_search_ad`.
+  4. Reemplaza `worlds_search_deleted_au` para que el borrado o la restauración
+     de un mundo refresque también sus mapas; no toca el resto de documentos.
+  5. Repuebla `search_documents` desde `search_map_documents` y deja
+     `user_version` en **11**.
+
+  La copia `pre-migration` se crea antes del lote con el runner habitual. No se
+  editan `0001`–`0009`. El rollback de referencia
+  (`drizzle/rollback/0010_maps.down.sql`) elimina los documentos `kind = 'map'`,
+  los triggers y la vista de mapas, borra `maps`, restaura el trigger de `0006`,
+  retira la fila de `schema_migrations` y deja `user_version` 10; se ejecuta
+  fuera del runner y la vía segura sigue siendo restaurar la copia. La prueba
+  parte de una base v10 con mundos, fichas, relaciones, assets y ajustes, aplica
+  el journal real y comprueba la copia previa, la preservación columna a columna,
+  `foreign_key_check` vacío, el índice FTS, los `CHECK` y el ciclo
+  rollback/reaplicación. **`map_entity_links` no se crea**: sigue prevista para
+  #82.
 
 ## 5. Pruebas
 
@@ -351,7 +383,7 @@ drizzle/
 | `journal` | Journal válido, secuencia sin huecos, etiquetas sin traversal y checksum normalizado. | Implementada (unitaria) |
 | `migrations` | Una base vacía llega a la última versión sin errores y es idempotente al reabrir. | Implementada (integración) |
 | `upgrade-0001` | Una base en `0000` migra a `0001_assets` conservando `app_settings` y creando `assets`, con `user_version` 2. | Implementada (integración) |
-| `upgrade-0002` | Una base en `0000` migra al esquema actual conservando `app_settings`, creando `assets`, `worlds`, `activity_log`, `entity_types`, `entities`, `tags`, `entity_tags`, `entity_gallery`, `relation_types`, `relations`, `search_documents`, `entity_versions` y `assets_quarantine`, con `user_version` 10. | Implementada (integración) |
+| `upgrade-0002` | Una base en `0000` migra al esquema actual conservando `app_settings`, creando `assets`, `worlds`, `activity_log`, `entity_types`, `entities`, `tags`, `entity_tags`, `entity_gallery`, `relation_types`, `relations`, `search_documents`, `entity_versions`, `assets_quarantine` y `maps`, con `user_version` 11. | Implementada (integración) |
 | `upgrade-0003` | Una base en `0002` con mundos y actividad migra a `0003`, `0004` y `0005` sin perder filas y con los 18 tipos del sistema. | Implementada (integración) |
 | `upgrade-0004` | Una base en `0003` con mundos y tipos personalizados migra a `0004` y `0005` sin perder filas y crea las tablas de fichas, etiquetas, galería, tipos de relación y relaciones. | Implementada (integración) |
 | `upgrade-0005` | Una base en `0004` con mundos, tipos y fichas migra a `0005` sin perder filas, crea `relation_types` y `relations` y siembra los 18 tipos de relación del sistema. | Implementada (integración) |
@@ -359,12 +391,13 @@ drizzle/
 | `upgrade-0007` | Una base en `0006` con mundos, tipos, fichas, etiquetas, galería, relaciones y búsqueda migra a `0007` sin perder filas; crea `entity_versions` y los índices de papelera, conserva los assets y deja `user_version` 8. | Implementada (integración) |
 | `upgrade-0008` | Una base en `0007` con descripciones planas migra a `0008` conservando el texto y el orden de los párrafos, convierte `CRLF`/`CR`, líneas vacías, solo espacios y más de 2.000 líneas, rellena `description_text`, deja la vista de búsqueda sin JSON y deja `user_version` 9. | Implementada (integración) |
 | `assets-world-fk` | Una base en `0008` con dos mundos (uno en papelera), portada, imagen de ficha, galería, assets válidos y huérfanos con archivos reales migra a `0009_assets_world_fk`: conserva las filas válidas columna a columna, mueve los huérfanos a `assets_quarantine` con `world-missing`, audita las referencias exactas antes de desvincularlas, conserva los archivos con su SHA-256, deja `foreign_key_check` vacío y `user_version` 10. Una base nueva aplica `0009` sin cuarentena. | Implementada (integración) |
-| `preservation` | Los datos existentes siguen ahí tras migrar y tras un fallo; incluye la descripción y `description_text` de `0008`, y las filas y archivos válidos de `0009`. | Implementada (integración) |
+| `upgrade-0010` | Una base v10 con mundos, fichas, relaciones, assets y ajustes migra a `0010_maps` con copia `pre-migration` verificable, conservación columna a columna, `maps` con sus índices y `CHECK`, vista y triggers FTS, `foreign_key_check` vacío y `user_version` 11. El índice se mantiene al crear, editar, borrar y restaurar mapas y al borrar o restaurar un mundo; el rollback deja v10 y la migración se reaplica. | Implementada (integración) |
+| `preservation` | Los datos existentes siguen ahí tras migrar y tras un fallo; incluye la descripción y `description_text` de `0008`, las filas y archivos válidos de `0009`, y las filas de mundos, fichas, relaciones, assets y ajustes de `0010`. | Implementada (integración) |
 | `backup` | Copia previa con manifiesto, tamaño, SHA-256 e integridad; fallo de copia no migra. | Implementada (integración) |
 | `integrity` | `PRAGMA integrity_check` detecta corrupción y el arranque no escribe. | Implementada (integración) |
 | `foreign-db` | Una base con tablas propias sin `schema_migrations` se rechaza. | Implementada (integración) |
 | `version-ahead` | Una base de versión superior no se migra ni se escribe. | Implementada (integración) |
-| `rollback` | El SQL de referencia de `rollback/` es válido sobre una base temporal; `0009_assets_world_fk` deshace la FK, restaura los huérfanos y las referencias auditadas, elimina las tablas e índices nuevos y deja `user_version` 9 y `foreign_keys = 1`; la migración se reaplica con el runner. `0008_world_description` deja `user_version` 8 y convierte el documento a texto plano, `0007_trash_versions` deja `user_version` 7, `0006_search` 6, `0005_relations` 5, `0004_entities` 4, `0003_entity_types` 3, `0002_worlds` 2, `0001_assets` 1 y `0000_init` 0. | Implementada (integración) |
+| `rollback` | El SQL de referencia de `rollback/` es válido sobre una base temporal; `0010_maps` elimina mapas, vista y triggers, restaura el trigger de `0006` y deja `user_version` 10; `0009_assets_world_fk` deshace la FK, restaura los huérfanos y las referencias auditadas, elimina las tablas e índices nuevos y deja `user_version` 9 y `foreign_keys = 1`; la migración se reaplica con el runner. `0008_world_description` deja `user_version` 8 y convierte el documento a texto plano, `0007_trash_versions` deja `user_version` 7, `0006_search` 6, `0005_relations` 5, `0004_entities` 4, `0003_entity_types` 3, `0002_worlds` 2, `0001_assets` 1 y `0000_init` 0. | Implementada (integración) |
 | `runner` | Aplica un lote válido y deja `foreign_keys = 1`; revierte si `foreign_key_check` detecta un huérfano antes del commit; revierte y restaura `foreign_keys` si una migración lanza; rechaza una llamada dentro de una transacción activa; aplica `0009` sobre una base nueva sin cuarentena. | Implementada (integración) |
 | `checkForeignKeys` | `checkForeignKeys` devuelve lista vacía sin violaciones, normaliza una violación a `table`/`rowId`/`parent`/`foreignKeyId` y rechaza una fila malformada sin filtrar detalles. | Implementada (unitaria) |
 | `quarantine` | `quarantineWorldAssets` mueve las filas del mundo con `reason = 'world-purged'` sin tocar los metadatos y devuelve el recuento; `countQuarantine` devuelve ceros si faltan las tablas. | Implementada (integración) |

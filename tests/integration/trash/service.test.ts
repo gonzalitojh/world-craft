@@ -18,6 +18,7 @@ import {
   createRelationsService,
   type RelationsService,
 } from '@/main/relations/service';
+import { maps } from '@/main/db/schema/maps';
 import { createTrashService, type TrashService } from '@/main/trash/service';
 import {
   createVersionsService,
@@ -25,6 +26,11 @@ import {
 } from '@/main/versions/service';
 import { createWorldsService, type WorldsService } from '@/main/worlds/service';
 import type { EntityRichTextDocument } from '@/shared/contracts/entities';
+import {
+  createEmptyMapDocument,
+  serializeMapDocument,
+} from '@/shared/maps/document';
+import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 
 import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
 
@@ -479,6 +485,7 @@ describe('servicio de papelera', () => {
       expect(emptied.purged).toEqual({
         worlds: 1,
         entities: 1,
+        maps: 0,
         entityTypes: 0,
       });
       expect(emptied.skipped).toBe(0);
@@ -920,6 +927,160 @@ describe('servicio de papelera', () => {
           ),
         ),
       ).toBeTruthy();
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('no restaura un mapa si ya existe un homónimo vivo en el mundo', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Mundo con homónimos' });
+      const deletedId = '01900000-0000-7000-8000-000000000911';
+      const liveId = '01900000-0000-7000-8000-000000000912';
+      const document = serializeMapDocument(createEmptyMapDocument());
+      const style = serializeMapStyle(createDefaultMapStyle());
+
+      fixture.database
+        .insert(maps)
+        .values([
+          {
+            id: deletedId,
+            worldId: world.id,
+            name: 'Costa',
+            description: null,
+            document,
+            style,
+            bounds: null,
+            thumbnailAssetId: null,
+            revision: 1,
+            featureCount: 0,
+            createdAt: BASE_TIME,
+            updatedAt: BASE_TIME,
+            deletedAt: BASE_TIME + 1,
+          },
+          {
+            id: liveId,
+            worldId: world.id,
+            name: 'Costa',
+            description: null,
+            document,
+            style,
+            bounds: null,
+            thumbnailAssetId: null,
+            revision: 1,
+            featureCount: 0,
+            createdAt: BASE_TIME + 2,
+            updatedAt: BASE_TIME + 2,
+            deletedAt: null,
+          },
+        ])
+        .run();
+
+      expect(fixture.trash.restore({ kind: 'map', id: deletedId })).toEqual({
+        restored: false,
+        reason: 'name-taken',
+      });
+
+      expect(
+        fixture.sqlite
+          .prepare('SELECT deleted_at FROM maps WHERE id = ?')
+          .get(deletedId),
+      ).toEqual({ deleted_at: BASE_TIME + 1 });
+      expect(
+        fixture.sqlite
+          .prepare(
+            'SELECT id FROM maps WHERE world_id = ? AND name = ? AND deleted_at IS NULL',
+          )
+          .all(world.id, 'Costa'),
+      ).toEqual([{ id: liveId }]);
+      expect(fixture.trash.list({ group: 'maps' }).items).toHaveLength(1);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('restaura y purga mapas y bloquea la restauración si el mundo está en papelera', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Mundo con mapas' });
+      const mapId = '01900000-0000-7000-8000-000000000901';
+      const document = serializeMapDocument(createEmptyMapDocument());
+      const style = serializeMapStyle(createDefaultMapStyle());
+
+      fixture.database
+        .insert(maps)
+        .values({
+          id: mapId,
+          worldId: world.id,
+          name: 'Costa norte',
+          description: 'Mapa de prueba',
+          document,
+          style,
+          bounds: null,
+          thumbnailAssetId: null,
+          revision: 1,
+          featureCount: 0,
+          createdAt: BASE_TIME,
+          updatedAt: BASE_TIME,
+          deletedAt: BASE_TIME + 1,
+        })
+        .run();
+
+      const page = fixture.trash.list({ group: 'maps' });
+
+      expect(page.items).toEqual([
+        {
+          kind: 'map',
+          id: mapId,
+          name: 'Costa norte',
+          worldId: world.id,
+          worldName: 'Mundo con mapas',
+          worldDeletedAt: null,
+          deletedAt: BASE_TIME + 1,
+        },
+      ]);
+
+      fixture.worlds.remove(world.id);
+
+      expect(fixture.trash.restore({ kind: 'map', id: mapId })).toEqual({
+        restored: false,
+        reason: 'world-in-trash',
+      });
+
+      expect(fixture.trash.restore({ kind: 'world', id: world.id })).toEqual({
+        restored: true,
+      });
+      expect(fixture.trash.restore({ kind: 'map', id: mapId })).toEqual({
+        restored: true,
+      });
+      expect(
+        fixture.sqlite
+          .prepare('SELECT deleted_at FROM maps WHERE id = ?')
+          .get(mapId),
+      ).toEqual({ deleted_at: null });
+
+      fixture.sqlite
+        .prepare('UPDATE maps SET deleted_at = ? WHERE id = ?')
+        .run(BASE_TIME + 2, mapId);
+
+      await expect(
+        fixture.trash.purge({
+          kind: 'map',
+          id: mapId,
+          confirm: 'delete-forever',
+        }),
+      ).resolves.toEqual({ purged: true });
+
+      expect(
+        fixture.sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE id = ?')
+          .get(mapId),
+      ).toEqual({ total: 0 });
+      expect(fixture.safetyCopy).toHaveBeenCalledTimes(1);
+      expect(fixture.sqlite.pragma('foreign_key_check')).toEqual([]);
     } finally {
       await fixture.close();
     }

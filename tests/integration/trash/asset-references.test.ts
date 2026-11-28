@@ -72,6 +72,7 @@ describe('referencias a assets', () => {
         ).toEqual([
           { table: 'entities', from: 'image_asset_id' },
           { table: 'entity_gallery', from: 'asset_id' },
+          { table: 'maps', from: 'thumbnail_asset_id' },
           { table: 'worlds', from: 'cover_asset_id' },
         ]);
 

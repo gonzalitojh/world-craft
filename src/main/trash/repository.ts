@@ -8,11 +8,22 @@
  * metadatos de los assets no usados se mueven a `assets_quarantine` antes de
  * borrar el mundo. Los archivos de assets nunca se borran desde la papelera.
  */
-import { and, desc, eq, inArray, isNotNull, lt, or } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 import type { WorldCraftDatabase } from '../db/client';
 import type { SqliteDatabase } from '../db/connection';
 import { quarantineWorldAssets } from '../assets/quarantine';
+import { assets } from '../db/schema/assets';
 import {
   entities,
   entityGallery,
@@ -20,6 +31,7 @@ import {
   tags,
 } from '../db/schema/entities';
 import { entityTypes } from '../db/schema/entity-types';
+import { maps } from '../db/schema/maps';
 import { relations } from '../db/schema/relations';
 import { entityVersions } from '../db/schema/versions';
 import { activityLog, worlds } from '../db/schema/worlds';
@@ -56,6 +68,16 @@ export interface TrashEntityTypeRow {
   readonly deletedAt: number;
 }
 
+/** Mapa en papelera con su mundo de origen. */
+export interface TrashMapRow {
+  readonly id: string;
+  readonly name: string;
+  readonly worldId: string;
+  readonly worldName: string;
+  readonly worldDeletedAt: number | null;
+  readonly deletedAt: number;
+}
+
 /** Objetivo mínimo para restaurar o purgar un mundo. */
 export interface TrashWorldTarget {
   readonly id: string;
@@ -78,6 +100,14 @@ export interface TrashEntityTypeTarget {
   readonly deletedAt: number | null;
 }
 
+/** Objetivo mínimo para restaurar o purgar un mapa. */
+export interface TrashMapTarget {
+  readonly id: string;
+  readonly name: string;
+  readonly worldId: string;
+  readonly deletedAt: number | null;
+}
+
 /** Operaciones que necesita el servicio de papelera. */
 export interface TrashRepository {
   listWorlds(
@@ -92,18 +122,28 @@ export interface TrashRepository {
     cursor: TrashCursor | null,
     limit: number,
   ): readonly TrashEntityTypeRow[];
+  listMaps(cursor: TrashCursor | null, limit: number): readonly TrashMapRow[];
   listDeletedWorldIds(): readonly string[];
   listDeletedEntityIds(): readonly string[];
   listDeletedEntityTypeIds(): readonly string[];
+  listDeletedMapIds(): readonly string[];
   findWorld(id: string): TrashWorldTarget | null;
   findEntity(id: string): TrashEntityTarget | null;
   findEntityType(id: string): TrashEntityTypeTarget | null;
+  findMap(id: string): TrashMapTarget | null;
+  /** Busca un mapa vivo con el mismo nombre en el mundo; excluye borrados. */
+  findLiveMapByName(
+    worldId: string,
+    name: string,
+  ): { readonly id: string } | null;
   countEntitiesByType(typeId: string): number;
   restoreWorld(id: string, updatedAt: number): boolean;
   restoreEntity(id: string, updatedAt: number): boolean;
   restoreEntityType(id: string, updatedAt: number): boolean;
+  restoreMap(id: string, updatedAt: number): boolean;
   purgeEntity(id: string): void;
   purgeEntityType(id: string): void;
+  purgeMap(id: string): void;
   clearWorldCover(id: string): void;
   purgeWorld(
     id: string,
@@ -251,6 +291,49 @@ export function createTrashRepository(
         );
     },
 
+    listMaps(cursor, limit) {
+      const conditions = [isNotNull(maps.deletedAt)];
+
+      if (cursor !== null) {
+        conditions.push(
+          or(
+            lt(maps.deletedAt, cursor.deletedAt),
+            and(eq(maps.deletedAt, cursor.deletedAt), lt(maps.id, cursor.id)),
+          )!,
+        );
+      }
+
+      return database
+        .select({
+          id: maps.id,
+          name: maps.name,
+          worldId: maps.worldId,
+          worldName: worlds.name,
+          worldDeletedAt: worlds.deletedAt,
+          deletedAt: maps.deletedAt,
+        })
+        .from(maps)
+        .innerJoin(worlds, eq(maps.worldId, worlds.id))
+        .where(and(...conditions))
+        .orderBy(desc(maps.deletedAt), desc(maps.id))
+        .limit(limit)
+        .all()
+        .flatMap((row) =>
+          row.deletedAt === null
+            ? []
+            : [
+                {
+                  id: row.id,
+                  name: row.name,
+                  worldId: row.worldId,
+                  worldName: row.worldName,
+                  worldDeletedAt: row.worldDeletedAt,
+                  deletedAt: row.deletedAt,
+                },
+              ],
+        );
+    },
+
     listDeletedWorldIds() {
       return database
         .select({ id: worlds.id })
@@ -276,6 +359,15 @@ export function createTrashRepository(
         .where(
           and(isNotNull(entityTypes.deletedAt), eq(entityTypes.isSystem, 0)),
         )
+        .all()
+        .map((row) => row.id);
+    },
+
+    listDeletedMapIds() {
+      return database
+        .select({ id: maps.id })
+        .from(maps)
+        .where(isNotNull(maps.deletedAt))
         .all()
         .map((row) => row.id);
     },
@@ -329,6 +421,37 @@ export function createTrashRepository(
       };
     },
 
+    findMap(id) {
+      const row = database
+        .select({
+          id: maps.id,
+          name: maps.name,
+          worldId: maps.worldId,
+          deletedAt: maps.deletedAt,
+        })
+        .from(maps)
+        .where(eq(maps.id, id))
+        .get();
+
+      return row ?? null;
+    },
+
+    findLiveMapByName(worldId, name) {
+      const row = database
+        .select({ id: maps.id })
+        .from(maps)
+        .where(
+          and(
+            eq(maps.worldId, worldId),
+            eq(maps.name, name),
+            isNull(maps.deletedAt),
+          ),
+        )
+        .get();
+
+      return row ?? null;
+    },
+
     countEntitiesByType(typeId) {
       return database
         .select({ id: entities.id })
@@ -373,6 +496,16 @@ export function createTrashRepository(
       return result.changes > 0;
     },
 
+    restoreMap(id, updatedAt) {
+      const result = database
+        .update(maps)
+        .set({ deletedAt: null, updatedAt })
+        .where(and(eq(maps.id, id), isNotNull(maps.deletedAt)))
+        .run();
+
+      return result.changes > 0;
+    },
+
     purgeEntity(id) {
       database
         .delete(relations)
@@ -395,6 +528,38 @@ export function createTrashRepository(
         .delete(entityTypes)
         .where(and(eq(entityTypes.id, id), eq(entityTypes.isSystem, 0)))
         .run();
+    },
+
+    purgeMap(id) {
+      const row = database
+        .select({ thumbnailAssetId: maps.thumbnailAssetId })
+        .from(maps)
+        .where(eq(maps.id, id))
+        .get();
+
+      database.delete(maps).where(eq(maps.id, id)).run();
+
+      if (
+        row?.thumbnailAssetId !== undefined &&
+        row.thumbnailAssetId !== null
+      ) {
+        // El archivo de la miniatura no se borra desde la papelera; solo se
+        // retira el metadato si ya no lo referencia ninguna fila. El análisis
+        // de huérfanos podrá purgar el archivo con copia previa.
+        database
+          .delete(assets)
+          .where(
+            and(
+              eq(assets.id, row.thumbnailAssetId),
+              eq(assets.kind, 'map'),
+              sql`not exists (select 1 from worlds w where w.cover_asset_id = ${row.thumbnailAssetId})`,
+              sql`not exists (select 1 from entities e where e.image_asset_id = ${row.thumbnailAssetId})`,
+              sql`not exists (select 1 from entity_gallery g where g.asset_id = ${row.thumbnailAssetId})`,
+              sql`not exists (select 1 from maps m where m.thumbnail_asset_id = ${row.thumbnailAssetId})`,
+            ),
+          )
+          .run();
+      }
     },
 
     clearWorldCover(id) {

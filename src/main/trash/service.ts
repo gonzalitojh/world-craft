@@ -1,7 +1,7 @@
 /**
  * Servicio de dominio de la papelera.
  *
- * Lista los tres grupos, restaura a su mundo y tipo de origen con motivos de
+ * Lista los cuatro grupos, restaura a su mundo y tipo de origen con motivos de
  * dominio explícitos, y purga de forma definitiva después de crear una copia
  * recuperable. Una única cola serializa las purgas y el vaciado para que nunca
  * se solapen dos copias ni dos borrados.
@@ -16,6 +16,7 @@ import type {
   TrashEntityItem,
   TrashEntityTypeItem,
   TrashListInput,
+  TrashMapItem,
   TrashPage,
   TrashPurgeInput,
   TrashPurgeResult,
@@ -33,6 +34,7 @@ import {
   createTrashRepository,
   type TrashEntityTypeTarget,
   type TrashEntityTarget,
+  type TrashMapTarget,
   type TrashWorldTarget,
 } from './repository';
 import {
@@ -140,6 +142,26 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
       : { restored: false, reason: 'not-found' };
   };
 
+  const restoreMap = (target: TrashMapTarget): TrashRestoreResult => {
+    if (target.deletedAt === null) {
+      return { restored: false, reason: 'already-restored' };
+    }
+
+    const world = repository.findWorld(target.worldId);
+
+    if (world === null || world.deletedAt !== null) {
+      return { restored: false, reason: 'world-in-trash' };
+    }
+
+    if (repository.findLiveMapByName(target.worldId, target.name) !== null) {
+      return { restored: false, reason: 'name-taken' };
+    }
+
+    return repository.restoreMap(target.id, now())
+      ? { restored: true }
+      : { restored: false, reason: 'not-found' };
+  };
+
   const precheckPurge = (
     kind: TrashPurgeInput['kind'],
     id: string,
@@ -164,6 +186,17 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
       }
       case 'entity': {
         const target = repository.findEntity(id);
+
+        if (target === null) {
+          return { purged: false, reason: 'not-found' };
+        }
+
+        return target.deletedAt === null
+          ? { purged: false, reason: 'already-purged' }
+          : null;
+      }
+      case 'map': {
+        const target = repository.findMap(id);
 
         if (target === null) {
           return { purged: false, reason: 'not-found' };
@@ -203,6 +236,9 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
           : { purged: false, reason: 'assets-in-use' };
       case 'entity':
         repository.purgeEntity(id);
+        break;
+      case 'map':
+        repository.purgeMap(id);
         break;
       case 'entityType':
         repository.purgeEntityType(id);
@@ -250,6 +286,23 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
             nextCursor: nextTrashCursor(rows, limit),
           };
         }
+        case 'maps': {
+          const rows = repository.listMaps(cursor, limit);
+          const items: TrashMapItem[] = rows.map((row) => ({
+            kind: 'map',
+            id: row.id,
+            name: row.name,
+            worldId: row.worldId,
+            worldName: row.worldName,
+            worldDeletedAt: row.worldDeletedAt,
+            deletedAt: row.deletedAt,
+          }));
+
+          return {
+            items,
+            nextCursor: nextTrashCursor(rows, limit),
+          };
+        }
         case 'entityTypes': {
           const rows = repository.listEntityTypes(cursor, limit);
           const items: TrashEntityTypeItem[] = rows.map((row) => ({
@@ -285,6 +338,12 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
             return target === null
               ? { restored: false, reason: 'not-found' }
               : restoreEntity(target);
+          }
+          case 'map': {
+            const target = repository.findMap(input.id);
+            return target === null
+              ? { restored: false, reason: 'not-found' }
+              : restoreMap(target);
           }
           case 'entityType': {
             const target = repository.findEntityType(input.id);
@@ -327,7 +386,7 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
         if (!(await createSafetyCopy(at))) {
           return {
             backup: 'failed',
-            purged: { worlds: 0, entities: 0, entityTypes: 0 },
+            purged: { worlds: 0, entities: 0, maps: 0, entityTypes: 0 },
             skipped: 0,
           };
         }
@@ -335,12 +394,20 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
         return write((): TrashEmptyResult => {
           let entities = 0;
           let worlds = 0;
+          let mapsCount = 0;
           let entityTypes = 0;
           let skipped = 0;
 
           for (const id of repository.listDeletedEntityIds()) {
             repository.purgeEntity(id);
             entities += 1;
+          }
+
+          // Los mapas se purgan antes que los mundos para contarlos una sola
+          // vez; si el mundo se purga después, la cascada ya no encuentra filas.
+          for (const id of repository.listDeletedMapIds()) {
+            repository.purgeMap(id);
+            mapsCount += 1;
           }
 
           // Se decide el conjunto antes de tocar las portadas: una referencia
@@ -391,7 +458,7 @@ export function createTrashService(options: TrashServiceOptions): TrashService {
 
           return {
             backup: 'created',
-            purged: { worlds, entities, entityTypes },
+            purged: { worlds, entities, maps: mapsCount, entityTypes },
             skipped,
           };
         });

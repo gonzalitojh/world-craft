@@ -1,7 +1,7 @@
 # Persistencia local de World Craft
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 27/11/2026 con la integridad de assets (#116). La base local, las migraciones, el modo
+> 28/11/2026 con los mapas de producto (#153). La base local, las migraciones, el modo
 > seguro, el servicio de assets con `wc-asset://`, las copias automáticas, la
 > rotación, la restauración desde el diálogo de modo seguro, el instalador por
 > usuario y la actualización manual están implementados en M0-04 (#64), M0-06
@@ -13,9 +13,12 @@
 > `pre-purge`, en M1-06 (#77); la exportación e importación de un mundo
 > completo, en M1-07 (#78); la pantalla de Ajustes y la gestión de datos, en
 > M1-08 (#79); la descripción enriquecida del mundo, con la migración `0008`,
-> en #114; y la FK de assets, la cuarentena y la purga sin huérfanos, con la
-> migración `0009`, en #116. La release pública con actualización real llega en
-> M5. Las secciones distinguen lo implementado de lo previsto.
+> en #114; la FK de assets, la cuarentena y la purga sin huérfanos, con la
+> migración `0009`, en #116; y los mapas de producto, con la migración `0010`,
+> el CRUD, la miniatura, la papelera, la búsqueda y la transferencia v3, en #153.
+> El editor de dibujo de mapas sigue previsto (#154). La release pública con
+> actualización real llega en M5. Las secciones distinguen lo implementado de lo
+> previsto.
 > **Ámbito:** ubicación de datos, SQLite, assets, migraciones, copias,
 > exportación/importación y recuperación.
 > **Decisiones:** ADR 0002 (SQLite), ADR 0005 y ADR 0017 (assets locales),
@@ -23,7 +26,8 @@
 > ADR 0019 (mundos del MVP), ADR 0020 (tipos de entidad y campos
 > personalizados), ADR 0023 (búsqueda global FTS5), ADR 0028 (papelera,
 > versiones y copia previa a la purga), ADR 0029 (exportación e importación de
-> mundos) y ADR 0032 (FK de assets, cuarentena y purga).
+> mundos), ADR 0032 (FK de assets, cuarentena y purga) y ADR 0034 (mapas por
+> fases, documento v1 y persistencia).
 
 ## 1. Principio
 
@@ -166,17 +170,17 @@ en la tabla `app_settings`; no se crea `config.json`.
 - `PRAGMA integrity_check` al arrancar, antes de activar WAL y después de
   migrar; si falla, modo seguro sin escritura.
 - `PRAGMA user_version` es el **número de migraciones aplicadas** (con
-  `0000_init`, `0001_assets`, `0002_worlds`, `0003_entity_types`,
-  `0004_entities`, `0005_relations`, `0006_search`, `0007_trash_versions` y
-  `0008_world_description`, vale 9), no el prefijo de la etiqueta. La tabla
+  `0000_init` a `0010_maps`, vale **11**), no el prefijo de la etiqueta. La tabla
   `schema_migrations` conserva el detalle y se contrasta con él.
 - Timestamps en milisegundos UTC; la interfaz muestra la zona local.
 - IDs UUIDv7 generados en el proceso principal (`src/main/db/ids.ts`) con
-  contador para mantener el orden dentro del mismo milisegundo. Tras M1-06
+  contador para mantener el orden dentro del mismo milisegundo. Tras #153
   existen las tablas del sistema, `assets`, `worlds`, `activity_log`,
   `entity_types`, `entities`, `tags`, `entity_tags`, `entity_gallery`,
-  `relation_types`, `relations`, `search_documents` y `entity_versions`; el resto
-  de tablas de contenido llega en M2, M3 y M4 con sus issues.
+  `relation_types`, `relations`, `search_documents`, `entity_versions`,
+  `assets_quarantine`, `assets_quarantine_references` y `maps`; `map_entity_links`
+  sigue prevista para #82 y el resto de tablas de contenido llega en M3 y M4 con
+  sus issues.
 
 ### 3.2 Acceso
 
@@ -207,7 +211,10 @@ migración `0006_search` crea `search_documents`, la tabla virtual
 `search_fts(title, body, keywords)` con tokenizador `unicode61`, sin diacríticos
 y prefijos 2/3/4, el vocabulario `search_vocabulary` (`fts5vocab`) y las vistas y
 triggers que mantienen el índice al crear, editar, borrar o restaurar mundos,
-fichas, relaciones, etiquetas y tipos de relación. La consulta usa `MATCH` con
+fichas, mapas, relaciones, etiquetas y tipos de relación. La migración `0010_maps`
+añade `search_map_documents` y sus triggers y reemplaza
+`worlds_search_deleted_au` para que el borrado o la restauración de un mundo
+refresque también sus mapas. La consulta usa `MATCH` con
 prefijos, `bm25`, `highlight` y `snippet`; si no hay coincidencia exacta, prueba
 términos parecidos del propio vocabulario con una distancia de edición acotada.
 La reconstrucción sanea FTS5, elimina documentos obsoletos y vuelve a poblar el
@@ -258,6 +265,55 @@ consume y añade densidad y tamaño de texto sin almacenamiento paralelo
   incluyen las preferencias y una restauración las recupera. La exportación de un
   mundo **no** las incluye: son preferencias de aplicación, no del mundo.
 
+### 3.5 Mapas (implementado, #153)
+
+**Modelo.** Un mapa vive en la tabla `maps`, siempre dentro de un mundo y con
+borrado lógico. El **documento v1 `world-craft-map`** es la fuente de verdad:
+capas ordenadas (el orden del array es el orden Z) y features planas con
+`layerId`, IDs estables y solo `Point`, `LineString` y `Polygon`. El **estilo v1
+`world-craft-map-style`** usa roles cerrados (`moss`, `ochre`, `prussian` y
+`danger`) que se resuelven con los tokens `--entity-*` del tema; no guarda hex
+libres. `bounds` guarda el encuadre del visor. Los tres JSON se validan con Zod
+al leer y al escribir, y la base comprueba con `CHECK` que `document` y `style`
+son objetos JSON válidos y que `bounds` es un objeto o `NULL`.
+
+**Límites.** Documento de **8 MiB**, **64 capas**, **2.000 elementos** y
+**10.000 vértices por elemento**; nombre de 1 a 120 caracteres y descripción de
+hasta 1.000. La importación GeoJSON del contrato compartido admite **5 MiB** y
+**2.000 elementos**, rechaza `MultiPoint`, `MultiLineString`, `MultiPolygon`,
+`GeometryCollection` y polígonos con agujeros, y exige coordenadas finitas y en
+rango. En #153 ese lector es dominio puro y todavía no tiene botón en la
+interfaz: la importación de GeoJSON llega con el editor (#154).
+
+**Revisión y guardado.** `revision` empieza en 1 y se incrementa en cada guardado
+del documento; `feature_count` se recalcula al guardar para que la lista no tenga
+que abrir el JSON. El canal `maps:save` acepta `baseRevision` y devuelve
+`conflict` con la revisión actual si otra escritura llegó antes, **sin
+sobrescribir**. El editor que usará ese contrato llega en #154; en #153 solo se
+crean documentos vacíos, se editan metadatos, se duplica y se guarda la
+miniatura. Duplicar remapea los IDs de capas y elementos y exige un nombre
+nuevo: dos mapas vivos del mismo mundo no pueden repetirlo.
+
+**Miniatura.** Se captura con una acción explícita del visor y se envía como
+bytes PNG por `maps:setThumbnail`; el renderer no manda rutas, base64 ni data
+URLs. El proceso principal valida la firma PNG, el tamaño (**2 MiB**) y las
+dimensiones (**1.024×1.024** como máximo), re-codifica con `sharp` para descartar
+metadatos y la publica con el pipeline de assets como **`kind: 'map'`**. La fila
+guarda `thumbnail_asset_id`; el documento y `revision` no cambian. La miniatura
+es un asset del mundo: su fila viaja en las copias de la base y su archivo, en la
+exportación portable y en la copia `pre-delete`.
+
+**Papelera y búsqueda.** `deleted_at` mueve el mapa a la Papelera sin borrar su
+documento ni su miniatura. El cuarto grupo `maps` permite listar, restaurar y
+purgar; restaurar exige que el mundo esté vivo y que no exista otro mapa vivo
+con el mismo nombre (`name-taken`), y purgar crea la copia `pre-purge` antes de
+borrar la fila y de retirar el metadato de la miniatura si queda sin
+referencias; el archivo de la miniatura no se borra desde la papelera. La vista
+`search_map_documents` indexa nombre y descripción solo de
+mapas y mundos vivos, y los triggers `maps_search_ai/au/ad` mantienen
+`search_documents`. `map_entity_links` **no se crea en #153**: los marcadores y
+vínculos mapa-ficha siguen previstos para #82.
+
 ## 4. Assets
 
 **Implementado en M0-06 (#66).** El servicio es puro en `src/main/assets/`; la
@@ -279,8 +335,10 @@ Ajustes (#79).
   `alt`, `hash` y `created_at`, con `CHECK` de `kind` (`image`, `map`,
   `document`, `other`), `size >= 0` y `hash` hexadecimal de 64 caracteres, FK
   `world_id → worlds(id) ON DELETE RESTRICT` e índices `assets_world_idx`,
-  `assets_hash_idx`, `worlds_cover_asset_idx` y `entities_image_asset_idx`. Hoy
-  solo se importa `kind = 'image'`.
+  `assets_hash_idx`, `worlds_cover_asset_idx`, `entities_image_asset_idx` y
+  `maps_thumbnail_asset_idx`. Se importan `kind = 'image'` para las imágenes de
+  fichas y portadas y `kind = 'map'` para las miniaturas de mapas (#153); ambos
+  se publican igual como WebP con su miniatura derivada.
 - **La FK está activa desde #116.** La base impide crear un asset sin mundo o
   borrar un mundo con assets; el borrado lógico (`deleted_at`) no la rompe. La
   migración conservó todas las filas y archivos válidos y movió a
@@ -459,7 +517,7 @@ Ajustes (#79).
 - **Exportación, importación y duplicado.** La portada viaja en `world.json`
   (`coverAssetId`) y el asset se incluye y se remapea al importar; duplicar un
   mundo deja `coverAssetId = null` porque el asset pertenece al mundo original y
-  no se comparte. `user_version` sigue en 10 desde #116.
+  no se comparte. `user_version` vale 11 desde #153.
 
 ## 5. Migraciones
 
@@ -479,10 +537,7 @@ Ajustes (#79).
   la deuda del [ADR 0016](adr/0016-sqlite-migrations-safe-mode.md).
 - La versión del esquema se guarda en `PRAGMA user_version` como **número de
   migraciones aplicadas** y en la tabla `schema_migrations`, con checksum
-  SHA-256 del SQL normalizado. Con `0000_init`, `0001_assets`, `0002_worlds`,
-  `0003_entity_types`, `0004_entities`, `0005_relations`, `0006_search`,
-  `0007_trash_versions`, `0008_world_description` y `0009_assets_world_fk`,
-  vale 10.
+  SHA-256 del SQL normalizado. Con `0000_init` a `0010_maps`, vale **11**.
 - `0001_assets` es aditiva: crea la tabla `assets` con sus `CHECK` e índices y no
   toca `app_settings` ni las tablas del sistema. Su rollback de referencia está
   en `drizzle/rollback/0001_assets.down.sql`; las pruebas cubren la actualización
@@ -551,6 +606,18 @@ Ajustes (#79).
   se ejecuta fuera de una transacción y la migración puede reaplicarse. La
   prueba de migración parte de una base en `0008` con dos mundos, portada,
   imagen de ficha, galería, assets válidos, huérfanos y archivos reales.
+- `0010_maps` es aditiva y crea `maps`, sus índices y `CHECK`, la vista
+  `search_map_documents` y los triggers FTS de mapas; reemplaza el trigger
+  `worlds_search_deleted_au` para incluir los mapas y deja `user_version` 11.
+  Conserva mundos, fichas, relaciones, assets y ajustes columna a columna y deja
+  `foreign_key_check` vacío. Su rollback de referencia está en
+  `drizzle/rollback/0010_maps.down.sql`: elimina la tabla, la vista y los
+  triggers de mapas, restaura el trigger de `0006` y deja `user_version` 10; no
+  se ejecuta solo y la vía segura es restaurar la copia. La prueba parte de una
+  base v10 con datos, comprueba la copia `pre-migration`, la preservación, el
+  índice FTS y el ciclo rollback/reaplicación.
+- `map_entity_links` **no forma parte de `0010_maps`**: la tabla de vínculos
+  mapa-ficha sigue prevista para #82.
 - Si una migración falla, se revierte el lote, se conserva la copia y la app
   arranca en **modo seguro** sin conexión de escritura. El aviso permite
   **restaurar una copia**, abrir la carpeta de copias, continuar en modo seguro o
@@ -812,15 +879,16 @@ ni sin confirmación.
 
 ## 8. Exportación e importación
 
-**Implementado en M1-07 (#78), ampliado en M1-08 (#79) y evolucionado en #114 y
-#116.** El formato está versionado y documentado en
+**Implementado en M1-07 (#78), ampliado en M1-08 (#79) y evolucionado en #114,
+#116 y #153.** El formato está versionado y documentado en
 [`docs/formato-de-exportacion.md`](formato-de-exportacion.md); las decisiones
 están en el [ADR 0029](adr/0029-world-export-import.md), el
 [ADR 0030](adr/0030-settings-data-and-full-deletion.md), el
-[ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) y el
-[ADR 0032](adr/0032-assets-world-fk-quarantine.md). La migración
-`0009_assets_world_fk` deja `user_version` en **10**, y el formato de mundo sigue
-en **v2** con lectura de v1.
+[ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), el
+[ADR 0032](adr/0032-assets-world-fk-quarantine.md) y el
+[ADR 0034](adr/0034-editor-mapas-m2-02.md). La migración `0010_maps` deja
+`user_version` en **11**, el formato de mundo pasa a **v3** con mapas y mantiene
+la lectura de v1 y v2.
 
 ### 8.1 Exportación de un mundo
 
@@ -831,29 +899,33 @@ Windows y termina en `.zip`. La exportación no se guarda en una carpeta
 
 El archivo es un ZIP con:
 
-- `manifest.json`: `format: "world-craft-world"`, `formatVersion: 2`,
-  `schemaVersion` igual a `user_version` (10), `appVersion`, `exportedAt`,
-  `assetsIncluded: true`, mundo de origen, recuentos, avisos y `files` con
-  `path`, `size` y `sha256`. El manifiesto no se lista a sí mismo.
+- `manifest.json`: `format: "world-craft-world"`, `formatVersion: 3`,
+  `schemaVersion` igual a `user_version` (11), `appVersion`, `exportedAt`,
+  `assetsIncluded: true`, mundo de origen, recuentos (incluido `maps`), avisos y
+  `files` con `path`, `size` y `sha256`. El manifiesto no se lista a sí mismo.
 - `world.json`: mundo con su **descripción como documento de ProseMirror o
   `null`**, tipos personalizados (`entity-types.v1`), tipos de relación
-  personalizados (`relation-types.v1`), etiquetas, metadatos de assets, fichas
-  vivas con sus versiones, galería, imagen principal, atributos y etiquetas,
-  relaciones y portada. `description_text` no viaja: se recalcula al importar.
-- `assets/<uuidv7>.webp`: las imágenes referenciadas, ya en WebP canónico.
+  personalizados (`relation-types.v1`), etiquetas, metadatos de assets (con
+  `kind: 'image'` o `'map'`), fichas vivas con sus versiones, galería, imagen
+  principal, atributos y etiquetas, relaciones, **mapas vivos** con documento,
+  estilo, bounds, revisión, recuento y miniatura, y portada. `description_text`
+  no viaja: se recalcula al importar.
+- `assets/<uuidv7>.webp`: las imágenes referenciadas, incluidas las miniaturas de
+  mapas, ya en WebP canónico.
 
 Al exportar, los enlaces `wc-entity://` del mundo se remapean con el mapa de IDs;
 los que no se resuelven se quitan conservando el texto y se cuentan como
 `broken-entity-link`.
 
-**Solo viaja contenido vivo de mundos vivos:** fichas, tipos, etiquetas y
+**Solo viaja contenido vivo de mundos vivos:** fichas, mapas, tipos, etiquetas y
 relaciones con `deleted_at IS NULL`, y un mundo que no esté en la papelera. Las
 versiones de las fichas exportadas se incluyen completas; las de fichas en
 papelera no existen en la instantánea. **La papelera, lo purgado, las filas en
-cuarentena, `activity_log`, el índice FTS5, las preferencias y las miniaturas no
-se exportan.** Tampoco hay bloques de mapas, manuscritos, escenas o juego, porque
-aún no están implementados. Esta regla no se duplica en la interfaz más allá del
-aviso del diálogo (ADR 0028 y ADR 0032).
+cuarentena, `activity_log`, el índice FTS5, las preferencias y las miniaturas
+derivadas de imágenes de fichas no se exportan**; la miniatura de un mapa sí es
+un asset del mundo y viaja con él. Tampoco hay bloques de manuscritos, escenas,
+grafo o juego, porque aún no están implementados. Esta regla no se duplica en la
+interfaz más allá del aviso del diálogo (ADR 0028, ADR 0032 y ADR 0034).
 
 La exportación se ejecuta en el utility process con una conexión SQLite de solo
 lectura. El orden del contenido es determinista; cada asset se verifica contra
@@ -876,8 +948,9 @@ sobrescribe un mundo existente.
    antes de parsearlo y se valida el contenido con Zod estricto. Un paquete
    `formatVersion: 1` se acepta: su descripción plana se convierte a documento
    párrafo a párrafo antes de validarse con el esquema del mundo. Un
-   `formatVersion` mayor que 2 se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` antes
-   del parse estricto. Solo se admiten
+   `formatVersion` mayor que 3 se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` antes
+   del parse estricto; v2 (sin mapas) y v1 (descripción plana) se normalizan a
+   v3. Solo se admiten
    `manifest.json`, `world.json` y `assets/<uuidv7>.webp`; se rechazan rutas
    absolutas, `..`, UNC, separadores `\`, ADS (`:`), nombres reservados de
    Windows, mayúsculas, directorios, enlaces, cifrado, duplicados y entradas de
@@ -892,8 +965,9 @@ sobrescribe un mundo existente.
 3. **Publicación transaccional.** El proceso principal vuelve a validar las
    rutas del worker y el plan, comprueba los assets y el espacio libre, y abre
    una única transacción. Inserta las filas en este orden: `worlds`,
-   `entity_types`, `relation_types`, `tags`, `assets`, `entities`,
-   `entity_tags`, `entity_gallery`, `entity_versions` y `relations`. Después,
+   `entity_types`, `relation_types`, `tags`, `assets` (imágenes y miniaturas
+   `kind: 'map'`), `maps`, `entities`, `entity_versions`, `entity_tags`,
+   `entity_gallery` y `relations`. Después,
    **antes del commit**, renombra el directorio de assets a
    `assets/worlds/<worldId>`, actualiza `worlds.cover_asset_id` y registra la
    actividad `world.imported`. Si el commit o el renombrado fallan, SQLite
@@ -930,9 +1004,9 @@ indexan el contenido importado sin una reconstrucción aparte.
 - **Checksums:** cada `sha256` es el SHA-256 de los bytes descomprimidos. El
   lector comprueba tamaño y hash de `world.json` y de cada asset. El CRC del
   contenedor no se usa como garantía; la comprobación fuerte es el SHA-256.
-- **Formato y esquema futuros:** `formatVersion` superior a 2 se rechaza con
+- **Formato y esquema futuros:** `formatVersion` superior a 3 se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED`; v1 se acepta y su descripción plana se convierte
-  a párrafos. Un `schemaVersion` superior al `user_version`
+  a párrafos, y v2 se normaliza sin mapas. Un `schemaVersion` superior al `user_version`
   instalado también se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`, después de leer
   el manifiesto y antes de leer `world.json` o extraer assets; los esquemas
   iguales o anteriores se aceptan y el contenido se valida con Zod. La versión
@@ -941,11 +1015,13 @@ indexan el contenido importado sin una reconstrucción aparte.
 - **Límites D4:** 8 GiB de ZIP, 16 GiB descomprimidos, 10.000 entradas, 256 MiB
   de `world.json`, 16 MiB de manifiesto, 50.000 fichas, 500.000 versiones,
   300.000 relaciones, 5.000 etiquetas, 1.000 tipos de entidad, 1.000 tipos de
-  relación, 8.000 assets y 140 caracteres de ruta. Se mantienen los límites por
-  registro (25 MiB/imagen, 8192 px/24 Mpx, 200.000 caracteres de JSON y 50.000 de
-  texto plano en la descripción de una ficha, 200.000 de JSON y 4.000 de texto
-  plano en la del mundo, 500 de `alt`, 20 de galería, 12 etiquetas, 10 alias y 8
-  géneros).
+  relación, 8.000 assets, **10.000 mapas** y 140 caracteres de ruta. Se mantienen
+  los límites por registro (25 MiB/imagen, 8192 px/24 Mpx, 200.000 caracteres de
+  JSON y 50.000 de texto plano en la descripción de una ficha, 200.000 de JSON y
+  4.000 de texto plano en la del mundo, 500 de `alt`, 20 de galería, 12
+  etiquetas, 10 alias, 8 géneros, **8 MiB por documento de mapa, 64 capas, 2.000
+  elementos y 10.000 vértices por elemento**). Un mapa sin miniatura se importa
+  con un aviso `missing-map-thumbnail`.
 - **Ratio de compresión:** 100:1 por entrada solo al importar. La verificación de
   una exportación propia lo desactiva para no rechazar un mundo legítimamente
   muy comprimible.
@@ -1004,8 +1080,9 @@ database/world-craft.sqlite
 worlds/<slug>.zip
 ```
 
-- Cada `worlds/<slug>.zip` es un paquete `world-craft-world` v1 de #78, con el
-  contenido vivo del mundo y sus imágenes.
+- Cada `worlds/<slug>.zip` es un paquete `world-craft-world` v3 desde #153
+  (lectura de v1 y v2), con el contenido vivo del mundo, sus imágenes, sus mapas
+  y sus miniaturas.
 - `settings.json` guarda tema, densidad, tamaño de texto, rail y memoria de la
   vista de ficha; **no** guarda `lastView` ni `recentLocation`.
 - `database/world-craft.sqlite` es una **copia completa** de la base obtenida con
@@ -1018,9 +1095,10 @@ worlds/<slug>.zip
   publica nada y conserva el destino anterior.
 
 La importación sigue siendo **mundo a mundo** con `transfer:importWorld`; no se
-importa la biblioteca completa ni se restaura su base desde la aplicación. El
-detalle del formato está en
-[`docs/formato-de-exportacion.md`](formato-de-exportacion.md), sección 12.
+importa la biblioteca completa ni se restaura su base desde la aplicación. La
+copia de SQLite queda en `user_version` 11 y los paquetes internos incluyen los
+mapas. El detalle del formato está en
+[`docs/formato-de-exportacion.md`](formato-de-exportacion.md), sección 11.
 
 ## 9. Preservación en actualizaciones y desinstalación
 
@@ -1102,6 +1180,10 @@ en la carpeta de datos del usuario.
   antes de decodificar y sobre el resultado. En M0 no hay límite por mundo ni
   deduplicación; se revisarán con la UI de M1.
 - Listas paginadas por cursor; virtualización en tablas largas.
+- **Mapas:** 24 mapas por página en la lista y cursor opaco; documento de 8 MiB,
+  64 capas, 2.000 elementos y 10.000 vértices por elemento. El visor carga el
+  chunk de MapLibre bajo demanda, no guarda miniaturas automáticamente y no
+  descarga teselas. El panel de capas limita su altura y desplaza en vertical.
 - **Exportación e importación:** límites D4 en la sección 8.3 y en el
   [formato](formato-de-exportacion.md). La importación exige ratio 100:1 por
   entrada y comprueba el espacio libre con un margen de 64 MiB; la exportación

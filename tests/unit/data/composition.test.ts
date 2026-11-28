@@ -65,6 +65,7 @@ describe('composición del servicio de datos', () => {
         relations: 0,
         versions: 0,
         assets: 0,
+        maps: 0,
       },
       warnings: [],
     });

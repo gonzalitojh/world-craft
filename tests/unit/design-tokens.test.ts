@@ -432,6 +432,26 @@ const CONTRAST_PAIRS = [
     min: 4.5,
     label: 'texto normal',
   },
+  // Marcas de las capas del visor de mapas (#153): el color no es el único
+  // indicador, pero debe alcanzar 3:1 sobre el fondo hundido en ambos temas.
+  {
+    fg: '--entity-moss',
+    bg: '--surface-sunken',
+    min: 3,
+    label: 'marca de capa',
+  },
+  {
+    fg: '--entity-ochre',
+    bg: '--surface-sunken',
+    min: 3,
+    label: 'marca de capa',
+  },
+  {
+    fg: '--entity-prussian',
+    bg: '--surface-sunken',
+    min: 3,
+    label: 'marca de capa',
+  },
   {
     fg: '--warning',
     bg: '--surface-raised',

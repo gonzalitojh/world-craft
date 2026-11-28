@@ -145,7 +145,8 @@ describe('exportación total de la biblioteca', () => {
       tags: 2,
       relations: 3,
       versions: 2,
-      assets: 5,
+      assets: 6,
+      maps: 1,
     });
     expect(result.warnings).toEqual([]);
     expect(result.size).toBeGreaterThan(0);
@@ -319,6 +320,7 @@ describe('exportación total de la biblioteca', () => {
           relations: 0,
           versions: 0,
           assets: 0,
+          maps: 0,
         },
       });
 

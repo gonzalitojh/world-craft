@@ -6,7 +6,8 @@
 > Inicio y las tarjetas de mundo; #128 migró la vista de mundo modular; #129
 > migró la ficha como documento y su panel de propiedades; #130, las relaciones;
 > #131, el editor mínimo y las menciones; #132, las preferencias persistentes;
-> #79, Ajustes y la gestión de datos; y #133 cerró **M1.5** con la auditoría
+> #79, Ajustes y la gestión de datos; #153, la lista y el visor de mapas de solo
+> lectura; y #133 cerró **M1.5** con la auditoría
 > visual de todas las pantallas. La auditoría final de accesibilidad sigue en #93
 > y el grafo completo, en #83. Este documento
 > describe el contrato completo y distingue lo implementado de lo previsto, sin
@@ -283,6 +284,9 @@ normal y grande; se indica el mínimo de cada caso.
 | `--entity-ochre` sobre `--entity-ochre-surface` | Marca de tipo | 3,64:1 | 6,69:1 | 3:1 |
 | `--entity-danger` sobre `--entity-danger-surface` | Marca de tipo | 5,36:1 | 7,07:1 | 3:1 |
 | `--entity-prussian` sobre `--entity-prussian-surface` | Marca de tipo | 5,15:1 | 10,12:1 | 3:1 |
+| `--entity-moss` sobre `--surface-sunken` | Marca de capa | 6,59:1 | 8,52:1 | 3:1 |
+| `--entity-ochre` sobre `--surface-sunken` | Marca de capa | 4,10:1 | 10,42:1 | 3:1 |
+| `--entity-prussian` sobre `--surface-sunken` | Marca de capa | 5,16:1 | 10,31:1 | 3:1 |
 
 `--border` es un divisor decorativo (1,23:1 en Claro y 1,57:1 en Oscuro) y no
 sustituye a `--border-strong` en el límite de un control interactivo. Las
@@ -440,7 +444,10 @@ como existente lo que aún no lo está.
 | Insignia | Tonos neutro, acento, éxito, aviso y peligro; siempre con texto. | Adaptado v2 | #125 |
 | Tarjeta | Sin contorno ni sombra por defecto; título y contenido primero. Una acción visible y las secundarias en `⋯`; portada o marca procedural, sin iniciales gigantes. La misma tarjeta sirve a la fila de Inicio y a la rejilla de Mundos. | Implementada | #125, #127 |
 | Marca procedural de mundo | Portada si existe; si no, sello determinista por `id` con 4 tramas × 4 tonos resueltos con `--entity-*`. Decorativa (`aria-hidden`), estática y legible en ambos temas. | Implementada | #127 |
-| Navegación modular de mundo | Lista de módulos con el actual en `aria-current="page"`; los previstos son texto con insignia, sin enlace ni foco. El recuento de fichas es secundario y se omite si no está disponible. | Implementada | #128 |
+| Navegación modular de mundo | Lista de módulos con el actual en `aria-current="page"`; Resumen, Fichas y Mapas navegan y los previstos son texto con insignia, sin enlace ni foco. El recuento de fichas es secundario y se omite si no está disponible. | Implementada | #128, #153 |
+| Tarjeta de mapa | Media 16:9 con miniatura o `MapMark`, título, descripción de dos líneas, capas · elementos · fecha y acciones **Abrir** y `⋯`. No es clicable entera; `auto-fill` evita una tarjeta gigante con un solo mapa. | Implementada | #153 |
+| Visor de mapa | Lienzo `--surface-sunken` sin teselas, barra con identidad y herramientas, panel de capas de sesión y placas opacas para los estados. «Editar» deshabilitado con insignia **Previsto**. | Implementado | #153 |
+| Panel de capas | `aside` con casillas, muestra de color decorativa, tipo y recuento; scroll interno y nota de que la visibilidad no se guarda. | Implementado | #153 |
 | Diálogo | `<dialog>` nativo, velo, foco atrapado, Escape y acciones claras. En capas anidadas, el `close` del diálogo hijo no se propaga al padre: solo se atiende el cierre del propio `<dialog>`. | Adaptado v2 | #125, #115 |
 | Selector de imágenes de portada | `AssetPickerDialog`: rejilla 1:1 de miniaturas del mundo con `aria-pressed`, insignia **Portada** con check y borde de acento; estados de carga, vacío y error; **Añadir imagen** solo en el vacío y **Quitar portada** solo si hay portada. No persiste: el poseedor decide si escribe al elegir (página) o al guardar (formulario). | Implementado | #115 |
 | Bloque de portada del formulario | Grupo `role="group"` con título «Portada», vista previa 1:1 de 4,5 rem, ayuda y **Elegir/Cambiar portada** y **Quitar portada**. En creación solo hay pozo y explicación, sin control enfocable; en edición el cambio se aplica con **Guardar cambios**. | Implementado | #115 |
@@ -566,12 +573,12 @@ documento apilado. La descripción rica del módulo «Resumen» llega con #114.
   imagen ni pide confirmación. Contrato en
   [`mundo-portada-issue-115.md`](mundo-portada-issue-115.md).
 - **Navegación modular:** `nav` con la etiqueta «Módulos del mundo» y una lista de
-  cinco piezas. **Resumen** es el módulo actual (`aria-current="page"`) y
-  **Fichas** es el único módulo implementado al que se navega. **Mapas**,
-  **Manuscrito** y **Grafo** son texto estático con la insignia «Previsto»: no
-  son botones, no entran en el orden de tabulación y no generan enlaces muertos;
-  una nota al pie aclara que llegarán en próximas versiones. El juego se
-  incorporará a la lista cuando tenga pantalla.
+  cinco piezas. **Resumen** es el módulo actual (`aria-current="page"`);
+  **Fichas** y **Mapas** son botones implementados que navegan. **Manuscrito** y
+  **Grafo** son texto estático con la insignia «Previsto»: no son botones, no
+  entran en el orden de tabulación y no generan enlaces muertos; una nota al pie
+  aclara que llegarán en próximas versiones. El juego se incorporará a la lista
+  cuando tenga pantalla.
 - **Recuento de fichas:** vive dentro del botón **Fichas** como información
   secundaria. Se lee una vez por montaje con el canal existente `entities:list`
   (límite por defecto) y se presenta como «1 ficha», «N fichas» o «N o más
@@ -918,6 +925,49 @@ diálogo nuevo: reutiliza `Dialog`, `Button`, `Badge` y `.wc-progress`.
 - Contraste AA en ambos temas; sin elementos nuevos fuera de los tokens
   existentes.
 
+### 10.10 Mapas (#153)
+
+**Estado.** Implementados la lista, los diálogos de datos, el visor de solo
+lectura, el panel de capas y la captura explícita de miniatura. El editor de
+dibujo (#154) y las herramientas de #155 siguen previstos; los marcadores son
+#82. El contrato completo está en
+[`mapas-issue-153.md`](mapas-issue-153.md).
+
+**Navegación.** Mapas es un módulo dentro del mundo, no una entrada del rail.
+`world → maps → map`; «Volver» es un botón fantasma y el título de la barra
+superior sigue siendo el nombre del mundo. La vista `map` se carga con `lazy()`
+y su chunk incluye MapLibre, no Terra Draw.
+
+**Lista.** Rejilla `auto-fill` de tarjetas de mínimo 17 rem. La media es 16:9,
+con miniatura `wc-asset://` o `MapMark` (marca procedural determinista, 4 tramas
+× 4 tonos). El cuerpo lleva título, descripción de dos líneas con el texto
+completo en el DOM y en `title`, y meta mono separada por `·` con capas,
+elementos y fecha relativa. **Abrir** y `⋯` son los únicos controles; la tarjeta
+no es clicable entera. Estados de carga, vacío, error y paginación con foco
+estable y `aria-live`.
+
+**Visor.** Lienzo sobre `--surface-sunken`, marco de 2 px con `--border-strong`
+para el anillo de foco y placas opacas `--surface-raised` para vacío, todo oculto
+o carga. **Ningún texto se pinta directamente sobre el mapa.** La barra incluye
+«Volver a los mapas», identidad, **Editar** deshabilitado + insignia **Previsto**
++ ayuda visible, zoom, **Encuadrar el mapa**, **Capas** con `aria-expanded` y
+`aria-controls`, y `⋯` → **Guardar miniatura con este encuadre**. El panel de
+capas mide 240 px a 1024 y 280 px desde 1280; el lienzo no baja de 480 px a 1024
+con el rail expandido.
+
+**Temas y movimiento.** El fondo del mapa es `--surface-sunken` y las capas usan
+los roles `--entity-*`; cambiar de tema actualiza el fondo y las capas sin
+recrear el mapa ni mover la cámara. La captura hereda el tema activo y se enmarca
+con 1 px `--border`. `prefers-reduced-motion` hace instantáneos el zoom y el
+encuadre y detiene los esqueletos. La visibilidad de capas **no se persiste** y
+el panel lo indica.
+
+**Contraste.** Las parejas nuevas de §4.5 cubren las marcas de capa sobre
+`--surface-sunken`; las placas usan `--fg` sobre `--surface-raised`, el meta de la
+tarjeta `--muted` sobre `--surface` y «Editar» `--disabled-text` sobre
+`--disabled-surface`. `--muted` sobre `--surface-sunken` no se usa en texto fino
+dentro del mapa.
+
 ## 11. Estados
 
 Toda pantalla debe cubrir:
@@ -1088,6 +1138,11 @@ Reglas de migración:
 | Ajustes, apariencia y datos | Implementado | #79 |
 | Auditoría visual, temas y ruido | Implementado | #133 |
 | Diálogo de transferencia y barra indeterminada | Implementado | #78 |
+| Lista de mapas, tarjeta y diálogos de datos | Implementado | #153 |
+| Visor de mapas de solo lectura y panel de capas | Implementado; el editor sigue previsto | #153 |
+| Editor de dibujo de mapas y autoguardado | Previsto | #154 |
+| Etiquetas, snap, escala, medida y fondo raster | Previstos | #155 |
+| Marcadores mapa-ficha | Previstos | #82 |
 
 **M1.5 está cerrado.** La composición v2 está aplicada y auditada en tokens y
 primitivas (#125), shell (#126), Inicio (#127), vista de mundo (#128), ficha
@@ -1215,6 +1270,14 @@ previstos el grafo completo (#83) y la auditoría final de accesibilidad de M5
   `tests/e2e/transfer.spec.ts` comprueba el diálogo real a 1024/1280/1600 px,
   con contraste y `prefers-reduced-motion` en la barra indeterminada. No hay
   tokens nuevos.
+- Los mapas se cubren desde #153: `tests/components/maps.test.tsx` recorre la
+  tarjeta, los diálogos, la lista, el panel de capas, el visor, «Editar» previsto,
+  la captura y axe; `tests/unit/maps/` fija el documento, el estilo, los bounds,
+  GeoJSON, el remapeo, la cámara, las capas, la captura, la paleta y la
+  accesibilidad; `tests/integration/maps/` cubre migración, preservación, CRUD,
+  revisión, miniatura y modo seguro; `tests/e2e/maps.spec.ts` comprueba el flujo
+  real, 502 elementos, ambos temas, 1024/1280/1600, axe y capturas. El detalle
+  está en el plan de pruebas §3.23.
 - La auditoría visual se cubre desde #133 con un arnés propio:
   `tests/e2e/visual-audit.spec.ts` recorre 1024, 1280 y 1600 px × Claro/Oscuro
   las seis pantallas, sus estados vacíos o sin resultados, los siete overlays y
