@@ -89,8 +89,7 @@ const featureEnvelopeSchema = z.object({
 });
 
 const PROPERTY_KEY_MAX_LENGTH = MAP_DOCUMENT_LIMITS.maxPropertyKeyLength;
-const PROPERTY_STRING_MAX_LENGTH =
-  MAP_DOCUMENT_LIMITS.maxPropertyStringLength;
+const PROPERTY_STRING_MAX_LENGTH = MAP_DOCUMENT_LIMITS.maxPropertyStringLength;
 const MAX_PROPERTIES = MAP_DOCUMENT_LIMITS.maxProperties;
 const MAX_VERTICES = MAP_DOCUMENT_LIMITS.maxVerticesPerFeature;
 
@@ -164,9 +163,10 @@ function detectUnsupportedGeometry(type: string): boolean {
   );
 }
 
-function parseGeometry(
-  rawGeometry: { readonly type: string; readonly coordinates: unknown },
-): MapGeoJsonResult<MapGeometry> {
+function parseGeometry(rawGeometry: {
+  readonly type: string;
+  readonly coordinates: unknown;
+}): MapGeoJsonResult<MapGeometry> {
   if (detectUnsupportedGeometry(rawGeometry.type)) {
     return fail('MAP_GEOJSON_UNSUPPORTED_GEOMETRY');
   }

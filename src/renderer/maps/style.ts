@@ -16,10 +16,7 @@ import type {
   MapLayerKind,
   MapPropertyValue,
 } from '../../shared/maps/document';
-import {
-  resolveMapColorRole,
-  type MapStyle,
-} from '../../shared/maps/style';
+import { resolveMapColorRole, type MapStyle } from '../../shared/maps/style';
 import type { MapPalette } from './palette';
 
 /** Identificador de la capa de fondo del estilo. */
@@ -241,14 +238,7 @@ export function buildMapStyle(
         features: featuresForLayer(document, layer),
       },
     };
-    layers.push(
-      ...layersForDocumentLayer(
-        layer,
-        style,
-        palette,
-        visibility,
-      ),
-    );
+    layers.push(...layersForDocumentLayer(layer, style, palette, visibility));
   }
 
   return { version: 8, sources, layers };

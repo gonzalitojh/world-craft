@@ -122,7 +122,9 @@ async function createMap(
 }
 
 async function openMap(page: Page, name = MAP_NAME): Promise<void> {
-  await page.getByRole('button', { name: messages.maps.card.openNamed(name) }).click();
+  await page
+    .getByRole('button', { name: messages.maps.card.openNamed(name) })
+    .click();
   await expect(
     page.getByRole('heading', { level: 2, name, exact: true }),
   ).toBeVisible();
@@ -256,7 +258,9 @@ async function seedFeatures(page: Page, mapName = MAP_NAME): Promise<void> {
       });
 
       if (!result.ok || result.data.status !== 'saved') {
-        throw new Error(`No se pudieron guardar las features: ${JSON.stringify(result)}`);
+        throw new Error(
+          `No se pudieron guardar las features: ${JSON.stringify(result)}`,
+        );
       }
     },
     {
@@ -285,9 +289,7 @@ async function setViewport(
     },
     { width, height },
   );
-  await expect
-    .poll(() => page.evaluate(() => window.innerWidth))
-    .toBe(width);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
 }
 
 async function expectNoOverflow(page: Page): Promise<void> {
@@ -648,9 +650,9 @@ test('mostrar todas las capas con el panel cerrado abre el panel y enfoca la pri
   await expect(panel).toBeVisible();
   await expect(checkboxes.nth(0)).toBeFocused();
   await expect(checkboxes.nth(0)).toBeChecked();
-  await expect(
-    page.getByText(messages.maps.viewer.allHiddenTitle),
-  ).toHaveCount(0);
+  await expect(page.getByText(messages.maps.viewer.allHiddenTitle)).toHaveCount(
+    0,
+  );
 });
 
 test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async ({
@@ -680,7 +682,11 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
   const workers = page.workers().map((worker) => worker.url());
 
   expect(
-    workers.some((url) => /maplibregl-gl-worker-[\w-]+\.js$|maplibre-gl-worker-[\w-]+\.js$/.test(url)),
+    workers.some((url) =>
+      /maplibregl-gl-worker-[\w-]+\.js$|maplibre-gl-worker-[\w-]+\.js$/.test(
+        url,
+      ),
+    ),
   ).toBe(true);
 
   // Panel y resumen de capas.
@@ -697,9 +703,7 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
   const initialZoom = await zoomStatus.textContent();
 
   await page.getByRole('button', { name: messages.maps.viewer.zoomIn }).click();
-  await expect
-    .poll(() => zoomStatus.textContent())
-    .not.toBe(initialZoom);
+  await expect.poll(() => zoomStatus.textContent()).not.toBe(initialZoom);
 
   await page.locator('.maplibregl-canvas').click();
   await page.evaluate(() => {
@@ -716,9 +720,7 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
     'ArrowUp ArrowDown ArrowLeft ArrowRight + - 0',
   );
   await page.keyboard.press('0');
-  await expect
-    .poll(() => zoomStatus.textContent())
-    .not.toBe(initialZoom);
+  await expect.poll(() => zoomStatus.textContent()).not.toBe(initialZoom);
 
   // Todas ocultas y mostrar todas.
   const checkboxes = layers.getByRole('checkbox');
@@ -733,9 +735,9 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
   await page
     .getByRole('button', { name: messages.maps.viewer.showAllLayers })
     .click();
-  await expect(
-    page.getByText(messages.maps.viewer.allHiddenTitle),
-  ).toHaveCount(0);
+  await expect(page.getByText(messages.maps.viewer.allHiddenTitle)).toHaveCount(
+    0,
+  );
   await expect(checkboxes.nth(0)).toBeFocused();
 
   // El cambio de tema no recrea el mapa ni mueve la cámara.
@@ -761,8 +763,7 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
       () =>
         (
           document.querySelector('.maplibregl-canvas') as
-            | (HTMLElement & { __wcMarker?: string })
-            | null
+            (HTMLElement & { __wcMarker?: string }) | null
         )?.__wcMarker ?? null,
     ),
   ).toBe('vivo');
@@ -790,9 +791,7 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
     await dismissToasts(page);
   }
 
-  await page
-    .getByRole('button', { name: messages.maps.viewer.back })
-    .click();
+  await page.getByRole('button', { name: messages.maps.viewer.back }).click();
   await expect(
     page.getByRole('heading', {
       level: 2,
@@ -804,10 +803,7 @@ test('visor: 500 elementos, capas, teclado, temas, miniatura y sin red', async (
   const thumbnail = page.locator('.wc-map-card__image');
 
   await expect(thumbnail).toBeVisible();
-  await expect(thumbnail).toHaveAttribute(
-    'src',
-    /^wc-asset:\/\/thumb\//,
-  );
+  await expect(thumbnail).toHaveAttribute('src', /^wc-asset:\/\/thumb\//);
 
   // Recarga: la miniatura sigue guardada.
   await page.reload();
@@ -860,9 +856,7 @@ test('axe y capturas estables de lista y visor en ambos temas', async ({
   await saveEvidence(page, 'viewer-empty-dark');
 
   await setTheme(page, 'light');
-  await page
-    .getByRole('button', { name: messages.maps.viewer.back })
-    .click();
+  await page.getByRole('button', { name: messages.maps.viewer.back }).click();
   await expect(
     page.getByRole('heading', {
       level: 2,
@@ -915,9 +909,10 @@ test('layout de lista y visor a 1024, 1280 y 1600 con contenido largo', async ({
 
   await expect(card).toBeVisible();
   expect((await card.textContent())?.length).toBe(LONG_NAME.length);
-  await expect(
-    page.locator('.wc-map-card__description'),
-  ).toHaveAttribute('title', LONG_DESCRIPTION);
+  await expect(page.locator('.wc-map-card__description')).toHaveAttribute(
+    'title',
+    LONG_DESCRIPTION,
+  );
 
   const plan: readonly { width: number; height: number; panel: number }[] = [
     { width: 1024, height: 700, panel: 240 },
@@ -934,11 +929,12 @@ test('layout de lista y visor a 1024, 1280 y 1600 con contenido largo', async ({
 
       return grid === null
         ? 0
-        : getComputedStyle(grid).gridTemplateColumns
-            .split(' ')
+        : getComputedStyle(grid)
+            .gridTemplateColumns.split(' ')
             .filter((track) => track.trim().length > 0).length;
     });
-    const expectedColumns = entry.width === 1024 ? 2 : entry.width === 1280 ? 3 : 4;
+    const expectedColumns =
+      entry.width === 1024 ? 2 : entry.width === 1280 ? 3 : 4;
 
     expect(gridColumns, `${entry.width}: columnas de la rejilla`).toBe(
       expectedColumns,
@@ -967,15 +963,13 @@ test('layout de lista y visor a 1024, 1280 y 1600 con contenido largo', async ({
       `${entry.width}: panel`,
     ).toBeLessThanOrEqual(1);
 
-    await page
-      .getByRole('button', { name: messages.maps.viewer.back })
-      .click();
+    await page.getByRole('button', { name: messages.maps.viewer.back }).click();
     await expect(
       page.getByRole('heading', {
-      level: 2,
-      name: messages.maps.list.title,
-      exact: true,
-    }),
+        level: 2,
+        name: messages.maps.list.title,
+        exact: true,
+      }),
     ).toBeVisible();
   }
 

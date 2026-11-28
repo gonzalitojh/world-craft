@@ -42,7 +42,9 @@ function nextFrame(): Promise<void> {
 function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error('La captura de la miniatura agotó el tiempo de espera.'));
+      reject(
+        new Error('La captura de la miniatura agotó el tiempo de espera.'),
+      );
     }, milliseconds);
 
     promise.then(

@@ -1,8 +1,4 @@
-import {
-  createRef,
-  type ComponentProps,
-  type ReactElement,
-} from 'react';
+import { createRef, type ComponentProps, type ReactElement } from 'react';
 import {
   fireEvent,
   render,
@@ -238,7 +234,9 @@ describe('diálogo de metadatos del mapa', () => {
       />,
     );
 
-    const name = screen.getByLabelText(messages.maps.form.nameLabel, { exact: false });
+    const name = screen.getByLabelText(messages.maps.form.nameLabel, {
+      exact: false,
+    });
 
     expect(name).toHaveFocus();
 
@@ -259,9 +257,7 @@ describe('diálogo de metadatos del mapa', () => {
     );
 
     expect(
-      screen.getByText(
-        messages.maps.form.counter('15', '1.000'),
-      ),
+      screen.getByText(messages.maps.form.counter('15', '1.000')),
     ).toBeInTheDocument();
 
     await user.click(
@@ -293,7 +289,9 @@ describe('diálogo de metadatos del mapa', () => {
       />,
     );
 
-    const name = screen.getByLabelText(messages.maps.form.nameLabel, { exact: false });
+    const name = screen.getByLabelText(messages.maps.form.nameLabel, {
+      exact: false,
+    });
 
     await user.type(name, 'Costa norte');
     await user.click(
@@ -330,9 +328,9 @@ describe('diálogo de metadatos del mapa', () => {
     expect(
       screen.getByRole('dialog', { name: messages.maps.form.editTitle }),
     ).toBeVisible();
-    expect(screen.getByLabelText(messages.maps.form.nameLabel, { exact: false })).toHaveValue(
-      'Costa norte',
-    );
+    expect(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+    ).toHaveValue('Costa norte');
     expect(
       screen.getByLabelText(messages.maps.form.descriptionLabel),
     ).toHaveValue('Bajíos');
@@ -361,7 +359,9 @@ describe('diálogo de duplicado', () => {
       />,
     );
 
-    const name = screen.getByLabelText(messages.maps.duplicate.nameLabel, { exact: false });
+    const name = screen.getByLabelText(messages.maps.duplicate.nameLabel, {
+      exact: false,
+    });
 
     expect(name).toHaveValue(messages.maps.duplicate.defaultName(map.name));
 
@@ -419,10 +419,15 @@ describe('panel de capas', () => {
     );
 
     expect(
-      screen.getByRole('heading', { level: 3, name: messages.maps.viewer.layersTitle }),
+      screen.getByRole('heading', {
+        level: 3,
+        name: messages.maps.viewer.layersTitle,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByText('2 de 3 capas visibles')).toBeInTheDocument();
-    expect(screen.getByText(messages.maps.viewer.layersNote)).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.maps.viewer.layersNote),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(
         messages.maps.viewer.layerHint('Regiones', '3 elementos'),
@@ -642,7 +647,10 @@ describe('visor de solo lectura', () => {
     ['webgl', messages.maps.viewer.webglTitle],
     ['engine', messages.maps.viewer.engineTitle],
   ] as const)('muestra el estado %s sin texto técnico', (status, title) => {
-    renderView({ status, detail: status === 'not-found' ? null : makeDetail() });
+    renderView({
+      status,
+      detail: status === 'not-found' ? null : makeDetail(),
+    });
 
     expect(screen.getByRole('alert')).toHaveTextContent(title);
     expect(
@@ -784,7 +792,10 @@ describe('página de mapas', () => {
 
   it('carga más mapas y anuncia los añadidos', async () => {
     const first = makeSummary();
-    const second = makeSummary({ id: '01900000-0000-7000-8000-000000000011', name: 'Costa sur' });
+    const second = makeSummary({
+      id: '01900000-0000-7000-8000-000000000011',
+      name: 'Costa sur',
+    });
     const list = vi
       .fn()
       .mockResolvedValueOnce({
@@ -808,7 +819,9 @@ describe('página de mapas', () => {
 
     expect(await screen.findByText(second.name)).toBeInTheDocument();
     expect(
-      screen.getByText(messages.maps.list.loadedMore.one.replace('{count}', '1')),
+      screen.getByText(
+        messages.maps.list.loadedMore.one.replace('{count}', '1'),
+      ),
     ).toBeInTheDocument();
   });
 
@@ -840,7 +853,9 @@ describe('página de mapas', () => {
     });
 
     await user.type(
-      within(dialog).getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      within(dialog).getByLabelText(messages.maps.form.nameLabel, {
+        exact: false,
+      }),
       'Costa nueva',
     );
     await user.click(

@@ -116,8 +116,7 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
     worldId: string,
     name: string,
     excludeId?: string,
-  ): boolean =>
-    repository.findByName(worldId, name, excludeId) === null;
+  ): boolean => repository.findByName(worldId, name, excludeId) === null;
 
   const toSummary = (record: MapSummaryRecord): MapSummary => ({
     id: record.id,
@@ -132,7 +131,9 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
     updatedAt: record.updatedAt,
   });
 
-  const readDocument = (record: MapRecord): {
+  const readDocument = (
+    record: MapRecord,
+  ): {
     readonly document: MapDocument | null;
     readonly documentError: MapDocumentErrorCode | null;
   } => {
@@ -162,9 +163,7 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
   const toDetail = (record: MapRecord): MapDetail => {
     const parsed = readDocument(record);
     const layerCount =
-      parsed.document === null
-        ? 0
-        : parsed.document.layers.length;
+      parsed.document === null ? 0 : parsed.document.layers.length;
 
     return {
       id: record.id,
@@ -441,12 +440,7 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
       const at = now();
       const updated = write(() => {
         if (
-          !repository.setThumbnail(
-            input.worldId,
-            input.id,
-            imported.id,
-            at,
-          )
+          !repository.setThumbnail(input.worldId, input.id, imported.id, at)
         ) {
           return null;
         }

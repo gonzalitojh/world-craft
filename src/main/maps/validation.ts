@@ -130,11 +130,7 @@ export function nextMapCursor(
 
 /** Valida la revisión base de un guardado. */
 export function normalizeBaseRevision(value: unknown): number {
-  if (
-    typeof value !== 'number' ||
-    !Number.isInteger(value) ||
-    value < 1
-  ) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
     throw new MapInputError('MAP_REVISION_INVALID');
   }
 

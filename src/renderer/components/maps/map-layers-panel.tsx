@@ -101,9 +101,7 @@ export function MapLayersPanel({
         </ul>
       )}
 
-      <p className="wc-map-layers__note">
-        {messages.maps.viewer.layersNote}
-      </p>
+      <p className="wc-map-layers__note">{messages.maps.viewer.layersNote}</p>
     </aside>
   );
 }

@@ -68,7 +68,11 @@ describe('importación GeoJSON', () => {
       return;
     }
 
-    expect(result.data.features.map((item) => item.id)).toEqual(['f1', 'f2', 'f3']);
+    expect(result.data.features.map((item) => item.id)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+    ]);
     expect(result.data.features[0]?.geometry).toEqual({
       type: 'Point',
       coordinates: [-170, 90],
@@ -79,9 +83,9 @@ describe('importación GeoJSON', () => {
       visible: true,
       long: 'x'.repeat(2_000),
     });
-    expect(result.data.features.every((item) => item.layerId === 'places')).toBe(
-      true,
-    );
+    expect(
+      result.data.features.every((item) => item.layerId === 'places'),
+    ).toBe(true);
   });
 
   it('rechaza Multi*, GeometryCollection y geometrías nulas con códigos estables', () => {
@@ -93,7 +97,10 @@ describe('importación GeoJSON', () => {
       'CircularString',
     ]) {
       expect(
-        parseMapGeoJson(collection([feature({ type, coordinates: [] })]), options()),
+        parseMapGeoJson(
+          collection([feature({ type, coordinates: [] })]),
+          options(),
+        ),
       ).toEqual({
         ok: false,
         error: { code: 'MAP_GEOJSON_UNSUPPORTED_GEOMETRY' },
@@ -101,7 +108,10 @@ describe('importación GeoJSON', () => {
     }
 
     expect(
-      parseMapGeoJson(collection([{ type: 'Feature', geometry: null }]), options()),
+      parseMapGeoJson(
+        collection([{ type: 'Feature', geometry: null }]),
+        options(),
+      ),
     ).toEqual({
       ok: false,
       error: { code: 'MAP_GEOJSON_INVALID_GEOMETRY' },

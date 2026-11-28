@@ -99,10 +99,7 @@ describe('handlers IPC de mapas', () => {
     for (const [channel, payload] of [
       [IPC_CHANNELS.mapsList, { worldId: 'no-uuid' }],
       [IPC_CHANNELS.mapsList, { worldId: WORLD_ID, extra: true }],
-      [
-        IPC_CHANNELS.mapsGet,
-        { worldId: WORLD_ID, id: MAP_ID, extra: true },
-      ],
+      [IPC_CHANNELS.mapsGet, { worldId: WORLD_ID, id: MAP_ID, extra: true }],
       [IPC_CHANNELS.mapsCreate, { worldId: WORLD_ID, name: '' }],
       [IPC_CHANNELS.mapsCreate, { worldId: WORLD_ID, name: 'x'.repeat(121) }],
       [

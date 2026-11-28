@@ -11,7 +11,10 @@ import { Buffer } from 'node:buffer';
 
 import sharp from 'sharp';
 
-import { MAP_THUMBNAIL_MAX_BYTES, MAP_THUMBNAIL_MAX_DIMENSION } from '../../shared/contracts/maps';
+import {
+  MAP_THUMBNAIL_MAX_BYTES,
+  MAP_THUMBNAIL_MAX_DIMENSION,
+} from '../../shared/contracts/maps';
 import { importAsset } from '../assets/import-asset';
 import type { AssetLogger } from '../assets/logger';
 import type { AssetRepository } from '../assets/store';
@@ -23,7 +26,11 @@ export interface MapThumbnailImporter {
   import(
     worldId: string,
     data: Uint8Array,
-  ): Promise<{ readonly id: string; readonly width: number; readonly height: number }>;
+  ): Promise<{
+    readonly id: string;
+    readonly width: number;
+    readonly height: number;
+  }>;
 }
 
 /** Opciones del importador. */
@@ -92,11 +99,7 @@ export function toValidatedPng(data: Uint8Array): Buffer {
     throw new MapInputError('MAP_THUMBNAIL_TOO_LARGE');
   }
 
-  const buffer = Buffer.from(
-    data.buffer,
-    data.byteOffset,
-    data.byteLength,
-  );
+  const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 
   if (!hasPngSignature(buffer)) {
     throw new MapInputError('MAP_THUMBNAIL_INVALID');

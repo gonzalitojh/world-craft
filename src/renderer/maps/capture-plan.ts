@@ -7,7 +7,11 @@
  * visor lo mantiene siempre en `false`.
  */
 import { MAP_THUMBNAIL_MAX_DIMENSION } from '../../shared/contracts/maps';
-import type { MapDocument, MapFeature, MapLayer } from '../../shared/maps/document';
+import type {
+  MapDocument,
+  MapFeature,
+  MapLayer,
+} from '../../shared/maps/document';
 import type { MapStyle } from '../../shared/maps/style';
 import { computeVisibleFeatureBounds } from './camera';
 import type { MapPalette } from './palette';
@@ -163,7 +167,10 @@ export function captureBounds(
 ) {
   const visible = new Set(visibleLayerIds);
 
-  return computeVisibleFeatureBounds(document, Object.fromEntries(
-    document.layers.map((layer) => [layer.id, visible.has(layer.id)]),
-  ));
+  return computeVisibleFeatureBounds(
+    document,
+    Object.fromEntries(
+      document.layers.map((layer) => [layer.id, visible.has(layer.id)]),
+    ),
+  );
 }

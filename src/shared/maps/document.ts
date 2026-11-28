@@ -75,9 +75,7 @@ export interface MapPolygonGeometry {
 }
 
 export type MapGeometry =
-  | MapPointGeometry
-  | MapLineStringGeometry
-  | MapPolygonGeometry;
+  MapPointGeometry | MapLineStringGeometry | MapPolygonGeometry;
 
 /** Valor admitido en las propiedades de una feature. */
 export type MapPropertyValue = string | number | boolean;
@@ -151,7 +149,9 @@ export function normalizeMapPosition(
 
 const positionSchema = z
   .tuple([z.number().finite(), z.number().finite()])
-  .transform(([longitude, latitude]) => normalizeMapPosition([longitude, latitude]));
+  .transform(([longitude, latitude]) =>
+    normalizeMapPosition([longitude, latitude]),
+  );
 
 const linearRingSchema = z
   .array(positionSchema)
@@ -209,7 +209,10 @@ const propertiesSchema = z
     }
 
     for (const key of keys) {
-      if (key.length === 0 || key.length > MAP_DOCUMENT_LIMITS.maxPropertyKeyLength) {
+      if (
+        key.length === 0 ||
+        key.length > MAP_DOCUMENT_LIMITS.maxPropertyKeyLength
+      ) {
         context.addIssue({
           code: 'custom',
           message: 'La clave de propiedad no tiene una longitud admitida.',
@@ -270,7 +273,8 @@ export const mapDocumentSchema = z
       .array(layerSchema)
       .max(MAP_DOCUMENT_LIMITS.maxLayers)
       .refine(
-        (layers) => new Set(layers.map((layer) => layer.id)).size === layers.length,
+        (layers) =>
+          new Set(layers.map((layer) => layer.id)).size === layers.length,
         { message: 'El documento repite el identificador de una capa.' },
       ),
     features: z
@@ -479,9 +483,7 @@ export function byteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
 }
 
-function failMapDocument(
-  code: MapDocumentErrorCode,
-): MapDocumentResult {
+function failMapDocument(code: MapDocumentErrorCode): MapDocumentResult {
   return { ok: false, error: { code } };
 }
 

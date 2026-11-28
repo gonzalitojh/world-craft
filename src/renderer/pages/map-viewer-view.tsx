@@ -6,10 +6,7 @@ import { Button } from '../components/button';
 import { IconButton } from '../components/icon-button';
 import { MapLayersPanel } from '../components/maps/map-layers-panel';
 import { Menu } from '../components/menu';
-import {
-  formatZoomLabel,
-  MAP_CANVAS_HELP_ID,
-} from '../maps/accessibility';
+import { formatZoomLabel, MAP_CANVAS_HELP_ID } from '../maps/accessibility';
 import {
   countFeaturesByLayer,
   hasVisibleFeatures,
@@ -23,13 +20,7 @@ import { useI18n } from '../i18n/provider';
 
 /** Estado de pantalla del visor, ya resuelto por la página. */
 export type MapViewerScreenStatus =
-  | 'loading'
-  | 'ready'
-  | 'error'
-  | 'not-found'
-  | 'invalid'
-  | 'webgl'
-  | 'engine';
+  'loading' | 'ready' | 'error' | 'not-found' | 'invalid' | 'webgl' | 'engine';
 
 export interface MapViewerViewProps {
   readonly status: MapViewerScreenStatus;
@@ -170,8 +161,7 @@ export function MapViewerView({
     visibleFeatures === 0;
   const showEmptyPlate = mapReady && emptyMap && !allHidden;
   const showHiddenPlate = mapReady && allHidden;
-  const captureDisabled =
-    !mapReady || !canFit || thumbnailStatus === 'pending';
+  const captureDisabled = !mapReady || !canFit || thumbnailStatus === 'pending';
   const relative =
     detail === null ? null : formats.formatRelativeTime(detail.updatedAt);
   const zoomLabel =
@@ -191,11 +181,7 @@ export function MapViewerView({
         ) : null}
 
         <div className="wc-map-viewer__identity">
-          <h2
-            className="wc-map-viewer__title"
-            id="wc-map-title"
-            tabIndex={-1}
-          >
+          <h2 className="wc-map-viewer__title" id="wc-map-title" tabIndex={-1}>
             {title}
           </h2>
           {detail === null ? null : (
@@ -243,9 +229,7 @@ export function MapViewerView({
               >
                 {messages.maps.viewer.plannedEdit}
               </Button>
-              <Badge tone="neutral">
-                {messages.maps.viewer.plannedBadge}
-              </Badge>
+              <Badge tone="neutral">{messages.maps.viewer.plannedBadge}</Badge>
             </div>
 
             <div

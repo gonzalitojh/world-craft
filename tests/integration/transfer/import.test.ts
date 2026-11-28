@@ -128,9 +128,7 @@ function buildLargeMapDocument(featureCount: number): MapDocument {
   return {
     format: 'world-craft-map',
     version: 1,
-    layers: [
-      { id: 'places', name: 'Lugares', kind: 'place', visible: true },
-    ],
+    layers: [{ id: 'places', name: 'Lugares', kind: 'place', visible: true }],
     features: Array.from({ length: featureCount }, (_, index) => ({
       id: `place-${index}`,
       layerId: 'places',
@@ -490,9 +488,9 @@ describe('importación de un mundo', () => {
     const worldsBefore = await countWorlds();
     const mapsBefore = await countMaps();
 
-    await expect(
-      createService().importWorld(duplicated),
-    ).rejects.toMatchObject({ code: 'TRANSFER_WORLD_INVALID' });
+    await expect(createService().importWorld(duplicated)).rejects.toMatchObject(
+      { code: 'TRANSFER_WORLD_INVALID' },
+    );
 
     expect(await countWorlds()).toBe(worldsBefore);
     expect(await countMaps()).toBe(mapsBefore);

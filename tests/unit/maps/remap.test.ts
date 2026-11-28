@@ -23,10 +23,7 @@ const document = {
       layerId: 'paths',
       geometry: {
         type: 'LineString' as const,
-        coordinates: [
-          [0, 0] as const,
-          [1, 1] as const,
-        ],
+        coordinates: [[0, 0] as const, [1, 1] as const],
       },
       properties: {},
     },

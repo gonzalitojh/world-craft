@@ -85,7 +85,9 @@ export function cloneMapDocument(document: MapDocument): MapDocument {
   });
 }
 
-function cloneGeometry(geometry: MapFeature['geometry']): MapFeature['geometry'] {
+function cloneGeometry(
+  geometry: MapFeature['geometry'],
+): MapFeature['geometry'] {
   switch (geometry.type) {
     case 'Point':
       return { type: 'Point', coordinates: [...geometry.coordinates] as const };

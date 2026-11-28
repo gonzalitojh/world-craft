@@ -98,11 +98,7 @@ export interface MapRepository {
     excludeId?: string,
   ): { readonly id: string } | null;
   insert(record: NewMapRecord): void;
-  saveDocument(
-    worldId: string,
-    id: string,
-    record: SaveMapRecord,
-  ): boolean;
+  saveDocument(worldId: string, id: string, record: SaveMapRecord): boolean;
   updateMetadata(
     worldId: string,
     id: string,
@@ -160,19 +156,13 @@ export function createMapRepository(
     },
 
     listByWorld(worldId, cursor, limit) {
-      const conditions = [
-        eq(maps.worldId, worldId),
-        isNull(maps.deletedAt),
-      ];
+      const conditions = [eq(maps.worldId, worldId), isNull(maps.deletedAt)];
 
       if (cursor !== null) {
         conditions.push(
           or(
             lt(maps.updatedAt, cursor.updatedAt),
-            and(
-              eq(maps.updatedAt, cursor.updatedAt),
-              lt(maps.id, cursor.id),
-            ),
+            and(eq(maps.updatedAt, cursor.updatedAt), lt(maps.id, cursor.id)),
           )!,
         );
       }

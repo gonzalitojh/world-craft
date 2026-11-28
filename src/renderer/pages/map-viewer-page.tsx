@@ -91,9 +91,7 @@ export function MapViewerPage({
   );
 
   const mapDocument =
-    detail !== null &&
-    detail.documentError === null &&
-    detail.document !== null
+    detail !== null && detail.documentError === null && detail.document !== null
       ? detail.document
       : null;
 
@@ -116,7 +114,9 @@ export function MapViewerPage({
         ? 'error'
         : loadStatus === 'not-found'
           ? 'not-found'
-          : detail === null || detail.document === null || detail.documentError !== null
+          : detail === null ||
+              detail.document === null ||
+              detail.documentError !== null
             ? 'invalid'
             : viewer.state.status === 'webgl'
               ? 'webgl'

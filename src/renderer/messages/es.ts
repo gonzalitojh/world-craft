@@ -541,8 +541,7 @@ export const es = {
         'La aplicación no pudo leer los mapas de este mundo. Vuelve a intentarlo; tus datos siguen guardados en este equipo.',
       retry: 'Volver a intentar',
       loadMore: 'Cargar más mapas',
-      loadMoreError:
-        'No se pudieron cargar más mapas. Vuelve a intentarlo.',
+      loadMoreError: 'No se pudieron cargar más mapas. Vuelve a intentarlo.',
       loadedMore: {
         one: 'Se ha añadido {count} mapa.',
         other: 'Se han añadido {count} mapas.',
@@ -584,8 +583,7 @@ export const es = {
       createPending: 'Creando el mapa…',
       editPending: 'Guardando los cambios…',
       createError: 'No se pudo crear el mapa. Inténtalo de nuevo.',
-      editError:
-        'No se pudieron guardar los cambios. Inténtalo de nuevo.',
+      editError: 'No se pudieron guardar los cambios. Inténtalo de nuevo.',
       created: (name: string): string => `Se ha creado «${name}».`,
       updated: (name: string): string =>
         `Se han guardado los cambios de «${name}».`,
@@ -607,8 +605,7 @@ export const es = {
       submit: 'Mover a la papelera',
       cancel: 'Cancelar',
       pending: 'Moviendo el mapa a la papelera…',
-      error:
-        'No se pudo mover el mapa a la papelera. Inténtalo de nuevo.',
+      error: 'No se pudo mover el mapa a la papelera. Inténtalo de nuevo.',
       deleted: (name: string): string =>
         `Se ha movido «${name}» a la papelera.`,
     },
@@ -632,8 +629,7 @@ export const es = {
       layerSummary: (visible: string, total: string): string =>
         `${visible} de ${total} capas visibles`,
       layersNote: 'La visibilidad no se guarda.',
-      layerHint: (kind: string, count: string): string =>
-        `${kind} · ${count}`,
+      layerHint: (kind: string, count: string): string => `${kind} · ${count}`,
       layerKind: {
         region: 'Regiones',
         path: 'Caminos',
@@ -677,8 +673,7 @@ export const es = {
         action: 'Guardar miniatura con este encuadre',
         pending: 'Guardando la miniatura…',
         success: 'Miniatura actualizada.',
-        error:
-          'No se pudo guardar la miniatura. El mapa no ha cambiado.',
+        error: 'No se pudo guardar la miniatura. El mapa no ha cambiado.',
       },
       announcedLayerShown: (
         name: string,

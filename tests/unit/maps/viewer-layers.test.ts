@@ -64,8 +64,12 @@ describe('ayudas de capas del visor', () => {
     const document = makeDocument();
 
     expect(visibleLayerCount(document, { regions: true, paths: true })).toBe(2);
-    expect(visibleLayerCount(document, { regions: true, paths: false })).toBe(1);
-    expect(visibleFeatureCount(document, { regions: true, paths: false })).toBe(2);
+    expect(visibleLayerCount(document, { regions: true, paths: false })).toBe(
+      1,
+    );
+    expect(visibleFeatureCount(document, { regions: true, paths: false })).toBe(
+      2,
+    );
     expect(hasVisibleFeatures(document, { regions: false, paths: false })).toBe(
       false,
     );

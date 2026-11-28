@@ -50,14 +50,7 @@ async function createFixture(): Promise<{
       `INSERT INTO worlds (id, name, slug, genres, status, language, settings, created_at, updated_at, deleted_at)
        VALUES (?, ?, ?, '[]', 'active', 'es', '{}', ?, ?, ?)`,
     )
-    .run(
-      DELETED_WORLD_ID,
-      'Mundo en papelera',
-      'mundo-en-papelera',
-      1,
-      1,
-      1,
-    );
+    .run(DELETED_WORLD_ID, 'Mundo en papelera', 'mundo-en-papelera', 1, 1, 1);
 
   let clock = 1_760_000_000_000;
   const now = (): number => (clock += 1_000);
@@ -204,10 +197,7 @@ describe('servicio de mapas', () => {
 
       expect(created.status).toBe('created');
 
-      if (
-        created.status !== 'created' ||
-        fixture.database.status !== 'ready'
-      ) {
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
         return;
       }
 
@@ -579,15 +569,11 @@ describe('servicio de mapas', () => {
       nextCursor: null,
       available: false,
     });
-    expect(() =>
-      service.create({ worldId: WORLD_ID, name: 'Mapa' }),
-    ).toThrow();
+    expect(() => service.create({ worldId: WORLD_ID, name: 'Mapa' })).toThrow();
   });
 
   it('serializa documentos y estilos válidos con helpers compartidos', () => {
-    expect(() =>
-      serializeMapDocument(createEmptyMapDocument()),
-    ).not.toThrow();
+    expect(() => serializeMapDocument(createEmptyMapDocument())).not.toThrow();
     expect(() => serializeMapStyle(createDefaultMapStyle())).not.toThrow();
     expect(() =>
       serializeMapBounds({

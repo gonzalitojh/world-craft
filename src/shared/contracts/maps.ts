@@ -276,8 +276,7 @@ function isClosedPositionRing(
   }
 
   return (
-    Math.abs(first[0] - last[0]) <= 1e-9 &&
-    Math.abs(first[1] - last[1]) <= 1e-9
+    Math.abs(first[0] - last[0]) <= 1e-9 && Math.abs(first[1] - last[1]) <= 1e-9
   );
 }
 

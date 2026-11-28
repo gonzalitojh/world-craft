@@ -105,7 +105,6 @@ export function visibleFeatureCount(
     visibleLayers(document, visibility).map((layer) => layer.id),
   );
 
-  return document.features.filter((feature) =>
-    visibleIds.has(feature.layerId),
-  ).length;
+  return document.features.filter((feature) => visibleIds.has(feature.layerId))
+    .length;
 }

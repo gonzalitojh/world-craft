@@ -35,8 +35,7 @@ export function MapCard({ map, actions, now }: MapCardProps) {
   const [failedAssetId, setFailedAssetId] = useState<string | null>(null);
   const description = map.description?.trim() ?? '';
   const showImage =
-    map.thumbnailAssetId !== null &&
-    failedAssetId !== map.thumbnailAssetId;
+    map.thumbnailAssetId !== null && failedAssetId !== map.thumbnailAssetId;
   const relative = formats.formatRelativeTime(map.updatedAt, now);
 
   return (

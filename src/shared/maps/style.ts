@@ -21,12 +21,7 @@ export const MAP_STYLE_FORMAT = 'world-craft-map-style' as const;
 export const MAP_STYLE_VERSION = 1 as const;
 
 /** Roles de color admitidos; se resuelven con tokens `--entity-*`. */
-export const MAP_COLOR_ROLES = [
-  'moss',
-  'ochre',
-  'prussian',
-  'danger',
-] as const;
+export const MAP_COLOR_ROLES = ['moss', 'ochre', 'prussian', 'danger'] as const;
 
 export type MapColorRole = (typeof MAP_COLOR_ROLES)[number];
 
@@ -130,17 +125,14 @@ export function resolveMapColorToken(
 
 /** Resultado de validar un estilo. */
 export type MapStyleResult =
-  | { readonly ok: true; readonly style: MapStyle }
-  | { readonly ok: false };
+  { readonly ok: true; readonly style: MapStyle } | { readonly ok: false };
 
 /** Valida un estilo deserializado. */
 export function validateMapStyle(value: unknown): MapStyleResult {
   try {
     const parsed = mapStyleSchema.safeParse(value);
 
-    return parsed.success
-      ? { ok: true, style: parsed.data }
-      : { ok: false };
+    return parsed.success ? { ok: true, style: parsed.data } : { ok: false };
   } catch {
     return { ok: false };
   }

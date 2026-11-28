@@ -38,7 +38,9 @@ export function MapDuplicateDialog({
   const [name, setName] = useState(() =>
     map === null
       ? ''
-      : messages.maps.duplicate.defaultName(map.name).slice(0, MAP_NAME_MAX_LENGTH),
+      : messages.maps.duplicate
+          .defaultName(map.name)
+          .slice(0, MAP_NAME_MAX_LENGTH),
   );
   const [error, setError] = useState<string | undefined>(undefined);
   const [formError, setFormError] = useState<string | undefined>(undefined);

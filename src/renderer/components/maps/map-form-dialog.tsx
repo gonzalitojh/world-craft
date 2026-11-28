@@ -165,7 +165,12 @@ export function MapFormDialog({
         </>
       }
     >
-      <form className="wc-form wc-map-form" id={formId} onSubmit={handleSubmit} noValidate>
+      <form
+        className="wc-form wc-map-form"
+        id={formId}
+        onSubmit={handleSubmit}
+        noValidate
+      >
         {mode === 'create' ? <p>{messages.maps.form.lead}</p> : null}
 
         <TextField

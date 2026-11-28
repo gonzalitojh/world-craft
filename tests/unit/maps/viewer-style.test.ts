@@ -68,7 +68,9 @@ describe('estilo MapLibre del visor', () => {
       'wc-map-source-paths',
       'wc-map-source-places',
     ]);
-    expect(spec.sources['wc-map-source-regions']?.data.features).toHaveLength(1);
+    expect(spec.sources['wc-map-source-regions']?.data.features).toHaveLength(
+      1,
+    );
     expect(spec.sources['wc-map-source-paths']?.data.features).toHaveLength(1);
     expect(spec.sources['wc-map-source-places']?.data.features).toHaveLength(1);
     expect(spec.layers[0]).toEqual({
@@ -87,8 +89,12 @@ describe('estilo MapLibre del visor', () => {
       paths: true,
       places: true,
     });
-    const fill = spec.layers.find((layer) => layer.id === 'wc-map-layer-regions-fill');
-    const line = spec.layers.find((layer) => layer.id === 'wc-map-layer-regions-outline');
+    const fill = spec.layers.find(
+      (layer) => layer.id === 'wc-map-layer-regions-fill',
+    );
+    const line = spec.layers.find(
+      (layer) => layer.id === 'wc-map-layer-regions-outline',
+    );
 
     expect(fill?.layout?.visibility).toBe('none');
     expect(line?.layout?.visibility).toBe('none');

@@ -51,7 +51,10 @@ async function createV10Fixture(
       sql:
         index === 0
           ? INIT_MIGRATION_SQL
-          : await readFile(join(REPOSITORY_MIGRATIONS_DIR, `${tag}.sql`), 'utf8'),
+          : await readFile(
+              join(REPOSITORY_MIGRATIONS_DIR, `${tag}.sql`),
+              'utf8',
+            ),
     })),
   );
 
@@ -179,9 +182,7 @@ function captureRows(sqlite: ReturnType<typeof openDatabase>): unknown {
       .all(),
     relations: sqlite.prepare('SELECT * FROM relations ORDER BY id').all(),
     assets: sqlite.prepare('SELECT * FROM assets ORDER BY id').all(),
-    settings: sqlite
-      .prepare('SELECT * FROM app_settings ORDER BY key')
-      .all(),
+    settings: sqlite.prepare('SELECT * FROM app_settings ORDER BY key').all(),
   };
 }
 
@@ -230,7 +231,9 @@ describe('migración 0010_maps', () => {
         expect(captureRows(sqlite)).toEqual(before);
 
         const objects = sqlite
-          .prepare("SELECT type, name FROM sqlite_master WHERE name IN (?, ?, ?, ?, ?, ?, ?)")
+          .prepare(
+            'SELECT type, name FROM sqlite_master WHERE name IN (?, ?, ?, ?, ?, ?, ?)',
+          )
           .all(
             'maps',
             'maps_world_idx',
@@ -384,10 +387,9 @@ describe('migración 0010_maps', () => {
         ).toEqual({ title: 'Costa sur' });
 
         // Borrar el mundo oculta también sus mapas; restaurarlo los devuelve.
-        sqlite.prepare('UPDATE worlds SET deleted_at = ? WHERE id = ?').run(
-          1_760_000_004_000,
-          WORLD_ID,
-        );
+        sqlite
+          .prepare('UPDATE worlds SET deleted_at = ? WHERE id = ?')
+          .run(1_760_000_004_000, WORLD_ID);
         expect(
           sqlite
             .prepare(

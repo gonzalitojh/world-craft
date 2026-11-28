@@ -78,13 +78,13 @@ describe('cámara inicial del visor', () => {
   });
 
   it('cae en la cámara neutra sin bounds ni features visibles', () => {
-    expect(resolveInitialCamera(makeDocument(), null, { regions: false })).toEqual(
-      {
-        kind: 'neutral',
-        center: MAP_NEUTRAL_CAMERA.center,
-        zoom: MAP_NEUTRAL_CAMERA.zoom,
-      },
-    );
+    expect(
+      resolveInitialCamera(makeDocument(), null, { regions: false }),
+    ).toEqual({
+      kind: 'neutral',
+      center: MAP_NEUTRAL_CAMERA.center,
+      zoom: MAP_NEUTRAL_CAMERA.zoom,
+    });
     expect(resolveInitialCamera(null, null)).toMatchObject({ kind: 'neutral' });
   });
 });

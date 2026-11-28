@@ -4,10 +4,7 @@
  * Módulo puro: usa el encuadre persistido, el bounding box de las features
  * visibles o una cámara neutra. No importa MapLibre.
  */
-import {
-  computeFeatureBounds,
-  type MapBounds,
-} from '../../shared/maps/bounds';
+import { computeFeatureBounds, type MapBounds } from '../../shared/maps/bounds';
 import type { MapDocument } from '../../shared/maps/document';
 import { visibleLayers } from './layers';
 

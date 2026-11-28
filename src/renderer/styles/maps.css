@@ -339,9 +339,7 @@
   outline-offset: 2px;
 }
 
-.wc-map-viewer__canvas-frame:has(
-    .maplibregl-canvas-container:focus-visible
-  ) {
+.wc-map-viewer__canvas-frame:has(.maplibregl-canvas-container:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

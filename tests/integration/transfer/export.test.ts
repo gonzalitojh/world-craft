@@ -32,10 +32,7 @@ import {
   createEmptyMapDocument,
   serializeMapDocument,
 } from '@/shared/maps/document';
-import {
-  createDefaultMapStyle,
-  serializeMapStyle,
-} from '@/shared/maps/style';
+import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 import {
   createTransferFixture,
   FIXTURE_ASSET_GALLERY_ONE_ID,
@@ -324,9 +321,10 @@ describe('exportación de un mundo', () => {
       sqlite: fixture.sqlite,
     });
 
-    expect(
-      trash.restore({ kind: 'map', id: deletedId }),
-    ).toEqual({ restored: false, reason: 'name-taken' });
+    expect(trash.restore({ kind: 'map', id: deletedId })).toEqual({
+      restored: false,
+      reason: 'name-taken',
+    });
 
     await exportWorld(exportOptions());
 

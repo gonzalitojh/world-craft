@@ -43,19 +43,10 @@ import {
 } from '../maps/layers';
 import { readMapPalette } from '../maps/palette-dom';
 import type { MapPalette } from '../maps/palette';
-import {
-  buildMapStyle,
-  mapLayerIdsFor,
-  mapPaintUpdates,
-} from '../maps/style';
+import { buildMapStyle, mapLayerIdsFor, mapPaintUpdates } from '../maps/style';
 import { supportsWebGl2 } from '../maps/webgl';
 
-export type MapViewerStatus =
-  | 'idle'
-  | 'loading'
-  | 'ready'
-  | 'webgl'
-  | 'engine';
+export type MapViewerStatus = 'idle' | 'loading' | 'ready' | 'webgl' | 'engine';
 
 export type MapThumbnailStatus = 'idle' | 'pending' | 'error';
 
@@ -69,9 +60,7 @@ export interface UseMapViewerOptions {
   readonly active: boolean;
   /** Cambia para reintentar la creación del mapa o la sonda WebGL2. */
   readonly retryToken: number;
-  readonly onThumbnailSaved?:
-    | ((summary: MapSummary) => void)
-    | undefined;
+  readonly onThumbnailSaved?: ((summary: MapSummary) => void) | undefined;
 }
 
 export interface MapViewerState {
@@ -209,7 +198,9 @@ export function useMapViewer({
     const reportEngineError = (): void => {
       queueMicrotask(() => {
         if (!disposed) {
-          console.error('[WC_MAP_VIEWER_ENGINE] No se pudo iniciar el visor de mapas.');
+          console.error(
+            '[WC_MAP_VIEWER_ENGINE] No se pudo iniciar el visor de mapas.',
+          );
           setStatus('engine');
         }
       });
@@ -228,7 +219,11 @@ export function useMapViewer({
 
       paletteRef.current = readMapPalette(container);
 
-      for (const update of mapPaintUpdates(mapDocument, style, paletteRef.current)) {
+      for (const update of mapPaintUpdates(
+        mapDocument,
+        style,
+        paletteRef.current,
+      )) {
         try {
           map.setPaintProperty(update.layerId, update.property, update.value);
         } catch {
@@ -325,7 +320,10 @@ export function useMapViewer({
         messages.maps.viewer.canvasLabel(mapName),
       );
       canvasContainer.setAttribute('aria-describedby', MAP_CANVAS_HELP_ID);
-      canvasContainer.setAttribute('aria-keyshortcuts', MAP_CANVAS_KEY_SHORTCUTS);
+      canvasContainer.setAttribute(
+        'aria-keyshortcuts',
+        MAP_CANVAS_KEY_SHORTCUTS,
+      );
       canvasContainer.setAttribute('tabindex', '0');
 
       map.on('zoom', updateZoom);
@@ -599,9 +597,10 @@ export function useMapViewer({
 
     void (async () => {
       try {
-        const palette = containerRef.current === null
-          ? paletteRef.current
-          : readMapPalette(containerRef.current);
+        const palette =
+          containerRef.current === null
+            ? paletteRef.current
+            : readMapPalette(containerRef.current);
 
         if (palette === null) {
           throw new Error('La paleta del mapa no está disponible.');
@@ -640,7 +639,9 @@ export function useMapViewer({
         setThumbnailStatus('idle');
         onThumbnailSaved?.(result.data.map);
       } catch {
-        console.error('[WC_MAP_THUMBNAIL] No se pudo guardar la miniatura del mapa.');
+        console.error(
+          '[WC_MAP_THUMBNAIL] No se pudo guardar la miniatura del mapa.',
+        );
 
         if (mountedRef.current) {
           thumbnailRef.current = 'error';

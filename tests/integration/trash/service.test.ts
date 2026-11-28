@@ -1050,9 +1050,9 @@ describe('servicio de papelera', () => {
         reason: 'world-in-trash',
       });
 
-      expect(
-        fixture.trash.restore({ kind: 'world', id: world.id }),
-      ).toEqual({ restored: true });
+      expect(fixture.trash.restore({ kind: 'world', id: world.id })).toEqual({
+        restored: true,
+      });
       expect(fixture.trash.restore({ kind: 'map', id: mapId })).toEqual({
         restored: true,
       });

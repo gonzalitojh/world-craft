@@ -10,10 +10,7 @@ import type { WorldDetail } from '../../shared/contracts/worlds';
 import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
-import {
-  MapCard,
-  type MapCardActions,
-} from '../components/maps/map-card';
+import { MapCard, type MapCardActions } from '../components/maps/map-card';
 import {
   MapDuplicateDialog,
   type MapDuplicateSubmitResult,
@@ -418,9 +415,7 @@ export function MapsPage({
 
       {status === 'error' ? (
         <section className="wc-alert" role="alert">
-          <h3 className="wc-alert__title">
-            {messages.maps.list.errorTitle}
-          </h3>
+          <h3 className="wc-alert__title">{messages.maps.list.errorTitle}</h3>
           <p>{messages.maps.list.errorDescription}</p>
           <div className="wc-alert__actions">
             <Button

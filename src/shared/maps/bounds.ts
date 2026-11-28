@@ -55,17 +55,14 @@ export const mapBoundsSchema = z
 
 /** Resultado de validar un encuadre. */
 export type MapBoundsResult =
-  | { readonly ok: true; readonly bounds: MapBounds }
-  | { readonly ok: false };
+  { readonly ok: true; readonly bounds: MapBounds } | { readonly ok: false };
 
 /** Valida un encuadre deserializado. */
 export function validateMapBounds(value: unknown): MapBoundsResult {
   try {
     const parsed = mapBoundsSchema.safeParse(value);
 
-    return parsed.success
-      ? { ok: true, bounds: parsed.data }
-      : { ok: false };
+    return parsed.success ? { ok: true, bounds: parsed.data } : { ok: false };
   } catch {
     return { ok: false };
   }
@@ -153,7 +150,9 @@ function* geometryPositions(
     case 'Polygon':
       for (const ring of geometry.coordinates) {
         // El último punto repite el primero; no aporta al bounding box.
-        for (const position of isClosedMapRing(ring) ? ring.slice(0, -1) : ring) {
+        for (const position of isClosedMapRing(ring)
+          ? ring.slice(0, -1)
+          : ring) {
           yield position;
         }
       }

@@ -71,11 +71,7 @@ export function resolveMapPalette(
     frame: readOrFallback(read, MAP_VIEWER_TOKENS.frame, fallback.frame),
     raised: readOrFallback(read, MAP_VIEWER_TOKENS.raised, fallback.raised),
     colors: {
-      moss: readOrFallback(
-        read,
-        MAP_VIEWER_TOKENS.moss,
-        fallback.colors.moss,
-      ),
+      moss: readOrFallback(read, MAP_VIEWER_TOKENS.moss, fallback.colors.moss),
       ochre: readOrFallback(
         read,
         MAP_VIEWER_TOKENS.ochre,
