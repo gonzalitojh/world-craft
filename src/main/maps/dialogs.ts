@@ -90,9 +90,12 @@ export function sanitizeMapFileName(raw: string): string {
           .slice(0, MAP_FILE_NAME_MAX_LENGTH)
           .replace(/[. ]+$/g, '')
       : '';
-  const candidate = normalized.length === 0 ? MAP_FILE_NAME_FALLBACK : normalized;
+  const candidate =
+    normalized.length === 0 ? MAP_FILE_NAME_FALLBACK : normalized;
   const safe = isWindowsReservedName(candidate) ? `_${candidate}` : candidate;
-  const trimmed = safe.replace(/[. ]+$/g, '').slice(0, MAP_FILE_NAME_MAX_LENGTH);
+  const trimmed = safe
+    .replace(/[. ]+$/g, '')
+    .slice(0, MAP_FILE_NAME_MAX_LENGTH);
 
   return trimmed.length === 0 ? MAP_FILE_NAME_FALLBACK : trimmed;
 }
@@ -142,9 +145,7 @@ export function createMapFileDialogPorts(
 
       return {
         canceled: result.canceled,
-        ...(result.filePath === undefined
-          ? {}
-          : { filePath: result.filePath }),
+        ...(result.filePath === undefined ? {} : { filePath: result.filePath }),
       };
     },
 

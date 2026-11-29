@@ -173,12 +173,11 @@ export function createMapsIpcHandlers(
       handle: (payload) => runMapExport(() => exportService.export(payload)),
     }),
 
-    [IPC_CHANNELS.mapsImportGeoJson]: defineIpcHandler<MapsImportGeoJsonPayload>(
-      {
+    [IPC_CHANNELS.mapsImportGeoJson]:
+      defineIpcHandler<MapsImportGeoJsonPayload>({
         schema: mapsImportGeoJsonPayloadSchema,
         handle: (payload) =>
           runMapImport(() => importService.importGeoJson(payload)),
-      },
-    ),
+      }),
   };
 }

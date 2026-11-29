@@ -171,13 +171,12 @@ export const MAP_EXPORT_FORMATS = ['geojson', 'svg', 'png'] as const;
 export type MapExportFormat = (typeof MAP_EXPORT_FORMATS)[number];
 
 /** Extensiones canónicas por formato. */
-export const MAP_EXPORT_EXTENSIONS: Readonly<
-  Record<MapExportFormat, string>
-> = Object.freeze({
-  geojson: 'geojson',
-  svg: 'svg',
-  png: 'png',
-});
+export const MAP_EXPORT_EXTENSIONS: Readonly<Record<MapExportFormat, string>> =
+  Object.freeze({
+    geojson: 'geojson',
+    svg: 'svg',
+    png: 'png',
+  });
 
 /** Límites de contenido por formato. */
 export const MAP_EXPORT_MAX_BYTES: Readonly<Record<MapExportFormat, number>> =

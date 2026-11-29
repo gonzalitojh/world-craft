@@ -153,7 +153,10 @@ describe('guardas de forma del preload para mapas', () => {
     ).toBe(true);
     expect(isMapExportResult({ status: 'cancelled' })).toBe(true);
     expect(
-      isMapExportResult({ status: 'saved', fileName: 'C:\\mapas\\costa.geojson' }),
+      isMapExportResult({
+        status: 'saved',
+        fileName: 'C:\\mapas\\costa.geojson',
+      }),
     ).toBe(false);
     expect(isMapExportResult({ status: 'saved', fileName: '' })).toBe(false);
     expect(isMapExportResult({ status: 'failed' })).toBe(false);

@@ -67,9 +67,9 @@ describe('estilo v2: migración y resolución', () => {
 
   it('rechaza v1 en escritura y v3 en lectura', () => {
     expect(validateMapStyle(buildV1Style()).ok).toBe(false);
-    expect(
-      parseMapStyle({ ...createDefaultMapStyle(), version: 3 }).ok,
-    ).toBe(false);
+    expect(parseMapStyle({ ...createDefaultMapStyle(), version: 3 }).ok).toBe(
+      false,
+    );
   });
 
   it('aplica los valores por defecto por campo y permite sobrescribirlos', () => {

@@ -120,7 +120,8 @@ export const mapsExportPayloadSchema = z.strictObject({
   content: z
     .instanceof(Uint8Array)
     .refine(
-      (content) => content.byteLength > 0 && content.byteLength <= 32 * 1024 * 1024,
+      (content) =>
+        content.byteLength > 0 && content.byteLength <= 32 * 1024 * 1024,
       { message: 'El contenido exportado no tiene un tamaño admitido.' },
     ),
 });

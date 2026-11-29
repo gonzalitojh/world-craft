@@ -284,7 +284,9 @@ describe('importación GeoJSON', () => {
 
     if (automatic.ok) {
       expect(automatic.data.features[0]?.layerId).toBe('places');
-      expect(automatic.data.features[0]?.properties).toEqual({ nombre: 'Faro' });
+      expect(automatic.data.features[0]?.properties).toEqual({
+        nombre: 'Faro',
+      });
     }
   });
 

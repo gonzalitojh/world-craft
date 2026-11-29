@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -22,6 +24,13 @@ import {
 const PNG_SIGNATURE_BYTES = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
 ]);
+
+/**
+ * Carpeta de documentos de prueba construida con `join` para que los
+ * separadores sean los del sistema: el servicio usa `path.join` y `basename`,
+ * así que una ruta con barras fijas de Windows no sería portable en Linux.
+ */
+const DOCUMENTS_DIR = join('C:', 'Users', 'demo', 'Documents');
 
 /**
  * Cabecera PNG sintética de 33 bytes: firma, longitud 13, `IHDR`, ancho,
@@ -79,14 +88,14 @@ function createExport(
   const showSaveDialog = vi.fn(async () => ({
     canceled: overrides.canceled ?? false,
     ...(overrides.filePath === undefined
-      ? { filePath: 'C:\\Users\\demo\\Documents\\mapa.png' }
+      ? { filePath: join(DOCUMENTS_DIR, 'mapa.png') }
       : overrides.filePath === ''
         ? {}
         : { filePath: overrides.filePath }),
   }));
   const service = createMapExportService({
     showSaveDialog,
-    documentsDir: 'C:\\Users\\demo\\Documents',
+    documentsDir: DOCUMENTS_DIR,
     fs,
     randomToken: () => 'token',
   });
@@ -270,7 +279,7 @@ describe('exportación de mapas: diálogo y escritura atómica', () => {
     expect(result).toEqual({ status: 'cancelled' });
     expect(showSaveDialog).toHaveBeenCalledWith(
       expect.objectContaining({
-        defaultPath: 'C:\\Users\\demo\\Documents\\Mapa.png',
+        defaultPath: join(DOCUMENTS_DIR, 'Mapa.png'),
         filters: [{ name: expect.any(String), extensions: ['png'] }],
       }),
     );
@@ -280,7 +289,7 @@ describe('exportación de mapas: diálogo y escritura atómica', () => {
 
   it('escribe en un temporal, renombra y devuelve solo el basename', async () => {
     const { service, fs } = createExport({
-      filePath: 'C:\\Users\\demo\\Documents\\Costa norte',
+      filePath: join(DOCUMENTS_DIR, 'Costa norte'),
     });
     const result = await service.export({
       format: 'geojson',
@@ -294,12 +303,12 @@ describe('exportación de mapas: diálogo y escritura atómica', () => {
     });
     expect(JSON.stringify(result)).not.toContain('C:');
     expect(fs.writeFile).toHaveBeenCalledWith(
-      'C:\\Users\\demo\\Documents\\Costa norte.geojson.token.tmp',
+      join(DOCUMENTS_DIR, 'Costa norte.geojson.token.tmp'),
       expect.any(Uint8Array),
     );
     expect(fs.rename).toHaveBeenCalledWith(
-      'C:\\Users\\demo\\Documents\\Costa norte.geojson.token.tmp',
-      'C:\\Users\\demo\\Documents\\Costa norte.geojson',
+      join(DOCUMENTS_DIR, 'Costa norte.geojson.token.tmp'),
+      join(DOCUMENTS_DIR, 'Costa norte.geojson'),
     );
     expect(fs.remove).not.toHaveBeenCalled();
   });
@@ -315,7 +324,7 @@ describe('exportación de mapas: diálogo y escritura atómica', () => {
 
     expect(showSaveDialog).toHaveBeenCalledWith(
       expect.objectContaining({
-        defaultPath: 'C:\\Users\\demo\\Documents\\CON- mapa-uno.svg',
+        defaultPath: join(DOCUMENTS_DIR, 'CON- mapa-uno.svg'),
       }),
     );
   });
@@ -331,7 +340,7 @@ describe('exportación de mapas: diálogo y escritura atómica', () => {
       service.export({ format: 'png', suggestedName: 'Mapa', content: PNG }),
     ).rejects.toMatchObject({ code: 'MAP_EXPORT_WRITE_FAILED' });
     expect(fs.remove).toHaveBeenCalledWith(
-      'C:\\Users\\demo\\Documents\\mapa.png.token.tmp',
+      join(DOCUMENTS_DIR, 'mapa.png.token.tmp'),
     );
     expect(fs.rename).not.toHaveBeenCalled();
   });

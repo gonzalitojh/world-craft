@@ -61,8 +61,5 @@
     "vitest.components.config.ts",
     "vitest.integration.config.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "out"
-  ]
+  "exclude": ["node_modules", "out"]
 }

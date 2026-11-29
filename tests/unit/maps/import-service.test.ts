@@ -24,6 +24,14 @@ function feature(geometry: unknown, properties: unknown = {}): unknown {
   return { type: 'Feature', geometry, properties };
 }
 
+/**
+ * Rutas de fixture construidas con `join`: el servicio sanea el nombre con
+ * `path.basename`, que en Linux no reconoce la barra invertida de Windows.
+ */
+const DOCUMENTS_DIR = join('C:', 'Users', 'demo', 'Documents');
+const DEFAULT_FILE_PATH = join(DOCUMENTS_DIR, 'costa.geojson');
+const DATOS_DIR = join('C:', 'datos');
+
 function createImport(
   options: {
     filePath?: string | undefined;
@@ -41,7 +49,7 @@ function createImport(
     canceled: options.canceled ?? false,
     filePaths:
       options.filePath === undefined
-        ? ['C:\\Users\\demo\\Documents\\costa.geojson']
+        ? [DEFAULT_FILE_PATH]
         : options.filePath === ''
           ? []
           : [options.filePath],
@@ -252,14 +260,14 @@ describe('importación GeoJSON: diálogo, tamaño y atomicidad', () => {
       },
     );
     expect(fs.readLimited).toHaveBeenCalledWith(
-      'C:\\Users\\demo\\Documents\\costa.geojson',
+      DEFAULT_FILE_PATH,
       MAP_GEOJSON_MAX_BYTES,
     );
   });
 
   it('devuelve un nombre sin caracteres de formato ni bidi', async () => {
     const { service } = createImport({
-      filePath: 'C:\\Users\\demo\\Documents\\costa\u202Egeojson.geojson',
+      filePath: join(DOCUMENTS_DIR, 'costa\u202Egeojson.geojson'),
     });
 
     await expect(
@@ -325,8 +333,10 @@ describe('lectura acotada de importación', () => {
       chunks: [content],
     });
 
-    const result = await readLimitedFile('C:\\datos\\mapa.geojson', 8, () =>
-      Promise.resolve(handle),
+    const result = await readLimitedFile(
+      join(DATOS_DIR, 'mapa.geojson'),
+      8,
+      () => Promise.resolve(handle),
     );
 
     expect(result).toEqual({ ok: true, bytes: content });
@@ -340,8 +350,10 @@ describe('lectura acotada de importación', () => {
       chunks: [new Uint8Array([1, 2, 3, 4]), new Uint8Array([5, 6, 7, 8, 9])],
     });
 
-    const result = await readLimitedFile('C:\\datos\\mapa.geojson', 8, () =>
-      Promise.resolve(handle),
+    const result = await readLimitedFile(
+      join(DATOS_DIR, 'mapa.geojson'),
+      8,
+      () => Promise.resolve(handle),
     );
 
     expect(result).toEqual({ ok: false, reason: 'too-large' });
@@ -362,7 +374,7 @@ describe('lectura acotada de importación', () => {
     });
 
     await expect(
-      readLimitedFile('C:\\datos\\mapa.geojson', 8, () =>
+      readLimitedFile(join(DATOS_DIR, 'mapa.geojson'), 8, () =>
         Promise.resolve(handle),
       ),
     ).rejects.toMatchObject({ code: 'MAP_IMPORT_READ_FAILED' });
@@ -377,7 +389,7 @@ describe('lectura acotada de importación', () => {
     });
 
     await expect(
-      readLimitedFile('C:\\datos\\mapa.geojson', 8, () =>
+      readLimitedFile(join(DATOS_DIR, 'mapa.geojson'), 8, () =>
         Promise.resolve(handle),
       ),
     ).resolves.toEqual({ ok: false, reason: 'too-large' });
@@ -396,7 +408,7 @@ describe('lectura acotada de importación', () => {
     };
 
     await expect(
-      readLimitedFile('C:\\datos\\mapa.geojson', 8, () =>
+      readLimitedFile(join(DATOS_DIR, 'mapa.geojson'), 8, () =>
         Promise.resolve(handle),
       ),
     ).rejects.toThrow('EIO');
@@ -424,14 +436,16 @@ describe('lectura acotada de importación', () => {
   });
 
   it('sanea el nombre importado y aplica el fallback', () => {
-    expect(sanitizeImportedFileName('C:\\datos\\costa.geojson')).toBe(
+    expect(sanitizeImportedFileName(join(DATOS_DIR, 'costa.geojson'))).toBe(
       'costa.geojson',
     );
-    expect(sanitizeImportedFileName('C:\\datos\\costa\u202E.geojson')).toBe(
-      'costa.geojson',
+    expect(
+      sanitizeImportedFileName(join(DATOS_DIR, 'costa\u202E.geojson')),
+    ).toBe('costa.geojson');
+    expect(sanitizeImportedFileName(join(DATOS_DIR, '\u202E\u202E'))).toBe(
+      'archivo',
     );
-    expect(sanitizeImportedFileName('C:\\datos\\\u202E\u202E')).toBe('archivo');
-    expect(sanitizeImportedFileName('C:\\datos\\a\u0001b.geojson')).toBe(
+    expect(sanitizeImportedFileName(join(DATOS_DIR, 'a\u0001b.geojson'))).toBe(
       'ab.geojson',
     );
   });

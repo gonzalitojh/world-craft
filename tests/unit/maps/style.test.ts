@@ -52,7 +52,10 @@ describe('estilo de mapa v2', () => {
       { ...createDefaultMapStyle(), version: 1 },
       { ...createDefaultMapStyle(), extra: true },
       { ...createDefaultMapStyle(), region: { fill: null } },
-      { ...createDefaultMapStyle(), region: { ...createDefaultMapStyle().region, width: null } },
+      {
+        ...createDefaultMapStyle(),
+        region: { ...createDefaultMapStyle().region, width: null },
+      },
     ]) {
       expect(validateMapStyle(value).ok).toBe(false);
     }

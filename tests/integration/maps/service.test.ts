@@ -465,9 +465,7 @@ describe('servicio de mapas', () => {
 
       const persisted = fixture.database.client.sqlite
         .prepare('SELECT document, style FROM maps WHERE id = ?')
-        .get(created.map.id) as
-        | { document: string; style: string }
-        | undefined;
+        .get(created.map.id) as { document: string; style: string } | undefined;
 
       expect(JSON.parse(persisted?.document ?? '{}').version).toBe(2);
       expect(JSON.parse(persisted?.style ?? '{}').version).toBe(2);
@@ -484,9 +482,7 @@ describe('servicio de mapas', () => {
         return;
       }
 
-      const sourceLayer = (
-        read?.document?.layers ?? []
-      )[0];
+      const sourceLayer = (read?.document?.layers ?? [])[0];
       const duplicateLayer = duplicated.map.document?.layers[0];
 
       expect(duplicateLayer?.locked).toBe(true);

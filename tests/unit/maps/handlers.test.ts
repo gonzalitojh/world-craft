@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { MapInputError } from '@/main/maps/errors';
-import {
-  MapExportError,
-  type MapExportService,
-} from '@/main/maps/export';
+import { MapExportError, type MapExportService } from '@/main/maps/export';
 import {
   MapImportError,
   type MapImportService,
@@ -58,10 +55,7 @@ function createRoute(
   files: Partial<MapsFileIpcDependencies> = {},
 ) {
   return createIpcRouter(
-    createMapsIpcHandlers(
-      service,
-      files,
-    ) as unknown as IpcHandlers,
+    createMapsIpcHandlers(service, files) as unknown as IpcHandlers,
   );
 }
 
@@ -210,10 +204,13 @@ describe('handlers IPC de mapas', () => {
         },
       ],
     }));
-    const route = createRoute(createService(), createFiles({
-      exportService: { export: exportMap },
-      importService: { importGeoJson },
-    }));
+    const route = createRoute(
+      createService(),
+      createFiles({
+        exportService: { export: exportMap },
+        importService: { importGeoJson },
+      }),
+    );
 
     await expect(
       route(IPC_CHANNELS.mapsExport, {
@@ -268,14 +265,8 @@ describe('handlers IPC de mapas', () => {
           content: 'texto',
         },
       ],
-      [
-        IPC_CHANNELS.mapsImportGeoJson,
-        { layerId: '../places' },
-      ],
-      [
-        IPC_CHANNELS.mapsImportGeoJson,
-        { layerId: 'places', extra: true },
-      ],
+      [IPC_CHANNELS.mapsImportGeoJson, { layerId: '../places' }],
+      [IPC_CHANNELS.mapsImportGeoJson, { layerId: 'places', extra: true }],
     ] as const) {
       await expect(route(channel, payload)).resolves.toEqual({
         ok: false,

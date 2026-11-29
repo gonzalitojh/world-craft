@@ -623,9 +623,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * Detecta versiones futuras, excesos de capas o features y propiedades en bruto
  * inválidas sin asignar memoria al documento completo.
  */
-function preflightMapDocument(
-  value: unknown,
-): MapDocumentErrorCode | null {
+function preflightMapDocument(value: unknown): MapDocumentErrorCode | null {
   if (!isRecord(value)) {
     return null;
   }
