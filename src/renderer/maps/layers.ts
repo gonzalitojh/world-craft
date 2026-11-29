@@ -1,8 +1,9 @@
 /**
- * Ayudas puras del visor de mapas: visibilidad, recuentos y elementos.
+ * Ayudas puras de visibilidad, recuentos y elementos de los mapas.
  *
- * La visibilidad de capas es de sesión: no se persiste en el documento. Este
- * módulo no conoce React ni MapLibre.
+ * La visibilidad de capa vive en el documento (v2) y se expone aquí como un
+ * mapa derivado para la cámara, la exportación y los recuentos. Este módulo no
+ * conoce React ni MapLibre.
  */
 import type { MapDocument, MapLayer } from '../../shared/maps/document';
 

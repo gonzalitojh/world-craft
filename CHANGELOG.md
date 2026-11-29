@@ -13,6 +13,23 @@ primera versión estable.
 
 ### Añadido
 
+- **Editor de mapas de producto** (#154): la pantalla del mapa deja de ser un
+  visor y pasa a editar. Banda de instrumentos con selección, punto, línea,
+  polígono, rectángulo y círculo; deshacer/rehacer; guardado manual y
+  autoguardado con revisión, reintentos y conflicto sin sobrescribir; panel de
+  capas para crear, renombrar, reordenar, ocultar, bloquear y eliminar; estilo
+  por capa con roles cerrados; selección, movimiento, edición de vértices,
+  duplicado y borrado de elementos; atajos de teclado y ayuda.
+- **Documento y estilo de mapa v2** (#154): cada capa guarda `locked` y su
+  propio `style`, el tipo `place` pasa a `point`, y los mapas v1 se migran al
+  leerlos sin migración SQL ni cambios en `0010_maps` (ADR 0035, D-059). La
+  visibilidad de capa se persiste y viaja con el documento.
+- **Exportación e importación de un mapa suelto** (#154): GeoJSON de las capas
+  visibles con `worldCraftLayerId`, SVG vectorial y determinista del encuadre
+  actual (sin etiquetas) y PNG de al menos 1.920 px de ancho; importación
+  GeoJSON directa a la capa activa, sin vista previa, atómica y con límites y
+  errores legibles. Los canales `maps:export` y `maps:importGeoJson` abren el
+  diálogo nativo en el proceso principal y no devuelven rutas al renderer.
 - Documentación del pivote a escritorio: plan, arquitectura Electron, modelo
   SQLite, migraciones, copias y recuperación, continuidad, sistema de diseño,
   internacionalización, plan de pruebas y ADRs 0001–0015.
@@ -597,6 +614,14 @@ primera versión estable.
 
 ### Cambiado
 
+- El mapa de un mundo se abre en un **editor** (#154): el botón «Editar»
+  deshabilitado y la insignia **Previsto** desaparecen, la visibilidad de capa
+  se guarda y el panel de capas es editable. El manual presenta las etiquetas,
+  el snap, la medida, la escala, la leyenda, el fondo raster y la exportación a
+  extensión completa como **previstas** (#155).
+- Los mapas guardados con el documento v2 no se muestran en builds anteriores a
+  #154; los datos quedan intactos y se recuperan al volver a una versión
+  compatible. Los paquetes v1 y v2 de mundo se siguen leyendo.
 - El esquema de la base sube a `user_version` 11 y el formato de mundo a
   `formatVersion` 3 (#153); las instalaciones anteriores migran con copia previa
   y los paquetes v1/v2 se siguen importando. El manifiesto usa `schemaVersion`
@@ -745,6 +770,11 @@ primera versión estable.
 
 ### Eliminado
 
+- El **laboratorio interno de mapas `maps-spike`** (#154): su ruta
+  `#/internal/maps-spike`, su página y vista, sus estilos, su canal
+  `mapsSpike:saveExport`, su entrada en la allowlist, su almacén en
+  `userData/data/spike-maps` y sus pruebas unitarias, de componentes, de
+  integración y E2E. El producto ya cubre la exportación GeoJSON, SVG y PNG.
 - Las cajas heredadas de la tarjeta de ficha, la actividad, la barra de
   herramientas de Mundos, los filtros de Fichas y Búsqueda, las filas del gestor
   de tipos y los grupos de campos (#133), y los selectores muertos

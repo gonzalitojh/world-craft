@@ -3,8 +3,8 @@
  *
  * La importación es **atómica**: valida el lote completo antes de devolver
  * ninguna feature. Rechaza `MultiPoint`, `MultiLineString`, `MultiPolygon` y
- * `GeometryCollection` (el aplanado llega con C, #155) y también los polígonos
- * con agujeros (Terra Draw 1 no los admite en A). Las propiedades del archivo
+ * `GeometryCollection` con `MAP_GEOJSON_MULTI_GEOMETRY` (el aplanado llega con C,
+ * #155) y también los polígonos con agujeros (Terra Draw 1 no los admite en A). Las propiedades del archivo
  * se sanean: solo se conservan cadenas, números finitos y booleanos, sin claves
  * reservadas y con los límites del documento.
  *
@@ -44,6 +44,7 @@ export type MapGeoJsonErrorCode =
   | 'MAP_GEOJSON_INVALID_JSON'
   | 'MAP_GEOJSON_TOO_MANY_FEATURES'
   | 'MAP_GEOJSON_INVALID_COLLECTION'
+  | 'MAP_GEOJSON_MULTI_GEOMETRY'
   | 'MAP_GEOJSON_UNSUPPORTED_GEOMETRY'
   | 'MAP_GEOJSON_INVALID_GEOMETRY'
   | 'MAP_GEOJSON_POLYGON_HOLES'
@@ -82,7 +83,9 @@ const featureEnvelopeSchema = z.object({
   geometry: z
     .object({
       type: z.string(),
-      coordinates: z.unknown(),
+      // `GeometryCollection` no tiene `coordinates`: se detecta por su tipo y
+      // se rechaza con el código específico antes de validar la geometría.
+      coordinates: z.unknown().optional(),
     })
     .nullable(),
   properties: z.record(z.string(), z.unknown()).nullish(),
@@ -130,6 +133,7 @@ export function sanitizeMapProperties(
     if (
       key.length === 0 ||
       key.length > PROPERTY_KEY_MAX_LENGTH ||
+      key === MAP_GEOJSON_LAYER_PROPERTY ||
       isReservedKey(key) ||
       /[\p{Cc}]/u.test(key)
     ) {
@@ -154,7 +158,7 @@ export function sanitizeMapProperties(
   return properties;
 }
 
-function detectUnsupportedGeometry(type: string): boolean {
+function detectMultiGeometry(type: string): boolean {
   return (
     type === 'MultiPoint' ||
     type === 'MultiLineString' ||
@@ -165,10 +169,10 @@ function detectUnsupportedGeometry(type: string): boolean {
 
 function parseGeometry(rawGeometry: {
   readonly type: string;
-  readonly coordinates: unknown;
+  readonly coordinates?: unknown;
 }): MapGeoJsonResult<MapGeometry> {
-  if (detectUnsupportedGeometry(rawGeometry.type)) {
-    return fail('MAP_GEOJSON_UNSUPPORTED_GEOMETRY');
+  if (detectMultiGeometry(rawGeometry.type)) {
+    return fail('MAP_GEOJSON_MULTI_GEOMETRY');
   }
 
   if (

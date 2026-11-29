@@ -127,8 +127,17 @@ async function countMaps(): Promise<number> {
 function buildLargeMapDocument(featureCount: number): MapDocument {
   return {
     format: 'world-craft-map',
-    version: 1,
-    layers: [{ id: 'places', name: 'Lugares', kind: 'place', visible: true }],
+    version: 2,
+    layers: [
+      {
+        id: 'places',
+        name: 'Lugares',
+        kind: 'point',
+        visible: true,
+        locked: false,
+        style: { fill: null, stroke: null, width: null, opacity: null },
+      },
+    ],
     features: Array.from({ length: featureCount }, (_, index) => ({
       id: `place-${index}`,
       layerId: 'places',
@@ -334,11 +343,16 @@ describe('importación de un mundo', () => {
     }
 
     const importedDocument = JSON.parse(importedMap.document) as {
-      layers: { id: string }[];
+      version: number;
+      layers: { id: string; kind: string }[];
       features: { id: string; layerId: string }[];
     };
 
+    expect(importedDocument.version).toBe(2);
     expect(importedDocument.layers).toHaveLength(3);
+    expect(importedDocument.layers.map((layer) => layer.kind)).toContain(
+      'point',
+    );
     expect(importedDocument.features).toHaveLength(2);
     expect(importedDocument.layers[0]?.id).not.toBe('regions');
     expect(importedDocument.features[0]?.id).not.toBe('costa-norte');
@@ -351,7 +365,7 @@ describe('importación de un mundo', () => {
     expect(importedMap.revision).toBe(1);
     expect(JSON.parse(importedMap.style)).toMatchObject({
       format: 'world-craft-map-style',
-      version: 1,
+      version: 2,
     });
     expect(JSON.parse(importedMap.bounds ?? 'null')).toEqual({
       west: -10,

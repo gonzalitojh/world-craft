@@ -20,12 +20,10 @@ import { MAP_CAPTURE_CANVAS_CONTEXT } from './capture-plan';
 import { buildMapStyle } from './style';
 
 /** Contenedor del mapa temporal; nunca usa `display: none`. */
-const OFFSCREEN_STYLE = {
+const OFFSCREEN_POSITION = {
   position: 'fixed',
   left: '-20000px',
   top: '0',
-  width: '960px',
-  height: '540px',
   pointerEvents: 'none',
   visibility: 'hidden',
 } as const;
@@ -116,7 +114,9 @@ export async function captureMapThumbnail(
 ): Promise<Uint8Array> {
   const container = document.createElement('div');
 
-  Object.assign(container.style, OFFSCREEN_STYLE);
+  Object.assign(container.style, OFFSCREEN_POSITION);
+  container.style.width = `${plan.width}px`;
+  container.style.height = `${plan.height}px`;
   container.setAttribute('aria-hidden', 'true');
   document.body.append(container);
 

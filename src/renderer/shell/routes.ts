@@ -33,9 +33,9 @@ export function resolveAppView(hash: string): AppView | null {
 /**
  * Indica si una vista se puede recordar en `lastView`.
  *
- * Las vistas internas (Muestras y el laboratorio de mapas) nunca se persisten:
- * son herramientas de desarrollo y no deben restaurarse como última pantalla
- * de producto. También actúa de guarda de tipo para el parche de preferencias.
+ * Las vistas internas (Muestras) nunca se persisten: son herramientas de
+ * desarrollo y no deben restaurarse como última pantalla de producto. También
+ * actúa de guarda de tipo para el parche de preferencias.
  */
 export function isPersistedView(view: AppView): view is PersistedAppView {
   return (PERSISTED_APP_VIEWS as readonly AppView[]).includes(view);

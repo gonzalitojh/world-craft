@@ -9,6 +9,9 @@
 /** Id del texto de ayuda visible bajo el lienzo. */
 export const MAP_CANVAS_HELP_ID = 'wc-map-help';
 
+/** Id de la ayuda visible del editor de mapas (#154). */
+export const MAP_EDITOR_CANVAS_HELP_ID = 'wc-map-editor-help';
+
 /** Atajos que anuncia el lienzo. */
 export const MAP_CANVAS_KEY_SHORTCUTS =
   'ArrowUp ArrowDown ArrowLeft ArrowRight + - 0';

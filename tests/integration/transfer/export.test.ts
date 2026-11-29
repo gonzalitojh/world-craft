@@ -254,10 +254,12 @@ describe('exportación de un mundo', () => {
     expect(map?.name).toBe('Costa norte');
     expect(map?.description).toBe('Mapa de la costa y el faro.');
     expect(map?.document.layers).toHaveLength(3);
+    expect(map?.document.version).toBe(2);
     expect(map?.document.features).toHaveLength(2);
     expect(map?.featureCount).toBe(2);
     expect(map?.revision).toBe(3);
     expect(map?.style.format).toBe('world-craft-map-style');
+    expect(map?.style.version).toBe(2);
     expect(map?.bounds).toEqual({
       west: -10,
       south: 0,

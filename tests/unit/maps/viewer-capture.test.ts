@@ -15,10 +15,24 @@ import { MAP_PALETTE_FALLBACK } from '@/renderer/maps/palette';
 
 const document: MapDocument = {
   format: 'world-craft-map',
-  version: 1,
+  version: 2,
   layers: [
-    { id: 'regions', name: 'Regiones', kind: 'region', visible: true },
-    { id: 'paths', name: 'Caminos', kind: 'path', visible: false },
+    {
+      id: 'regions',
+      name: 'Regiones',
+      kind: 'region',
+      visible: true,
+      locked: false,
+      style: { fill: null, stroke: null, width: null, opacity: null },
+    },
+    {
+      id: 'paths',
+      name: 'Caminos',
+      kind: 'path',
+      visible: false,
+      locked: false,
+      style: { fill: null, stroke: null, width: null, opacity: null },
+    },
   ],
   features: [
     {

@@ -43,11 +43,11 @@ const REQUIRED_CSP_DIRECTIVES = [
  * usa el validador de ProseMirror; y `prosemirror.net` es un enlace de
  * documentación dentro de un mensaje de error. Ninguno se solicita por red.
  *
- * MapLibre GL y Terra Draw añaden literales inertes al bundle del spike:
+ * MapLibre GL y Terra Draw añaden literales inertes al bundle de mapas:
  * enlaces de licencia y de incidencias de GitHub, mensajes de ayuda de
  * OpenStreetMap y MapLibre, un host `.invalid` reservado para errores de
- * estilo, y la URL por defecto del marcador de Terra Draw (este spike no usa
- * el modo marcador). La CSP y los guards de sesión siguen bloqueando cualquier
+ * estilo, y la URL por defecto del marcador de Terra Draw (el editor no usa el
+ * modo marcador). La CSP y los guards de sesión siguen bloqueando cualquier
  * petición real; esta lista solo evita que el escaneo estático los confunda
  * con destinos de red.
  */

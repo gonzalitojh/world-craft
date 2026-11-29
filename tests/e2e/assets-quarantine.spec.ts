@@ -33,6 +33,23 @@ const SCHEMA_NINE_MIGRATIONS = [
   '0008_world_description',
 ] as const;
 
+/**
+ * Versión de esquema que instala el journal actual.
+ *
+ * `user_version` es el número de migraciones, no el índice de la última
+ * etiqueta: con `0010_maps` (#153) pasó de 10 a 11. Se lee del journal para no
+ * volver a quedarse atrás cuando se añada una migración nueva.
+ */
+async function readSchemaVersion(): Promise<number> {
+  const raw = await readFile(
+    join(MIGRATIONS_DIR, 'meta', '_journal.json'),
+    'utf8',
+  );
+  const journal = JSON.parse(raw) as { readonly entries: readonly unknown[] };
+
+  return journal.entries.length;
+}
+
 function checksum(sql: string): string {
   return createHash('sha256')
     .update(sql.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'))
@@ -175,7 +192,7 @@ test('la cuarentena de assets sobrevive a la purga sin borrar archivos', async (
 
   try {
     expect(sqlite.prepare('PRAGMA user_version').get()).toEqual({
-      user_version: 10,
+      user_version: await readSchemaVersion(),
     });
     expect(sqlite.pragma('foreign_key_check')).toEqual([]);
     expect(

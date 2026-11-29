@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isMapDetail,
+  isMapExportResult,
+  isMapImportGeoJsonResult,
   isMapPage,
   isMapSummary,
   isMapThumbnailResult,
@@ -87,13 +89,38 @@ describe('guardas de forma del preload para mapas', () => {
     expect(
       isMapDetail({
         ...detail,
-        document: { ...createEmptyMapDocument(), version: 2 },
+        document: { ...createEmptyMapDocument(), version: 1 },
+      }),
+    ).toBe(false);
+    expect(
+      isMapDetail({
+        ...detail,
+        document: {
+          ...createEmptyMapDocument(),
+          layers: [
+            {
+              id: 'regions',
+              name: 'Regiones',
+              kind: 'region',
+              visible: true,
+            },
+          ],
+        },
       }),
     ).toBe(false);
     expect(
       isMapDetail({
         ...detail,
         style: { ...createDefaultMapStyle(), background: '#fff' },
+      }),
+    ).toBe(false);
+    expect(
+      isMapDetail({
+        ...detail,
+        style: {
+          ...createDefaultMapStyle(),
+          point: { fill: '#ff0000', stroke: null, width: 2, opacity: 1 },
+        },
       }),
     ).toBe(false);
     expect(
@@ -118,5 +145,65 @@ describe('guardas de forma del preload para mapas', () => {
       }),
     ).toBe(false);
     expect(isMapThumbnailResult({ status: 'not-found' })).toBe(true);
+  });
+
+  it('valida el resultado de exportación y no acepta rutas', () => {
+    expect(
+      isMapExportResult({ status: 'saved', fileName: 'costa-norte.geojson' }),
+    ).toBe(true);
+    expect(isMapExportResult({ status: 'cancelled' })).toBe(true);
+    expect(
+      isMapExportResult({
+        status: 'saved',
+        fileName: 'C:\\mapas\\costa.geojson',
+      }),
+    ).toBe(false);
+    expect(isMapExportResult({ status: 'saved', fileName: '' })).toBe(false);
+    expect(isMapExportResult({ status: 'failed' })).toBe(false);
+  });
+
+  it('valida el resultado de importación GeoJSON', () => {
+    expect(isMapImportGeoJsonResult({ status: 'cancelled' })).toBe(true);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'invalid',
+        reason: 'MAP_GEOJSON_TOO_LARGE',
+      }),
+    ).toBe(true);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'invalid',
+        reason: 'MAP_GEOJSON_MULTI_GEOMETRY',
+      }),
+    ).toBe(true);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'invalid',
+        reason: 'OTRO_CODIGO',
+      }),
+    ).toBe(false);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'imported',
+        fileName: 'costa.geojson',
+        layerId: 'places',
+        features: [
+          {
+            id: 'f1',
+            layerId: 'places',
+            geometry: { type: 'Point', coordinates: [0, 0] },
+            properties: {},
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'imported',
+        fileName: '../costa.geojson',
+        layerId: 'places',
+        features: [],
+      }),
+    ).toBe(false);
   });
 });

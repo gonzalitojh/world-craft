@@ -15,12 +15,16 @@ describe('paleta del visor de mapas', () => {
       '--entity-prussian': '#505050',
       '--entity-danger': '#606060',
       '--surface-raised': '#707070',
+      '--focus': '#808080',
+      '--border-strong': '#909090',
     };
     const palette = resolveMapPalette((token) => values[token] ?? '');
 
     expect(palette.background).toBe('#101010');
     expect(palette.frame).toBe('#202020');
     expect(palette.raised).toBe('#707070');
+    expect(palette.selection).toBe('#808080');
+    expect(palette.strong).toBe('#909090');
     expect(palette.colors).toEqual({
       moss: '#303030',
       ochre: '#404040',

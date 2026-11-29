@@ -18,7 +18,8 @@ import type {
   MapPropertyValue,
   MapFeature,
 } from '../maps/document';
-import type { MapStyle } from '../maps/style';
+import type { MapGeoJsonErrorCode } from '../maps/geojson';
+import type { MapColorRole, MapStyle } from '../maps/style';
 import type { IpcResult } from './result';
 
 /** Límites de paginación por cursor. */
@@ -159,14 +160,66 @@ export type MapRemoveResult =
   { readonly status: 'deleted' } | { readonly status: 'not-found' };
 
 /**
- * Resultado de exportar un mapa.
+ * Exportación de un mapa a un archivo local (#154).
  *
- * La exportación se implementa en M2-02b (#154); el contrato existe ya para
- * que la UI y el proceso principal compartan la forma desde A.
+ * El renderer aporta los bytes ya serializados y un nombre sugerido **sin
+ * extensión ni rutas**. El proceso principal abre el diálogo nativo, sanea el
+ * nombre, valida contenido y tamaño, escribe y devuelve solo el basename.
  */
+export const MAP_EXPORT_FORMATS = ['geojson', 'svg', 'png'] as const;
+
+export type MapExportFormat = (typeof MAP_EXPORT_FORMATS)[number];
+
+/** Extensiones canónicas por formato. */
+export const MAP_EXPORT_EXTENSIONS: Readonly<Record<MapExportFormat, string>> =
+  Object.freeze({
+    geojson: 'geojson',
+    svg: 'svg',
+    png: 'png',
+  });
+
+/** Límites de contenido por formato. */
+export const MAP_EXPORT_MAX_BYTES: Readonly<Record<MapExportFormat, number>> =
+  Object.freeze({
+    geojson: 8 * 1024 * 1024,
+    svg: 16 * 1024 * 1024,
+    png: 32 * 1024 * 1024,
+  });
+
+/** Entrada del canal `maps:export`. */
+export interface MapExportInput {
+  readonly format: MapExportFormat;
+  /** Nombre visible sin extensión ni separadores; el main lo sanea. */
+  readonly suggestedName: string;
+  readonly content: Uint8Array;
+}
+
+/** Resultado de exportar un mapa. */
 export type MapExportResult =
   | { readonly status: 'saved'; readonly fileName: string }
   | { readonly status: 'cancelled' };
+
+/**
+ * Importación GeoJSON de un mapa (#154).
+ *
+ * El proceso principal abre el diálogo, lee y valida el archivo con la capa
+ * destino y devuelve las features listas para que el renderer las aplique como
+ * un único paso de historial. Nunca devuelve rutas.
+ */
+export interface MapImportGeoJsonInput {
+  readonly layerId: string;
+}
+
+export type MapImportGeoJsonResult =
+  | {
+      readonly status: 'imported';
+      /** Basename del archivo elegido, para mostrarlo en la interfaz. */
+      readonly fileName: string;
+      readonly layerId: string;
+      readonly features: readonly MapFeature[];
+    }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'invalid'; readonly reason: MapGeoJsonErrorCode };
 
 /** API tipada de mapas expuesta por el preload. */
 export interface WorldCraftMapsApi {
@@ -186,6 +239,12 @@ export interface WorldCraftMapsApi {
     input: MapThumbnailInput,
   ) => Promise<IpcResult<MapThumbnailResult>>;
   readonly remove: (input: MapGetInput) => Promise<IpcResult<MapRemoveResult>>;
+  readonly export: (
+    input: MapExportInput,
+  ) => Promise<IpcResult<MapExportResult>>;
+  readonly importGeoJson: (
+    input: MapImportGeoJsonInput,
+  ) => Promise<IpcResult<MapImportGeoJsonResult>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -200,12 +259,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * `zod` dentro del sandbox y solo comprueba que la respuesta tiene la forma del
  * contrato antes de entregarla al renderer.
  */
-const CONTRACT_MAP_LAYER_KINDS = ['region', 'path', 'place'] as const;
+const CONTRACT_MAP_LAYER_KINDS = ['region', 'path', 'point'] as const;
 const CONTRACT_MAP_COLOR_ROLES = [
   'moss',
   'ochre',
   'prussian',
   'danger',
+] as const;
+const CONTRACT_MAP_GEOJSON_ERROR_CODES = [
+  'MAP_GEOJSON_INVALID_INPUT',
+  'MAP_GEOJSON_TOO_LARGE',
+  'MAP_GEOJSON_INVALID_JSON',
+  'MAP_GEOJSON_TOO_MANY_FEATURES',
+  'MAP_GEOJSON_INVALID_COLLECTION',
+  'MAP_GEOJSON_MULTI_GEOMETRY',
+  'MAP_GEOJSON_UNSUPPORTED_GEOMETRY',
+  'MAP_GEOJSON_INVALID_GEOMETRY',
+  'MAP_GEOJSON_POLYGON_HOLES',
+  'MAP_GEOJSON_INVALID_LAYER',
+  'MAP_GEOJSON_LAYER_MISMATCH',
+  'MAP_GEOJSON_TOO_MANY_VERTICES',
 ] as const;
 
 function isTimestamp(value: unknown): value is number {
@@ -242,7 +315,9 @@ export function isMapLayer(value: unknown): value is MapLayer {
     typeof value.id === 'string' &&
     typeof value.name === 'string' &&
     isMapLayerKind(value.kind) &&
-    typeof value.visible === 'boolean'
+    typeof value.visible === 'boolean' &&
+    typeof value.locked === 'boolean' &&
+    isMapLayerStyle(value.style)
   );
 }
 
@@ -325,30 +400,40 @@ export function isMapFeature(value: unknown): value is MapFeature {
   );
 }
 
-function isMapDocument(value: unknown): value is MapDocument {
-  return (
-    isRecord(value) &&
-    value.format === 'world-craft-map' &&
-    value.version === 1 &&
-    Array.isArray(value.layers) &&
-    value.layers.every(isMapLayer) &&
-    Array.isArray(value.features) &&
-    value.features.every(isMapFeature)
-  );
-}
-
 function isMapLayerStyle(value: unknown): boolean {
   return (
     isRecord(value) &&
-    (value.color === null ||
-      (typeof value.color === 'string' &&
-        (CONTRACT_MAP_COLOR_ROLES as readonly string[]).includes(
-          value.color,
-        ))) &&
-    typeof value.strokeWidth === 'number' &&
-    Number.isFinite(value.strokeWidth) &&
-    value.strokeWidth >= 0.5 &&
-    value.strokeWidth <= 8 &&
+    (value.fill === null || isContractColorRole(value.fill)) &&
+    (value.stroke === null || isContractColorRole(value.stroke)) &&
+    (value.width === null ||
+      (typeof value.width === 'number' &&
+        Number.isFinite(value.width) &&
+        value.width >= 0.5 &&
+        value.width <= 8)) &&
+    (value.opacity === null ||
+      (typeof value.opacity === 'number' &&
+        Number.isFinite(value.opacity) &&
+        value.opacity >= 0 &&
+        value.opacity <= 1))
+  );
+}
+
+function isContractColorRole(value: unknown): value is MapColorRole {
+  return (
+    typeof value === 'string' &&
+    (CONTRACT_MAP_COLOR_ROLES as readonly string[]).includes(value)
+  );
+}
+
+function isMapFamilyStyle(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    (value.fill === null || isContractColorRole(value.fill)) &&
+    (value.stroke === null || isContractColorRole(value.stroke)) &&
+    typeof value.width === 'number' &&
+    Number.isFinite(value.width) &&
+    value.width >= 0.5 &&
+    value.width <= 8 &&
     typeof value.opacity === 'number' &&
     Number.isFinite(value.opacity) &&
     value.opacity >= 0 &&
@@ -356,15 +441,27 @@ function isMapLayerStyle(value: unknown): boolean {
   );
 }
 
+function isMapDocument(value: unknown): value is MapDocument {
+  return (
+    isRecord(value) &&
+    value.format === 'world-craft-map' &&
+    value.version === 2 &&
+    Array.isArray(value.layers) &&
+    value.layers.every(isMapLayer) &&
+    Array.isArray(value.features) &&
+    value.features.every(isMapFeature)
+  );
+}
+
 function isMapStyle(value: unknown): value is MapStyle {
   return (
     isRecord(value) &&
     value.format === 'world-craft-map-style' &&
-    value.version === 1 &&
+    value.version === 2 &&
     value.background === null &&
-    isMapLayerStyle(value.region) &&
-    isMapLayerStyle(value.path) &&
-    isMapLayerStyle(value.place)
+    isMapFamilyStyle(value.region) &&
+    isMapFamilyStyle(value.path) &&
+    isMapFamilyStyle(value.point)
   );
 }
 
@@ -531,7 +628,7 @@ export function isMapRemoveResult(value: unknown): value is MapRemoveResult {
   );
 }
 
-/** Comprueba el resultado de exportación futura. */
+/** Comprueba el resultado de exportación. */
 export function isMapExportResult(value: unknown): value is MapExportResult {
   if (!isRecord(value) || typeof value.status !== 'string') {
     return false;
@@ -541,11 +638,50 @@ export function isMapExportResult(value: unknown): value is MapExportResult {
     return (
       typeof value.fileName === 'string' &&
       value.fileName.length > 0 &&
-      value.fileName.length <= 255
+      value.fileName.length <= 255 &&
+      !value.fileName.includes('/') &&
+      !value.fileName.includes('\\')
     );
   }
 
   return value.status === 'cancelled';
+}
+
+/** Comprueba el resultado de importación GeoJSON. */
+export function isMapImportGeoJsonResult(
+  value: unknown,
+): value is MapImportGeoJsonResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'cancelled') {
+    return true;
+  }
+
+  if (value.status === 'invalid') {
+    return (
+      typeof value.reason === 'string' &&
+      (CONTRACT_MAP_GEOJSON_ERROR_CODES as readonly string[]).includes(
+        value.reason,
+      )
+    );
+  }
+
+  if (value.status !== 'imported') {
+    return false;
+  }
+
+  return (
+    typeof value.fileName === 'string' &&
+    value.fileName.length > 0 &&
+    value.fileName.length <= 255 &&
+    !value.fileName.includes('/') &&
+    !value.fileName.includes('\\') &&
+    typeof value.layerId === 'string' &&
+    Array.isArray(value.features) &&
+    value.features.every(isMapFeature)
+  );
 }
 
 export type { MapDocumentErrorCode };

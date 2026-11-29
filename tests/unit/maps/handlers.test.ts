@@ -1,8 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { MapInputError } from '@/main/maps/errors';
+import { MapExportError, type MapExportService } from '@/main/maps/export';
+import {
+  MapImportError,
+  type MapImportService,
+} from '@/main/maps/import-geojson';
 import type { MapsService } from '@/main/maps/service';
-import { createMapsIpcHandlers } from '@/main/ipc/handlers/maps';
+import {
+  createMapsIpcHandlers,
+  type MapsFileIpcDependencies,
+} from '@/main/ipc/handlers/maps';
 import { createIpcRouter, type IpcHandlers } from '@/main/ipc/registry';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
 import {
@@ -28,9 +36,26 @@ function createService(overrides: Partial<MapsService> = {}): MapsService {
   };
 }
 
-function createRoute(service: MapsService) {
+function createFiles(
+  overrides: Partial<MapsFileIpcDependencies> = {},
+): MapsFileIpcDependencies {
+  return {
+    exportService: {
+      export: async () => ({ status: 'cancelled' }),
+    } satisfies MapExportService,
+    importService: {
+      importGeoJson: async () => ({ status: 'cancelled' }),
+    } satisfies MapImportService,
+    ...overrides,
+  };
+}
+
+function createRoute(
+  service: MapsService,
+  files: Partial<MapsFileIpcDependencies> = {},
+) {
   return createIpcRouter(
-    createMapsIpcHandlers(service) as unknown as IpcHandlers,
+    createMapsIpcHandlers(service, files) as unknown as IpcHandlers,
   );
 }
 
@@ -159,6 +184,150 @@ describe('handlers IPC de mapas', () => {
       error: { code: 'INVALID_INPUT' },
     });
     expect(JSON.stringify(result)).not.toContain('MAP_WORLD_NOT_FOUND');
+  });
+
+  it('atiende exportación e importación GeoJSON por sus canales', async () => {
+    const exportMap = vi.fn(async () => ({
+      status: 'saved' as const,
+      fileName: 'costa-norte.svg',
+    }));
+    const importGeoJson = vi.fn(async () => ({
+      status: 'imported' as const,
+      fileName: 'costa.geojson',
+      layerId: 'places',
+      features: [
+        {
+          id: 'f1',
+          layerId: 'places',
+          geometry: { type: 'Point' as const, coordinates: [0, 0] as const },
+          properties: {},
+        },
+      ],
+    }));
+    const route = createRoute(
+      createService(),
+      createFiles({
+        exportService: { export: exportMap },
+        importService: { importGeoJson },
+      }),
+    );
+
+    await expect(
+      route(IPC_CHANNELS.mapsExport, {
+        format: 'svg',
+        suggestedName: 'Costa norte',
+        content: new Uint8Array([1, 2, 3]),
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      data: { status: 'saved', fileName: 'costa-norte.svg' },
+    });
+    expect(exportMap).toHaveBeenCalledWith({
+      format: 'svg',
+      suggestedName: 'Costa norte',
+      content: new Uint8Array([1, 2, 3]),
+    });
+
+    await expect(
+      route(IPC_CHANNELS.mapsImportGeoJson, { layerId: 'places' }),
+    ).resolves.toMatchObject({
+      ok: true,
+      data: { status: 'imported', fileName: 'costa.geojson' },
+    });
+    expect(importGeoJson).toHaveBeenCalledWith({ layerId: 'places' });
+  });
+
+  it('valida el payload de exportación e importación', async () => {
+    const route = createRoute(createService(), createFiles());
+
+    for (const [channel, payload] of [
+      [
+        IPC_CHANNELS.mapsExport,
+        { format: 'pdf', suggestedName: 'Mapa', content: new Uint8Array([1]) },
+      ],
+      [
+        IPC_CHANNELS.mapsExport,
+        { format: 'png', suggestedName: '', content: new Uint8Array([1]) },
+      ],
+      [
+        IPC_CHANNELS.mapsExport,
+        {
+          format: 'png',
+          suggestedName: 'Mapa',
+          content: new Uint8Array(),
+        },
+      ],
+      [
+        IPC_CHANNELS.mapsExport,
+        {
+          format: 'svg',
+          suggestedName: 'Mapa',
+          content: 'texto',
+        },
+      ],
+      [IPC_CHANNELS.mapsImportGeoJson, { layerId: '../places' }],
+      [IPC_CHANNELS.mapsImportGeoJson, { layerId: 'places', extra: true }],
+    ] as const) {
+      await expect(route(channel, payload)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+  });
+
+  it('traduce errores de entrada de archivos y oculta los de escritura', async () => {
+    const invalidExport = createRoute(
+      createService(),
+      createFiles({
+        exportService: {
+          export: async () => {
+            throw new MapExportError('MAP_EXPORT_INVALID_INPUT');
+          },
+        },
+      }),
+    );
+
+    await expect(
+      invalidExport(IPC_CHANNELS.mapsExport, {
+        format: 'png',
+        suggestedName: 'Mapa',
+        content: new Uint8Array([1]),
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+
+    const brokenExport = createRoute(
+      createService(),
+      createFiles({
+        exportService: {
+          export: async () => {
+            throw new Error('C:\\rutas\\internas');
+          },
+        },
+      }),
+    );
+
+    await expect(
+      brokenExport(IPC_CHANNELS.mapsExport, {
+        format: 'png',
+        suggestedName: 'Mapa',
+        content: new Uint8Array([1]),
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+
+    const invalidImport = createRoute(
+      createService(),
+      createFiles({
+        importService: {
+          importGeoJson: async () => {
+            throw new MapImportError('MAP_IMPORT_INVALID_INPUT');
+          },
+        },
+      }),
+    );
+
+    await expect(
+      invalidImport(IPC_CHANNELS.mapsImportGeoJson, { layerId: 'places' }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
   });
 
   it('serializa un documento válido para el contrato de guardado', () => {

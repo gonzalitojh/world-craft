@@ -1,14 +1,14 @@
 /* ==========================================================================
  * Mapas de producto (#153).
  * --------------------------------------------------------------------------
- * Lista de mapas por mundo y visor de solo lectura. Solo usa tokens
- * existentes; el visor declara una capa local de alias para el fondo, el marco
- * y los tres tipos de capa. Sin colores hex libres y sin overrides por tema:
- * los roles ya se resuelven en `semantic.css`.
+ * Lista de mapas por mundo y armazón compartida del editor (#153, #154). Solo
+ * usa tokens existentes; el editor declara una capa local de alias para el
+ * fondo, el marco y los tipos de capa. Sin colores hex libres y sin overrides
+ * por tema: los roles ya se resuelven en `semantic.css`.
  *
- * Layout: rejilla auto-fill de tarjetas de 17 rem; visor con panel de capas en
- * columna de 240 px por debajo de 1280 y 280 px a partir de ahí. El lienzo no
- * baja de 480 px a 1024 expandido. Nada de drawer ni overlay.
+ * Layout: rejilla auto-fill de tarjetas de 17 rem; el editor reutiliza el marco
+ * del lienzo y añade su panel en `map-editor.css` (240/280/320 px). Nada de
+ * drawer ni overlay.
  * ========================================================================== */
 
 /* --- Lista de mapas ------------------------------------------------------ */
@@ -262,42 +262,9 @@
   margin-inline-start: auto;
 }
 
-.wc-map-viewer__edit {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.wc-map-viewer__zoom {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
 .wc-map-viewer__menu {
   display: inline-flex;
   min-width: 0;
-}
-
-.wc-map-viewer__hint {
-  max-inline-size: 68ch;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: break-word;
-}
-
-.wc-map-viewer__thumbnail-status {
-  max-inline-size: 68ch;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: break-word;
-}
-
-.wc-map-viewer__thumbnail-status--error {
-  color: var(--danger);
 }
 
 .wc-map-viewer__body {
@@ -307,10 +274,6 @@
   gap: var(--space-4);
   min-width: 0;
   min-height: 0;
-}
-
-.wc-map-viewer__body[data-layers='closed'] {
-  grid-template-columns: minmax(0, 1fr);
 }
 
 .wc-map-viewer__stage {
@@ -385,12 +348,6 @@
   line-height: var(--leading-snug);
 }
 
-.wc-map-viewer__status {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-}
-
 .wc-map-viewer__help {
   max-inline-size: 68ch;
   color: var(--muted);
@@ -398,101 +355,9 @@
   overflow-wrap: break-word;
 }
 
-/* --- Panel de capas ------------------------------------------------------ */
-
-.wc-map-layers {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-}
-
-/* El autor gana al `[hidden]` del user agent por especificidad: se declara
- * explícitamente para que el plegado retire el panel del layout. */
-.wc-map-layers[hidden] {
-  display: none;
-}
-
-.wc-map-layers__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.wc-map-layers__title {
-  font-family: var(--font-content);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-  overflow-wrap: anywhere;
-}
-
-.wc-map-layers__summary,
-.wc-map-layers__note {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: break-word;
-}
-
-.wc-map-layers__list {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-height: 0;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.wc-map-layers__item {
-  min-width: 0;
-}
-
-.wc-map-layers__swatch {
-  display: inline-block;
-  inline-size: 0.75rem;
-  block-size: 0.75rem;
-  border-radius: 2px;
-  outline: 1px solid var(--border-strong);
-  outline-offset: 0;
-}
-
-.wc-map-layers__checkbox .wc-checkbox__hint {
-  margin-inline-start: calc(
-    0.75rem + var(--space-2) + 1.125rem + var(--space-2)
-  );
-}
-
-.wc-map-layers__empty {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.wc-map-layers__empty-title {
-  font-family: var(--font-content);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-  overflow-wrap: anywhere;
-}
-
 @media (min-width: 1280px) {
   .wc-map-viewer__body {
     grid-template-columns: minmax(0, 1fr) 17.5rem;
-  }
-
-  .wc-map-viewer__body[data-layers='closed'] {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

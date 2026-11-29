@@ -3,7 +3,9 @@
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
 > 28/11/2026 con #153: `0010_maps`, tabla `maps`, vista y triggers FTS y
 > `user_version` 11. La reconstrucción de `assets` con FK, cuarentena y auditoría
-> de referencias llegó con #116 (`user_version` 10).
+> de referencias llegó con #116 (`user_version` 10). **#154 no añade ninguna
+> migración**: el documento y el estilo de mapa v2 se migran al leer y la tabla
+> `maps` no cambia.
 > **Ámbito:** creación, aplicación, verificación y reversión de migraciones
 > SQLite. El esquema vigente está en [`esquema.md`](esquema.md).
 
@@ -375,6 +377,14 @@ drizzle/
   `foreign_key_check` vacío, el índice FTS, los `CHECK` y el ciclo
   rollback/reaplicación. **`map_entity_links` no se crea**: sigue prevista para
   #82.
+
+- **#154 no crea migración SQL.** El documento `world-craft-map` v2 y el estilo
+  `world-craft-map-style` v2 se obtienen migrando **en lectura** los v1 de #153
+  (`place`→`point`, `locked: false` y estilo de capa `null`). La fila solo se
+  reescribe cuando el usuario guarda desde el editor. Por eso `0010_maps` se
+  mantiene tal cual, no hay `0011` y `user_version` sigue en **11**. Un build
+  anterior a #154 no puede leer un documento v2; los datos no se convierten ni se
+  borran, y el mapa no se muestra hasta volver a una versión compatible.
 
 ## 5. Pruebas
 

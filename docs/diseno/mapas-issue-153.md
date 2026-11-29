@@ -3,8 +3,10 @@
 > **Issue:** #153 — sub-issue de #81 (M2-02a).
 > **Fecha:** 2026-11-28.
 > **Estado:** **implementado en #153** (2026-11-28). Se conserva como contrato de
-> referencia y evidencia de las decisiones de UI/UX; el editor de dibujo sigue
-> previsto para #154. **Vinculante para `tdd-ddd-architect`.**
+> referencia y evidencia de las decisiones de UI/UX. **#154 sustituye** las
+> partes que dejan de ser ciertas (visor de solo lectura, «Editar» previsto y
+> visibilidad de sesión) con [`mapas-issue-154.md`](mapas-issue-154.md); este
+> documento no se reescribe. **Vinculante para `tdd-ddd-architect`.**
 > Este documento no implementa código ni modifica tokens.
 > **Alcance:** lista de mapas por mundo, creación, edición de metadatos, duplicado,
 > eliminación con confirmación, restauración desde papelera y visor MapLibre de

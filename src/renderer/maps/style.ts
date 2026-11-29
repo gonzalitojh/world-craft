@@ -1,22 +1,22 @@
 /**
- * Construcción del estilo MapLibre del visor de mapas (#153).
+ * Construcción del estilo MapLibre del visor de mapas (#154, documento v2).
  *
  * Módulo puro: no importa MapLibre ni toca el DOM. Genera un estilo inline sin
  * teselas, glifos, sprites ni fuentes remotas; cada capa del documento tiene su
  * propia fuente GeoJSON y su visibilidad se controla con `layout.visibility`.
  *
- * Los colores salen de los roles del tema (`moss`, `ochre`, `prussian`,
- * `danger`) resueltos por el estilo v1. No se admiten hex libres en el
- * documento: el color por capa individual queda para #154.
+ * El estilo v2 resuelve la apariencia por capa con `resolveMapLayerStyle`. Para
+ * tolerar datos antiguos con geometrías mezcladas, cada capa lógica se pinta
+ * con tres subcapas filtradas por geometría: relleno para `Polygon`, línea para
+ * `Polygon` y `LineString`, y círculo para `Point`.
  */
 import type {
   MapDocument,
   MapGeometry,
   MapLayer,
-  MapLayerKind,
   MapPropertyValue,
 } from '../../shared/maps/document';
-import { resolveMapColorRole, type MapStyle } from '../../shared/maps/style';
+import { resolveMapLayerStyle, type MapStyle } from '../../shared/maps/style';
 import type { MapPalette } from './palette';
 
 /** Identificador de la capa de fondo del estilo. */
@@ -51,6 +51,7 @@ export interface MapStyleLayer {
   readonly id: string;
   readonly type: 'background' | 'fill' | 'line' | 'circle';
   readonly source?: string;
+  readonly filter?: readonly unknown[];
   readonly paint: Readonly<Record<string, MapPaintValue>>;
   readonly layout?: Readonly<Record<string, string>>;
 }
@@ -74,6 +75,26 @@ export interface MapPaintUpdate {
   readonly value: string;
 }
 
+/** Filtro de relleno: solo polígonos. */
+export const MAP_POLYGON_FILTER = ['==', ['geometry-type'], 'Polygon'] as const;
+
+/** Filtro de línea: polígonos y líneas. */
+export const MAP_LINE_FILTER = [
+  'in',
+  ['geometry-type'],
+  ['literal', ['Polygon', 'LineString']],
+] as const;
+
+/** Filtro de punto: solo puntos. */
+export const MAP_POINT_FILTER = ['==', ['geometry-type'], 'Point'] as const;
+
+/** Filtros por geometría que usan las subcapas de cada capa lógica. */
+export const MAP_GEOMETRY_FILTERS = Object.freeze({
+  fill: MAP_POLYGON_FILTER,
+  line: MAP_LINE_FILTER,
+  point: MAP_POINT_FILTER,
+});
+
 /** Fuente de una capa del documento. */
 export function mapSourceId(layerId: string): string {
   return `${MAP_SOURCE_PREFIX}${layerId}`;
@@ -84,39 +105,56 @@ export function mapFillLayerId(layerId: string): string {
   return `${MAP_LAYER_PREFIX}${layerId}-fill`;
 }
 
-/** Capa de contorno de una región. */
-export function mapOutlineLayerId(layerId: string): string {
-  return `${MAP_LAYER_PREFIX}${layerId}-outline`;
-}
-
-/** Capa de una línea o camino. */
+/** Capa de línea de una capa del documento. */
 export function mapLineLayerId(layerId: string): string {
   return `${MAP_LAYER_PREFIX}${layerId}-line`;
 }
 
-/** Capa de un lugar puntual. */
+/**
+ * Alias histórico del contorno de una región.
+ *
+ * En v2 el contorno comparte la subcapa de línea, que también pinta
+ * `LineString`; se conserva para consumidores de #153.
+ */
+export function mapOutlineLayerId(layerId: string): string {
+  return mapLineLayerId(layerId);
+}
+
+/** Capa de un punto. */
 export function mapCircleLayerId(layerId: string): string {
   return `${MAP_LAYER_PREFIX}${layerId}-circle`;
 }
 
-/** Identificadores de las capas MapLibre que representan una capa lógica. */
-export function mapLayerIdsFor(layer: MapLayer): readonly string[] {
-  switch (layer.kind) {
-    case 'region':
-      return [mapFillLayerId(layer.id), mapOutlineLayerId(layer.id)];
-    case 'path':
-      return [mapLineLayerId(layer.id)];
-    case 'place':
-      return [mapCircleLayerId(layer.id)];
-  }
+/**
+ * Identificadores de las capas MapLibre que representan una capa lógica.
+ *
+ * Siempre son tres subcapas filtradas por geometría; así una capa con datos
+ * mezclados no pierde features y la visibilidad se aplica a todas a la vez.
+ */
+export function mapLayerIdsFor(_layer: MapLayer): readonly string[] {
+  return [
+    mapFillLayerId(_layer.id),
+    mapLineLayerId(_layer.id),
+    mapCircleLayerId(_layer.id),
+  ];
 }
 
-function featuresForLayer(
+/**
+ * Features GeoJSON de una capa del documento.
+ *
+ * `excludeFeatureId` permite sacar del render la feature que Terra Draw está
+ * editando para no pintarla dos veces.
+ */
+export function mapFeaturesForLayer(
   document: MapDocument,
-  layer: MapLayer,
+  layer: Pick<MapLayer, 'id'>,
+  excludeFeatureId?: string,
 ): readonly MapGeoJsonFeature[] {
   return document.features
-    .filter((feature) => feature.layerId === layer.id)
+    .filter(
+      (feature) =>
+        feature.layerId === layer.id && feature.id !== excludeFeatureId,
+    )
     .map((feature) => ({
       type: 'Feature' as const,
       id: feature.id,
@@ -132,15 +170,8 @@ function visibilityOf(
   return (visibility?.[layer.id] ?? layer.visible) ? 'visible' : 'none';
 }
 
-function colorOf(
-  style: MapStyle,
-  kind: MapLayerKind,
-  palette: MapPalette,
-): string {
-  return palette.colors[resolveMapColorRole(style, kind)];
-}
-
-function layersForDocumentLayer(
+/** Subcapas MapLibre (relleno, línea y círculo) de una capa lógica. */
+export function mapStyleLayersForLayer(
   layer: MapLayer,
   style: MapStyle,
   palette: MapPalette,
@@ -148,64 +179,49 @@ function layersForDocumentLayer(
 ): readonly MapStyleLayer[] {
   const source = mapSourceId(layer.id);
   const layout = { visibility: visibilityOf(layer, visibility) };
-  const color = colorOf(style, layer.kind, palette);
+  const resolved = resolveMapLayerStyle(style, layer);
+  const fillColor = palette.colors[resolved.fill];
+  const strokeColor = palette.colors[resolved.stroke];
 
-  switch (layer.kind) {
-    case 'region':
-      return [
-        {
-          id: mapFillLayerId(layer.id),
-          type: 'fill',
-          source,
-          layout,
-          paint: {
-            'fill-color': color,
-            'fill-opacity': style.region.opacity,
-          },
-        },
-        {
-          id: mapOutlineLayerId(layer.id),
-          type: 'line',
-          source,
-          layout,
-          paint: {
-            'line-color': color,
-            'line-width': style.region.strokeWidth,
-            'line-opacity': 1,
-          },
-        },
-      ];
-    case 'path':
-      return [
-        {
-          id: mapLineLayerId(layer.id),
-          type: 'line',
-          source,
-          layout,
-          paint: {
-            'line-color': color,
-            'line-width': style.path.strokeWidth,
-            'line-opacity': style.path.opacity,
-          },
-        },
-      ];
-    case 'place':
-      return [
-        {
-          id: mapCircleLayerId(layer.id),
-          type: 'circle',
-          source,
-          layout,
-          paint: {
-            'circle-color': color,
-            'circle-radius': 5,
-            'circle-opacity': style.place.opacity,
-            'circle-stroke-color': palette.raised,
-            'circle-stroke-width': Math.max(1, style.place.strokeWidth),
-          },
-        },
-      ];
-  }
+  return [
+    {
+      id: mapFillLayerId(layer.id),
+      type: 'fill',
+      source,
+      filter: MAP_POLYGON_FILTER,
+      layout,
+      paint: {
+        'fill-color': fillColor,
+        'fill-opacity': resolved.opacity,
+      },
+    },
+    {
+      id: mapLineLayerId(layer.id),
+      type: 'line',
+      source,
+      filter: MAP_LINE_FILTER,
+      layout,
+      paint: {
+        'line-color': strokeColor,
+        'line-width': resolved.width,
+        'line-opacity': resolved.opacity,
+      },
+    },
+    {
+      id: mapCircleLayerId(layer.id),
+      type: 'circle',
+      source,
+      filter: MAP_POINT_FILTER,
+      layout,
+      paint: {
+        'circle-color': fillColor,
+        'circle-radius': 5,
+        'circle-opacity': resolved.opacity,
+        'circle-stroke-color': palette.raised,
+        'circle-stroke-width': Math.max(1, resolved.width),
+      },
+    },
+  ];
 }
 
 /**
@@ -235,10 +251,10 @@ export function buildMapStyle(
       type: 'geojson',
       data: {
         type: 'FeatureCollection',
-        features: featuresForLayer(document, layer),
+        features: mapFeaturesForLayer(document, layer),
       },
     };
-    layers.push(...layersForDocumentLayer(layer, style, palette, visibility));
+    layers.push(...mapStyleLayersForLayer(layer, style, palette, visibility));
   }
 
   return { version: 8, sources, layers };
@@ -264,45 +280,32 @@ export function mapPaintUpdates(
   ];
 
   for (const layer of document.layers) {
-    const color = colorOf(style, layer.kind, palette);
+    const resolved = resolveMapLayerStyle(style, layer);
+    const fillColor = palette.colors[resolved.fill];
+    const strokeColor = palette.colors[resolved.stroke];
 
-    switch (layer.kind) {
-      case 'region':
-        updates.push(
-          {
-            layerId: mapFillLayerId(layer.id),
-            property: 'fill-color',
-            value: color,
-          },
-          {
-            layerId: mapOutlineLayerId(layer.id),
-            property: 'line-color',
-            value: color,
-          },
-        );
-        break;
-      case 'path':
-        updates.push({
-          layerId: mapLineLayerId(layer.id),
-          property: 'line-color',
-          value: color,
-        });
-        break;
-      case 'place':
-        updates.push(
-          {
-            layerId: mapCircleLayerId(layer.id),
-            property: 'circle-color',
-            value: color,
-          },
-          {
-            layerId: mapCircleLayerId(layer.id),
-            property: 'circle-stroke-color',
-            value: palette.raised,
-          },
-        );
-        break;
-    }
+    updates.push(
+      {
+        layerId: mapFillLayerId(layer.id),
+        property: 'fill-color',
+        value: fillColor,
+      },
+      {
+        layerId: mapLineLayerId(layer.id),
+        property: 'line-color',
+        value: strokeColor,
+      },
+      {
+        layerId: mapCircleLayerId(layer.id),
+        property: 'circle-color',
+        value: fillColor,
+      },
+      {
+        layerId: mapCircleLayerId(layer.id),
+        property: 'circle-stroke-color',
+        value: palette.raised,
+      },
+    );
   }
 
   return updates;

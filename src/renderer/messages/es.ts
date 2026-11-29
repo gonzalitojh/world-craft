@@ -33,7 +33,6 @@ export const es = {
       trash: 'Papelera',
       settings: 'Ajustes',
       samples: 'Muestras',
-      'maps-spike': 'Laboratorio de mapas',
     },
     collapse: 'Plegar menú lateral',
     expand: 'Expandir menú lateral',
@@ -525,7 +524,7 @@ export const es = {
     relativeUpdated: (relative: string): string => `Actualizado ${relative}`,
     list: {
       title: 'Mapas',
-      lead: 'Los mapas reúnen las regiones, los caminos y los lugares de este mundo. Ábrelos para consultarlos y cambia sus capas visibles.',
+      lead: 'Los mapas reúnen las regiones, los caminos y los lugares de este mundo. Ábrelos para consultarlos y editarlos.',
       backToWorld: 'Volver al mundo',
       create: 'Crear mapa',
       count: { one: '{count} mapa', other: '{count} mapas' },
@@ -535,7 +534,7 @@ export const es = {
       loading: 'Cargando los mapas…',
       emptyTitle: 'Todavía no hay mapas',
       emptyDescription:
-        'Crea un mapa para reunir las regiones, los caminos y los lugares de este mundo. El editor de dibujo llegará en una próxima versión.',
+        'Crea un mapa para reunir las regiones, los caminos y los lugares de este mundo y dibujarlos en su editor.',
       errorTitle: 'No se pudieron cargar los mapas',
       errorDescription:
         'La aplicación no pudo leer los mapas de este mundo. Vuelve a intentarlo; tus datos siguen guardados en este equipo.',
@@ -610,64 +609,7 @@ export const es = {
         `Se ha movido «${name}» a la papelera.`,
     },
     viewer: {
-      back: 'Volver a los mapas',
-      loading: 'Preparando el mapa…',
-      canvasLabel: (name: string): string => `Mapa «${name}»`,
-      help: 'Mapa de solo lectura. Flechas: mover. Más y menos: acercar y alejar. 0: encuadrar. Funciona sin conexión.',
-      plannedEdit: 'Editar',
-      plannedBadge: 'Previsto',
-      editGroupLabel: 'Edición',
-      plannedHint:
-        'El editor de dibujo llegará en una próxima versión. Este mapa es de solo lectura.',
-      zoomIn: 'Acercar',
-      zoomOut: 'Alejar',
-      fit: 'Encuadrar el mapa',
-      viewGroupLabel: 'Vista del mapa',
-      layersToggle: 'Capas',
-      status: (zoom: string): string => `Zoom ${zoom} · norte arriba`,
-      layersTitle: 'Capas',
-      layerSummary: (visible: string, total: string): string =>
-        `${visible} de ${total} capas visibles`,
-      layersNote: 'La visibilidad no se guarda.',
-      layerHint: (kind: string, count: string): string => `${kind} · ${count}`,
-      layerKind: {
-        region: 'Regiones',
-        path: 'Caminos',
-        place: 'Lugares',
-      },
-      layerItems: { one: '{count} elemento', other: '{count} elementos' },
-      layersEmptyTitle: 'Este mapa no tiene capas',
-      layersEmptyDescription:
-        'Cuando llegue el editor de dibujo podrás añadir capas y elementos.',
-      emptyTitle: 'Este mapa todavía no tiene elementos',
-      emptyDescription:
-        'El mapa está creado y guardado. El editor de dibujo llegará en una próxima versión.',
-      allHiddenTitle: 'Todas las capas están ocultas',
-      allHiddenDescription:
-        'Activa alguna capa en el panel de capas para ver el mapa.',
-      showAllLayers: 'Mostrar todas las capas',
-      errorTitle: 'No se pudo cargar el mapa',
-      errorDescription:
-        'La aplicación no pudo leer este mapa. Vuelve a intentarlo; los datos siguen guardados en este equipo.',
-      retry: 'Volver a intentar',
-      backToMaps: 'Volver a los mapas',
-      notFoundTitle: 'Este mapa ya no existe',
-      notFoundDescription:
-        'Puede que se haya eliminado o que su mundo ya no esté disponible. Vuelve a la lista de mapas.',
-      invalidTitle: 'El mapa no se puede mostrar',
-      invalidDescription:
-        'El documento guardado no tiene un formato válido. No se ha modificado nada.',
-      webglTitle: 'Este equipo no puede mostrar el mapa',
-      webglDescription:
-        'El visor necesita WebGL 2 y no está disponible en esta sesión. El mapa y sus datos están guardados.',
-      recheck: 'Volver a comprobar',
-      engineTitle: 'No se pudo iniciar el visor',
-      engineDescription:
-        'El motor del mapa no se pudo iniciar en esta ventana. El mapa y sus datos están guardados.',
-      chunkTitle: 'No se pudo cargar el visor',
-      chunkDescription:
-        'El código del visor no se pudo cargar del paquete local. Reintenta o vuelve a la lista de mapas.',
-      chunkRetry: 'Reintentar',
+      /* Solo la captura de miniatura sigue viva: la usa el menú del editor. */
       thumbnail: {
         menuLabel: 'Acciones del mapa',
         action: 'Guardar miniatura con este encuadre',
@@ -675,20 +617,440 @@ export const es = {
         success: 'Miniatura actualizada.',
         error: 'No se pudo guardar la miniatura. El mapa no ha cambiado.',
       },
-      announcedLayerShown: (
-        name: string,
-        visible: string,
-        total: string,
-      ): string =>
-        `Capa «${name}» visible. ${visible} de ${total} capas visibles.`,
-      announcedLayerHidden: (
-        name: string,
-        visible: string,
-        total: string,
-      ): string =>
-        `Capa «${name}» oculta. ${visible} de ${total} capas visibles.`,
-      announcedAllShown: (total: string): string =>
-        `Todas las capas visibles: ${total} de ${total}.`,
+    },
+    editor: {
+      back: 'Volver a los mapas',
+      loading: 'Preparando el editor…',
+      fallbackTitle: 'Mapa',
+      canvasLabel: (name: string): string => `Editor del mapa «${name}»`,
+      help: 'Flechas: mover. Más y menos: acercar y alejar. Esc cancela el dibujo o la selección. Funciona sin conexión.',
+      shortcuts: {
+        open: 'Atajos',
+        title: 'Atajos del editor',
+        close: 'Cerrar',
+        keys: {
+          tools: 'V · P · L · G · R · C',
+          undo: 'Ctrl+Z',
+          redo: 'Ctrl+Mayús+Z · Ctrl+Y',
+          save: 'Ctrl+S',
+          delete: 'Supr',
+          cancel: 'Esc',
+          finish: 'Intro',
+          pan: 'Flechas · Espacio + arrastrar',
+          zoom: '+ · -',
+          fit: '0',
+          reorder: 'Alt+↑ · Alt+↓',
+        },
+        rows: {
+          tools: 'Seleccionar, punto, línea, polígono, rectángulo y círculo',
+          undo: 'Deshacer',
+          redo: 'Rehacer',
+          save: 'Guardar ahora',
+          delete: 'Borrar el elemento seleccionado',
+          cancel: 'Cancelar el dibujo o deseleccionar',
+          finish: 'Terminar el dibujo (Intro)',
+          pan: 'Mover el mapa',
+          zoom: 'Acercar y alejar',
+          fit: 'Encuadrar el mapa',
+          reorder: 'Subir o bajar la capa con foco',
+        },
+      },
+      toolbar: {
+        drawGroup: 'Herramientas de dibujo',
+        historyGroup: 'Historial',
+        documentGroup: 'Archivo del mapa',
+        viewGroup: 'Vista del mapa',
+        panelsGroup: 'Paneles del editor',
+        select: 'Seleccionar',
+        point: 'Punto',
+        line: 'Línea',
+        polygon: 'Polígono',
+        rectangle: 'Rectángulo',
+        circle: 'Círculo',
+        undo: 'Deshacer',
+        redo: 'Rehacer',
+        save: 'Guardar ahora',
+        export: 'Exportar…',
+        import: 'Importar GeoJSON en la capa activa…',
+        zoomIn: 'Acercar',
+        zoomOut: 'Alejar',
+        fit: 'Encuadrar el mapa',
+        panels: 'Paneles',
+        withShortcut: (label: string, keys: string): string =>
+          `${label} · ${keys}`,
+      },
+      toolState: {
+        current: (tool: string): string => `Herramienta: ${tool}`,
+        drafting: (tool: string, vertices: string): string =>
+          `Borrador · ${tool} · ${vertices}`,
+        vertices: { one: '{count} vértice', other: '{count} vértices' },
+        selected: {
+          one: '{count} elemento seleccionado',
+          other: '{count} elementos seleccionados',
+        },
+        cancelDraftHint: 'Esc cancela el borrador.',
+      },
+      layers: {
+        panelLabel: 'Capas y propiedades',
+        title: 'Capas',
+        summary: (visible: string, total: string): string =>
+          `${visible} de ${total} capas visibles`,
+        // Tres líneas a 240 px (M3 de QA): contenido esencial completo, sin
+        // truncar ni recurrir a puntos suspensivos.
+        orderNote:
+          'Arriba se pinta encima. Ocultas: no se dibujan ni seleccionan. Bloqueadas: se ven, no se editan.',
+        new: 'Nueva capa',
+        emptyTitle: 'Este mapa no tiene capas',
+        emptyDescription: 'Crea una capa para empezar a dibujar.',
+        limit: (max: string): string =>
+          `Este mapa ya tiene el máximo de ${max} capas.`,
+        items: { one: '{count} elemento', other: '{count} elementos' },
+        active: 'Activa',
+        hidden: 'Oculta',
+        locked: 'Bloqueada',
+        kind: {
+          region: 'Regiones',
+          path: 'Caminos',
+          point: 'Lugares',
+        },
+        showNamed: (name: string): string => `Mostrar la capa «${name}»`,
+        hideNamed: (name: string): string => `Ocultar la capa «${name}»`,
+        selectNamed: (name: string): string => `Capa «${name}»`,
+        activateNamed: (name: string): string =>
+          `Hacer activa la capa «${name}»`,
+        lockNamed: (name: string): string => `Bloquear la capa «${name}»`,
+        unlockNamed: (name: string): string => `Desbloquear la capa «${name}»`,
+        actionsNamed: (name: string): string => `Acciones de la capa «${name}»`,
+        rename: 'Renombrar capa',
+        moveUp: 'Subir',
+        moveDown: 'Bajar',
+        remove: 'Eliminar capa',
+        create: {
+          title: 'Crear capa',
+          lead: 'Las capas agrupan elementos del mismo tipo. El tipo no se puede cambiar después.',
+          nameLabel: 'Nombre de la capa',
+          namePlaceholder: 'Por ejemplo, «Costa norte»',
+          nameRequired: 'Escribe un nombre para la capa.',
+          nameTooLong: (max: string): string =>
+            `El nombre no puede superar los ${max} caracteres.`,
+          kindLegend: 'Tipo de capa',
+          kindHint:
+            'El tipo determina las herramientas y los elementos que admite la capa.',
+          kind: {
+            region: 'Regiones (polígonos, rectángulos y círculos)',
+            path: 'Caminos (líneas)',
+            point: 'Lugares (puntos)',
+          },
+          submit: 'Crear capa',
+          cancel: 'Cancelar',
+          pending: 'Creando la capa…',
+          error: 'No se pudo crear la capa. Inténtalo de nuevo.',
+          created: (name: string): string => `Se ha creado la capa «${name}».`,
+        },
+        renameDialog: {
+          title: (name: string): string => `Renombrar «${name}»`,
+          nameLabel: 'Nombre de la capa',
+          hint: 'Hasta 120 caracteres.',
+          nameRequired: 'Escribe un nombre para la capa.',
+          nameTooLong: (max: string): string =>
+            `El nombre no puede superar los ${max} caracteres.`,
+          submit: 'Guardar nombre',
+          cancel: 'Cancelar',
+          pending: 'Guardando el nombre…',
+          error: 'No se pudo cambiar el nombre. Inténtalo de nuevo.',
+          done: 'Nombre de la capa actualizado.',
+        },
+        deleteDialog: {
+          title: (name: string): string => `Eliminar «${name}»`,
+          body: (count: string): string =>
+            `Se eliminará la capa junto con ${count}. Puedes deshacerlo con Ctrl+Z mientras esta ventana siga abierta.`,
+          submit: 'Eliminar capa',
+          cancel: 'Cancelar',
+          pending: 'Eliminando la capa…',
+          error: 'No se pudo eliminar la capa. Inténtalo de nuevo.',
+          done: (name: string): string => `Se ha eliminado la capa «${name}».`,
+        },
+        activeHiddenNotice: (name: string): string =>
+          `La capa activa «${name}» está oculta. Hazla visible para dibujar o seleccionar sus elementos.`,
+        activeLockedNotice: (name: string): string =>
+          `La capa activa «${name}» está bloqueada. Desbloquéala para dibujar o editar elementos.`,
+        activeHiddenNoticeShort: (name: string): string =>
+          `La capa activa «${name}» está oculta. Hazla visible para dibujar.`,
+        activeLockedNoticeShort: (name: string): string =>
+          `La capa activa «${name}» está bloqueada. Desbloquéala para editar.`,
+        showActive: 'Mostrar capa',
+        unlockActive: 'Desbloquear capa',
+        noActiveLayer: 'Elige una capa para dibujar.',
+        announcedHidden: (name: string): string => `Capa «${name}» oculta.`,
+        announcedShown: (name: string): string => `Capa «${name}» visible.`,
+        announcedLocked: (name: string): string => `Capa «${name}» bloqueada.`,
+        announcedUnlocked: (name: string): string =>
+          `Capa «${name}» desbloqueada.`,
+        announcedMoved: (name: string, position: string): string =>
+          `Capa «${name}» movida a la posición ${position}.`,
+        announcedCreated: (name: string): string => `Capa «${name}» creada.`,
+        announcedDeleted: (name: string): string => `Capa «${name}» eliminada.`,
+        renamed: 'Capa renombrada.',
+      },
+      properties: {
+        title: 'Propiedades',
+        activeLayer: (name: string, kind: string, count: string): string =>
+          `Capa activa: «${name}» · ${kind} · ${count}`,
+        kind: {
+          region: 'regiones',
+          path: 'caminos',
+          point: 'lugares',
+        },
+        items: { one: '{count} elemento', other: '{count} elementos' },
+        emptyTitle: 'Ningún elemento seleccionado',
+        emptyDescription:
+          'Con la herramienta Seleccionar (V), haz clic en un elemento del mapa para ver sus datos.',
+        selected: 'Elemento seleccionado',
+        typeLabel: 'Tipo',
+        type: {
+          point: 'Punto',
+          line: 'Línea',
+          polygon: 'Polígono',
+        },
+        layerLabel: 'Capa',
+        verticesLabel: 'Vértices',
+        coordinatesLabel: 'Coordenadas',
+        longitude: 'Longitud',
+        latitude: 'Latitud',
+        coordinatesHint: 'Longitud y latitud, en grados decimales.',
+        duplicate: 'Duplicar',
+        remove: 'Borrar elemento',
+        deselect: 'Deseleccionar',
+        readOnlyNotice:
+          'La capa de este elemento está bloqueada. Puedes consultar sus datos, pero no editarlo.',
+        unlockLayer: 'Desbloquear la capa',
+        announcedSelected: (
+          type: string,
+          layer: string,
+          vertices: string,
+        ): string =>
+          `Elemento seleccionado: ${type} en «${layer}». ${vertices}.`,
+        announcedDeselected: 'Ningún elemento seleccionado.',
+        announcedDuplicated: 'Elemento duplicado. Arrástralo para separarlo.',
+        announcedRemoved: 'Elemento borrado.',
+        announcedLockedAction: (name: string): string =>
+          `La capa «${name}» está bloqueada.`,
+      },
+      style: {
+        title: 'Estilo de la capa',
+        fillLabel: 'Relleno',
+        strokeLabel: 'Borde',
+        widthLabel: 'Grosor',
+        opacityLabel: 'Opacidad',
+        auto: 'Automático',
+        inherited: 'Heredado del tipo.',
+        roles: {
+          moss: 'Musgo',
+          ochre: 'Ocre',
+          prussian: 'Pizarra',
+          danger: 'Peligro',
+        },
+        pathFillHint: 'Los caminos no tienen relleno.',
+        opacityHint:
+          'Entre el 10 % y el 100 %. Para ocultar la capa, usa el ojo.',
+        widthValue: (px: string): string => `${px} px`,
+        opacityValue: (percent: string): string => `${percent} %`,
+        reset: 'Restablecer el estilo',
+        resetAnnounced: 'Estilo de la capa restablecido.',
+        commitHint: 'Los cambios se guardan al soltar el control.',
+      },
+      save: {
+        groupLabel: 'Guardado',
+        idle: 'Sin cambios',
+        dirty: 'Cambios sin guardar',
+        saving: 'Guardando…',
+        saved: 'Guardado',
+        savedRelative: (relative: string): string => `Guardado ${relative}`,
+        error: 'No se pudo guardar',
+        errorDetail: 'Tus cambios siguen en esta ventana.',
+        retry: 'Reintentar',
+        retrying: (attempt: string, total: string): string =>
+          `Nuevo intento de guardado, ${attempt} de ${total}.`,
+        conflict: 'Conflicto sin resolver',
+        resolveConflict: 'Resolver conflicto',
+        announceSaving: 'Guardando el mapa.',
+        announceSaved: 'Cambios guardados.',
+        announceError:
+          'No se pudo guardar el mapa. Tus cambios siguen en esta ventana.',
+        announceDraftSaveBlocked:
+          'Hay un dibujo sin confirmar. Termínalo o cancélalo para guardarlo.',
+      },
+      conflict: {
+        title: 'El mapa cambió en otra ventana',
+        description:
+          'Otra ventana guardó una versión más reciente de este mapa. No se ha sobrescrito nada: elige cómo continuar.',
+        reload: 'Recargar el mapa',
+        saveCopy: 'Guardar como copia',
+        keepEditing: 'Seguir editando',
+        reloaded: 'Se ha recargado la versión guardada del mapa.',
+        discarded: 'Se han descartado los cambios sin guardar de esta ventana.',
+        reloadDialog: {
+          title: 'Recargar el mapa',
+          body: 'Se descartarán los cambios sin guardar de esta ventana y se cargará la versión más reciente guardada.',
+          discard: 'Descartar y recargar',
+          stay: 'Seguir editando',
+          pending: 'Recargando el mapa…',
+          error: 'No se pudo recargar el mapa. Inténtalo de nuevo.',
+        },
+        copyDialog: {
+          title: 'Guardar como copia',
+          lead: 'Se creará un mapa nuevo con el contenido de esta ventana. El mapa original conservará la versión más reciente.',
+          nameLabel: 'Nombre de la copia',
+          defaultName: (name: string): string => `${name} (copia local)`,
+          submit: 'Guardar copia',
+          cancel: 'Cancelar',
+          pending: 'Guardando la copia…',
+          error: 'No se pudo guardar la copia. Inténtalo de nuevo.',
+          done: (name: string): string => `Se ha guardado «${name}».`,
+        },
+      },
+      exit: {
+        title: 'Cambios sin guardar',
+        body: 'Este mapa tiene cambios que aún no se han guardado. Si sales ahora, se perderán.',
+        conflictBody:
+          'Este mapa tiene un conflicto sin resolver. Si sales ahora, se perderán los cambios de esta ventana.',
+        errorBody:
+          'El último guardado falló. Si sales ahora, se perderán los cambios de esta ventana.',
+        discardConfirm:
+          'Se perderán los cambios de esta ventana. Esta acción no se puede deshacer desde aquí.',
+        saveAndExit: 'Guardar y salir',
+        discard: 'Descartar cambios y salir',
+        stay: 'Seguir editando',
+        pending: 'Guardando y saliendo…',
+      },
+      canvas: {
+        loading: 'Preparando el editor…',
+        emptyTitle: 'Este mapa todavía no tiene elementos',
+        emptyDescription:
+          'Elige una herramienta de dibujo y haz clic en el mapa para añadir el primero.',
+        startDrawing: 'Empezar a dibujar',
+        noLayersTitle: 'Este mapa no tiene capas',
+        noLayersDescription: 'Crea una capa para empezar a dibujar.',
+        createLayer: 'Crear capa',
+        hiddenTitle: 'Todas las capas están ocultas',
+        hiddenDescription: 'Activa alguna capa para ver y editar el mapa.',
+        showAll: 'Mostrar todas las capas',
+        drawingHint: (vertices: string): string =>
+          `Haz clic para añadir vértices. Doble clic o Intro para terminar; Esc para cancelar. ${vertices}.`,
+        errorTitle: 'No se pudo iniciar el editor',
+        errorDescription:
+          'El motor del mapa no se pudo iniciar en esta ventana. El mapa y sus datos están guardados.',
+        loadErrorTitle: 'No se pudo cargar el editor',
+        loadErrorDescription:
+          'La aplicación no pudo leer este mapa. Vuelve a intentarlo; los datos siguen guardados en este equipo.',
+        notFoundTitle: 'Este mapa ya no existe',
+        notFoundDescription:
+          'Puede que se haya eliminado o que su mundo ya no esté disponible. Vuelve a la lista de mapas.',
+        invalidTitle: 'El mapa no se puede abrir',
+        invalidDescription:
+          'El documento guardado no tiene un formato válido o se guardó con una versión más reciente de la aplicación. No se ha modificado nada; actualiza World Craft o vuelve a la lista de mapas.',
+        webglTitle: 'Este equipo no puede iniciar el editor',
+        webglDescription:
+          'El editor necesita WebGL 2 y no está disponible en esta sesión. El mapa y sus datos están guardados.',
+        engineTitle: 'No se pudo iniciar el editor',
+        engineDescription:
+          'El motor del mapa se detuvo en esta ventana. El mapa y sus datos están guardados.',
+        chunkTitle: 'No se pudo cargar el editor',
+        chunkDescription:
+          'El código del editor no se pudo cargar del paquete local. Reintenta o vuelve a la lista de mapas.',
+        chunkRetry: 'Reintentar',
+        retry: 'Volver a intentar',
+        recheck: 'Volver a comprobar',
+        backToMaps: 'Volver a los mapas',
+      },
+      export: {
+        title: 'Exportar el mapa',
+        lead: 'Se exportan solo las capas visibles y el encuadre actual.',
+        formatLegend: 'Formato',
+        formats: {
+          geojson: {
+            label: 'GeoJSON',
+            description:
+              'Datos vectoriales para otras herramientas. Incluye capas visibles, geometrías y propiedades; no guarda colores ni grosores.',
+          },
+          svg: {
+            label: 'SVG',
+            description:
+              'Dibujo vectorial del encuadre actual. No incluye etiquetas; las etiquetas llegarán en una próxima versión.',
+          },
+          png: {
+            label: 'PNG',
+            description:
+              'Imagen del encuadre actual con al menos 1.920 px de ancho.',
+          },
+        },
+        hiddenNote:
+          'Las capas ocultas no se exportan. Si no hay capas visibles, la exportación no está disponible.',
+        note: 'Solo capas visibles · SVG sin etiquetas.',
+        nameLabel: 'Nombre del archivo',
+        nameHint: 'La extensión se añade automáticamente.',
+        nameRequired: 'Escribe un nombre para el archivo.',
+        nameTooLong: (max: string): string =>
+          `El nombre no puede superar los ${max} caracteres.`,
+        submit: 'Exportar',
+        cancel: 'Cancelar',
+        pending: 'Exportando…',
+        success: (fileName: string): string =>
+          `Mapa exportado como «${fileName}».`,
+        error: 'No se pudo exportar el mapa. Inténtalo de nuevo.',
+        tooLarge: 'El archivo es demasiado grande para el formato elegido.',
+        writeError:
+          'No se pudo escribir el archivo. Revisa el espacio libre del disco.',
+      },
+      import: {
+        title: 'Importar GeoJSON',
+        lead: 'Los elementos del archivo se añadirán a la capa que elijas como un único paso que puedes deshacer.',
+        directNote:
+          'Importar GeoJSON añade los elementos a la capa activa, sin vista previa.',
+        noLayers:
+          'No hay capas disponibles. Crea una capa o desbloquea una para importar.',
+        items: { one: '{count} elemento', other: '{count} elementos' },
+        success: (count: string, layer: string): string =>
+          `Se han importado ${count} en la capa «${layer}».`,
+        errors: {
+          invalidJson:
+            'El archivo no es un GeoJSON válido. Comprueba que sea un archivo .geojson.',
+          tooLarge:
+            'El archivo supera los 5 MiB. Reduce su tamaño e inténtalo de nuevo.',
+          tooManyFeatures:
+            'El archivo supera los 2.000 elementos. Divídelo en varios archivos.',
+          multiGeometry:
+            'El archivo contiene geometrías múltiples o una colección de geometrías. Esta versión solo admite una geometría simple por elemento; sepáralas en elementos individuales.',
+          holes:
+            'El archivo contiene polígonos con agujeros. Esta versión no los admite.',
+          unsupportedGeometry: 'Solo se admiten puntos, líneas y polígonos.',
+          empty: 'El archivo no contiene elementos que se puedan importar.',
+          mixed:
+            'El archivo mezcla puntos, líneas y polígonos. Impórtalo por tipos en capas distintas.',
+          incompatibleLayer:
+            'El archivo no encaja con el tipo de la capa elegida.',
+          documentLimitFeatures:
+            'La importación superaría el límite de 2.000 elementos del mapa. No se ha importado nada.',
+          documentLimitSize:
+            'La importación superaría el límite de 8 MiB del mapa. No se ha importado nada.',
+          layerUnavailable:
+            'La capa de destino ya no está disponible. Elige otra.',
+          unknown: 'No se pudo importar el archivo. Inténtalo de nuevo.',
+        },
+      },
+      errors: {
+        layer: 'No se pudo completar la operación en la capa.',
+        feature: 'No se pudo completar la operación en el elemento.',
+        saveCopy: 'No se pudo guardar la copia. Inténtalo de nuevo.',
+      },
+      announcedToolForced: (name: string, kind: string): string =>
+        `Seleccionar activa: «${name}» es una capa de ${kind}.`,
+      announcedDraftCancelled: 'Dibujo cancelado.',
+      announcedDraftCommitted: 'Dibujo terminado.',
+      announcedDraftInvalid:
+        'No se pudo guardar el dibujo: la forma no es válida.',
+      announcedUndo: 'Cambio deshecho.',
+      announcedRedo: 'Cambio rehecho.',
       announcedFit: 'Vista encuadrada.',
     },
     safeMode: {
@@ -1356,240 +1718,6 @@ export const es = {
           prussian: 'Pizarra',
         },
       },
-    },
-  },
-  mapsSpike: {
-    banner: {
-      title: 'Laboratorio interno',
-      body: 'Prototipo técnico de mapas para el spike M2-01. Datos en memoria, sin red y sin teselas. No es una función del producto y no se guarda en el manual.',
-      badge: 'Solo pruebas',
-    },
-    webgl: {
-      unsupportedTitle: 'WebGL2 no disponible',
-      unsupportedDescription:
-        'Esta máquina o esta sesión no ofrece WebGL2, así que MapLibre no se puede iniciar. No se ha cargado ningún recurso remoto.',
-      environment: (environment: string): string => `Entorno: ${environment}`,
-      environmentUnavailable: 'WebGL2 no disponible',
-      recheck: 'Volver a comprobar',
-      goHome: 'Volver a Inicio',
-    },
-    mapLabel: 'Mapa del laboratorio de mapas',
-    map: {
-      canvasTitle: 'Lienzo de prueba',
-      canvasLabel: 'Lienzo del laboratorio de mapas',
-      chip: 'Sin teselas · norte arriba',
-      fit: 'Ajustar la vista a los datos',
-      loading: 'Preparando el lienzo…',
-      empty: 'Lienzo vacío. Elige una herramienta o carga datos de prueba.',
-      allHidden: 'Todas las capas están ocultas. Actívalas en Capas.',
-      helpMouse:
-        'Ratón: dibuja y selecciona. Rueda: zoom. Arrastrar: mover. Esc: cancelar o quitar selección.',
-      helpKeyboard:
-        'Teclado: flechas y +/− para la vista; dibujar y seleccionar requieren ratón.',
-      retry: 'Reintentar',
-      engineErrorTitle: 'No se ha podido iniciar el laboratorio',
-      engineErrorDetail: 'Detalle técnico',
-    },
-    toolbar: {
-      modeGroup: 'Modo de dibujo',
-      actionGroup: 'Acciones del laboratorio',
-      delete: 'Eliminar selección',
-      clear: 'Vaciar laboratorio',
-    },
-    modes: {
-      label: 'Modo de dibujo',
-      point: 'Punto',
-      linestring: 'Línea',
-      polygon: 'Polígono',
-      rectangle: 'Rectángulo',
-      circle: 'Círculo',
-      select: 'Seleccionar',
-    },
-    panel: {
-      title: 'Panel de pruebas',
-      summary: (items: string, visible: string, total: string): string =>
-        `${items} · ${visible} de ${total} capas visibles`,
-      tabsLabel: 'Capas, medidas y exportación',
-      tabs: {
-        layers: 'Capas',
-        selection: 'Medidas',
-        export: 'Exportar',
-      },
-    },
-    layers: {
-      regions: 'Regiones',
-      paths: 'Caminos',
-      places: 'Lugares',
-      count: {
-        one: '{count} elemento',
-        other: '{count} elementos',
-      },
-      visible: 'Visibles',
-      hidden: 'Oculta',
-      show: (name: string): string => `Mostrar ${name}`,
-      dataTitle: 'Datos de prueba',
-      load500: 'Cargar 500 de prueba',
-      import: 'Importar GeoJSON…',
-      importHelp:
-        'Hasta 5 MiB y 2.000 elementos por archivo. Se aceptan puntos, líneas y polígonos con capas Regiones, Caminos y Lugares; las geometrías Multi* no están admitidas.',
-      emptyTitle: 'Todavía no hay elementos',
-      emptyDescription:
-        'Dibuja con una herramienta, carga 500 elementos de prueba o importa un GeoJSON. Las capas se pueden ocultar sin borrar sus datos.',
-      emptyAction: 'Cargar 500 de prueba',
-      busy: 'Preparando los datos…',
-    },
-    selection: {
-      emptyTitle: 'Nada seleccionado',
-      emptyDescription:
-        'Usa Seleccionar y haz clic en un elemento del lienzo. El dibujo y la selección sobre el mapa requieren ratón; el teclado solo desplaza y amplía la vista.',
-      emptyAction: 'Usar Seleccionar',
-      count: {
-        one: '{count} elemento seleccionado',
-        other: '{count} elementos seleccionados',
-      },
-      deselect: 'Quitar selección',
-      layer: 'Capa',
-      mode: 'Tipo',
-      id: 'ID',
-      vertices: 'Vértices',
-      length: 'Longitud',
-      perimeter: 'Perímetro',
-      area: 'Área',
-      coordinates: 'Coordenadas',
-      latitude: 'Latitud',
-      longitude: 'Longitud',
-      geojsonSummary: 'Datos completos (GeoJSON)',
-      byLayer: 'Recuento por capa',
-      layerCount: (label: string, count: string): string =>
-        `${label}: ${count}`,
-      totalLength: 'Longitud total',
-      totalArea: 'Área total',
-      noValue: '—',
-    },
-    metrics: {
-      title: 'Rendimiento',
-      load: 'Carga de 500',
-      pan: 'Paneo p95',
-      edit: 'Edición',
-      longTasks: 'Long tasks',
-      svg: 'SVG',
-      png: 'PNG',
-      unmeasured: 'Sin medir',
-      environment: 'Entorno',
-      note: 'No se envía a ningún sitio. Solo se mide cuando lo pides.',
-      measure: 'Medir rendimiento',
-      measuring: 'Midiendo rendimiento…',
-      needDemo: 'Carga 500 de prueba para medir.',
-      reportJson: 'Exportar informe JSON',
-      reportMarkdown: 'Exportar informe Markdown',
-      partial:
-        'La carga de 500 aún no se ha medido. Carga los datos de prueba para completar el informe.',
-    },
-    export: {
-      title: 'Exportar',
-      intro:
-        'Exporta las capas visibles. SVG y PNG usan el encuadre actual y los colores del tema activo; el SVG no incluye etiquetas.',
-      folder: 'Carpeta de laboratorio: datos/spike-maps',
-      labels: {
-        svg: 'SVG',
-        png: 'PNG',
-        geojson: 'GeoJSON',
-        json: 'JSON',
-        markdown: 'Markdown',
-      },
-      descriptions: {
-        svg: 'Vector del encuadre actual, sin etiquetas.',
-        png: 'Imagen del lienzo actual.',
-        geojson:
-          'Un FeatureCollection con las capas visibles; cada elemento conserva su capa.',
-        json: 'Informe JSON del laboratorio.',
-        markdown: 'Informe Markdown del laboratorio.',
-      },
-      actions: {
-        svg: 'Exportar SVG',
-        png: 'Exportar PNG',
-        geojson: 'Exportar GeoJSON',
-        json: 'Exportar JSON',
-        markdown: 'Exportar Markdown',
-      },
-      saved: (label: string, fileName: string, size: string): string =>
-        `${label} guardado: ${fileName} (${size})`,
-      emptyHint: 'El laboratorio está vacío.',
-      hiddenHint: 'No hay capas visibles. Actívalas en Capas.',
-      error:
-        'No se pudo guardar el archivo. Los datos del laboratorio siguen intactos.',
-    },
-    dialog: {
-      clearTitle: '¿Vaciar el laboratorio?',
-      clearBody: (count: string): string =>
-        `Se eliminarán ${count} de las tres capas. Los archivos ya exportados no se borran. Esta acción no se puede deshacer.`,
-      replaceTitle: '¿Sustituir los datos del laboratorio?',
-      replaceBody: (count: string): string =>
-        `Se sustituirán ${count} actuales por 500 de prueba. Los archivos exportados no se borran.`,
-      cancel: 'Cancelar',
-      clearConfirm: 'Vaciar laboratorio',
-      replaceConfirm: 'Cargar 500 de prueba',
-      busy: 'Trabajando…',
-    },
-    errors: {
-      chunkTitle: 'No se ha podido cargar el laboratorio',
-      chunkDescription:
-        'El código del prototipo no se pudo descargar del paquete local. Reintenta o vuelve a Inicio.',
-      retry: 'Reintentar',
-      engineFallback:
-        'MapLibre ha notificado un error sin detalle. Revisa la consola del renderer.',
-      modeFailed: 'No se pudo cambiar el modo de dibujo.',
-      deleteFailed: 'No se pudo eliminar la selección.',
-      clearFailed: 'No se pudo vaciar el laboratorio.',
-      generateFailed: 'No se pudieron generar los 500 elementos.',
-      measureFailed: 'No se pudo medir el rendimiento.',
-      exportFailed:
-        'No se pudo guardar el archivo. Los datos del laboratorio siguen intactos.',
-      importCode: {
-        SPIKE_GEOJSON_INVALID_INPUT: 'El archivo no es un GeoJSON válido.',
-        SPIKE_GEOJSON_TOO_LARGE:
-          'El archivo supera el límite de 5 MiB. No se ha importado nada.',
-        SPIKE_GEOJSON_INVALID_JSON:
-          'El archivo no contiene JSON válido. No se ha importado nada.',
-        SPIKE_GEOJSON_TOO_MANY_FEATURES:
-          'El archivo supera los 2.000 elementos. No se ha importado nada.',
-        SPIKE_GEOJSON_INVALID_COLLECTION:
-          'El archivo no es una FeatureCollection válida. No se ha importado nada.',
-        SPIKE_GEOJSON_UNSUPPORTED_GEOMETRY:
-          'Incluye geometrías Multi* o no admitidas. No se ha importado nada.',
-        SPIKE_GEOJSON_INVALID_GEOMETRY:
-          'Incluye coordenadas o geometrías inválidas. No se ha importado nada.',
-        SPIKE_GEOJSON_POLYGON_HOLES:
-          'Los polígonos con agujeros no están admitidos en este spike. No se ha importado nada.',
-        SPIKE_GEOJSON_INVALID_LAYER:
-          'Incluye una capa desconocida. No se ha importado nada.',
-        SPIKE_GEOJSON_LAYER_MISMATCH:
-          'Una geometría no encaja con su capa. No se ha importado nada.',
-        limit: 'La suma supera los 2.000 elementos. No se ha importado nada.',
-        empty: 'El archivo no contiene elementos. No se ha importado nada.',
-        partial:
-          'No se pudieron añadir todos los elementos. No se ha importado nada.',
-        failed: 'No se pudo leer el archivo. No se ha importado nada.',
-      },
-    },
-    announcements: {
-      featureDrawn: (layer: string): string => `Elemento añadido en ${layer}.`,
-      deleted: (count: number): string =>
-        `${count === 1 ? 'Elemento eliminado' : 'Elementos eliminados'}.`,
-      deselected: 'Selección quitada.',
-      cleared: 'Laboratorio vaciado.',
-      generated: (count: number): string =>
-        `${count} elementos de prueba cargados.`,
-      imported: (count: number, layers: string): string =>
-        `${count === 1 ? '1 elemento importado' : `${count} elementos importados`} en ${layers}.`,
-      hiddenSelection:
-        'La capa seleccionada se ha ocultado y la selección se ha limpiado.',
-      hiddenSelect: 'Esa capa está oculta y no se puede seleccionar.',
-      measured: 'Medición de rendimiento completada.',
-    },
-    status: {
-      loading: 'Preparando el laboratorio…',
-      ready: 'Laboratorio listo.',
     },
   },
   samples: {

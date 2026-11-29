@@ -22,14 +22,15 @@
 > descripción enriquecida, imágenes, etiquetas y favoritos; **recuperarlas desde
 > la Papelera** y eliminar de verdad lo que ya no quieras; consultar y
 > restaurar el **historial de versiones** de la descripción de una ficha; crear
-> **mapas por mundo**, consultarlos en un **visor de solo lectura** y guardar su
+> **mapas por mundo**, editarlos con capas, cinco geometrías, deshacer/rehacer y
+> **autoguardado**, exportarlos e importarlos en GeoJSON, SVG y PNG y guardar su
 > miniatura; y **exportar e importar un mundo completo** en un archivo abierto
 > que incluye sus imágenes y sus mapas. También existe una pantalla de
 > **Ajustes** para cambiar la apariencia, consultar el idioma y los atajos, ver
 > el estado de las actualizaciones y **gestionar tus datos**: abrir las carpetas,
 > ver el uso de disco, exportar todo, limpiar imágenes huérfanas y eliminar
-> todos los datos con una copia recuperable. El **editor de dibujo de mapas**,
-> los manuscritos y el juego siguen previstos. La
+> todos los datos con una copia recuperable. Las **etiquetas y herramientas
+> avanzadas de los mapas**, los manuscritos y el juego siguen previstos. La
 > aplicación **recuerda entre sesiones** el tema, la densidad, el tamaño del
 > texto, la barra lateral plegada, el panel de propiedades con su ancho y las
 > secciones de la ficha, y **Continuar** retoma el último mundo o ficha aunque
@@ -117,8 +118,8 @@ backlinks**. La página de un mundo ya es un **marco modular**: su cabecera reú
 la identidad del mundo y una navegación de módulos donde **Resumen**, **Fichas**
 y **Mapas** funcionan, con el recuento de fichas, mientras que **Manuscrito** y
 **Grafo** aparecen como **Previsto** sin pantalla todavía. Los mapas se crean,
-editan sus datos, duplican y eliminan, se recuperan de la Papelera y se consultan
-en un visor de solo lectura (sección 8). También existe la
+editan sus datos, duplican y eliminan, se recuperan de la Papelera y se abren en
+un editor con capas, dibujo y autoguardado (sección 8). También existe la
 **búsqueda global** con
 filtros, recientes y favoritos, que encuentra también mapas, y una **paleta de
 comandos** que se abre con `Ctrl+K`. La **Papelera** muestra los mundos, las
@@ -134,8 +135,8 @@ relaciones, las versiones, las imágenes y los mapas con sus miniaturas (secció
 mundo** se escribe con el mismo editor que las fichas: formato básico, menciones
 a fichas del mundo y enlaces internos (sección 4.7). Cada mundo puede tener su
 **portada**, que se elige desde su propia página o al editarlo (sección 4.4).
-El **editor de dibujo de mapas**, los manuscritos y el grafo todavía no existen;
-los mapas actuales son de solo lectura. **No hay una release
+Las **etiquetas y herramientas avanzadas de los mapas**, los manuscritos y el
+grafo todavía no existen. **No hay una release
 pública**: el instalador se genera y se prueba en local, y la publicación oficial
 llegará con M5.
 
@@ -670,8 +671,9 @@ editar mundo. Usa el mismo editor que la descripción de una ficha (sección 5.3
 
 - **Grafo y manuscrito:** siguen previstos y se explican en las secciones 7.4 y
   9.
-- **Editor de dibujo de mapas:** los mapas ya se crean y se consultan, pero
-  dibujar capas y elementos llega en una próxima versión (sección 8).
+- **Etiquetas y herramientas avanzadas de los mapas:** el editor ya permite
+  crear capas, dibujar y exportar; las etiquetas, el snap, la medida, la escala,
+  la leyenda y el fondo raster llegan en una próxima versión (sección 8).
 
 ## 5. Fichas y entidades
 
@@ -1120,10 +1122,11 @@ acción** para abrirlo: la sección Relaciones solo ofrece lo descrito en 6.1 y
 
 Los mapas viven **dentro de cada mundo** y reúnen sus regiones, caminos y
 lugares. Se abren desde el módulo **Mapas** de la página del mundo. En esta
-versión puedes crear y organizar mapas y consultarlos en un **visor de solo
-lectura**; el **editor de dibujo** llegará en una próxima versión y el botón
-**Editar** del visor aparece deshabilitado con la insignia **Previsto**. Todo
-funciona sin conexión y no se descargan mapas ni imágenes de Internet.
+versión puedes crear y organizar mapas y **editarlos**: añadir capas, dibujar
+puntos, líneas y polígonos, mover y duplicar elementos, deshacer cambios,
+exportar e importar GeoJSON, SVG y PNG, y guardar la miniatura. El editor
+**autoguarda** mientras trabajas y resuelve los conflictos sin sobrescribir.
+Todo funciona sin conexión y no se descargan mapas ni imágenes de Internet.
 
 ### 8.1 La lista de mapas
 
@@ -1147,76 +1150,204 @@ estado vacío explica que puedes crear el primero.
 
 - **Crear un mapa:** pulsa **Crear mapa**, escribe un **nombre** de hasta 120
   caracteres y, si quieres, una **descripción** de hasta 1.000. El estilo y la
-  miniatura no se eligen aquí: el estilo se crea con el mapa y la miniatura se
-  captura desde el visor. **Crear mapa** guarda el mapa vacío y lo
-  deja listo para consultarlo.
+  miniatura no se eligen aquí: el estilo se ajusta en el editor y la miniatura se
+  captura desde él. **Crear mapa** guarda el mapa vacío con tres capas
+  («Regiones», «Caminos» y «Lugares») y lo deja listo para dibujar.
 - **Editar datos:** cambia el nombre y la descripción. No es el editor de
   dibujo: sirve para reconocer y describir el mapa en la lista.
 - **Duplicar:** crea una copia independiente con las capas y los elementos del
   original. La copia propone el nombre «Copia de …» y puedes cambiarlo antes de
   crearla; los cambios en uno no afectan al otro. La copia no hereda la
-  miniatura hasta que la guardes de nuevo desde el visor.
+  miniatura hasta que la guardes de nuevo desde el editor.
 - **Eliminar:** pide confirmación y mueve el mapa a la **Papelera** con sus capas
   y elementos. Nada se borra de forma definitiva hasta que vacíes la papelera
   (sección 6).
 - **Nombres:** dos mapas vivos del mismo mundo no pueden llamarse igual. Si el
   nombre ya existe, el formulario lo avisa junto al campo y no guarda.
 
-La lista se actualiza al volver del visor, de modo que una miniatura nueva
-aparece sin recargar la aplicación.
+La lista se actualiza al volver del editor, de modo que una miniatura nueva o un
+recuento distinto aparecen sin recargar la aplicación.
 
-### 8.3 El visor de solo lectura
+### 8.3 El editor de mapas
 
-Pulsa **Abrir** en una tarjeta para entrar en el visor. El mapa se dibuja en la
+Pulsa **Abrir** en una tarjeta para entrar en el editor. El mapa se dibuja en la
 propia ventana sobre un fondo del tema activo, **sin descargar teselas ni hacer
-peticiones a Internet**. La barra muestra el nombre, el número de capas y de
-elementos y la fecha de actualización.
+peticiones a Internet**. La cabecera muestra **Volver a los mapas**, el nombre del
+mapa y el número de capas y de elementos.
 
-- **Mover y acercar:** arrastra con el ratón para desplazarte, usa la rueda o los
-  botones **Acercar** y **Alejar**. **Encuadrar el mapa** vuelve a encuadrar todo
-  el contenido visible.
-- **Capas:** el botón **Capas** abre un panel con la lista de capas. Cada fila
-  tiene una casilla, una muestra de color, el nombre, el tipo (Regiones,
-  Caminos o Lugares) y cuántos elementos contiene. Puedes ocultar y mostrar
-  capas para comparar zonas; **la visibilidad no se guarda** y al volver a abrir
-  el mapa se aplica la visibilidad por defecto. El propio panel lo recuerda con
-  una nota.
-- **Teclado:** el lienzo se enfoca con `Tab`. Las flechas mueven el mapa, `+` y
-  `-` acercan y alejan, y `0` encuadra. Los botones de la barra y el panel de
-  capas se recorren con `Tab`, se activan con `Enter` o espacio y se cierran con
-  `Escape`.
-- **Temas:** el fondo y los colores de las capas se adaptan a **Claro** y
-  **Oscuro**. Al cambiar el tema con el visor abierto, el mapa no se recrea ni
+- **Banda de instrumentos:** arriba están las herramientas de dibujo
+  (**Seleccionar**, **Punto**, **Línea**, **Polígono**, **Rectángulo** y
+  **Círculo**), **Deshacer** y **Rehacer**, **Guardar ahora**, **Exportar…** e
+  **Importar GeoJSON en la capa activa…**, y los controles de vista **Alejar**,
+  **Acercar** y **Encuadrar el mapa**. El botón **Paneles** pliega o despliega
+  el panel derecho para dejar más sitio al lienzo.
+- **Panel de capas:** a la derecha. Cada fila muestra un ojo para mostrar u
+  ocultar, el nombre, un candado para bloquear, un menú `⋯` y una línea con el
+  tipo (Regiones, Caminos o Lugares), el recuento y el estado **Activa**,
+  **Oculta** o **Bloqueada**. La nota del panel resume: «Arriba se pinta encima.
+  Ocultas: no se dibujan ni seleccionan. Bloqueadas: se ven, no se editan.»
+  **Subir** y **Bajar** cambian el orden. La visibilidad y el bloqueo **se
+  guardan en el mapa** y se recuperan al volver a abrirlo. La lista de capas
+  ocupa al menos **12 rem** y **Propiedades** como máximo el **32 %** del panel:
+  a 1280×800 se ven al menos tres filas y a 1024×700, al menos una completa. Si
+  coinciden un conflicto y una capa activa bloqueada a 1024×700, puede quedar
+  algo menos de una fila; la lista sigue desplazándose y es un límite conocido
+  aceptado por QA.
+- **Crear, renombrar y eliminar capas:** **Nueva capa** pide un nombre de hasta
+  120 caracteres y un tipo que **no se puede cambiar después**: Regiones
+  (polígonos, rectángulos y círculos), Caminos (líneas) o Lugares (puntos). El
+  menú `⋯` permite **Renombrar capa**, **Subir**, **Bajar** y **Eliminar capa**.
+  Eliminar una capa con elementos pide confirmación y se puede deshacer con
+  `Ctrl+Z` mientras la ventana siga abierta. Un mapa admite hasta **64 capas**.
+- **Estilo de la capa:** en **Propiedades**, con **Relleno**, **Borde**,
+  **Grosor** y **Opacidad**. Los colores son roles cerrados (**Automático**,
+  **Musgo**, **Ocre**, **Pizarra** y **Peligro**), no colores libres;
+  **Automático** hereda del tipo. El grosor va de 0,5 a 8 px y la opacidad del
+  10 % al 100 %; para ocultar una capa se usa el ojo. **Restablecer el estilo**
+  vuelve a los valores heredados. Los cambios se confirman al soltar el control
+  y se guardan con el mapa.
+- **Atajos:** `V` seleccionar, `P` punto, `L` línea, `G` polígono, `R`
+  rectángulo y `C` círculo; `Ctrl+Z` deshacer; `Ctrl+Shift+Z` o `Ctrl+Y` rehacer;
+  `Ctrl+S` guardar; `Supr` borrar el elemento seleccionado; `Esc` cancelar el
+  dibujo o deseleccionar; `Intro` terminar el dibujo. Con el foco en el lienzo,
+  las flechas mueven el mapa, `+` y `-` acercan y alejan y `0` encuadra. En una
+  fila de capa, `Alt+↑` y `Alt+↓` la suben o la bajan. El botón **Atajos**
+  muestra la lista completa.
+- **Temas:** el fondo, las capas y la selección se adaptan a **Claro** y
+  **Oscuro**. Al cambiar el tema con el editor abierto, el mapa no se recrea ni
   pierde la posición.
-- **Ventana:** el visor está probado a 1024, 1280 y 1600 px de ancho, con la
-  barra lateral expandida o plegada, y con nombres de mapa y descripciones
-  largas. La página no se desplaza en horizontal; el panel de capas y el lienzo
-  tienen su propio espacio.
-- **Estados:** si el mapa está vacío, si todas las capas están ocultas o si el
-  equipo no puede mostrar el mapa, una placa opaca lo explica y ofrece la acción
-  disponible. Los errores de lectura permiten **Volver a intentarlo** o volver a
-  la lista. El contenido guardado no se modifica.
+- **Ventana:** el editor está comprobado a 1024, 1280 y 1600 px de ancho, con
+  la barra lateral expandida o plegada, y con nombres de mapa largos. La página
+  no se desplaza en horizontal; a 1280×800 se ven al menos tres filas de capas y
+  el panel y el lienzo tienen su propio espacio. A 1024×700, con el aviso de capa
+  oculta o bloqueada, la barra de estado y la ayuda **no se solapan**; la página
+  puede ganar desplazamiento vertical, nunca horizontal. Con el aviso de conflicto
+  visible, el lienzo se reduce a su tamaño mínimo previsto; es normal y se
+  recupera al resolver o descartar el conflicto.
+- **Estados:** si el mapa está vacío, si no tiene capas o si todas están ocultas,
+  una placa opaca lo explica y ofrece **Empezar a dibujar**, **Crear capa** o
+  **Mostrar todas las capas**. Si el equipo no puede mostrar el mapa (WebGL 2),
+  si el documento guardado no es válido, si se guardó con una versión más
+  reciente de la aplicación o si arrancó en modo seguro, el editor lo explica y
+  los datos **no se modifican**. Un mapa guardado con una versión posterior
+  **no se puede abrir ni consultar** en esta versión: muestra el aviso de mapa no
+  compatible y solo permite volver a la lista. Los errores de lectura permiten
+  **Volver a intentarlo** o volver a la lista.
 
-**El editor de dibujo sigue previsto.** En esta versión no se pueden añadir ni
-mover capas o elementos, ni dibujar puntos, líneas o polígonos. Por eso el botón
-**Editar** está deshabilitado y marcado como **Previsto**, y la ayuda del visor
-recuerda que el mapa es de solo lectura. La edición, el autoguardado y la
-exportación e importación de GeoJSON llegarán en la siguiente entrega del editor.
-Las etiquetas, la escala, la medida, el ajuste automático y el fondo raster
-llegarán después. Los **marcadores vinculados a fichas** también siguen
-previstos: hoy un mapa no se enlaza con fichas.
+### 8.4 Dibujar y editar elementos
 
-### 8.4 Guardar la miniatura
+- **Punto:** elige **Punto** y haz clic en el mapa. Puedes añadir varios puntos
+  seguidos sin cambiar de herramienta.
+- **Línea y polígono:** haz clic para añadir cada vértice. **Doble clic** o
+  `Intro` termina el dibujo si hay vértices suficientes; `Esc` cancela el
+  borrador completo. No hay una tecla para quitar el último vértice.
+- **Rectángulo y círculo:** arrastra con el botón izquierdo para definirlos (el
+  rectángulo de esquina a esquina y el círculo desde el centro al radio). Al
+  soltar se confirman. Se guardan como **polígonos**, así que en **Propiedades**
+  aparecen como «Polígono».
+- **Mover el mapa mientras dibujas:** con punto, línea y polígono, el arrastre
+  izquierdo mueve el mapa y el clic añade vértices. En rectángulo y círculo, usa
+  el botón derecho, el central o mantén `Espacio` mientras arrastras.
+- **Seleccionar:** con **Seleccionar** (`V`), haz clic en un elemento. El panel
+  de **Propiedades** muestra su tipo, su capa, el número de vértices y, si es un
+  punto, su longitud y latitud. Un clic en vacío deselecciona.
+- **Mover y editar vértices:** arrastra un elemento seleccionado para moverlo.
+  Alrededor de la selección aparecen asas para arrastrar los vértices; el cambio
+  se guarda al soltar. Una capa **bloqueada** se puede seleccionar y consultar,
+  pero no mover ni editar y no muestra asas.
+- **Duplicar y borrar:** **Duplicar** crea una copia en la misma capa y la deja
+  encima del original; arrástrala para separarla. **Borrar elemento** o `Supr`
+  elimina la selección si su capa no está bloqueada.
+- **Deshacer y rehacer:** `Ctrl+Z` y `Ctrl+Shift+Z`/`Ctrl+Y` revierten y
+  reaplican hasta **50 pasos**. Los cambios de estilo, capa y elemento son pasos;
+  mover el mapa, acercar y encuadrar no lo son. El historial vive en la ventana:
+  al cerrar el editor se pierde, pero el documento guardado se conserva.
+- **Capas ocultas y bloqueadas:** una capa oculta no se pinta ni se puede
+  seleccionar; una bloqueada se ve y se selecciona, pero no se edita. La barra de
+  estado y **Propiedades** explican el motivo y ofrecen **Mostrar capa** o
+  **Desbloquear capa**.
+
+### 8.5 Guardar, autoguardado y conflictos
+
+Mientras editas, el mapa **se guarda solo**. La barra de estado indica el estado:
+
+- **Sin cambios** al abrir; **Cambios sin guardar** mientras hay trabajo
+  pendiente; **Guardando…** durante la escritura; **Guardado** con la hora
+  relativa («hace 12 s») al terminar.
+- **Guardar ahora** o `Ctrl+S` fuerza el guardado si hay cambios pendientes.
+- Si falla, verás **No se pudo guardar** y **Tus cambios siguen en esta
+  ventana**. La aplicación reintenta sola hasta tres veces; después ofrece
+  **Reintentar**. Nada se pierde mientras la ventana siga abierta.
+- Si otra ventana guardó antes una versión más reciente, aparece **El mapa
+  cambió en otra ventana** y **no se sobrescribe nada**. Puedes **Recargar el
+  mapa** (descarta los cambios locales y carga la versión guardada), **Guardar
+  como copia** (crea un mapa nuevo con tu trabajo) o **Seguir editando** (el
+  aviso queda pendiente y el guardado se bloquea hasta resolverlo).
+- Al pulsar **Volver a los mapas** con cambios sin guardar, se ofrece **Guardar y
+  salir**, **Descartar cambios y salir** o **Seguir editando**. Cerrar la ventana
+  avisa igual: nunca se pierde contenido en silencio.
+
+### 8.6 Exportar e importar un mapa
+
+**Exportar** abre un diálogo con tres formatos. Se exportan **solo las capas
+visibles** y el **encuadre actual**; si no hay capas visibles, la exportación no
+está disponible.
+
+- **GeoJSON:** datos vectoriales para otras herramientas. Incluye capas visibles,
+  geometrías y propiedades, y conserva la capa con `worldCraftLayerId`; no
+  guarda colores ni grosores.
+- **SVG:** dibujo vectorial del encuadre actual. **No incluye etiquetas**; las
+  etiquetas están **previstas** para una próxima entrega (#155).
+- **PNG:** imagen del encuadre actual con **al menos 1.920 px de ancho**.
+
+Escribe un **nombre de archivo** (la extensión se añade sola); el diálogo del
+sistema elige la carpeta. Al terminar, un aviso confirma el nombre del archivo.
+Cancelar el diálogo del sistema no es un error: no se escribe nada y el diálogo
+de la aplicación sigue abierto. Si el archivo es demasiado grande o no se puede
+escribir, el aviso lo explica sin mostrar rutas.
+
+**Importar GeoJSON en la capa activa…** abre directamente el selector de
+archivos y añade los elementos del archivo a la **capa activa**, **sin vista
+previa ni paso de confirmación**, como **un único paso** que puedes deshacer.
+La capa debe estar **visible y desbloqueada**: si no lo está, el botón se
+desactiva y el aviso de la capa o la ayuda explican cómo mostrarla o
+desbloquearla. Límites: **5 MiB** y **2.000 elementos** por archivo; el mapa no
+puede superar **2.000 elementos** ni **8 MiB**. La importación es atómica: si un
+elemento falla, **no se importa ninguno**.
+
+Errores que puedes ver y qué hacer:
+
+- **El archivo no es un GeoJSON válido:** comprueba que sea un `.geojson`.
+- **Geometrías múltiples o colección de geometrías:** el archivo contiene
+  `MultiPoint`, `MultiLineString`, `MultiPolygon` o `GeometryCollection`. Esta
+  versión solo admite **una geometría simple por elemento**; sepáralas en
+  elementos individuales.
+- **Polígonos con agujeros:** esta versión no los admite; divídelos o expórtalos
+  sin agujeros.
+- **Geometría no admitida:** solo se admiten puntos, líneas y polígonos.
+- **Mezcla de puntos, líneas y polígonos:** impórtalos por tipos en capas
+  distintas.
+- **La capa activa no encaja con el tipo del archivo:** cambia a una capa de
+  regiones, caminos o lugares según corresponda.
+- **Supera el límite de elementos o de tamaño del mapa:** reduce el archivo o
+  divídelo; no se ha importado nada.
+- **La capa de destino ya no está disponible:** cambia a otra capa visible y
+  desbloqueada.
+
+Los nombres de archivo se muestran sin ruta. La importación no inyecta HTML ni
+acepta propiedades reservadas; las propiedades no admitidas se descartan.
+
+### 8.7 Guardar la miniatura
 
 La miniatura es la imagen que representa el mapa en la lista. **No se genera
 sola**: se captura cuando tú lo pides.
 
 1. Abre el mapa y coloca la vista que quieras usar como miniatura.
-2. Abre el menú `⋯` de la barra del visor y elige **Guardar miniatura con este
+2. Abre el menú `⋯` de la cabecera y elige **Guardar miniatura con este
    encuadre**.
 3. Mientras se guarda verás **Guardando la miniatura…**. Al terminar aparece
    **Miniatura actualizada.** y la tarjeta de la lista mostrará la imagen nueva.
-4. Si falla, el visor lo avisa y **el mapa no cambia**; puedes volver a
+4. Si falla, el editor lo avisa y **el mapa no cambia**; puedes volver a
    intentarlo.
 
 La captura usa el tema activo y un encuadre de 16:9. Es una imagen de datos: no
@@ -1224,22 +1355,14 @@ se vuelve a generar al cambiar de tema y no se sube a ningún sitio. La acción 
 deshabilita mientras el mapa se está preparando o cuando no hay elementos
 visibles.
 
-### 8.5 Buscar mapas
+### 8.8 Buscar mapas
 
 La **búsqueda global** (sección 11) encuentra mapas por su **nombre** y su
 **descripción**. En los filtros puedes elegir **Mapas** como tipo de contenido.
 Al abrir un resultado se entra en el mundo y se abre el mapa. Borrar o restaurar
 un mapa, o borrar o restaurar su mundo, actualiza el índice de búsqueda.
 
-### 8.6 Exportar e importar mapas
-
-Los mapas viajan con el mundo en **Exportar mundo…** e **Importar mundo…**
-(sección 4.6). El archivo actual usa el **formato v3** y guarda los mapas con sus
-capas, elementos, estilos, encuadre y miniatura; los paquetes v1 y v2 se siguen
-leyendo aunque no tengan mapas. **No hay una exportación de un mapa suelto**: la
-unidad portable es el mundo completo.
-
-### 8.7 Límites y datos
+### 8.9 Límites, datos y privacidad
 
 - Un mapa admite hasta **64 capas** y **2.000 elementos**, y cada elemento hasta
   **10.000 vértices**. El documento completo no supera **8 MiB**.
@@ -1247,9 +1370,14 @@ unidad portable es el mundo completo.
 - Los mapas y sus miniaturas se guardan en la base y en la carpeta de datos del
   equipo, fuera de la carpeta de instalación. Actualizar o desinstalar la
   aplicación no los borra.
-- **La importación de GeoJSON** (5 MiB y 2.000 elementos) forma parte del
-  contrato del editor y llegará con él; hoy no hay un botón para importar un
-  GeoJSON en un mapa.
+- **Todo es local:** no hay cuentas, teselas remotas, telemetría ni subida de
+  contenido. Exportar escribe solo el archivo que elijas en el diálogo del
+  sistema y las exportaciones no se acumulan en la carpeta de datos.
+- **Funciones previstas:** las etiquetas, el ajuste automático (snap), la
+  alineación, la medida, la escala, la leyenda, el fondo raster, la medición de
+  2.000 elementos y la exportación a extensión completa llegarán en una próxima
+  entrega (#155). Los **marcadores vinculados a fichas** también siguen previstos
+  (#82): hoy un mapa no se enlaza con fichas.
 
 ## 9. Escritura (previsto)
 
@@ -1882,7 +2010,10 @@ las funciones correspondientes.
 | El mundo importado tiene otro identificador | Ya existía un mundo con ese identificador y la aplicación añadió `-2`, `-3`… No se ha sobrescrito nada; puedes cambiar el identificador en **Editar**. |
 | No puedo restaurar una ficha o un tipo | Si su mundo está en la papelera, restaura primero el mundo. Si el tipo personalizado ya no existe, restaura el tipo o cambia la ficha de tipo (sección 6.2). |
 | No puedo restaurar un mapa | Si su mundo está en la papelera, restaura primero el mundo. Si ya hay un mapa vivo con el mismo nombre, cambia el nombre de uno de los dos y vuelve a intentarlo; la fila sigue en la papelera (sección 6.2). |
-| El visor no muestra el mapa | Comprueba que el equipo puede usar WebGL 2. Si el aviso habla de un documento inválido, el mapa no se ha modificado; vuelve a la lista. Si el mapa está vacío o todas las capas están ocultas, la placa del lienzo lo explica (sección 8.3). |
+| El editor no muestra el mapa | Comprueba que el equipo puede usar WebGL 2. Si el aviso habla de un documento inválido o de una versión más reciente, el mapa no se ha modificado, no se puede abrir ni consultar y solo puedes volver a la lista. Si el mapa está vacío, no tiene capas o todas están ocultas, la placa del lienzo lo explica (sección 8.3). |
+| El mapa no se guarda y aparece «Conflicto sin resolver» | Otra ventana guardó antes una versión más reciente. No se ha sobrescrito nada: usa **Recargar el mapa** para cargar la versión guardada o **Guardar como copia** para conservar tu trabajo en un mapa nuevo (sección 8.5). |
+| La exportación no escribe el archivo | Comprueba que hay capas visibles, que el destino existe, que tienes permisos y espacio libre. Si cancelaste el diálogo del sistema, no se ha escrito nada y el diálogo de la aplicación sigue abierto. |
+| La importación de GeoJSON falla | Revisa el mensaje: geometrías múltiples, polígonos con agujeros, mezcla de tipos, capa incompatible o límites de 5 MiB/2.000 elementos. Si un elemento falla, no se ha importado ninguno (sección 8.6). |
 | Quiero deshacer una eliminación definitiva | No hay un botón de deshacer en la papelera. La copia de `backups/pre-purge` es la red de recuperación: se restaura desde el aviso de modo seguro o a mano (secciones 13.3 y 13.4). |
 
 ## 17. Glosario
@@ -1892,10 +2023,13 @@ las funciones correspondientes.
 - **Relación:** vínculo entre dos fichas.
 - **Grafo:** representación visual de las relaciones.
 - **Mapa:** conjunto de capas y elementos geográficos de un mundo, con su estilo,
-  encuadre y miniatura. Se consulta en un visor de solo lectura y se edita en una
-  versión posterior.
+  encuadre y miniatura. Se edita en el editor del mundo con capas, dibujo y
+  autoguardado.
+- **Capa:** grupo de elementos del mismo tipo (regiones, caminos o lugares) que
+  se puede ocultar, bloquear, reordenar y estilar; su visibilidad y su bloqueo se
+  guardan con el mapa.
 - **Miniatura del mapa:** imagen 16:9 que representa el mapa en la lista. Se
-  captura a mano desde el visor y se guarda con el mundo.
+  captura a mano desde el editor y se guarda con el mundo.
 - **Asset:** archivo (imagen, documento) asociado a un mundo.
 - **Manuscrito:** conjunto de textos organizados en libros, capítulos y escenas.
 - **Copia:** archivo de seguridad de la base de datos. Las copias automáticas no
@@ -1976,10 +2110,11 @@ las funciones correspondientes.
 | Exportación de un mundo a un ZIP abierto con imágenes y mapas | Implementada (en desarrollo); desde el menú del mundo, con progreso y cancelación; formato v3 con lectura de v1/v2 |
 | Importación de un mundo como mundo nuevo | Implementada (en desarrollo); validación, avisos, progreso y cancelación; nunca sobrescribe; conserva mapas y miniaturas |
 | Mapas por mundo: crear, editar datos, duplicar, eliminar y restaurar | Implementados (en desarrollo) (#153); lista con tarjetas, miniatura explícita y nombres únicos entre mapas vivos |
-| Visor de mapas de solo lectura con pan/zoom, encuadre y capas | Implementado (en desarrollo) (#153); motor local sin red, teclado, ambos temas y 1024/1280/1600 |
-| Guardar la miniatura del mapa desde el visor | Implementado (en desarrollo) (#153); captura 16:9 con acción explícita, sin generación automática |
-| Editor de dibujo de mapas, capas editables y autoguardado | Previsto (#154) |
-| Etiquetas, snap, escala, medida, fondo raster y exportación cartográfica | Previstos (#155) |
+| Visor de mapas con pan/zoom, encuadre y capas | Implementado (en desarrollo) (#153); sustituido por el editor en #154 |
+| Guardar la miniatura del mapa desde el editor | Implementado (en desarrollo); captura 16:9 con acción explícita, sin generación automática (#153/#154) |
+| Editor de mapas: capas, cinco geometrías, selección y vértices, historial y autoguardado | Implementado (en desarrollo) (#154); QA PASS y seguridad PASS con 0 HIGH |
+| Exportar e importar un mapa en GeoJSON, SVG y PNG | Implementado (en desarrollo) (#154); solo capas visibles, SVG sin etiquetas y PNG de al menos 1.920 px |
+| Etiquetas, snap, alineación, escala, medida, leyenda, fondo raster y exportación a extensión completa | Previstos (#155) |
 | Marcadores y vínculos entre mapas y fichas | Previstos (#82) |
 | Relaciones entre fichas, etiquetas inversas y backlinks | Implementada (en desarrollo); lectura por dirección y tipo, etiqueta recíproca, menú `⋯` con edición y borrado confirmado; los metadatos quedan en la API |
 | Búsqueda global con prefijos, acentos y errores tipográficos | Implementada (en desarrollo); índice local reconstruible |
@@ -1987,7 +2122,7 @@ las funciones correspondientes.
 | Paleta de comandos `Ctrl+K` | Implementada (en desarrollo); sin entrada a Muestras |
 | Recientes y favoritos en la búsqueda | Implementados (en desarrollo) |
 | Grafo | Previsto |
-| Mapas | Implementada (en desarrollo); visor de solo lectura; el editor de dibujo sigue previsto (#154) |
+| Mapas | Implementada (en desarrollo); lista, editor con capas y autoguardado, exportación e importación; las herramientas avanzadas siguen previstas (#155) |
 | Escritura | Prevista |
 | Juego | Prevista |
 | Ajustes | Implementada (en desarrollo); apariencia, idioma informativo, atajos, actualizaciones, datos y restablecimiento |

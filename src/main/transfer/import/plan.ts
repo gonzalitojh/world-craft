@@ -73,9 +73,15 @@ import {
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
 import {
   mapDocumentSchema,
+  mapDocumentV1Schema,
+  migrateMapDocumentV1,
   validateMapDocument,
 } from '../../../shared/maps/document';
-import { mapStyleSchema } from '../../../shared/maps/style';
+import {
+  mapStyleSchema,
+  mapStyleV1Schema,
+  migrateMapStyleV1,
+} from '../../../shared/maps/style';
 import { remapMapDocument } from '../../../shared/maps/remap';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
@@ -195,13 +201,25 @@ const planAssetSchema = z
   })
   .strict();
 
+const planMapDocumentSchema = z
+  .union([mapDocumentSchema, mapDocumentV1Schema])
+  .transform((document) =>
+    document.version === 1 ? migrateMapDocumentV1(document) : document,
+  );
+
+const planMapStyleSchema = z
+  .union([mapStyleSchema, mapStyleV1Schema])
+  .transform((style) =>
+    style.version === 1 ? migrateMapStyleV1(style) : style,
+  );
+
 const planMapSchema = z
   .strictObject({
     id: uuidSchema,
     name: z.string().min(1).max(MAP_NAME_MAX_LENGTH),
     description: z.string().max(MAP_DESCRIPTION_MAX_LENGTH).nullable(),
-    document: mapDocumentSchema,
-    style: mapStyleSchema,
+    document: planMapDocumentSchema,
+    style: planMapStyleSchema,
     bounds: mapBoundsSchema.nullable(),
     revision: z.number().int().min(1),
     featureCount: z.number().int().min(0),

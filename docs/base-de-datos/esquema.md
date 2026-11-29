@@ -1,7 +1,7 @@
 # Esquema de base de datos
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 28/11/2026 con #153 (mapas). La migración
+> 29/11/2026 con #154 (documento y estilo de mapa v2). La migración
 > `0000_init` y las tablas `schema_migrations` y `app_settings` están
 > implementadas en M0-04 (#64); la tabla `assets` en `0001_assets` (M0-06, #66);
 > `worlds` y `activity_log` en `0002_worlds` (M1-01, #72); `entity_types` en
@@ -16,7 +16,9 @@
 > `0009_assets_world_fk` (#116); y `maps`, sus índices, `CHECK`, la vista y los
 > triggers FTS en `0010_maps` (#153). **La versión vigente es 11**: #78 y #79 no
 > cambiaron `user_version`, #114 lo subió al añadir la descripción enriquecida,
-> #116 lo subió al reconstruir `assets` y #153 lo sube al abrir los mapas.
+> #116 lo subió al reconstruir `assets` y #153 lo sube al abrir los mapas. #154
+> **no cambia el esquema**: el documento y el estilo v2 se migran al leer desde
+> v1 y se guardan v2, sin migración SQL ni columnas nuevas.
 > `map_entity_links` sigue prevista para #82; el resto de tablas de contenido
 > llega en M3 y M4 con sus propias migraciones.
 > **Motor:** SQLite 3 con better-sqlite3, Drizzle ORM y FTS5.
@@ -627,8 +629,8 @@ CREATE INDEX `maps_thumbnail_asset_idx` ON `maps` (`thumbnail_asset_id`);
 | `world_id` | TEXT | NOT NULL, FK `worlds(id)` **ON DELETE CASCADE** | Mundo dueño; el borrado lógico del mundo no rompe la FK. |
 | `name` | TEXT | NOT NULL, CHECK 1–120 | Nombre visible; único entre los mapas vivos del mundo (lo aplica el servicio). |
 | `description` | TEXT | NULL | Descripción de hasta 1.000 caracteres (Zod). |
-| `document` | TEXT | NOT NULL, CHECK JSON objeto | Documento v1 `world-craft-map`: capas ordenadas y features planas con `layerId`. |
-| `style` | TEXT | NOT NULL, CHECK JSON objeto | Estilo v1 `world-craft-map-style` con roles de color cerrados. |
+| `document` | TEXT | NOT NULL, CHECK JSON objeto | Documento **v2** `world-craft-map`: capas ordenadas con `visible`, `locked` y `style`, y features planas con `layerId`. La lectura acepta v1 (`place`→`point`) y la escribe v2 al guardar. |
+| `style` | TEXT | NOT NULL, CHECK JSON objeto | Estilo **v2** `world-craft-map-style` con `fill`, `stroke`, `width` y `opacity` por familia y roles de color cerrados. La lectura acepta v1. |
 | `bounds` | TEXT | NULL, CHECK JSON objeto o `NULL` | Encuadre del visor. |
 | `thumbnail_asset_id` | TEXT | FK `assets(id)` **ON DELETE SET NULL** | Miniatura capturada como asset `kind: 'map'`; si el asset desaparece, el mapa queda sin miniatura. |
 | `revision` | INTEGER | NOT NULL DEFAULT 1, CHECK ≥ 1 | Concurrencia optimista; se incrementa al guardar el documento. |
@@ -646,9 +648,11 @@ borrado o la restauración de un mundo refresque sus mapas además de sus fichas
 relaciones. El índice FTS5 se comparte con el resto del contenido.
 
 **Reglas.** El documento y el estilo no se editan desde SQL: los valida Zod en el
-proceso principal y el servicio los serializa. `revision` protege el guardado del
-editor (#154): un `baseRevision` desactualizado devuelve `conflict` sin
-sobrescribir. La miniatura no cambia el documento ni la revisión. Purgar el mapa
+proceso principal y el servicio los serializa. Los documentos y estilos v1 de
+#153 se migran **en lectura** a v2 (`place`→`point`, `locked: false`, estilo de
+capa `null`); no se reescribe la fila hasta que el editor guarda. `revision`
+protege el guardado del editor (#154): un `baseRevision` desactualizado devuelve
+`conflict` sin sobrescribir. La miniatura no cambia el documento ni la revisión. Purgar el mapa
 crea antes una copia `pre-purge`, borra la fila con sus capas y elementos y
 retira el metadato de la miniatura si ya no lo referencia ninguna fila; **el
 archivo de la miniatura no se borra** y queda para el análisis de huérfanas.
@@ -918,8 +922,9 @@ El orden de inserción es:
 4. `tags`.
 5. `assets` (con `world_id` nuevo, `kind = 'image'` o `'map'`, `mime =
    'image/webp'`, ruta relativa reconstruida y SHA-256 verificado).
-6. `maps` (documento, estilo, bounds, revisión y `thumbnail_asset_id` remapeado;
-   las miniaturas deben ser assets `kind = 'map'`).
+6. `maps` (documento y estilo normalizados a **v2** desde v1 o v2, bounds,
+   revisión y `thumbnail_asset_id` remapeado; las miniaturas deben ser assets
+   `kind = 'map'`).
 7. `entities`.
 8. `entity_versions`.
 9. `entity_tags`.

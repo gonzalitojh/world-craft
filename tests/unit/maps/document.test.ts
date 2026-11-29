@@ -24,8 +24,8 @@ function buildDocument(overrides: Partial<MapDocument> = {}): MapDocument {
   };
 }
 
-describe('documento de mapa v1', () => {
-  it('crea un documento vacío con tres capas ordenadas y estables', () => {
+describe('documento de mapa v2', () => {
+  it('crea un documento vacío con tres capas ordenadas, desbloqueadas y con estilo heredado', () => {
     const layers = createDefaultMapLayers();
 
     expect(layers.map((layer) => layer.id)).toEqual([
@@ -36,9 +36,19 @@ describe('documento de mapa v1', () => {
     expect(layers.map((layer) => layer.kind)).toEqual([
       'region',
       'path',
-      'place',
+      'point',
     ]);
     expect(layers.every((layer) => layer.visible)).toBe(true);
+    expect(layers.every((layer) => layer.locked === false)).toBe(true);
+    expect(
+      layers.every(
+        (layer) =>
+          layer.style.fill === null &&
+          layer.style.stroke === null &&
+          layer.style.width === null &&
+          layer.style.opacity === null,
+      ),
+    ).toBe(true);
 
     const document = createEmptyMapDocument();
 
@@ -115,7 +125,7 @@ describe('documento de mapa v1', () => {
     for (const value of [
       {},
       { ...buildDocument(), format: 'otro' },
-      { ...buildDocument(), version: 2 },
+      { ...buildDocument(), version: 1 },
       {
         ...buildDocument(),
         features: [
@@ -141,6 +151,11 @@ describe('documento de mapa v1', () => {
     ]) {
       expect(validateMapDocument(value).ok).toBe(false);
     }
+
+    expect(validateMapDocument({ ...buildDocument(), version: 3 })).toEqual({
+      ok: false,
+      error: { code: 'MAP_DOCUMENT_UNSUPPORTED_VERSION' },
+    });
   });
 
   it('rechaza IDs repetidos y features sin capa', () => {
@@ -207,6 +222,8 @@ describe('documento de mapa v1', () => {
         name: `Capa ${index}`,
         kind: 'region' as const,
         visible: true,
+        locked: false,
+        style: { fill: null, stroke: null, width: null, opacity: null },
       }),
     );
     expect(validateMapDocument(buildDocument({ layers }))).toEqual({

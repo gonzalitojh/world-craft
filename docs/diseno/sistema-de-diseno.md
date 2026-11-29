@@ -6,8 +6,8 @@
 > Inicio y las tarjetas de mundo; #128 migró la vista de mundo modular; #129
 > migró la ficha como documento y su panel de propiedades; #130, las relaciones;
 > #131, el editor mínimo y las menciones; #132, las preferencias persistentes;
-> #79, Ajustes y la gestión de datos; #153, la lista y el visor de mapas de solo
-> lectura; y #133 cerró **M1.5** con la auditoría
+> #79, Ajustes y la gestión de datos; #153, la lista y el visor de mapas; #154,
+> el editor de mapas, las capas y el autoguardado; y #133 cerró **M1.5** con la auditoría
 > visual de todas las pantallas. La auditoría final de accesibilidad sigue en #93
 > y el grafo completo, en #83. Este documento
 > describe el contrato completo y distingue lo implementado de lo previsto, sin
@@ -446,8 +446,8 @@ como existente lo que aún no lo está.
 | Marca procedural de mundo | Portada si existe; si no, sello determinista por `id` con 4 tramas × 4 tonos resueltos con `--entity-*`. Decorativa (`aria-hidden`), estática y legible en ambos temas. | Implementada | #127 |
 | Navegación modular de mundo | Lista de módulos con el actual en `aria-current="page"`; Resumen, Fichas y Mapas navegan y los previstos son texto con insignia, sin enlace ni foco. El recuento de fichas es secundario y se omite si no está disponible. | Implementada | #128, #153 |
 | Tarjeta de mapa | Media 16:9 con miniatura o `MapMark`, título, descripción de dos líneas, capas · elementos · fecha y acciones **Abrir** y `⋯`. No es clicable entera; `auto-fill` evita una tarjeta gigante con un solo mapa. | Implementada | #153 |
-| Visor de mapa | Lienzo `--surface-sunken` sin teselas, barra con identidad y herramientas, panel de capas de sesión y placas opacas para los estados. «Editar» deshabilitado con insignia **Previsto**. | Implementado | #153 |
-| Panel de capas | `aside` con casillas, muestra de color decorativa, tipo y recuento; scroll interno y nota de que la visibilidad no se guarda. | Implementado | #153 |
+| Editor de mapa | Lienzo `--surface-sunken` sin teselas, banda de instrumentos de 40 px, barra de estado con guardado, panel de capas y propiedades y placas opacas. Sin «Editar» previsto: la pantalla edita. | Implementado | #154 |
+| Panel de capas | `aside` con ojo, nombre, candado, menú `⋯`, tipo y recuento; la lista se muestra de frente a fondo, la visibilidad y el bloqueo se guardan y cada cambio es un paso de historial. | Implementado | #154 |
 | Diálogo | `<dialog>` nativo, velo, foco atrapado, Escape y acciones claras. En capas anidadas, el `close` del diálogo hijo no se propaga al padre: solo se atiende el cierre del propio `<dialog>`. | Adaptado v2 | #125, #115 |
 | Selector de imágenes de portada | `AssetPickerDialog`: rejilla 1:1 de miniaturas del mundo con `aria-pressed`, insignia **Portada** con check y borde de acento; estados de carga, vacío y error; **Añadir imagen** solo en el vacío y **Quitar portada** solo si hay portada. No persiste: el poseedor decide si escribe al elegir (página) o al guardar (formulario). | Implementado | #115 |
 | Bloque de portada del formulario | Grupo `role="group"` con título «Portada», vista previa 1:1 de 4,5 rem, ayuda y **Elegir/Cambiar portada** y **Quitar portada**. En creación solo hay pozo y explicación, sin control enfocable; en edición el cambio se aplica con **Guardar cambios**. | Implementado | #115 |
@@ -925,18 +925,20 @@ diálogo nuevo: reutiliza `Dialog`, `Button`, `Badge` y `.wc-progress`.
 - Contraste AA en ambos temas; sin elementos nuevos fuera de los tokens
   existentes.
 
-### 10.10 Mapas (#153)
+### 10.10 Mapas (#153 y #154)
 
-**Estado.** Implementados la lista, los diálogos de datos, el visor de solo
-lectura, el panel de capas y la captura explícita de miniatura. El editor de
-dibujo (#154) y las herramientas de #155 siguen previstos; los marcadores son
-#82. El contrato completo está en
-[`mapas-issue-153.md`](mapas-issue-153.md).
+**Estado.** Implementados la lista, los diálogos de datos, el editor de mapas, el
+panel de capas editable, el estilo por capa, el autoguardado con conflicto, la
+exportación/importación GeoJSON, SVG y PNG y la captura explícita de miniatura.
+Las etiquetas, el snap, la alineación, la medida, la escala, la leyenda y el fondo
+raster siguen previstos (#155); los marcadores son #82. Los contratos completos
+están en [`mapas-issue-153.md`](mapas-issue-153.md) y
+[`mapas-issue-154.md`](mapas-issue-154.md).
 
 **Navegación.** Mapas es un módulo dentro del mundo, no una entrada del rail.
 `world → maps → map`; «Volver» es un botón fantasma y el título de la barra
 superior sigue siendo el nombre del mundo. La vista `map` se carga con `lazy()`
-y su chunk incluye MapLibre, no Terra Draw.
+y su chunk incluye MapLibre y Terra Draw.
 
 **Lista.** Rejilla `auto-fill` de tarjetas de mínimo 17 rem. La media es 16:9,
 con miniatura `wc-asset://` o `MapMark` (marca procedural determinista, 4 tramas
@@ -946,27 +948,64 @@ elementos y fecha relativa. **Abrir** y `⋯` son los únicos controles; la tarj
 no es clicable entera. Estados de carga, vacío, error y paginación con foco
 estable y `aria-live`.
 
-**Visor.** Lienzo sobre `--surface-sunken`, marco de 2 px con `--border-strong`
-para el anillo de foco y placas opacas `--surface-raised` para vacío, todo oculto
-o carga. **Ningún texto se pinta directamente sobre el mapa.** La barra incluye
-«Volver a los mapas», identidad, **Editar** deshabilitado + insignia **Previsto**
-+ ayuda visible, zoom, **Encuadrar el mapa**, **Capas** con `aria-expanded` y
-`aria-controls`, y `⋯` → **Guardar miniatura con este encuadre**. El panel de
-capas mide 240 px a 1024 y 280 px desde 1280; el lienzo no baja de 480 px a 1024
-con el rail expandido.
+**Editor.** Cabecera con «Volver a los mapas», nombre serif y meta mono (capas y
+elementos); banda de instrumentos de 40 px con grupos separados por filetes
+(dibujo, historial, documento, vista y paneles); lienzo sobre `--surface-sunken`
+con placas opacas `--surface-raised` para carga, vacío, sin capas y todo oculto;
+barra de estado con herramienta, borrador, selección y guardado; ayuda visible y
+diálogo **Atajos**; panel derecho con capas y propiedades. **Ningún texto se pinta
+directamente sobre el mapa.** El panel mide 240 px a 1024, 280 px desde 1280 y
+320 px desde 1520; Capas reserva al menos **12 rem** y Propiedades ocupa como
+máximo el **32 %** del panel. A 1280×800 se ven al menos **tres filas** de capas
+y a 1024×700 al menos **una completa** con el estado por defecto. Si coinciden
+conflicto y capa activa bloqueada a 1024×700, puede quedar menos de una fila; el
+panel sigue desplazándose (residual LOW aceptado por QA). El **ancho** del lienzo no baja de 480 px a 1024 con el rail expandido y
+el panel se pliega sin drawer; con el banner de conflicto a 1024×700, el alto se
+queda en su mínimo duro de **288 px** porque el banner mide **≤ 64 px** (medido
+**58,7 px**), y sube a unos **346 px** sin banner.
+
+**Capas y estilo.** La lista se muestra de frente a fondo (la primera fila queda
+encima) aunque el documento mantenga su orden de fondo a frente. Cada fila tiene
+ojo, nombre, candado, menú `⋯` y meta con tipo, recuento y estado («Activa»,
+«Oculta», «Bloqueada»); las acciones son hacer activa, mostrar/ocultar, bloquear,
+subir/bajar, renombrar y eliminar. **La visibilidad y el bloqueo se persisten** y
+cada cambio es un paso de historial. El estilo por capa usa cuatro controles
+(relleno, borde, grosor y opacidad) con roles cerrados (`moss`, `ochre`,
+`prussian`, `danger`), sin hex; «Automático» hereda del tipo y los cambios se
+confirman al soltar o tras una ráfaga de 600 ms. Una capa oculta no se pinta ni se
+selecciona; una bloqueada se ve y se consulta, pero no se edita, y el estado se
+comunica con texto además del icono.
+
+**Guardado y conflicto.** La barra de estado distingue «Cambios sin guardar»,
+«Guardando…», «Guardado» con hora relativa, «No se pudo guardar» con
+**Reintentar** y «Conflicto sin resolver». El autoguardado usa debounce de
+1.200 ms y `maxWait` de 5.000 ms; un conflicto muestra un banner `role="alert"`
+con **Recargar el mapa**, **Guardar como copia** y **Seguir editando**, y nunca
+sobrescribe. Salir con cambios abre un diálogo de descarte con **Guardar y
+salir**.
+
+**Exportar e importar.** La exportación abre un diálogo de 36 rem con formato
+GeoJSON, SVG o PNG y nombre de archivo saneado; solo se exportan las capas
+visibles y el encuadre actual. El SVG se declara sin etiquetas y el PNG mide al
+menos 1.920 px de ancho. La importación es **directa a la capa activa**, sin
+diálogo ni vista previa: el botón se desactiva si la capa está oculta o
+bloqueada y el aviso de capa o la ayuda lo explican. Aplica los límites (5 MiB y
+2.000 elementos) y el lote como un único paso; los errores (geometrías múltiples
+o colección con mensaje propio, agujeros, geometría no admitida, mezcla de
+tipos, límites del documento) se muestran en un aviso y nunca con rutas.
 
 **Temas y movimiento.** El fondo del mapa es `--surface-sunken` y las capas usan
 los roles `--entity-*`; cambiar de tema actualiza el fondo y las capas sin
 recrear el mapa ni mover la cámara. La captura hereda el tema activo y se enmarca
-con 1 px `--border`. `prefers-reduced-motion` hace instantáneos el zoom y el
-encuadre y detiene los esqueletos. La visibilidad de capas **no se persiste** y
-el panel lo indica.
+con 1 px `--border`. `prefers-reduced-motion` hace instantáneos el zoom, el
+encuadre y el plegado del panel, y detiene los esqueletos.
 
-**Contraste.** Las parejas nuevas de §4.5 cubren las marcas de capa sobre
+**Contraste.** Las parejas de §4.5 cubren las marcas de capa y la selección sobre
 `--surface-sunken`; las placas usan `--fg` sobre `--surface-raised`, el meta de la
-tarjeta `--muted` sobre `--surface` y «Editar» `--disabled-text` sobre
-`--disabled-surface`. `--muted` sobre `--surface-sunken` no se usa en texto fino
-dentro del mapa.
+tarjeta `--muted` sobre `--surface` y los avisos de capa `--fg` sobre
+`--warning-surface`. `--muted` sobre `--surface-sunken` no se usa en texto fino
+dentro del mapa. La selección combina halo `--surface-raised` y línea `--focus`
+para garantizar 3:1 sobre cualquier relleno.
 
 ## 11. Estados
 
@@ -1139,8 +1178,8 @@ Reglas de migración:
 | Auditoría visual, temas y ruido | Implementado | #133 |
 | Diálogo de transferencia y barra indeterminada | Implementado | #78 |
 | Lista de mapas, tarjeta y diálogos de datos | Implementado | #153 |
-| Visor de mapas de solo lectura y panel de capas | Implementado; el editor sigue previsto | #153 |
-| Editor de dibujo de mapas y autoguardado | Previsto | #154 |
+| Visor de mapas y panel de capas | Implementado; sustituido por el editor | #153 |
+| Editor de mapas, capas editables, estilo y autoguardado | Implementado; QA PASS y seguridad PASS con 0 HIGH | #154 |
 | Etiquetas, snap, escala, medida y fondo raster | Previstos | #155 |
 | Marcadores mapa-ficha | Previstos | #82 |
 
@@ -1270,14 +1309,20 @@ previstos el grafo completo (#83) y la auditoría final de accesibilidad de M5
   `tests/e2e/transfer.spec.ts` comprueba el diálogo real a 1024/1280/1600 px,
   con contraste y `prefers-reduced-motion` en la barra indeterminada. No hay
   tokens nuevos.
-- Los mapas se cubren desde #153: `tests/components/maps.test.tsx` recorre la
-  tarjeta, los diálogos, la lista, el panel de capas, el visor, «Editar» previsto,
-  la captura y axe; `tests/unit/maps/` fija el documento, el estilo, los bounds,
-  GeoJSON, el remapeo, la cámara, las capas, la captura, la paleta y la
-  accesibilidad; `tests/integration/maps/` cubre migración, preservación, CRUD,
-  revisión, miniatura y modo seguro; `tests/e2e/maps.spec.ts` comprueba el flujo
-  real, 502 elementos, ambos temas, 1024/1280/1600, axe y capturas. El detalle
-  está en el plan de pruebas §3.23.
+- Los mapas se cubren desde #153 y #154: `tests/components/maps.test.tsx`,
+  `map-editor-view.test.tsx` y `map-editor-page.test.tsx` recorren tarjeta,
+  diálogos, lista, editor, capas, propiedades, estilo, guardado, conflicto,
+  exportación, importación, atajos y axe; `tests/unit/maps/` fija documento y
+  estilo v2, migración v1, geometría, selección, historial, autoguardado, SVG,
+  plan de exportación, servicios de exportación/importación, cámara, capas,
+  captura y accesibilidad; `tests/integration/maps/` cubre migración,
+  preservación, CRUD, revisión, miniatura y modo seguro. El E2E de #154 está en
+  verde con **103/103** en la suite completa y **28/28** en los specs de mapas:
+  `maps.spec.ts` 7/7, `map-editor.spec.ts` 15/15,
+  `map-editor-persistence.spec.ts` 1/1, `map-editor-export.spec.ts` 3/3,
+  `map-editor-perf.spec.ts` 1/1 y `assets-quarantine.spec.ts` 1/1; el detalle
+  está en el plan de pruebas §3.23 y §3.24. **QA: PASS** y **seguridad: PASS con
+  0 HIGH**; solo queda la publicación local.
 - La auditoría visual se cubre desde #133 con un arnés propio:
   `tests/e2e/visual-audit.spec.ts` recorre 1024, 1280 y 1600 px × Claro/Oscuro
   las seis pantallas, sus estados vacíos o sin resultados, los siete overlays y

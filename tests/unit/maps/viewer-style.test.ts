@@ -12,11 +12,32 @@ import {
 
 const document: MapDocument = {
   format: 'world-craft-map',
-  version: 1,
+  version: 2,
   layers: [
-    { id: 'regions', name: 'Regiones', kind: 'region', visible: true },
-    { id: 'paths', name: 'Caminos', kind: 'path', visible: true },
-    { id: 'places', name: 'Lugares', kind: 'place', visible: true },
+    {
+      id: 'regions',
+      name: 'Regiones',
+      kind: 'region',
+      visible: true,
+      locked: false,
+      style: { fill: null, stroke: null, width: null, opacity: null },
+    },
+    {
+      id: 'paths',
+      name: 'Caminos',
+      kind: 'path',
+      visible: true,
+      locked: false,
+      style: { fill: null, stroke: null, width: null, opacity: null },
+    },
+    {
+      id: 'places',
+      name: 'Lugares',
+      kind: 'point',
+      visible: true,
+      locked: false,
+      style: { fill: null, stroke: null, width: null, opacity: null },
+    },
   ],
   features: [
     {
@@ -59,7 +80,7 @@ const document: MapDocument = {
 const style = createDefaultMapStyle();
 
 describe('estilo MapLibre del visor', () => {
-  it('crea una fuente por capa y un estilo inline sin recursos remotos', () => {
+  it('crea una fuente por capa y subcapas filtradas por geometría', () => {
     const spec = buildMapStyle(document, style, MAP_PALETTE_FALLBACK);
 
     expect(spec.version).toBe(8);
@@ -78,26 +99,44 @@ describe('estilo MapLibre del visor', () => {
       type: 'background',
       paint: { 'background-color': MAP_PALETTE_FALLBACK.background },
     });
+    expect(spec.layers).toHaveLength(1 + document.layers.length * 3);
+
+    const fill = spec.layers.find(
+      (layer) => layer.id === 'wc-map-layer-regions-fill',
+    );
+    const line = spec.layers.find(
+      (layer) => layer.id === 'wc-map-layer-regions-line',
+    );
+    const circle = spec.layers.find(
+      (layer) => layer.id === 'wc-map-layer-regions-circle',
+    );
+
+    expect(fill?.filter).toEqual(['==', ['geometry-type'], 'Polygon']);
+    expect(line?.filter).toEqual([
+      'in',
+      ['geometry-type'],
+      ['literal', ['Polygon', 'LineString']],
+    ]);
+    expect(circle?.filter).toEqual(['==', ['geometry-type'], 'Point']);
     expect(JSON.stringify(spec)).not.toContain('http');
     expect(JSON.stringify(spec)).not.toContain('glyphs');
     expect(JSON.stringify(spec)).not.toContain('sprite');
   });
 
-  it('respeta la visibilidad de la sesión con layout.visibility', () => {
+  it('respeta la visibilidad de la sesión en las tres subcapas', () => {
     const spec = buildMapStyle(document, style, MAP_PALETTE_FALLBACK, {
       regions: false,
       paths: true,
       places: true,
     });
-    const fill = spec.layers.find(
-      (layer) => layer.id === 'wc-map-layer-regions-fill',
-    );
-    const line = spec.layers.find(
-      (layer) => layer.id === 'wc-map-layer-regions-outline',
-    );
 
-    expect(fill?.layout?.visibility).toBe('none');
-    expect(line?.layout?.visibility).toBe('none');
+    for (const suffix of ['fill', 'line', 'circle']) {
+      const layer = spec.layers.find(
+        (entry) => entry.id === `wc-map-layer-regions-${suffix}`,
+      );
+
+      expect(layer?.layout?.visibility).toBe('none');
+    }
   });
 
   it('expone las actualizaciones de color para el cambio de tema', () => {
@@ -120,7 +159,8 @@ describe('estilo MapLibre del visor', () => {
       updates.some(
         (update) =>
           update.layerId === 'wc-map-layer-paths-line' &&
-          update.property === 'line-color',
+          update.property === 'line-color' &&
+          update.value === MAP_PALETTE_FALLBACK.colors.ochre,
       ),
     ).toBe(true);
     expect(
@@ -132,16 +172,13 @@ describe('estilo MapLibre del visor', () => {
     ).toBe(true);
   });
 
-  it('devuelve los ids de MapLibre de cada tipo de capa', () => {
-    expect(mapLayerIdsFor(document.layers[0]!)).toEqual([
-      'wc-map-layer-regions-fill',
-      'wc-map-layer-regions-outline',
-    ]);
-    expect(mapLayerIdsFor(document.layers[1]!)).toEqual([
-      'wc-map-layer-paths-line',
-    ]);
-    expect(mapLayerIdsFor(document.layers[2]!)).toEqual([
-      'wc-map-layer-places-circle',
-    ]);
+  it('devuelve los ids de MapLibre de cada capa lógica', () => {
+    for (const layer of document.layers) {
+      expect(mapLayerIdsFor(layer)).toEqual([
+        `wc-map-layer-${layer.id}-fill`,
+        `wc-map-layer-${layer.id}-line`,
+        `wc-map-layer-${layer.id}-circle`,
+      ]);
+    }
   });
 });

@@ -48,6 +48,23 @@ export interface MapCapturePlanInput {
   readonly palette: MapPalette;
   readonly camera: MapCaptureCamera;
   readonly visibleLayerIds: readonly string[];
+  /**
+   * Tamaño opcional de la captura. La miniatura usa 960×540; la exportación PNG
+   * pide un tamaño mayor calculado por `export-plan`.
+   */
+  readonly width?: number | undefined;
+  readonly height?: number | undefined;
+}
+
+/** Límite técnico del mapa temporal de captura (no del contrato de miniatura). */
+export const MAP_CAPTURE_MAX_DIMENSION = 8_192;
+
+function captureDimension(value: number | undefined, fallback: number): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
+    return fallback;
+  }
+
+  return Math.min(MAP_CAPTURE_MAX_DIMENSION, Math.max(1, Math.round(value)));
 }
 
 /** Plan completo para el mapa temporal de captura. */
@@ -138,8 +155,16 @@ export function createMapCapturePlan(
     input.document,
     input.visibleLayerIds,
   );
-  const width = Math.min(MAP_THUMBNAIL_WIDTH, MAP_THUMBNAIL_MAX_DIMENSION);
-  const height = Math.min(MAP_THUMBNAIL_HEIGHT, MAP_THUMBNAIL_MAX_DIMENSION);
+  const defaultWidth = Math.min(
+    MAP_THUMBNAIL_WIDTH,
+    MAP_THUMBNAIL_MAX_DIMENSION,
+  );
+  const defaultHeight = Math.min(
+    MAP_THUMBNAIL_HEIGHT,
+    MAP_THUMBNAIL_MAX_DIMENSION,
+  );
+  const width = captureDimension(input.width, defaultWidth);
+  const height = captureDimension(input.height, defaultHeight);
 
   return {
     width,

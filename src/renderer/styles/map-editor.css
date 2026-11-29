@@ -1,0 +1,826 @@
+/* ==========================================================================
+ * Editor de mapas (#154).
+ * --------------------------------------------------------------------------
+ * La armazón del lienzo, las placas y la cabecera reutilizan `.wc-map-viewer`
+ * de #153 para no romper los selectores existentes. Aquí solo se añade lo
+ * propio del editor: banda de instrumentos, barra de estado, panel editable y
+ * diálogos. Sin colores hex libres ni overrides por tema: los roles de
+ * `semantic.css` ya se resuelven en Claro y Oscuro.
+ * ========================================================================== */
+
+.wc-map-editor {
+  --wc-map-bg: var(--surface-sunken);
+  --wc-map-frame: var(--border-strong);
+  --wc-map-selection: var(--focus);
+  --wc-map-selection-halo: var(--surface-raised);
+  --wc-map-active-layer: var(--accent-surface);
+  --wc-map-active-rule: var(--accent);
+
+  gap: var(--space-3);
+  max-inline-size: 96rem;
+  block-size: calc(
+    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
+  );
+  min-block-size: 34rem;
+  min-width: 0;
+}
+
+.wc-map-editor__bar {
+  min-block-size: 2.5rem;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+}
+
+/* --- Banda de instrumentos ---------------------------------------------- */
+
+.wc-map-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.wc-map-editor__toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-map-editor__toolbar-group--panels {
+  margin-inline-start: auto;
+}
+
+.wc-map-editor__toolbar-divider,
+.wc-map-editor__toolbar-inner-divider {
+  flex: 0 0 auto;
+  inline-size: 1px;
+  block-size: 1.25rem;
+  margin-inline: var(--space-1);
+  background-color: var(--border);
+}
+
+.wc-map-editor__toolbar-inner-divider {
+  block-size: 1rem;
+  margin-inline: 0;
+}
+
+.wc-map-editor__tool[aria-pressed='true']:not(:disabled) {
+  background-color: var(--selection);
+  color: var(--fg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.wc-map-editor__tool[aria-pressed='true']:hover:not(:disabled) {
+  background-color: var(--selection);
+}
+
+.wc-map-editor__tool:disabled {
+  border-color: transparent;
+}
+
+/* --- Cuerpo y lienzo ---------------------------------------------------- */
+
+.wc-map-editor__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15rem;
+  flex: 1;
+  gap: var(--space-4);
+  min-width: 0;
+  min-height: 0;
+}
+
+.wc-map-editor__body[data-panels='closed'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wc-map-editor__stage {
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.wc-map-editor .wc-map-viewer__canvas-frame {
+  min-block-size: 18rem;
+  border-color: var(--wc-map-frame);
+}
+
+.wc-map-editor .wc-map-viewer__canvas {
+  background-color: var(--wc-map-bg);
+}
+
+/* Junta la placa antigua con la clase compartida sin duplicar reglas. */
+.wc-map-viewer__plate {
+  max-inline-size: min(28rem, calc(100% - 2 * var(--space-4)));
+}
+
+/* --- Barra de estado ---------------------------------------------------- */
+
+/* La barra y la ayuda no encogen nunca (H2 de QA): si el aviso de capa o el
+ * bloque de guardado envuelven, la etapa conserva su alto y la página gana
+ * scroll vertical. Comprimir estas filas pintaba su contenido sobre la ayuda. */
+.wc-map-editor__statusbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  gap: var(--space-2) var(--space-4);
+  min-block-size: 1.75rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__tool-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+}
+
+.wc-map-editor__tool-state > span:not(:last-child)::after {
+  content: '·';
+  margin-inline: var(--space-2);
+  color: var(--muted);
+}
+
+.wc-map-editor__layer-notice {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--warning-surface);
+  color: var(--fg);
+}
+
+.wc-map-editor__save {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.wc-map-editor__save-text[data-save-state='idle'],
+.wc-map-editor__save-text[data-save-state='saving'] {
+  color: var(--muted);
+}
+
+.wc-map-editor__save-text[data-save-state='dirty'],
+.wc-map-editor__save-text[data-save-state='conflict'] {
+  color: var(--warning);
+}
+
+.wc-map-editor__save-text[data-save-state='saved'] {
+  color: var(--success);
+}
+
+.wc-map-editor__save-text[data-save-state='error'] {
+  color: var(--danger);
+}
+
+.wc-map-editor__save-time,
+.wc-map-editor__save-detail {
+  color: var(--muted);
+}
+
+/* La fila de ayuda tampoco encoge: mantiene su alto completo aunque la barra de
+ * estado envuelva por el aviso de capa (H2 de QA). */
+.wc-map-editor__help-row {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.wc-map-editor__help-row .wc-map-viewer__help {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.wc-map-editor__help-note::before {
+  content: ' ';
+}
+
+.wc-map-editor__help-note {
+  color: var(--muted);
+}
+
+/* --- Panel derecho ------------------------------------------------------ */
+
+.wc-map-editor__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  overflow: hidden;
+}
+
+.wc-map-editor__panel[hidden] {
+  display: none;
+}
+
+.wc-map-editor__section-title,
+.wc-map-editor__empty-title,
+.wc-map-editor__style-title {
+  margin: 0;
+  font-family: var(--font-content);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__section-title {
+  font-size: var(--text-md);
+}
+
+.wc-map-editor__empty-title {
+  font-size: var(--text-base);
+}
+
+.wc-map-editor__style-title {
+  font-size: var(--text-base);
+}
+
+.wc-map-editor__hint {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-editor__form-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-editor__danger-action {
+  color: var(--danger);
+}
+
+.wc-map-editor__panel-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-editor__panel-skeleton > span {
+  display: block;
+  block-size: 1.5rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+}
+
+/* --- Capas -------------------------------------------------------------- */
+
+.wc-map-editor__layers {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 12rem;
+}
+
+.wc-map-editor__layers-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-editor__layers-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-map-editor__layers-summary,
+.wc-map-editor__layers-note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-editor__layers-summary {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* La nota de orden es contenido esencial: envuelve completa y no recorta con
+   puntos suspensivos (L2 de QA). Se queda fuera del área con scroll de la lista
+   para no robarle sitio. */
+.wc-map-editor__layers-note {
+  flex: 0 0 auto;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__layers-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-editor__layer-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: calc(var(--space-1) / 2);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scroll-padding-block: var(--space-2);
+  list-style: none;
+}
+
+.wc-map-editor__layer {
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+}
+
+.wc-map-editor__layer[data-active='true'] {
+  background-color: var(--wc-map-active-layer);
+  box-shadow: inset 2px 0 0 var(--wc-map-active-rule);
+}
+
+.wc-map-editor__layer[data-active='false']:hover {
+  background-color: var(--surface-raised);
+}
+
+.wc-map-editor__layer[data-visible='false'][data-active='false'] {
+  border-inline-start: 1px dashed var(--border-strong);
+}
+
+.wc-map-editor__layer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1) var(--space-1) 0;
+}
+
+.wc-map-editor__layer-select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  text-align: start;
+  cursor: pointer;
+}
+
+.wc-map-editor__layer-select:hover {
+  background-color: var(--surface-raised);
+}
+
+.wc-map-editor__layer[data-active='true'] .wc-map-editor__layer-select:hover {
+  background-color: transparent;
+}
+
+.wc-map-editor__layer-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__layer[data-visible='false'] .wc-map-editor__layer-name {
+  color: var(--muted);
+}
+
+.wc-map-editor__layer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0 0 var(--space-1);
+}
+
+.wc-map-editor__layer-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__layer-facts > span:not(:last-child)::after {
+  content: '·';
+  margin-inline: var(--space-1);
+  color: var(--muted);
+}
+
+.wc-map-editor__layer-lock[aria-pressed='true'] {
+  color: var(--warning);
+}
+
+.wc-map-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  inline-size: 0.625rem;
+  block-size: 0.625rem;
+  margin-block-start: 0.2rem;
+  border-radius: 2px;
+  outline: 1px solid var(--border-strong);
+  outline-offset: 0;
+}
+
+/* --- Propiedades -------------------------------------------------------- */
+
+/* La sección completa no desplaza: solo el cuerpo lo hace (H1 de QA). Así la
+ * cabecera con «Propiedades» y la insignia «Bloqueada» nunca queda recortada ni
+ * fuera del área visible, y el título puede envolver sin comprimirse. El tope
+ * del 32 % sigue por debajo del 35 % prometido y deja a Capas el alto necesario
+ * para tres filas completas a 1280×800. */
+.wc-map-editor__properties {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  max-block-size: min(20rem, 32%);
+  min-block-size: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* La cabecera no encoge y apila las acciones debajo del título: a 240 px la
+   insignia no comprime «Propiedades» ni se solapa con el cuerpo. */
+.wc-map-editor__properties .wc-disclosure__header {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+}
+
+.wc-map-editor__properties .wc-disclosure__toggle {
+  align-items: flex-start;
+}
+
+.wc-map-editor__properties .wc-disclosure__title {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__properties .wc-disclosure__actions {
+  margin-inline-start: auto;
+}
+
+/* Único contenedor con scroll vertical; el clip horizontal evita los 2 px del
+   `input[type=range]` nativo (M1 de QA). */
+.wc-map-editor__properties .wc-disclosure__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+  min-width: 0;
+  padding-block: var(--space-2);
+  overflow-x: clip;
+  overflow-y: auto;
+  scroll-padding-block: var(--space-2);
+}
+
+.wc-map-editor__property-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-editor__property-summary {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.wc-map-editor__fact {
+  display: contents;
+}
+
+.wc-map-editor__facts dt {
+  color: var(--muted);
+}
+
+.wc-map-editor__facts dd {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__readonly-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--warning-surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__property-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* --- Estilo por capa ---------------------------------------------------- */
+
+.wc-map-editor__style {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-map-editor__range {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-editor__range-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-editor__control-label {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.wc-map-editor__range-value {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.wc-map-editor__range-input {
+  inline-size: 100%;
+  min-width: 0;
+  /* El control nativo trae 2 px de margen en línea que provocaban scroll
+     horizontal interno en Propiedades (M1 de QA). */
+  margin-inline: 0;
+  accent-color: var(--accent);
+}
+
+/* --- Banner de conflicto ------------------------------------------------ */
+
+.wc-map-editor__conflict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--warning);
+  border-inline-start: 3px solid var(--warning);
+  border-radius: var(--radius-md);
+  background-color: var(--warning-surface);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__conflict-text {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.wc-map-editor__conflict-title {
+  margin: 0;
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.wc-map-editor__conflict-text p {
+  margin: 0;
+  line-height: var(--leading-snug);
+}
+
+.wc-map-editor__conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/*
+ * Versión compacta a 1024 (L1 de QA): texto y acciones en una sola fila con el
+ * texto apilado en dos líneas controladas, relleno menor y sin icono. La altura
+ * máxima queda por debajo de 64 px para devolver al lienzo ≥ 480 px.
+ */
+@media (max-width: 1120px) {
+  .wc-map-editor__conflict {
+    flex-wrap: nowrap;
+    gap: var(--space-2) var(--space-3);
+    padding: 4px var(--space-2);
+  }
+
+  .wc-map-editor__conflict-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .wc-map-editor__conflict-title {
+    font-size: var(--text-sm);
+    line-height: var(--leading-snug);
+  }
+
+  .wc-map-editor__conflict-text p {
+    font-size: var(--text-xs);
+    line-height: 1.3;
+  }
+
+  .wc-map-editor__conflict-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+  }
+
+  /* Los botones ceden relleno, no texto, para no perder legibilidad. */
+  .wc-map-editor__conflict-actions .wc-button {
+    padding-inline: var(--space-2);
+  }
+}
+
+/* --- Diálogos ----------------------------------------------------------- */
+
+.wc-map-editor__format {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-editor__format-description {
+  margin-inline-start: calc(1.125rem + var(--space-2));
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: break-word;
+}
+
+.wc-map-editor__shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.wc-map-editor__shortcut {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.wc-map-editor__shortcut dt,
+.wc-map-editor__shortcut dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__shortcut dt {
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+
+.wc-map-editor__shortcut dd {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  text-align: end;
+}
+
+/* --- Ventana ------------------------------------------------------------ */
+
+@media (min-width: 1280px) {
+  .wc-map-editor__body {
+    grid-template-columns: minmax(0, 1fr) 17.5rem;
+  }
+
+  .wc-map-editor__body[data-panels='closed'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 1520px) {
+  .wc-map-editor__body {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+
+  .wc-map-editor__body[data-panels='closed'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1120px) {
+  .wc-map-editor__toolbar {
+    gap: 0;
+  }
+
+  .wc-map-editor__toolbar-divider {
+    margin-inline: 2px;
+  }
+
+  /* A 1024 la lista de capas necesita al menos una fila completa (M3 de QA).
+   * Se compacta el ritmo vertical de cabecera, nota, fila y meta sin ocultar
+   * contenido ni recortar la nota con clamp. */
+  .wc-map-editor__layers {
+    gap: var(--space-1);
+  }
+
+  .wc-map-editor__layers-header {
+    gap: var(--space-1);
+  }
+
+  .wc-map-editor__layers-note {
+    line-height: 1.35;
+  }
+
+  .wc-map-editor__layer-list {
+    gap: 0;
+  }
+
+  .wc-map-editor__layer-select {
+    padding-block: 2px;
+  }
+
+  .wc-map-editor__layer-meta {
+    padding-block-end: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-map-editor__layer,
+  .wc-map-editor__layer-select,
+  .wc-map-editor__tool {
+    transition: none;
+  }
+}

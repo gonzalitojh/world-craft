@@ -1,12 +1,15 @@
 # Spike M2-01 — MapLibre, Terra Draw y exportación SVG
 
 > **Estado:** cerrado el 28/11/2026 con **GO con límites** ([ADR 0033](../adr/0033-spike-mapas-m2-01.md),
-> D-057). El prototipo es **interno** y no es una funcionalidad de producto.
+> D-057). El prototipo era **interno** y no una funcionalidad de producto.
+> **#154 lo retiró por completo**: ya no existen la ruta, el canal ni el código
+> del laboratorio, y las pruebas E2E citadas en esta nota se eliminaron. Esta
+> página se conserva como referencia histórica del método y de los umbrales.
 > **Ámbito:** validar MapLibre GL JS 6 + Terra Draw 1, la exportación SVG/PNG y el
 > rendimiento con 500 elementos en Electron/Windows antes de abrir el editor de
 > mapas (M2-02).
-> **Evidencia:** [`tasks/task-issue-80.json`](../../tasks/task-issue-80.json) y los
-> E2E de `tests/e2e/maps-spike*.spec.ts`.
+> **Evidencia:** [`tasks/task-issue-80.json`](../../tasks/task-issue-80.json) y,
+> en su momento, los E2E `tests/e2e/maps-spike*.spec.ts` (hoy eliminados).
 
 ## 1. Pregunta y criterios
 
@@ -40,9 +43,9 @@ referencia.
 
 ## 2. Método reproducible
 
-- **Ruta interna.** El prototipo se abre solo con `#/internal/maps-spike`. No
-  aparece en el rail, la paleta, `lastView` ni el manual, y no se enlaza desde
-  ninguna pantalla de producto.
+- **Ruta interna (retirada).** El prototipo se abría solo con
+  `#/internal/maps-spike`. No aparecía en el rail, la paleta, `lastView` ni el
+  manual, y no se enlazaba desde ninguna pantalla de producto.
 - **Build real.** Se ejecuta sobre `pnpm build` y el binario de Electron, no
   sobre el servidor de desarrollo. El worker de MapLibre se emite junto al
   renderer y se carga por `file://` con `?worker&url` y `setWorkerUrl`.
@@ -123,22 +126,17 @@ generación; la edición también es optimista porque usa una feature temporal.
   (1 omitida).
 - `verify:build` en verde, con el worker emitido, CSP local y sin URLs remotas
   más allá de los literales inertes permitidos.
-- 6 E2E del laboratorio en verde:
-  [`maps-spike.spec.ts`](../../tests/e2e/maps-spike.spec.ts) (arranque, worker y
-  sin red), [`maps-spike-lab.spec.ts`](../../tests/e2e/maps-spike-lab.spec.ts)
-  (dibujo, 500, métricas y exportación),
-  [`maps-spike-geometry.spec.ts`](../../tests/e2e/maps-spike-geometry.spec.ts)
-  (línea, rectángulo, círculo y vértice),
-  [`maps-spike-layers.spec.ts`](../../tests/e2e/maps-spike-layers.spec.ts)
-  (importación atómica, capas y vaciado),
-  [`maps-spike-export.spec.ts`](../../tests/e2e/maps-spike-export.spec.ts)
-  (guardado sin rutas) y
-  [`maps-spike-layout.spec.ts`](../../tests/e2e/maps-spike-layout.spec.ts)
-  (layout, temas, axe y movimiento reducido).
+- 6 E2E del laboratorio en verde (archivos eliminados en #154):
+  `maps-spike.spec.ts` (arranque, worker y sin red), `maps-spike-lab.spec.ts`
+  (dibujo, 500, métricas y exportación), `maps-spike-geometry.spec.ts` (línea,
+  rectángulo, círculo y vértice), `maps-spike-layers.spec.ts` (importación
+  atómica, capas y vaciado), `maps-spike-export.spec.ts` (guardado sin rutas) y
+  `maps-spike-layout.spec.ts` (layout, temas, axe y movimiento reducido).
 - Layout 1024/1280/1600 px × Claro/Oscuro × rail expandido/plegado sin scroll
   horizontal de página; contraste AA y axe sin violaciones.
-- Datos solo en `userData/data/spike-maps`; `lastView` intacto; ninguna petición
-  HTTP durante las pruebas.
+- Datos del laboratorio en `userData/data/spike-maps` (carpeta histórica que #154
+  dejó de crear y no borra); `lastView` intacto; ninguna petición HTTP durante
+  las pruebas.
 
 ## 7. Límites
 
@@ -186,4 +184,4 @@ activara, exigiría un ADR nuevo y no se abriría M2-02 con MapLibre.
 - [`docs/calidad/plan-de-pruebas.md`](../calidad/plan-de-pruebas.md), §3.22
 - [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md) y
   `resources/licenses/`
-- `tests/e2e/maps-spike*.spec.ts`
+- `tests/e2e/maps-spike*.spec.ts` (eliminados en #154)
