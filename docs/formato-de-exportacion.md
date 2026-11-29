@@ -6,13 +6,16 @@
 > **versión 2**, que mantiene la lectura de paquetes v1; actualizado en #116
 > con `schemaVersion` 10 y la exclusión de las filas en cuarentena; y en #153
 > con el formato de mundo **versión 3** (`maps`, miniaturas `kind: 'map'` y
-> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3. La
+> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3; y en #154 con
+> el **documento y estilo de mapa v2** (lectura de v1) y la **exportación de un
+> mapa suelto** a GeoJSON, SVG y PNG. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
 > [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) (D-054),
 > el [ADR 0032](adr/0032-assets-world-fk-quarantine.md) (D-056) y el
-> [ADR 0034](adr/0034-editor-mapas-m2-02.md) (D-058) del
+> [ADR 0034](adr/0034-editor-mapas-m2-02.md) (D-058) y el
+> [ADR 0035](adr/0035-documento-estilo-mapa-v2.md) (D-059) del
 > [registro](registro-decisiones.md).
 > **Ámbito:** estructura del ZIP de mundo y de la biblioteca total, campos de
 > `manifest.json`, `world.json` y `settings.json`, checksums, compatibilidad,
@@ -198,7 +201,7 @@ este archivo y el nombre y el slug del mundo deben ser los mismos.
 | `relationTypes` | `{ "version": 1, "types": [...] }` con los tipos de relación **personalizados** (`relation-types.v1`). Los 18 del sistema son implícitos. |
 | `tags` | Etiquetas del mundo: `name`, `color`, `createdAt`. |
 | `assets` | Metadatos de los assets referenciados: `id`, `kind` (`image` o `map` desde v3), `alt` (hasta 500 caracteres o `null`), `width` y `height` (enteros ≥ 1 o `null`) y `createdAt`. El archivo está en `assets/<id>.webp`. |
-| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v1), `style` (`world-craft-map-style` v1), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. |
+| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v2; se acepta v1 y se normaliza), `style` (`world-craft-map-style` v2; se acepta v1 y se normaliza), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. |
 | `entities` | Fichas vivas con `id`, `typeKey`, `name`, `slug`, `aliases`, `summary`, `description`, `attributes`, `status`, `isFavorite`, `imageAssetId`, `gallery`, `tagNames`, `createdAt`, `updatedAt` y `versions`. |
 | `relations` | Relaciones entre fichas vivas: `sourceId`, `targetId`, `typeKey`, `label`, `inverseLabel`, `notes`, `strength` (1–5), `metadata`, `createdAt`, `updatedAt`. |
 | `coverAssetId` | Asset de portada o `null`. |
@@ -418,11 +421,16 @@ tipo de relación, una etiqueta, un asset, una versión y una relación.
 Un mapa del paquete conserva el documento y el estilo con la misma forma que la
 base, pero con los IDs de sus capas y elementos ya remapeados al importar:
 
-- `document`: `format: "world-craft-map"`, `version: 1`, capas ordenadas y
-  features planas con `layerId`. Solo `Point`, `LineString` y `Polygon`; se
-  rechazan `Multi*`, `GeometryCollection` y polígonos con agujeros.
-- `style`: `format: "world-craft-map-style"`, `version: 1` y roles de color
-  cerrados o `null`. No hay hex libres.
+- `document`: `format: "world-craft-map"`, `version: 2`, capas ordenadas con
+  `visible`, `locked` y `style`, y features planas con `layerId`. Los tipos son
+  `region`, `path` y `point`. Solo `Point`, `LineString` y `Polygon`; se rechazan
+  `Multi*`, `GeometryCollection` y polígonos con agujeros. El lector acepta
+  también `version: 1` y lo normaliza a v2 (`place`→`point`, `locked: false`,
+  estilo de capa `null`).
+- `style`: `format: "world-craft-map-style"`, `version: 2`, con `fill`,
+  `stroke`, `width` y `opacity` por familia y roles de color cerrados o `null`.
+  No hay hex libres. El lector acepta v1 (`color`→`fill`/`stroke`,
+  `strokeWidth`→`width`, `place`→`point`).
 - `bounds`: objeto con el encuadre o `null`.
 - `revision` y `featureCount`: se conservan y se validan; el documento no puede
   superar **8 MiB** ni superar **64 capas**, **2.000 elementos** o **10.000
@@ -433,7 +441,43 @@ base, pero con los IDs de sus capas y elementos ya remapeados al importar:
 
 Los nombres de los mapas importados son únicos dentro del mundo; la validación
 v3 rechaza duplicados. El asset de la miniatura se remapea como cualquier otro
-asset y su archivo viaja en `assets/<uuidv7>.webp`.
+asset y su archivo viaja en `assets/<uuidv7>.webp`. Los mapas v2 de un paquete
+no se pueden importar en builds anteriores a #154; los v1 y los paquetes v1/v2
+siguen leyéndose.
+
+### 4.6 Exportación de un mapa suelto (#154)
+
+Además del ZIP de mundo, el editor exporta **un mapa** a un archivo local. No es
+un formato de paquete ni sustituye a la exportación del mundo: el diálogo nativo
+vive en el proceso principal y solo se exportan las **capas visibles** y el
+**encuadre actual**. El renderer envía el formato, un nombre sugerido sin
+extensión ni rutas y los bytes; el proceso principal valida, escribe con
+temporal + renombrado atómico y devuelve únicamente `{ status, fileName }` o
+`{ status: 'cancelled' }`.
+
+| Formato | Contenido | Límite |
+|---|---|---:|
+| GeoJSON | `FeatureCollection` con las features de las capas visibles, sus geometrías y propiedades. Añade `worldCraftLayerId` para conservar la capa al reimportar; no guarda colores ni grosores. | **8 MiB** |
+| SVG | Dibujo vectorial del encuadre actual, determinista, con el fondo del tema y las capas visibles en orden. **No incluye etiquetas**, propiedades del usuario, selección ni handles. | **16 MiB** |
+| PNG | Imagen del encuadre actual de al menos **1.920 px** de ancho: `clamp(1920, 2 × ancho CSS, 4096)` con alto proporcional y tope **2.304 px**. | **32 MiB** |
+
+Reglas:
+
+- El contenido se valida antes de abrir el diálogo: GeoJSON debe ser una
+  `FeatureCollection` válida, el SVG debe tener raíz `<svg` y no puede llevar
+  `DOCTYPE` ni `ENTITY`, y el PNG debe empezar por su firma binaria.
+- Cancelar el diálogo nativo no es un error y no escribe nada. El nombre se
+  sanea para Windows (NFC, caracteres prohibidos, nombres reservados y 80
+  caracteres) y la extensión se añade o corrige según el formato.
+- El renderer nunca recibe rutas absolutas y las exportaciones **no se acumulan
+  en `userData`**: se escriben solo en el destino elegido.
+- La **importación** de GeoJSON es la operación inversa: máximo **5 MiB** y
+  **2.000 elementos** por archivo, **directa a la capa activa** (visible y
+  desbloqueada, sin diálogo ni vista previa), validación atómica (si una feature
+  falla no se aplica ninguna), IDs nuevos y rechazo de `Multi*`,
+  `GeometryCollection`, polígonos con agujeros y geometrías no admitidas. Las
+  geometrías múltiples y la colección tienen un mensaje propio, distinto del de
+  geometría no admitida. El lote se aplica como un único paso de historial.
 
 ## 5. Checksums
 
@@ -497,6 +541,10 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
   además un `formatVersion` nuevo. **`schemaVersion` 11** corresponde a `maps` y
   a la migración `0010_maps`; los paquetes v2 con `schemaVersion` 10 se siguen
   aceptando porque no traen mapas.
+- **Mapas v1 y v2:** el lector de v3 acepta ambos documentos y estilos y los
+  normaliza a v2; el paquete que se escribe usa v2. Un build anterior a #154 no
+  puede leer mapas v2: los datos no se convierten ni se borran, y el mapa no se
+  muestra hasta volver a una versión compatible.
 - **Campos desconocidos:** se rechazan. No hay campos opcionales fuera de los
   documentados.
 - **Bloques futuros:** manuscritos, escenas y juego no existen en v3 y no se
@@ -593,6 +641,10 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 | Etiquetas por ficha | 12 |
 | Alias | 10 |
 | Géneros | 8 |
+
+La **exportación de un mapa suelto** (§4.6) tiene sus propios límites: **8 MiB**
+para GeoJSON, **16 MiB** para SVG y **32 MiB** para PNG; la importación GeoJSON
+acepta **5 MiB** y **2.000 elementos** por archivo.
 
 El ratio 100:1 solo se aplica al leer un ZIP ajeno. La verificación de una
 exportación propia lo desactiva para no rechazar un mundo legítimamente muy

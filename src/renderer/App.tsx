@@ -57,45 +57,18 @@ import { SETTINGS_HASH, isPersistedView, resolveAppView } from './shell/routes';
 import { useWorldTransfer } from './transfer/use-world-transfer';
 
 /**
- * Laboratorio interno de mapas (#80).
+ * Editor de mapas de producto (#154).
  *
- * Se carga en un chunk aparte para que MapLibre y Terra Draw no entren en el
- * arranque de la aplicación. El spike solo se abre por el hash interno.
+ * Se carga en un chunk aparte para que MapLibre, Terra Draw y su worker no
+ * entren en el arranque de la aplicación.
  */
-const MapsSpikePage = lazy(async () => {
-  const module = await import('./pages/maps-spike-page');
+const MapEditorPage = lazy(async () => {
+  const module = await import('./pages/map-editor-page');
 
-  return { default: module.MapsSpikePage };
+  return { default: module.MapEditorPage };
 });
 
-class MapsSpikeBoundary extends Component<
-  { readonly fallback: ReactNode; readonly children: ReactNode },
-  { readonly failed: boolean }
-> {
-  override state = { failed: false };
-
-  static getDerivedStateFromError(): { readonly failed: boolean } {
-    return { failed: true };
-  }
-
-  override render(): ReactNode {
-    return this.state.failed ? this.props.fallback : this.props.children;
-  }
-}
-
-/**
- * Visor de mapas de producto (#153).
- *
- * Se carga en un chunk aparte para que MapLibre y su worker no entren en el
- * arranque. Terra Draw no forma parte de este chunk: llega con #154.
- */
-const MapViewerPage = lazy(async () => {
-  const module = await import('./pages/map-viewer-page');
-
-  return { default: module.MapViewerPage };
-});
-
-class MapViewerBoundary extends Component<
+class MapEditorBoundary extends Component<
   { readonly fallback: ReactNode; readonly children: ReactNode },
   { readonly failed: boolean }
 > {
@@ -228,8 +201,8 @@ export function App({ initialPreferences }: AppProps) {
     (next: AppView) => {
       setView(next);
 
-      // `lastView` solo recuerda vistas de producto: Muestras y el
-      // laboratorio de mapas son internos y no se restauran al arrancar.
+      // `lastView` solo recuerda vistas de producto: Muestras es interna y no
+      // se restaura al arrancar.
       if (isPersistedView(next)) {
         updatePreferences({ lastView: next });
       }
@@ -259,8 +232,8 @@ export function App({ initialPreferences }: AppProps) {
       if (routed !== null) {
         setView(routed);
 
-        // Ajustes es una vista persistible; Muestras y el laboratorio de
-        // mapas siguen siendo internos y no tocan `lastView`.
+        // Ajustes es una vista persistible; Muestras sigue siendo interna y no
+        // toca `lastView`.
         if (isPersistedView(routed)) {
           updatePreferences({ lastView: routed });
         }
@@ -1499,14 +1472,14 @@ export function App({ initialPreferences }: AppProps) {
         ) : view === 'map' &&
           selectedWorld !== null &&
           selectedMapId !== null ? (
-          <MapViewerBoundary
+          <MapEditorBoundary
             fallback={
               <div className="wc-page">
                 <section className="wc-alert" role="alert">
                   <h2 className="wc-alert__title">
-                    {messages.maps.viewer.chunkTitle}
+                    {messages.maps.editor.canvas.chunkTitle}
                   </h2>
-                  <p>{messages.maps.viewer.chunkDescription}</p>
+                  <p>{messages.maps.editor.canvas.chunkDescription}</p>
                   <div className="wc-alert__actions">
                     <Button
                       variant="secondary"
@@ -1514,10 +1487,10 @@ export function App({ initialPreferences }: AppProps) {
                         window.location.reload();
                       }}
                     >
-                      {messages.maps.viewer.chunkRetry}
+                      {messages.maps.editor.canvas.chunkRetry}
                     </Button>
                     <Button variant="ghost" onClick={openMaps}>
-                      {messages.maps.viewer.backToMaps}
+                      {messages.maps.editor.canvas.backToMaps}
                     </Button>
                   </div>
                 </section>
@@ -1527,11 +1500,11 @@ export function App({ initialPreferences }: AppProps) {
             <Suspense
               fallback={
                 <p className="wc-page__status" role="status">
-                  {messages.maps.viewer.loading}
+                  {messages.maps.editor.loading}
                 </p>
               }
             >
-              <MapViewerPage
+              <MapEditorPage
                 key={selectedMapId}
                 world={selectedWorld}
                 mapId={selectedMapId}
@@ -1539,7 +1512,7 @@ export function App({ initialPreferences }: AppProps) {
                 onNotify={notify}
               />
             </Suspense>
-          </MapViewerBoundary>
+          </MapEditorBoundary>
         ) : view === 'settings' ? (
           <SettingsPage
             preferences={preferences}
@@ -1549,49 +1522,6 @@ export function App({ initialPreferences }: AppProps) {
           />
         ) : view === 'samples' ? (
           <SamplesPage onNotify={notify} />
-        ) : view === 'maps-spike' ? (
-          <MapsSpikeBoundary
-            fallback={
-              <div className="wc-page__status" role="alert">
-                <h2 className="wc-page__section-title">
-                  {messages.mapsSpike.errors.chunkTitle}
-                </h2>
-                <p className="wc-page__note">
-                  {messages.mapsSpike.errors.chunkDescription}
-                </p>
-                <div className="wc-row">
-                  <button
-                    type="button"
-                    className="wc-button wc-button--secondary wc-button--sm"
-                    onClick={() => {
-                      window.location.reload();
-                    }}
-                  >
-                    {messages.mapsSpike.errors.retry}
-                  </button>
-                  <button
-                    type="button"
-                    className="wc-button wc-button--secondary wc-button--sm"
-                    onClick={() => {
-                      window.location.hash = '';
-                    }}
-                  >
-                    {messages.mapsSpike.webgl.goHome}
-                  </button>
-                </div>
-              </div>
-            }
-          >
-            <Suspense
-              fallback={
-                <p className="wc-page__status" role="status">
-                  {messages.mapsSpike.status.loading}
-                </p>
-              }
-            >
-              <MapsSpikePage />
-            </Suspense>
-          </MapsSpikeBoundary>
         ) : (
           // Vista incoherente (por ejemplo, una ficha sin mundo): Inicio.
           homePage

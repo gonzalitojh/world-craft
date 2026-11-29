@@ -21,6 +21,7 @@ import './styles/settings.css';
 import './styles/relations.css';
 import './styles/trash.css';
 import './styles/maps.css';
+import './styles/map-editor.css';
 import './styles/versions.css';
 
 /** Margen máximo para leer las preferencias antes del primer render. */

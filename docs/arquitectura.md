@@ -42,10 +42,11 @@ el **shell v2 con navegación de producto y barra superior contextual** (#126) e
 **Inicio como mesa de trabajo con tarjetas de mundo** (#127). La galería visible
 está implementada desde #74 y la pantalla de Ajustes con la gestión de datos desde
 #79; las copias manuales y la restauración guiada desde Ajustes siguen previstas;
-el spike interno de mapas (#80) validó MapLibre y Terra Draw en M2-01, y los
-mapas de producto ya tienen persistencia, CRUD y un visor de solo lectura
-(#153); el editor de dibujo sigue previsto para #154. La release pública y la
-actualización real contra GitHub Releases, en M5.
+el spike interno de mapas (#80) validó MapLibre y Terra Draw en M2-01 y se
+retiró en #154; los mapas de producto ya tienen persistencia, CRUD, visor y
+editor base (#153 y #154). Las etiquetas y herramientas avanzadas siguen
+previstas para #155. La release pública y la actualización real contra GitHub
+Releases, en M5.
 Las secciones distinguen lo implementado de lo previsto.
 
 ## 1. Vista general
@@ -75,7 +76,7 @@ Las secciones distinguen lo implementado de lo previsto.
 | Assets locales y protocolo propio | Implementado (M0-06, #66): importación a WebP, miniatura, `wc-asset://` y purga recuperable; lista e importación con UI desde #74; FK a mundos, cuarentena y purga sin huérfanos desde #116 | [ADR 0005](adr/0005-local-assets-custom-protocol.md), [ADR 0017](adr/0017-assets-service-sharp-orphan-purge.md), [ADR 0032](adr/0032-assets-world-fk-quarantine.md) |
 | Dos temas y sistema de diseño | Implementado: tokens, temas, componentes base (#65) adaptados a la dirección v2 (#125), shell v2 con navegación Inicio/Mundos/Papelera y barra superior contextual (#126, #77) y preferencias de interfaz persistidas desde #132 | [ADR 0006](adr/0006-two-themes-desktop-design-system.md), [ADR 0025](adr/0025-visual-direction-v2.md), [ADR 0027](adr/0027-ui-preferences-persistence.md) |
 | Tiptap y exportadores | Tiptap 3 implementado en la descripción de fichas (#74) y convertido en editor reutilizable con barra mínima y menciones `@` / `[[ ]]` (#131); desde #114 también edita la descripción del mundo | [ADR 0007](adr/0007-tiptap-editor-exporters.md), [ADR 0026](adr/0026-minimal-editor-mentions.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) |
-| MapLibre/Terra Draw y React Flow/ELK | Mapas de producto con MapLibre 6.19.0 (#153): persistencia, CRUD, visor de solo lectura y miniaturas; Terra Draw 1.40.0 queda para el editor de #154. React Flow/ELK, previsto (M2) | [ADR 0008](adr/0008-maplibre-terra-draw-react-flow-elk.md), [ADR 0033](adr/0033-spike-mapas-m2-01.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md) |
+| MapLibre/Terra Draw y React Flow/ELK | Mapas de producto con MapLibre 6.19.0 y Terra Draw 1.40.0 (#153 y #154): persistencia, CRUD, visor, editor base, capas y exportación. Etiquetas y herramientas avanzadas, previstas (#155). React Flow/ELK, previsto (M2) | [ADR 0008](adr/0008-maplibre-terra-draw-react-flow-elk.md), [ADR 0033](adr/0033-spike-mapas-m2-01.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0035](adr/0035-documento-estilo-mapa-v2.md) |
 | i18n centralizada | Implementado (M0-11, #71): catálogo tipado, proveedor y formatos `Intl`; faltan persistir el locale y las traducciones en/it | [ADR 0009](adr/0009-centralized-i18n.md) |
 | Tipos de entidad y campos personalizados | Implementado (M1-02, #73): catálogo de 18 tipos, CRUD por API, validación Zod y transferencia `entity-types.v1` en dominio; gestión visual con #74 | [ADR 0020](adr/0020-entity-types-custom-fields.md) |
 | Fichas, galería, etiquetas y favoritos | Implementado (M1-03, #74): CRUD, autoguardado, descripción Tiptap, imágenes y galería, etiquetas, filtros y tipos personalizados | [ADR 0021](adr/0021-entities-crud-gallery-tags-editor.md) |
@@ -122,22 +123,22 @@ Electron separa tres procesos con permisos distintos:
 | `src/main/single-instance.ts` | Adquisición del lock de instancia única y foco de la ventana en `second-instance`; se prueba sin Electron. | — |
 | `src/main/messages/` | Textos tipados de los diálogos nativos del proceso principal (`es.ts`). | — |
 | `src/preload/` | `contextBridge` congelado que publica solo `window.worldCraft` (`appInfo`, `shell.openExternal`, `updates`, `worlds`, `entityTypes`, `entities`, `tags`, `relationTypes`, `relations`, `search`, `preferences`, `assets`, `trash`, `versions`, `transfer`, `maps` y `data`); sin lógica de negocio, `ipcRenderer` ni `invoke` genérico. | `src/shared/`, Electron |
-| `src/renderer/` | UI React, mensajes tipados, tema y estilos; el CRUD de mundos (#72), las fichas con imágenes, etiquetas y editor (#74), el editor reutilizable con menciones (#131), la papelera (#77), el historial de versiones (#77), la transferencia de mundos (#78), Ajustes con apariencia y datos (#79) y los mapas con su visor de solo lectura (#153) están implementados. | `src/shared/`, API de `window.worldCraft` |
-| `src/renderer/components/` | Componentes base implementados en #65 y adaptados en #125 (`button`, `icon-button`, `menu`, `text-field`, `text-area-field`, `select-field`, `checkbox`, `radio`, `badge`, `card`, `panel`, `skeleton`, `empty-state`, `dialog`, `tabs`, `toast`, `tooltip`), control y diálogo de actualizaciones de #68, tarjetas, diálogos de mundo y lista de actividad de #72, componentes de fichas de #74 (tarjeta, creación rápida, editor Tiptap, atributos, etiquetas, galería y gestión de tipos), componentes de relaciones de #75, búsqueda de #76 (resaltado seguro, iconos y paleta de comandos), la tarjeta y marca de mundo v2 de #127, el editor de #131 (`editor/`: `rich-text-editor`, barra mínima y menú Formato, plugin de menciones sobre `@tiptap/pm`, popup combobox/listbox, consulta y contenido de menciones y diálogo de enlace), la descripción del mundo de #114 (`worlds/`: campo con editor compartido y vista de lectura), el selector de portada compartido y el bloque de portada de #115 (`assets/`: `asset-picker-dialog`; `worlds/`: `world-cover-field`), los componentes de papelera y el historial de #77 (`trash/` y `entities/entity-history-section`), el diálogo de transferencia de #78 (`transfer/`: `world-transfer-dialog`, `transfer-progress` y `transfer-summary`); los componentes de Ajustes de #79 (`settings/`: apariencia, idioma, atajos, actualizaciones, resumen, carpetas, uso, exportación, huérfanas, zona de peligro, reinicio y restablecer preferencias); y los mapas de #153 (`maps/`: tarjeta, marca, diálogos, panel de capas y visor). `graph/` sigue previsto. | Módulos del renderer, `src/shared/` |
+| `src/renderer/` | UI React, mensajes tipados, tema y estilos; el CRUD de mundos (#72), las fichas con imágenes, etiquetas y editor (#74), el editor reutilizable con menciones (#131), la papelera (#77), el historial de versiones (#77), la transferencia de mundos (#78), Ajustes con apariencia y datos (#79) y los mapas con su lista y su editor (#153 y #154) están implementados. | `src/shared/`, API de `window.worldCraft` |
+| `src/renderer/components/` | Componentes base implementados en #65 y adaptados en #125 (`button`, `icon-button`, `menu`, `text-field`, `text-area-field`, `select-field`, `checkbox`, `radio`, `badge`, `card`, `panel`, `skeleton`, `empty-state`, `dialog`, `tabs`, `toast`, `tooltip`), control y diálogo de actualizaciones de #68, tarjetas, diálogos de mundo y lista de actividad de #72, componentes de fichas de #74 (tarjeta, creación rápida, editor Tiptap, atributos, etiquetas, galería y gestión de tipos), componentes de relaciones de #75, búsqueda de #76 (resaltado seguro, iconos y paleta de comandos), la tarjeta y marca de mundo v2 de #127, el editor de #131 (`editor/`: `rich-text-editor`, barra mínima y menú Formato, plugin de menciones sobre `@tiptap/pm`, popup combobox/listbox, consulta y contenido de menciones y diálogo de enlace), la descripción del mundo de #114 (`worlds/`: campo con editor compartido y vista de lectura), el selector de portada compartido y el bloque de portada de #115 (`assets/`: `asset-picker-dialog`; `worlds/`: `world-cover-field`), los componentes de papelera y el historial de #77 (`trash/` y `entities/entity-history-section`), el diálogo de transferencia de #78 (`transfer/`: `world-transfer-dialog`, `transfer-progress` y `transfer-summary`); los componentes de Ajustes de #79 (`settings/`: apariencia, idioma, atajos, actualizaciones, resumen, carpetas, uso, exportación, huérfanas, zona de peligro, reinicio y restablecer preferencias); y los mapas de #153 y #154 (`maps/`: tarjeta, marca, diálogos de datos, panel de capas editable, banda de instrumentos, propiedades, estilo, conflicto, exportación e importación). `graph/` sigue previsto. | Módulos del renderer, `src/shared/` |
 | `src/renderer/transfer/` | Hook `use-world-transfer.ts` (máquina de estados, filtrado de eventos y cancelación), reducer puro `state.ts` y formateadores `format.ts` (bytes, progreso y plurales). Sin acceso a Node ni a rutas. | `src/shared/`, API tipada |
 | `src/renderer/updates/` | Hook compartido `use-updates.tsx` y textos de estado y acción principal del panel de actualizaciones, probados sin DOM con el idioma activo. La barra superior y Ajustes consumen el mismo estado. | `src/shared/` |
 | `src/renderer/preferences/` | `use-ui-preferences.ts`: snapshot inicial desde el bootstrap de `main.tsx`, actualización optimista con secuencia, adopción de la respuesta canónica y descarte de respuestas tardías; sin `localStorage`. | `src/shared/`, tema, API tipada |
 | `src/renderer/settings/` | `use-data-settings.ts` (resumen, uso, carpetas, huérfanas, exportación y borrado con secuencias y `DATA_BUSY`) y textos de error de datos. Sin acceso a Node ni a rutas. | `src/shared/`, API tipada |
 | `src/renderer/shell/` | Shell v2 (`app-shell.tsx`): rail plegable con navegación Inicio/Mundos/Papelera y Ajustes en el pie, barra superior con título contextual, disparador de la paleta, una acción primaria, menú `⋯` y utilidades de actualizaciones y tema, y `main` enfocable. `views.ts` declara las vistas de producto y la acción primaria; `routes.ts` resuelve `#/settings`; `internal-views.ts` resuelve la vista interna de Muestras por hash. | Componentes, mensajes, tema |
-| `src/renderer/pages/` | Vistas del shell: `home-page.tsx` (mesa de trabajo con Continuar, mundos recientes y actividad, y estado vacío), `worlds-page.tsx` (lista con búsqueda y filtros), `world-page.tsx` (ficha, progreso y actividad), `entities-page.tsx` (lista y filtros de fichas), `entity-detail-page.tsx` (ficha con autoguardado, galería, etiquetas e historial), `maps-page.tsx` (lista de mapas del mundo), `map-viewer-page.tsx` y `map-viewer-view.tsx` (visor de solo lectura), `trash-page.tsx` (papelera global con cuatro grupos y diálogos destructivos), `search-page.tsx` (búsqueda global, filtros, recientes y favoritos), `settings-page.tsx` (Ajustes editorial con apariencia, idioma, atajos, actualizaciones, datos y restablecimiento) y `samples-page.tsx` (banco interno de desarrollo, solo por `#/internal/samples`). | Componentes, mensajes |
+| `src/renderer/pages/` | Vistas del shell: `home-page.tsx` (mesa de trabajo con Continuar, mundos recientes y actividad, y estado vacío), `worlds-page.tsx` (lista con búsqueda y filtros), `world-page.tsx` (ficha, progreso y actividad), `entities-page.tsx` (lista y filtros de fichas), `entity-detail-page.tsx` (ficha con autoguardado, galería, etiquetas e historial), `maps-page.tsx` (lista de mapas del mundo), `map-editor-page.tsx` y `map-editor-view.tsx` (editor de mapas), `trash-page.tsx` (papelera global con cuatro grupos y diálogos destructivos), `search-page.tsx` (búsqueda global, filtros, recientes y favoritos), `settings-page.tsx` (Ajustes editorial con apariencia, idioma, atajos, actualizaciones, datos y restablecimiento) y `samples-page.tsx` (banco interno de desarrollo, solo por `#/internal/samples`). | Componentes, mensajes |
 | `src/renderer/theme.ts` | Tipo `ThemeMode`, tema por defecto y `applyTheme()` sobre `data-theme`; el tema inicial llega del bootstrap de preferencias (#132). | — |
 | `src/renderer/modules/` | Casos de uso de UI por dominio: worlds, entities, relations, maps, graph, writing, game, search. El de mundos aún vive en `App.tsx` y sus componentes; las carpetas de dominio llegarán con las pantallas de M1. | API tipada, shared |
 | `src/renderer/messages/` | Catálogo tipado del renderer: `es.ts` (fuente del tipo), `index.ts` (registro de idiomas) y `translator.ts` (claves y parámetros tipados). | — |
 | `src/renderer/i18n/` | Composición del idioma: `create.ts` (`createI18n`), `provider.tsx` (`I18nProvider`, `useI18n`, `useMessages`) y `formats.ts` (fechas, números, listas y plurales con `Intl`). | Mensajes, `src/shared/` |
 | `src/renderer/styles/` | `fonts.css` (único `@font-face` local), `base.css` y `components.css` sobre los tokens de `styles/tokens/` (`palette.css`, `semantic.css` y `scales.css`). | — |
 | `src/shared/` | Identidad, contratos y utilidades puras sin Node ni React. | — |
-| `src/shared/contracts/` | Allowlist de canales, `IpcResult`, códigos de error, contrato de la API del preload, contrato del actualizador, contrato de idioma (`locale.ts`), contrato de mundos (`worlds.ts`), contrato de tipos de entidad (`entity-types.ts`), contrato de fichas y etiquetas (`entities.ts`), contrato de preferencias de interfaz (`preferences.ts`), contrato de assets (`assets.ts`), contrato de papelera (`trash.ts`), contrato de versiones (`versions.ts`), contrato de mapas (`maps.ts`: CRUD, revisión, miniatura, límites y guardas) y contrato de transferencia (`transfer.ts`: formato, fases, límites, avisos, errores y guardas), todos con guardas estructurales. | - |
-| `src/shared/maps/` | Dominio puro de mapas: documento v1 `world-craft-map`, estilo v1 `world-craft-map-style`, bounds, GeoJSON acotado y remapeo de IDs. No conoce Electron, SQLite ni React. | Zod |
+| `src/shared/contracts/` | Allowlist de canales, `IpcResult`, códigos de error, contrato de la API del preload, contrato del actualizador, contrato de idioma (`locale.ts`), contrato de mundos (`worlds.ts`), contrato de tipos de entidad (`entity-types.ts`), contrato de fichas y etiquetas (`entities.ts`), contrato de preferencias de interfaz (`preferences.ts`), contrato de assets (`assets.ts`), contrato de papelera (`trash.ts`), contrato de versiones (`versions.ts`), contrato de mapas (`maps.ts`: CRUD, revisión, miniatura, exportación, importación, límites y guardas) y contrato de transferencia (`transfer.ts`: formato, fases, límites, avisos, errores y guardas), todos con guardas estructurales. | - |
+| `src/shared/maps/` | Dominio puro de mapas: tipos de capa y roles (`kinds.ts`), documento v2 `world-craft-map` con lectura v1, estilo v2 `world-craft-map-style` con lectura v1, bounds, GeoJSON acotado y remapeo de IDs. No conoce Electron, SQLite ni React. | Zod |
 | `src/shared/entity-types/` | Catálogo del sistema en código y validación compartida con Zod de plantillas y valores de campos, reutilizable por main y por la UI de fichas. | Zod |
 | `src/shared/entities/` | Validación cerrada de la descripción de ProseMirror, extracción de texto plano, eliminación de enlaces internos y patrón UUIDv7 compartido. | Zod |
 | `src/shared/worlds/` | Validación de la descripción enriquecida del mundo: límites de 4.000 caracteres de texto plano y 200.000 de JSON, normalización de vacío y lectura tolerante del JSON guardado; reutiliza el esquema de las fichas. | Zod |
@@ -204,8 +205,8 @@ Reglas de dependencia:
   los nueve de mundos, los cinco de tipos de entidad, los seis de fichas, los dos
   de etiquetas, los cuatro de tipos de relación, los cuatro de relaciones, los
   tres de búsqueda, los tres de preferencias, los dos de assets, los siete de
-  papelera y versiones, los tres de transferencia, los siete de datos y el
-  canal `mapsSpike:saveExport` del laboratorio), el
+  papelera y versiones, los tres de transferencia, los siete de datos y los diez
+  de mapas), el
   resultado discriminado `IpcResult` con los códigos `INVALID_INPUT`,
   `UNKNOWN_CHANNEL`, `INTERNAL_ERROR` y `UNTRUSTED_SENDER`, y
   `createWorldCraftApi({ invoke })`, que construye la API congelada del preload.
@@ -215,8 +216,9 @@ Reglas de dependencia:
   (desde #73), las APIs `entities`, `tags` y `assets` (desde #74), las APIs
   `relationTypes` y `relations` (desde #75), la API `search` (desde #76), la API
   `preferences` (desde #132), las APIs `trash` y `versions` (desde #77), la API
-  `transfer` (desde #78), la API `data` (desde #79) y la API `mapsSpike`
-  (desde #80). No expone `ipcRenderer`,
+  `transfer` (desde #78), la API `data` (desde #79) y la API `maps`
+  (desde #153, ampliada con `export` e `importGeoJson` en #154). El laboratorio
+  `mapsSpike` ya no existe. No expone `ipcRenderer`,
   `require` ni un `invoke` genérico; el renderer solo puede llamar a las
   funciones declaradas en el contrato.
 - **Router único.** `src/main/ipc/` registra un handler de `ipcMain` por cada
@@ -1109,14 +1111,17 @@ Reglas de dependencia:
 
 ### 2.22 Estado histórico del spike de mapas (M2-01, #80)
 
-- **Naturaleza histórica.** El prototipo fue **interno**: se abre solo con
-  `#/internal/maps-spike`, no aparece en el rail, la paleta, `lastView` ni el
-  manual y no se presenta como editor terminado. Vive en
-  `src/renderer/maps-spike/` (dominio puro, hook y vista), `src/renderer/pages/`
-  (página y vista presentacional), `src/renderer/styles/maps-spike.css`,
-  `src/main/spike-maps/` y los contratos `maps-spike.ts`. **No es el producto**:
-  los mapas de producto se documentan en §2.23 y su laboratorio no se importa
-  desde el código de producto.
+- **Naturaleza histórica y retirada.** El prototipo fue **interno**: se abría
+  solo con `#/internal/maps-spike`, no aparecía en el rail, la paleta,
+  `lastView` ni el manual y no se presentaba como editor terminado. Vivía en
+  `src/renderer/maps-spike/` (dominio puro, hook y vista),
+  `src/renderer/pages/` (página y vista presentacional),
+  `src/renderer/styles/maps-spike.css`, `src/main/spike-maps/` y los contratos
+  `maps-spike.ts`. **#154 lo retiró por completo** cuando el producto cubrió la
+  exportación GeoJSON, SVG y PNG: ya no existen la ruta, la página, los estilos,
+  el canal `mapsSpike:saveExport`, su entrada en la allowlist, el almacén
+  `userData/data/spike-maps` ni sus pruebas. Esta sección conserva el resultado
+  técnico del spike; los mapas de producto se documentan en §2.23.
 - **Dependencias.** `maplibre-gl@6.19.0` (BSD-3-Clause), `terra-draw@1.40.0` y
   `terra-draw-maplibre-gl-adapter@1.5.0` (MIT), exactas y en `devDependencies`
   porque Vite las empaqueta en el renderer. MapLibre bajó a `6.19.0` al abrir
@@ -1140,10 +1145,13 @@ Reglas de dependencia:
   inyecta HTML. La exportación produce GeoJSON, un SVG propio (Web Mercator,
   viewport actual, `bearing`/`pitch` 0, orden de capas, agujeros con `evenodd`,
   sin etiquetas) y un PNG del canvas con `preserveDrawingBuffer`.
-- **Guardado.** `mapsSpike:saveExport` acepta solo el tipo y los bytes; el
-  proceso principal decide `userData/data/spike-maps`, genera el nombre
-  `wc-m2-01-<kind>-<token>.<ext>`, valida con Zod, escribe con `wx` y no expone
-  rutas. En modo seguro queda inerte. **No es un canal de producto.**
+- **Guardado (retirado).** El laboratorio usaba el canal
+  `mapsSpike:saveExport`, que aceptaba solo el tipo y los bytes; el proceso
+  principal decidía `userData/data/spike-maps`, generaba el nombre
+  `wc-m2-01-<kind>-<token>.<ext>`, validaba con Zod, escribía con `wx` y no
+  exponía rutas. **#154 eliminó el canal, el almacén y la carpeta**: el producto
+  escribe en la ruta que el usuario elige en el diálogo nativo y no acumula
+  exportaciones en `userData`.
 - **Métricas.** El panel mide carga de 500, paneo p95, edición, long tasks,
   SVG/PNG en tiempo y bytes, y genera un informe JSON/Markdown con semilla,
   entorno, tres pasadas, umbrales y decisión. El informe declara en
@@ -1157,29 +1165,45 @@ Reglas de dependencia:
   cerrada**: #153 revalidó y fijó `6.19.0` sin exclusión. El detalle está en
   [`mapas/spike-m2-01.md`](mapas/spike-m2-01.md).
 
-### 2.23 Mapas de producto (M2-02a, #153)
+### 2.23 Mapas de producto (M2-02a #153 y M2-02b #154)
 
 **Estado.** Implementados la persistencia, el CRUD por mundo, la miniatura, la
-papelera, la búsqueda, la transferencia v3 y un **visor de solo lectura**. El
-editor de dibujo (capas editables, cinco geometrías, autoguardado y GeoJSON) es
-#154; las etiquetas, snap, escala, medida y fondo raster son #155; los
-marcadores mapa-ficha y `map_entity_links` son #82. El laboratorio del spike
-(§2.22) sigue siendo interno y el producto no importa sus módulos.
+papelera, la búsqueda, la transferencia v3 y el **editor base de producto**:
+banda de instrumentos, capas editables, cinco geometrías de dibujo, selección y
+vértices, deshacer/rehacer, autoguardado con revisión, estilo por capa y
+exportación/importación GeoJSON, SVG y PNG. Las etiquetas, el snap, la alineación,
+la medida, la escala, la leyenda, el fondo raster y la exportación a extensión
+completa son #155; los marcadores mapa-ficha y `map_entity_links` son #82. El
+laboratorio del spike (§2.22) se retiró en #154 y el producto no importa sus
+módulos.
 
 **Dominio compartido (`src/shared/maps/`).**
 
-- `document.ts`: documento v1 `world-craft-map` con Zod, capas ordenadas y
-  features planas. Límites de **8 MiB**, **64 capas**, **2.000 elementos** y
-  **10.000 vértices**; IDs opacos y coordenadas redondeadas.
-- `style.ts`: estilo v1 `world-craft-map-style`, roles `moss`, `ochre`,
-  `prussian` y `danger` resueltos con tokens `--entity-*`; sin hex libres.
-- `bounds.ts`: encuadre del visor. `geojson.ts`: lector/escritor GeoJSON puro de
+- `kinds.ts`: tipos de capa `region`, `path` y `point`, roles cerrados (`moss`,
+  `ochre`, `prussian`, `danger`), tokens `--entity-*` y métricas por familia.
+  Rompe el ciclo `document ↔ style`.
+- `document.ts`: documento **v2** `world-craft-map` con Zod, capas ordenadas,
+  `locked` y `style` por capa, features planas y límites de **8 MiB**,
+  **64 capas**, **2.000 elementos** y **10.000 vértices**. `parseMapDocument` y
+  `parseMapDocumentJson` migran v1 (`place` → `point`, `locked: false`, estilo
+  `null`) a v2; `validateMapDocument` solo acepta v2 para escribir y una versión
+  superior devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION`, que el renderer muestra
+  como estado `invalid` (`data-editor-mode="invalid"`) sin montar el editor ni
+  ofrecer una vista de consulta.
+- `style.ts`: estilo **v2** `world-craft-map-style` con `{ fill, stroke, width,
+  opacity }` por familia. La lectura de v1 migra `color`, `strokeWidth` y
+  `place`; `resolveMapLayerStyle` resuelve la herencia capa → familia → rol por
+  defecto sin devolver `null`.
+- `bounds.ts`: encuadre del mapa. `geojson.ts`: lector/escritor GeoJSON puro de
   **5 MiB** y **2.000 elementos** que rechaza `Multi*`, `GeometryCollection` y
-  agujeros; todavía no tiene UI. `remap.ts`: IDs deterministas para duplicar y
-  remapear.
+  agujeros, sanea propiedades y añade `worldCraftLayerId` al exportar.
+  `remap.ts`: IDs deterministas que conservan `kind`, `visible`, `locked`,
+  `style`, geometrías y propiedades al duplicar o importar.
 - `src/shared/contracts/maps.ts`: tipos, constantes, guardas de forma y API
   `worldCraft.maps`; el preload no importa Zod dentro del sandbox y el proceso
-  principal conserva la validación estricta.
+  principal conserva la validación estricta. Incluye `MapExportFormat`
+  (`geojson`, `svg`, `png`), sus extensiones y límites, y
+  `MapImportGeoJsonResult`.
 
 **Proceso principal (`src/main/maps/`).**
 
@@ -1187,29 +1211,65 @@ marcadores mapa-ficha y `map_entity_links` son #82. El laboratorio del spike
   considera vivos mapas de mundos vivos.
 - `service.ts` orquesta validación, transacción, revisión optimista, duplicado,
   borrado lógico y miniatura. Devuelve resultados de dominio (`name-taken`,
-  `conflict`, `not-found`) sin lanzar por reglas de negocio.
+  `conflict`, `not-found`) sin lanzar por reglas de negocio. Lee documentos v1 y
+  los normaliza a v2; guarda siempre v2.
 - `thumbnail.ts` recibe los bytes PNG de `maps:setThumbnail`, valida firma,
   tamaño (**2 MiB**) y dimensiones (**1.024×1.024**), re-codifica con `sharp` y
   publica un asset `kind: 'map'` por el pipeline existente. No acepta rutas,
   base64 ni data URLs.
+- `export.ts` valida formato, nombre y contenido **antes** de abrir el diálogo;
+  acepta GeoJSON `FeatureCollection` válido, SVG con raíz `<svg` sin `DOCTYPE`
+  ni `ENTITY`, y PNG con firma. Abre el diálogo nativo, escribe con temporal +
+  renombrado atómico (`0o600`) y devuelve solo el basename. Límites: **8 MiB**
+  GeoJSON, **16 MiB** SVG y **32 MiB** PNG. Cancelar no escribe.
+- `import-geojson.ts` abre el diálogo de apertura, comprueba tamaño con `stat`
+  antes de leer (rechaza enlaces simbólicos y no regulares), parsea el lote con
+  `parseMapGeoJson` y devuelve las features con IDs nuevos. Es atómico: si una
+  feature falla, no se devuelve ninguna. Límite de **5 MiB** y **2.000
+  features** por lote. La UI solo lo invoca sobre la **capa activa visible y
+  desbloqueada**, sin diálogo de vista previa; las geometrías múltiples y la
+  colección tienen un código y un mensaje propios.
+- `dialogs.ts` concentra los diálogos nativos de guardado y apertura, los
+  filtros y el saneado del nombre para Windows (NFC, caracteres prohibidos,
+  nombres reservados y 80 caracteres); las rutas no salen del proceso principal.
 - La migración `0010_maps` crea la tabla, los índices, los `CHECK`, la vista
   `search_map_documents` y los triggers FTS; reemplaza `worlds_search_deleted_au`
-  y deja `user_version` 11. `map_entity_links` no existe.
+  y deja `user_version` 11. **No hay migración SQL para el documento v2**:
+  `0010_maps` queda intacta. `map_entity_links` no existe.
 
-**IPC y preload.** Ocho canales nominativos en la allowlist: `maps:list`, `get`,
-`create`, `update`, `duplicate`, `save`, `setThumbnail` y `remove`. Validan con
-Zod en el proceso principal, comprueban el remitente y devuelven `IpcResult`
-tipado; el renderer nunca recibe rutas ni SQL. En modo seguro el servicio es
-inerte.
+**IPC y preload.** Diez canales nominativos en la allowlist: `maps:list`, `get`,
+`create`, `update`, `duplicate`, `save`, `setThumbnail`, `remove`, `export` e
+`importGeoJson`. Validan con Zod en el proceso principal, comprueban el remitente
+y devuelven `IpcResult` tipado; el renderer nunca recibe rutas ni SQL. En modo
+seguro el servicio es inerte.
 
-**Renderer.** `maps` y `map` son vistas del shell dentro del mundo; **no hay
-ítem de Mapas en el rail**. La lista usa tarjetas con miniatura 16:9 o marca
-procedural, paginación por cursor y diálogos de crear, editar, duplicar y
-eliminar. El visor (`use-map-viewer.ts` y `map-viewer-page.tsx`) se carga con
-`lazy()` y un boundary propio; incluye MapLibre con worker local, pan/zoom,
-encuadre, panel de capas de sesión, teclado, ambos temas y captura explícita de
-miniatura. **No hay Terra Draw ni edición**: «Editar» está deshabilitado y
-marcado como previsto. No se descargan teselas, glifos ni sprites remotos.
+**Renderer.**
+
+- `maps` y `map` son vistas del shell dentro del mundo; **no hay ítem de Mapas
+  en el rail**. La lista usa tarjetas con miniatura 16:9 o marca procedural,
+  paginación por cursor y diálogos de crear, editar, duplicar y eliminar.
+- El editor (`map-editor-page.tsx`, `map-editor-view.tsx` y `use-map-editor.ts`)
+  se carga con `lazy()` y un boundary propio. MapLibre pinta las features
+  confirmadas con **una fuente GeoJSON** (`wc-editor-document`) y **tres capas**
+  (`fill` para polígonos, `line` para polígonos y líneas y `circle` para
+  puntos); el estilo por capa se resuelve con expresiones `match` sobre la
+  propiedad interna `wcLayerId`, de modo que cambiar un estilo o el tema solo
+  actualiza la pintura y no recrea el mapa.
+- Terra Draw solo contiene **la feature activa**: al seleccionar se excluye de
+  la fuente de MapLibre, se edita y, al confirmar o cancelar, se vuelca al
+  documento y se restaura. El documento v2 sigue siendo la única fuente de
+  verdad. Una capa bloqueada se selecciona con capas de solo lectura (halo y
+  línea discontinua), sin asas.
+- `useMapEditor` orquesta el motor, el historial y el autoguardado. El historial
+  es lineal, de **50 pasos** y **32 MiB**; el autoguardado usa debounce de
+  **1.200 ms**, `maxWait` de **5.000 ms**, una escritura en vuelo, reintentos de
+  2/5/10 s y estado `conflict` sin sobrescribir. La visibilidad de capa se
+  persiste y ocultar/mostrar es un paso de historial.
+- Exportación e importación se preparan en módulos puros
+  (`export-plan.ts`, `svg.ts`, `projection.ts`) y se envían por IPC; el SVG es
+  determinista, no lleva etiquetas y el PNG mide al menos 1.920 px de ancho
+  (2× el ancho CSS, con topes de 4.096×2.304). No se descargan teselas, glifos
+  ni sprites remotos.
 
 ## 3. Flujo de una operación
 
@@ -1425,7 +1485,7 @@ versions.restore({ versionId })
     estado actual → aplica la versión → poda → { restored: true }
 ```
 
-Los mapas ya tienen IPC, dominio y visor (sección 3.7). Los flujos de manuscrito
+Los mapas ya tienen IPC, dominio, visor y editor (sección 3.7). Los flujos de manuscrito
 y juego son el **objetivo** una vez existan sus tablas e issues; todavía no
 tienen canales ni consultas.
 
@@ -1508,7 +1568,7 @@ resultados solo llevan recuentos, el nombre de la biblioteca elegido por el
 usuario y códigos estables. La copia `pre-delete` no se ofrece en la restauración
 guiada del modo seguro.
 
-### 3.7 Mapas (implementado, #153)
+### 3.7 Mapas (implementado, #153 y #154)
 
 ```text
 Lista de mapas
@@ -1528,17 +1588,38 @@ Duplicar
     → main: nombre nuevo único → remapMapDocument (IDs nuevos de capas/features)
     → transacción: nueva fila sin miniatura → MapDetail
 
-Guardar el documento (contrato del editor, #154)
-  renderer → maps.save ({ worldId, id, document, style, bounds, baseRevision })
-    → main: Zod + límites → revision actual == baseRevision
+Guardar el documento (editor, #154)
+  editor → worldCraft.maps.save ({ worldId, id, document, style, bounds, baseRevision })
+    → main: Zod v2 + límites → revision actual == baseRevision
     → sí: revisión +1, feature_count recalculado, updated_at → saved
     → no: { status: 'conflict', revision } sin sobrescribir
+    → un documento v1 se migra a v2 al leer y se escribe v2 al guardar
+
+Autoguardado
+  cambio → debounce 1.200 ms / maxWait 5.000 ms → una escritura en vuelo
+    → saved: revisión nueva y hora; dirty si llegaron cambios durante la escritura
+    → error: reintentos 2/5/10 s y después «Reintentar»
+    → conflict: se detiene sin sobrescribir y ofrece recargar o guardar copia
 
 Capturar miniatura
-  visor → canvas PNG 960×540 del tema activo
+  editor → canvas PNG 960×540 del tema activo
     → worldCraft.maps.setThumbnail({ worldId, id, content: Uint8Array })
     → main: firma PNG, 2 MiB, 1.024×1.024, sharp → asset kind:'map'
     → UPDATE maps.thumbnail_asset_id (document y revision intactos)
+
+Exportar un mapa suelto (#154)
+  editor: serializa GeoJSON/SVG/PNG de las capas visibles y el encuadre
+    → worldCraft.maps.export({ format, suggestedName, content })
+    → preload → maps:export → main: valida formato/firma/tamaño
+    → diálogo nativo de guardado → temporal + rename atómico
+    → { status: 'saved', fileName } o { status: 'cancelled' }; nunca una ruta
+
+Importar GeoJSON en la capa activa (#154)
+  editor → worldCraft.maps.importGeoJson({ layerId })
+    → solo si la capa activa está visible y desbloqueada; sin diálogo ni preview
+    → main: diálogo de apertura → stat (5 MiB, archivo regular y sin symlink)
+    → parseMapGeoJson atómico con IDs nuevos → { features } o { reason }
+    → el renderer aplica el lote como un único paso de historial
 
 Papelera y búsqueda
   maps.remove → deleted_at → grupo trash 'maps' (restaurar/purgar)
@@ -1546,10 +1627,11 @@ Papelera y búsqueda
     → la vista search_map_documents y los triggers mantienen FTS5
 ```
 
-El visor se monta con `lazy()` solo al abrir un mapa; el chunk incluye MapLibre
-y su worker local, pero no Terra Draw. `maps:save` existe y está probado, pero
-ningún control de #153 lo usa: la edición y el autoguardado con revisión llegan
-con #154.
+El editor se monta con `lazy()` solo al abrir un mapa; el chunk incluye MapLibre,
+su worker local y Terra Draw. El editor no recibe rutas: las exportaciones e
+importaciones pasan por el proceso principal y devuelven solo nombres o
+features. El SVG y el PNG se generan en el renderer a partir del documento y del
+viewport, sin capturar el canvas de MapLibre en el caso del SVG.
 
 ## 4. Persistencia y datos
 
@@ -1828,7 +1910,7 @@ El detalle está en el [ADR 0003](adr/0003-nsis-installer-electron-updater-data-
 |---|---|
 | **M0** | Baseline, ventana segura, SQLite/Drizzle, IPC, diseño, assets, backups, CI, instalador y actualizador manual. |
 | **M1** | Mundos, fichas, tipos, etiquetas, relaciones, búsqueda, Ajustes con apariencia y datos, papelera, exportación e importación de mundos y biblioteca total. El interruptor de actualizaciones queda para M5-05. |
-| **M2** | Mapas vectoriales y grafo. Mapas de producto (#153): persistencia, CRUD y visor de solo lectura; el editor (#154), las herramientas avanzadas (#155), los marcadores (#82) y el grafo (#83) siguen pendientes. |
+| **M2** | Mapas vectoriales y grafo. Mapas de producto (#153 y #154): persistencia, CRUD, visor y editor base con capas y autoguardado; las herramientas avanzadas (#155), los marcadores (#82) y el grafo (#83) siguen pendientes. |
 | **M3** | Editor de manuscritos, herramientas de escritura y exportadores. |
 | **M4** | Dados, tablas de inspiración y packs de contenido. |
 | **M5** | Auditoría de a11y/temas/rendimiento, release, auto-update, manual y beta 1.0. |

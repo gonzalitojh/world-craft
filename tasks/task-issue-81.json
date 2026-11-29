@@ -25,7 +25,7 @@
       "url": "https://github.com/gonzalitojh/world-craft/issues/154",
       "title": "Mapas M2-02b: editor base, capas y autoguardado",
       "task_file": "tasks/task-issue-154.json",
-      "status": "created"
+      "status": "review"
     },
     {
       "number": 155,
@@ -79,7 +79,7 @@
     "security": "pendiente",
     "documentation": "pendiente",
     "publisher": "pendiente",
-    "notes": "Adopción por sdd-master (2026-11-28) desde `origin/dev` 1c59bc3; el plan y el ADR 0034 viajan en la rama de la sub-issue A `feat/issue-153-map-persistence`. Plan de task-architect aprobado por el usuario el 2026-11-28: tres sub-issues secuenciales #153 (A), #154 (B) y #155 (C), con las recomendaciones Q2-Q11 aceptadas. #81 queda como épica de seguimiento. Seguimiento (2026-11-28): #153 (A) está implementada, con QA y seguridad PASS, y documentada; #154 (B) y #155 (C) siguen en `created`. La épica no se cierra hasta completar B y C. Publicación (2026-11-28): #153 (A) publicada en la PR #156 contra `dev`, sin keywords de cierre; se cierra al fusionar."
+    "notes": "Adopción por sdd-master (2026-11-28) desde `origin/dev` 1c59bc3; el plan y el ADR 0034 viajan en la rama de la sub-issue A `feat/issue-153-map-persistence`. Plan de task-architect aprobado por el usuario el 2026-11-28: tres sub-issues secuenciales #153 (A), #154 (B) y #155 (C), con las recomendaciones Q2-Q11 aceptadas. #81 queda como épica de seguimiento. Seguimiento (2026-11-28): #153 (A) está implementada, con QA y seguridad PASS, y documentada; #154 (B) y #155 (C) siguen en `created`. La épica no se cierra hasta completar B y C. Publicación (2026-11-28): #153 (A) publicada en la PR #156 contra `dev`, sin keywords de cierre; se cierra al fusionar. Seguimiento (2026-11-29): #154 (B) está implementada, con QA y seguridad PASS y documentación actualizada; queda en `review` para la revisión local del usuario, sin PR. #155 (C) sigue en `created`."
   },
   "qa": {
     "result": "pending",

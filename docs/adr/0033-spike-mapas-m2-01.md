@@ -175,3 +175,12 @@ El ADR 0008 queda **validado**, no supersedido.
   `resources/licenses/`.
 - Documentación oficial de MapLibre GL JS 6.20.0 y Terra Draw 1.40.0 consultada
   el 28/11/2026.
+
+## Nota de seguimiento (2026-11-29)
+
+El laboratorio `maps-spike` **se retiró en #154**: ya no existen su ruta, su
+página, sus estilos, su canal `mapsSpike:saveExport`, su entrada en la allowlist,
+su almacén `userData/data/spike-maps` ni sus pruebas. Esta nota no cambia la
+decisión del ADR: el veredicto GO con límites sigue vigente y el producto lo
+desarrolla en el [ADR 0034](0034-editor-mapas-m2-02.md) y el
+[ADR 0035](0035-documento-estilo-mapa-v2.md).

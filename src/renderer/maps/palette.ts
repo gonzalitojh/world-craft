@@ -1,13 +1,18 @@
 /**
- * Paleta del visor de mapas (#153).
+ * Paleta del visor y del editor de mapas (#153, #154).
  *
  * Módulo puro: no importa MapLibre, React ni Electron. Los colores llegan de
- * los roles del tema activo; el visor solo lee valores ya resueltos por CSS.
- * El fondo del mapa es `--surface-sunken` y no se guarda en el documento.
+ * los roles del tema activo; el visor y el editor solo leen valores ya
+ * resueltos por CSS. El fondo del mapa es `--surface-sunken` y no se guarda en
+ * el documento.
+ *
+ * El editor añade `selection` (`--focus`) y `strong` (`--border-strong`): son
+ * los roles de la selección, los vértices de Terra Draw y las guías (§9.1 del
+ * contrato de #154). No se inventan hex nuevos: todo sale de tokens del tema.
  */
 import type { MapColorRole } from '../../shared/maps/style';
 
-/** Variables CSS que consume el visor. */
+/** Variables CSS que consumen el visor y el editor. */
 export const MAP_VIEWER_TOKENS = Object.freeze({
   background: '--wc-map-bg',
   frame: '--wc-map-frame',
@@ -16,13 +21,20 @@ export const MAP_VIEWER_TOKENS = Object.freeze({
   prussian: '--entity-prussian',
   danger: '--entity-danger',
   raised: '--surface-raised',
+  selection: '--focus',
+  strong: '--border-strong',
 });
 
 /** Colores resueltos del mapa para el tema activo. */
 export interface MapPalette {
   readonly background: string;
   readonly frame: string;
+  /** Superficie elevada: halo de selección y relleno de las asas. */
   readonly raised: string;
+  /** Foco del tema: línea de selección, asas y guías. */
+  readonly selection: string;
+  /** Borde fuerte: guías y contraste de los vértices. */
+  readonly strong: string;
   readonly colors: Readonly<Record<MapColorRole, string>>;
 }
 
@@ -36,6 +48,8 @@ export const MAP_PALETTE_FALLBACK: MapPalette = Object.freeze({
   background: '#efece4',
   frame: '#7d847c',
   raised: '#ffffff',
+  selection: '#2e5b45',
+  strong: '#7d847c',
   colors: Object.freeze({
     moss: '#2e5b45',
     ochre: '#8c6d2f',
@@ -70,6 +84,12 @@ export function resolveMapPalette(
     ),
     frame: readOrFallback(read, MAP_VIEWER_TOKENS.frame, fallback.frame),
     raised: readOrFallback(read, MAP_VIEWER_TOKENS.raised, fallback.raised),
+    selection: readOrFallback(
+      read,
+      MAP_VIEWER_TOKENS.selection,
+      fallback.selection,
+    ),
+    strong: readOrFallback(read, MAP_VIEWER_TOKENS.strong, fallback.strong),
     colors: {
       moss: readOrFallback(read, MAP_VIEWER_TOKENS.moss, fallback.colors.moss),
       ochre: readOrFallback(

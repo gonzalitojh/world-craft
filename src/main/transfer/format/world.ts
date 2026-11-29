@@ -72,9 +72,15 @@ import {
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
 import {
   mapDocumentSchema,
+  mapDocumentV1Schema,
+  migrateMapDocumentV1,
   validateMapDocument,
 } from '../../../shared/maps/document';
-import { mapStyleSchema } from '../../../shared/maps/style';
+import {
+  mapStyleSchema,
+  mapStyleV1Schema,
+  migrateMapStyleV1,
+} from '../../../shared/maps/style';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
   WORLD_GENRES_MAX,
@@ -245,13 +251,32 @@ const assetSchema = z
   })
   .strict();
 
+/**
+ * Documento de mapa aceptado en un paquete v3.
+ *
+ * Las versiones 1 y 2 se leen y se normalizan a v2; un documento v3 o superior
+ * no se puede interpretar y el paquete se rechaza.
+ */
+const mapDocumentTransferSchema = z
+  .union([mapDocumentSchema, mapDocumentV1Schema])
+  .transform((document) =>
+    document.version === 1 ? migrateMapDocumentV1(document) : document,
+  );
+
+/** Estilo de mapa aceptado en un paquete v3; se normaliza a v2. */
+const mapStyleTransferSchema = z
+  .union([mapStyleSchema, mapStyleV1Schema])
+  .transform((style) =>
+    style.version === 1 ? migrateMapStyleV1(style) : style,
+  );
+
 const mapSchema = z
   .strictObject({
     id: uuidSchema,
     name: z.string().trim().min(1).max(MAP_NAME_MAX_LENGTH),
     description: z.string().max(MAP_DESCRIPTION_MAX_LENGTH).nullable(),
-    document: mapDocumentSchema,
-    style: mapStyleSchema,
+    document: mapDocumentTransferSchema,
+    style: mapStyleTransferSchema,
     bounds: mapBoundsSchema.nullable(),
     revision: z.number().int().min(1),
     featureCount: z.number().int().min(0),

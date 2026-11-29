@@ -114,6 +114,33 @@ export async function launchElectronApp(
   return { electronApp: application, page };
 }
 
+/**
+ * Cierra la aplicación sin quedarse colgada.
+ *
+ * El editor instala un `beforeunload` cuando hay cambios sin guardar (§6.4) y
+ * Playwright no puede responder al aviso: `close()` se queda esperando. Se pide
+ * una salida inmediata antes de cerrar; los datos viven en `userDataDir`, que es
+ * temporal y se borra al terminar.
+ */
+async function closeElectronApp(
+  application: ElectronApplication,
+): Promise<void> {
+  await application
+    .evaluate(({ app }) => {
+      setTimeout(() => {
+        app.exit(0);
+      }, 0);
+    })
+    .catch(() => undefined);
+
+  await Promise.race([
+    application.close().catch(() => undefined),
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 5_000);
+    }),
+  ]);
+}
+
 export const test = base.extend<ElectronFixtures>({
   userDataDir: async (
     // eslint-disable-next-line no-empty-pattern -- fixture sin dependencias
@@ -137,7 +164,7 @@ export const test = base.extend<ElectronFixtures>({
     try {
       await use(electronApp);
     } finally {
-      await electronApp.close();
+      await closeElectronApp(electronApp);
     }
   },
   page: async ({ electronApp }, use) => {

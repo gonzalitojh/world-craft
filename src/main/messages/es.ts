@@ -24,6 +24,13 @@ export interface MainMessages {
     readonly exportDialogTitle: string;
     readonly exportFilterName: string;
   };
+  readonly maps: {
+    readonly exportDialogTitle: string;
+    readonly exportFilterName: string;
+    readonly importDialogTitle: string;
+    readonly importFilterName: string;
+    readonly importAllFilesFilterName: string;
+  };
   readonly safeMode: {
     readonly buttons: {
       readonly openBackups: string;
@@ -113,6 +120,13 @@ export const messages: MainMessages = {
   data: {
     exportDialogTitle: 'Exportar todos los datos',
     exportFilterName: 'Biblioteca de World Craft',
+  },
+  maps: {
+    exportDialogTitle: 'Exportar mapa',
+    exportFilterName: 'Mapa de World Craft',
+    importDialogTitle: 'Importar GeoJSON',
+    importFilterName: 'GeoJSON',
+    importAllFilesFilterName: 'Todos los archivos',
   },
   safeMode: {
     buttons: {

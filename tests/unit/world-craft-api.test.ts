@@ -110,7 +110,6 @@ describe('world-craft-api', () => {
       'versions',
       'transfer',
       'data',
-      'mapsSpike',
     ]);
     expect(Object.keys(api.shell)).toEqual(['openExternal']);
     expect(Object.keys(api.updates)).toEqual([
@@ -170,7 +169,6 @@ describe('world-craft-api', () => {
     expect(Object.isFrozen(api.assets)).toBe(true);
     expect(Object.isFrozen(api.transfer)).toBe(true);
     expect(Object.isFrozen(api.data)).toBe(true);
-    expect(Object.isFrozen(api.mapsSpike)).toBe(true);
 
     expect(() => {
       (api.appInfo as { version: string }).version = '9.9.9';
@@ -280,6 +278,84 @@ describe('world-craft-api', () => {
     });
     await expect(
       api.maps.get({ worldId: world.id, id: page.items[0]?.id ?? '' }),
+    ).resolves.toEqual({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR' },
+    });
+  });
+
+  it('envía exportación e importación de mapas y valida la forma', async () => {
+    const importedFeature = {
+      id: 'f1',
+      layerId: 'places',
+      geometry: { type: 'Point' as const, coordinates: [0, 0] as const },
+      properties: {},
+    };
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === IPC_CHANNELS.mapsImportGeoJson) {
+        return {
+          ok: true,
+          data: {
+            status: 'imported',
+            fileName: 'costa.geojson',
+            layerId: 'places',
+            features: [importedFeature],
+          },
+        };
+      }
+
+      return {
+        ok: true,
+        data: { status: 'saved', fileName: 'costa-norte.geojson' },
+      };
+    });
+    const api = createWorldCraftApi({ invoke });
+    const content = new Uint8Array([1, 2, 3]);
+
+    await expect(
+      api.maps.export({
+        format: 'geojson',
+        suggestedName: 'Costa norte',
+        content,
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      data: { status: 'saved', fileName: 'costa-norte.geojson' },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.mapsExport, {
+      format: 'geojson',
+      suggestedName: 'Costa norte',
+      content,
+    });
+
+    await expect(
+      api.maps.importGeoJson({ layerId: 'places' }),
+    ).resolves.toEqual({
+      ok: true,
+      data: {
+        status: 'imported',
+        fileName: 'costa.geojson',
+        layerId: 'places',
+        features: [importedFeature],
+      },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.mapsImportGeoJson, {
+      layerId: 'places',
+    });
+
+    const broken = createWorldCraftApi({
+      invoke: async () => ({
+        ok: true,
+        data: { status: 'saved', fileName: 'C:\\mapas\\costa.geojson' },
+      }),
+    });
+
+    await expect(
+      broken.maps.export({
+        format: 'geojson',
+        suggestedName: 'Costa',
+        content,
+      }),
     ).resolves.toEqual({
       ok: false,
       error: { code: 'INTERNAL_ERROR' },

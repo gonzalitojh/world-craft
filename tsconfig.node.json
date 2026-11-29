@@ -38,13 +38,14 @@
     "src/renderer/lib/entity-view-memory.ts",
     "src/renderer/lib/relation-groups.ts",
     "src/renderer/lib/floating-panel.ts",
-    "src/renderer/maps-spike/**/*.ts",
     "src/renderer/maps/palette.ts",
     "src/renderer/maps/style.ts",
     "src/renderer/maps/layers.ts",
     "src/renderer/maps/camera.ts",
     "src/renderer/maps/capture-plan.ts",
     "src/renderer/maps/accessibility.ts",
+    "src/renderer/maps/editor-style.ts",
+    "src/renderer/maps/editor/**/*.ts",
     "src/renderer/transfer/state.ts",
     "src/renderer/transfer/format.ts",
     "src/renderer/components/editor/mention-query.ts",
@@ -62,10 +63,6 @@
   ],
   "exclude": [
     "node_modules",
-    "out",
-    "src/renderer/maps-spike/palette.ts",
-    "src/renderer/maps-spike/webgl.ts",
-    "src/renderer/maps-spike/state.ts",
-    "src/renderer/maps-spike/use-spike-map.ts"
+    "out"
   ]
 }

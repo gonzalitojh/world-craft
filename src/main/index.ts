@@ -42,6 +42,15 @@ import {
 } from './entity-types/service';
 import { createIpcHandlers } from './ipc/handlers';
 import { registerIpcHandlers } from './ipc/registry';
+import { createMapFileDialogPorts } from './maps/dialogs';
+import {
+  createMapExportService,
+  createUnavailableMapExportService,
+} from './maps/export';
+import {
+  createMapImportService,
+  createUnavailableMapImportService,
+} from './maps/import-geojson';
 import {
   createMapsService,
   createUnavailableMapsService,
@@ -59,10 +68,6 @@ import {
   createSearchService,
   createUnavailableSearchService,
 } from './search/service';
-import {
-  createSpikeExportStore,
-  createUnavailableSpikeExportStore,
-} from './spike-maps/export-store';
 import {
   createTrashService,
   createUnavailableTrashService,
@@ -222,22 +227,6 @@ if (!hasSingleInstanceLock) {
               logger: createTransferLogger(dataPaths.transferLogFile),
             });
 
-      // El laboratorio de mapas no toca la base: el store solo necesita una
-      // ruta userData válida y no se compone en modo seguro.
-      const mapsSpikeExports = (() => {
-        if (database === null || dataPaths === null) {
-          return createUnavailableSpikeExportStore();
-        }
-
-        try {
-          return createSpikeExportStore({
-            userDataDir: dataPaths.userDataDir,
-          });
-        } catch {
-          return createUnavailableSpikeExportStore();
-        }
-      })();
-
       transfer = transferCoordinator;
       transferCoordinator.subscribe((event) => {
         const window = getMainWindow();
@@ -373,6 +362,44 @@ if (!hasSingleInstanceLock) {
               schemaVersion: readUserVersion(database.sqlite),
             });
 
+      // Los diálogos de mapa viven en el proceso principal y se abren sobre la
+      // ventana principal. No tocan la base: la exportación escribe el archivo
+      // elegido y la importación devuelve features validadas al renderer.
+      const mapDialogs = createMapFileDialogPorts(getMainWindow);
+      const mapDocumentsDir = (() => {
+        try {
+          return app.getPath('documents');
+        } catch {
+          try {
+            return app.getPath('userData');
+          } catch {
+            return null;
+          }
+        }
+      })();
+      const mapExport =
+        mapDocumentsDir === null
+          ? createUnavailableMapExportService()
+          : (() => {
+              try {
+                return createMapExportService({
+                  showSaveDialog: mapDialogs.showSaveDialog,
+                  documentsDir: mapDocumentsDir,
+                });
+              } catch {
+                return createUnavailableMapExportService();
+              }
+            })();
+      const mapImport = (() => {
+        try {
+          return createMapImportService({
+            showOpenDialog: mapDialogs.showOpenDialog,
+          });
+        } catch {
+          return createUnavailableMapImportService();
+        }
+      })();
+
       registerIpcHandlers(
         ipcMain,
         createIpcHandlers({
@@ -384,12 +411,13 @@ if (!hasSingleInstanceLock) {
           entities,
           relations,
           maps,
+          mapExport,
+          mapImport,
           search,
           assets,
           trash,
           versions,
           transfer: transferCoordinator,
-          mapsSpikeExports,
           data,
           pickImages: pickImageFiles,
         }),

@@ -9,13 +9,17 @@ import { z } from 'zod';
 
 import {
   MAP_DESCRIPTION_MAX_LENGTH,
+  MAP_EXPORT_FORMATS,
   MAP_NAME_MAX_LENGTH,
   MAP_THUMBNAIL_MAX_BYTES,
   MAPS_PAGE_LIMIT_MAX,
   MAPS_CURSOR_PATTERN,
 } from '../../../shared/contracts/maps';
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
-import { mapDocumentSchema } from '../../../shared/maps/document';
+import {
+  MAP_ELEMENT_ID_PATTERN,
+  mapDocumentSchema,
+} from '../../../shared/maps/document';
 import { mapStyleSchema } from '../../../shared/maps/style';
 import { UUID_V7_PATTERN } from '../../db/ids';
 
@@ -98,6 +102,34 @@ export const mapRemovePayloadSchema = z.strictObject({
   id: idSchema,
 });
 
+/**
+ * Payload de `maps:export`.
+ *
+ * El nombre va sin extensión ni rutas; el main lo sanea. El contenido tiene el
+ * tope global (32 MiB, el mayor por formato) y el servicio comprueba el tope
+ * concreto de GeoJSON, SVG o PNG antes de abrir el diálogo.
+ */
+export const mapsExportPayloadSchema = z.strictObject({
+  format: z.enum(MAP_EXPORT_FORMATS),
+  suggestedName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .refine((name) => !/[\p{Cc}]/u.test(name)),
+  content: z
+    .instanceof(Uint8Array)
+    .refine(
+      (content) => content.byteLength > 0 && content.byteLength <= 32 * 1024 * 1024,
+      { message: 'El contenido exportado no tiene un tamaño admitido.' },
+    ),
+});
+
+/** Payload de `maps:importGeoJson`; la capa destino es obligatoria. */
+export const mapsImportGeoJsonPayloadSchema = z.strictObject({
+  layerId: z.string().regex(MAP_ELEMENT_ID_PATTERN),
+});
+
 export type MapsListPayload = z.infer<typeof mapsListPayloadSchema>;
 export type MapGetPayload = z.infer<typeof mapGetPayloadSchema>;
 export type MapCreatePayload = z.infer<typeof mapCreatePayloadSchema>;
@@ -108,3 +140,7 @@ export type MapSetThumbnailPayload = z.infer<
   typeof mapSetThumbnailPayloadSchema
 >;
 export type MapRemovePayload = z.infer<typeof mapRemovePayloadSchema>;
+export type MapsExportPayload = z.infer<typeof mapsExportPayloadSchema>;
+export type MapsImportGeoJsonPayload = z.infer<
+  typeof mapsImportGeoJsonPayloadSchema
+>;

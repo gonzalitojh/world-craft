@@ -12,8 +12,16 @@ export interface DisclosureSectionProps {
   readonly actions?: ReactNode;
   /** Dato secundario del encabezado (recuento de palabras, campos…). */
   readonly meta?: string | undefined;
+  /**
+   * Marca el cuerpo como región desplazable y la hace enfocable con teclado.
+   * Necesario cuando el cuerpo tiene su propio scroll y puede quedarse sin
+   * controles enfocables (axe `scrollable-region-focusable`).
+   */
+  readonly bodyFocusable?: boolean;
   readonly headingLevel?: 2 | 3;
   readonly className?: string;
+  /** Atributos `data-*` estables para E2E; no sustituyen a `id` ni a ARIA. */
+  readonly dataAttributes?: Readonly<Record<string, string>> | undefined;
   readonly children: ReactNode;
 }
 
@@ -47,8 +55,10 @@ export function DisclosureSection({
   onToggle,
   actions,
   meta,
+  bodyFocusable,
   headingLevel = 3,
   className,
+  dataAttributes,
   children,
 }: DisclosureSectionProps) {
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
@@ -62,6 +72,7 @@ export function DisclosureSection({
       data-section={id.replace(/^wc-entity-section-/, '')}
       data-open={open}
       aria-labelledby={headingId}
+      {...dataAttributes}
     >
       <div className="wc-disclosure__header">
         <Heading className="wc-disclosure__heading" id={headingId}>
@@ -92,6 +103,7 @@ export function DisclosureSection({
         id={bodyId}
         data-open={open}
         hidden={!open}
+        tabIndex={bodyFocusable === true ? 0 : undefined}
       >
         {children}
       </div>

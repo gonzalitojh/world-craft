@@ -9,7 +9,7 @@ histórico de la conversación y del plan.
 > **Nota de alcance.** Las entradas anteriores al 18/11/2026 correspondían a la
 > etapa web (Next.js, Supabase, Vercel y Cloudflare R2) y se conservan en el
 > historial de git. Este registro se reinicia con el pivote a escritorio: las
-> decisiones vigentes son las de esta página y las de los ADRs 0001–0034.
+> decisiones vigentes son las de esta página y las de los ADRs 0001–0035.
 
 ## 2026-11-18 — Pivote a aplicación de escritorio Windows
 
@@ -518,3 +518,44 @@ antes de implementar.
 > reevaluación de D-058 queda cerrada; **la decisión de motor no cambia**. Las
 > fases B (#154) y C (#155), los marcadores (#82) y `map_entity_links` siguen
 > pendientes.
+
+## 2026-11-29 — Documento y estilo de mapa v2 (#154)
+
+**Contexto.** El documento `world-craft-map` v1 y el estilo
+`world-craft-map-style` v1 del ADR 0034 bastaban para el visor de #153, pero el
+editor base de #154 necesita guardar el bloqueo de una capa, darle un estilo
+propio y unificar el vocabulario de tipos (`place` → `point`). Había que decidir
+dónde vive el estilo por capa y cómo se migran los mapas existentes sin tocar la
+base.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-059 | Documento y estilo de mapa v2 | **Documento `world-craft-map` v2:** cada capa añade `locked` y un `style` propio `{ fill, stroke, width, opacity }` con roles cerrados o `null`; los tipos pasan a `region`/`path`/`point` y `place` se migra a `point`. Las features no cambian. **Estilo `world-craft-map-style` v2:** `{ fill, stroke, width, opacity }` por familia, con lectura de v1 (`color`→`fill`/`stroke`, `strokeWidth`→`width`, `place`→`point`). **Migración de lectura v1→v2** en `parseMapDocument`/`parseMapDocumentJson`: no se reescribe la fila hasta guardar, `validateMapDocument` solo acepta v2 y una versión 3+ devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION`. **Sin migración SQL:** `0010_maps` y `user_version` 11 quedan intactas. La visibilidad de capa se persiste y es una operación con historial. Duplicar, transferir y remapear conservan `locked` y `style`; la transferencia v3 acepta v1/v2 y escribe v2; GeoJSON no guarda colores y SVG/PNG resuelven el estilo efectivo. | Los mapas v1 siguen abriéndose sin copia de base ni migración nueva. El estilo por capa viaja con la capa y no deja claves huérfanas. Un build anterior a #154 no muestra mapas v2, pero no los borra ni los convierte. El documento crece por capa y consume antes el límite de 8 MiB. Se descarta el estilo en un JSON aparte por duplicar la fuente de verdad y complicar duplicar/transferir. ADR 0035, que evoluciona el ADR 0034 sin supersederlo. |
+
+- **Relación con D-058 y el ADR 0034:** D-059 **desarrolla** el documento y el
+  estilo v1 de la fase B sin cambiar el alcance por fases, el motor, la
+  persistencia ni la transferencia v3. La migración de lectura no sustituye a
+  `0010_maps`.
+- **Relación con D-024 y el ADR 0004:** los canales nuevos `maps:export` y
+  `maps:importGeoJson` entran en la allowlist con Zod y remitente confiable; el
+  diálogo nativo vive en el proceso principal y el renderer no recibe rutas.
+- **Relación con D-051 y D-056:** la papelera, la purga con `pre-purge` y la
+  miniatura `kind: 'map'` no cambian; el documento v2 se conserva tal cual en
+  copias y transferencia.
+- Referencias: ADR 0035, ADR 0034, ADR 0033, ADR 0008, #154, #155,
+  `tasks/task-issue-154.json`, `docs/base-de-datos/esquema.md`,
+  `docs/base-de-datos/migraciones.md`, `docs/persistencia.md`,
+  `docs/formato-de-exportacion.md`, `docs/diseno/mapas-issue-154.md`,
+  `docs/arquitectura.md`, `docs/calidad/plan-de-pruebas.md` y
+  `docs/manual-de-usuario.md`.
+
+> **Nota de seguimiento (2026-11-29).** La fase B está implementada en la rama
+> `feat/issue-154-map-editor`: documento y estilo v2 con lectura v1, editor con
+> capas, cinco geometrías, selección y vértices, historial, autoguardado y
+> conflicto, exportación/importación GeoJSON, SVG y PNG, y retirada total de
+> `maps-spike`. `0010_maps` sigue intacta y no hay migración SQL nueva. La
+> **evidencia E2E de F7 está disponible** (suite completa **103/103** y specs de
+> mapas **28/28**: `maps` 7/7, `map-editor` 15/15, `persistence` 1/1, `export`
+> 3/3, `perf` 1/1 y `assets-quarantine` 1/1, con los umbrales de rendimiento
+> cumplidos y apertura en frío de **968–991 ms**). **QA: PASS** en la tercera
+> pasada y **seguridad: PASS con 0 HIGH**. Solo queda la publicación local.

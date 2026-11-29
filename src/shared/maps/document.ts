@@ -1,17 +1,27 @@
 /**
- * Documento de mapa v1 (`world-craft-map`).
+ * Documento de mapa v2 (`world-craft-map`).
  *
  * Es un módulo puro: no importa Electron, Node ni React. Lo comparten el
  * proceso principal (validación de escritura y lectura), el worker de
  * transferencia y el renderer (tipos y validación previa).
  *
- * Forma del documento:
+ * Forma del documento v2:
  * - Capas ordenadas en un array: el orden del array es el orden Z.
  * - Features planas con `layerId`; las capas no anidan features.
  * - IDs opacos y estables (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`).
  * - Solo `Point`, `LineString` y `Polygon`. Las herramientas de dibujo
  *   (rectángulo, círculo) se guardan como `Polygon`; no se persisten geometrías
  *   de edición.
+ * - Cada capa declara `locked` y un `style` propio. Los colores del estilo son
+ *   roles cerrados o `null` (heredan el estilo de su tipo); nunca hex.
+ *
+ * Lectura y escritura:
+ * - `validateMapDocument` acepta **solo v2**: es la puerta de escritura.
+ * - `parseMapDocumentJson` y `parseMapDocument` aceptan v1 y v2 y devuelven
+ *   siempre v2 migrado. La migración v1 aplica `place` → `point`, fija
+ *   `locked: false` y deja el estilo de capa en `null` (hereda del tipo).
+ * - Una versión 3 o superior devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION`; no se
+ *   inventa una migración hacia delante.
  *
  * Límites duros del ADR 0034: 8 MiB serializados, 64 capas, 2.000 features y
  * 10.000 vértices por feature. Superar un límite devuelve un error tipado; no
@@ -19,16 +29,28 @@
  */
 import { z } from 'zod';
 
+import {
+  MAP_LAYER_KINDS,
+  MAP_LAYER_STYLE_WIDTH_MAX,
+  MAP_LAYER_STYLE_WIDTH_MIN,
+  MAP_COLOR_ROLES,
+  createDefaultMapLayerStyle,
+  isMapLayerKind,
+  type MapColorRole,
+  type MapLayerKind,
+  type MapLayerStyleSettings,
+} from './kinds';
+
 /** Identificador del formato del documento. */
 export const MAP_DOCUMENT_FORMAT = 'world-craft-map' as const;
 
 /** Versión del documento que entiende esta aplicación. */
-export const MAP_DOCUMENT_VERSION = 1 as const;
+export const MAP_DOCUMENT_VERSION = 2 as const;
 
-/** Tipos de capa visibles en la interfaz. */
-export const MAP_LAYER_KINDS = ['region', 'path', 'place'] as const;
+/** Versión anterior que se sigue leyendo y se migra a v2. */
+export const MAP_DOCUMENT_LEGACY_VERSION = 1 as const;
 
-export type MapLayerKind = (typeof MAP_LAYER_KINDS)[number];
+export type { MapLayerKind };
 
 /** Límites del documento, compartidos por main, worker y renderer. */
 export const MAP_DOCUMENT_LIMITS = {
@@ -90,10 +112,21 @@ export interface MapFeature {
   readonly properties: MapFeatureProperties;
 }
 
+/** Capa v2 con bloqueo y estilo propio. */
 export interface MapLayer {
   readonly id: string;
   readonly name: string;
   readonly kind: MapLayerKind;
+  readonly visible: boolean;
+  readonly locked: boolean;
+  readonly style: MapLayerStyleSettings;
+}
+
+/** Capa v1: sin bloqueo ni estilo propio y con `place` en lugar de `point`. */
+export interface MapLayerV1 {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: MapLayerKind | 'place';
   readonly visible: boolean;
 }
 
@@ -104,6 +137,13 @@ export interface MapDocument {
   readonly features: readonly MapFeature[];
 }
 
+export interface MapDocumentV1 {
+  readonly format: typeof MAP_DOCUMENT_FORMAT;
+  readonly version: typeof MAP_DOCUMENT_LEGACY_VERSION;
+  readonly layers: readonly MapLayerV1[];
+  readonly features: readonly MapFeature[];
+}
+
 /** Códigos estables de rechazo del documento. */
 export type MapDocumentErrorCode =
   | 'MAP_DOCUMENT_INVALID'
@@ -111,6 +151,7 @@ export type MapDocumentErrorCode =
   | 'MAP_DOCUMENT_TOO_MANY_LAYERS'
   | 'MAP_DOCUMENT_TOO_MANY_FEATURES'
   | 'MAP_DOCUMENT_TOO_MANY_VERTICES'
+  | 'MAP_DOCUMENT_UNSUPPORTED_VERSION'
   | 'MAP_DOCUMENT_INVALID_JSON';
 
 /** Resultado tipado de una validación de documento. */
@@ -242,17 +283,42 @@ const elementIdSchema = z
   .max(MAP_DOCUMENT_LIMITS.maxIdLength)
   .regex(MAP_ELEMENT_ID_PATTERN);
 
+const layerNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAP_DOCUMENT_LIMITS.maxLayerNameLength)
+  .refine((name) => !/[\p{Cc}]/u.test(name), {
+    message: 'El nombre de capa contiene caracteres de control.',
+  });
+
+const colorRoleSchema = z.enum(MAP_COLOR_ROLES);
+
+const layerStyleSchema = z.strictObject({
+  fill: colorRoleSchema.nullable(),
+  stroke: colorRoleSchema.nullable(),
+  width: z
+    .number()
+    .finite()
+    .min(MAP_LAYER_STYLE_WIDTH_MIN)
+    .max(MAP_LAYER_STYLE_WIDTH_MAX)
+    .nullable(),
+  opacity: z.number().finite().min(0).max(1).nullable(),
+});
+
 const layerSchema = z.strictObject({
   id: elementIdSchema,
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(MAP_DOCUMENT_LIMITS.maxLayerNameLength)
-    .refine((name) => !/[\p{Cc}]/u.test(name), {
-      message: 'El nombre de capa contiene caracteres de control.',
-    }),
+  name: layerNameSchema,
   kind: z.enum(MAP_LAYER_KINDS),
+  visible: z.boolean(),
+  locked: z.boolean(),
+  style: layerStyleSchema,
+});
+
+const layerV1Schema = z.strictObject({
+  id: elementIdSchema,
+  name: layerNameSchema,
+  kind: z.enum(['region', 'path', 'place']),
   visible: z.boolean(),
 });
 
@@ -264,7 +330,32 @@ export const mapFeatureSchema = z.strictObject({
   properties: propertiesSchema,
 });
 
-/** Esquema estricto del documento completo. */
+/** Esquema estricto del documento v1 (solo lectura). */
+export const mapDocumentV1Schema = z
+  .strictObject({
+    format: z.literal(MAP_DOCUMENT_FORMAT),
+    version: z.literal(MAP_DOCUMENT_LEGACY_VERSION),
+    layers: z
+      .array(layerV1Schema)
+      .max(MAP_DOCUMENT_LIMITS.maxLayers)
+      .refine(
+        (layers) =>
+          new Set(layers.map((layer) => layer.id)).size === layers.length,
+        { message: 'El documento repite el identificador de una capa.' },
+      ),
+    features: z
+      .array(mapFeatureSchema)
+      .max(MAP_DOCUMENT_LIMITS.maxFeatures)
+      .refine(
+        (features) =>
+          new Set(features.map((feature) => feature.id)).size ===
+          features.length,
+        { message: 'El documento repite el identificador de una feature.' },
+      ),
+  })
+  .superRefine(refineDocumentReferences);
+
+/** Esquema estricto del documento v2; es la puerta de escritura. */
 export const mapDocumentSchema = z
   .strictObject({
     format: z.literal(MAP_DOCUMENT_FORMAT),
@@ -287,30 +378,7 @@ export const mapDocumentSchema = z
         { message: 'El documento repite el identificador de una feature.' },
       ),
   })
-  .superRefine((document, context) => {
-    const layerIds = new Set(document.layers.map((layer) => layer.id));
-
-    for (const [index, feature] of document.features.entries()) {
-      if (!layerIds.has(feature.layerId)) {
-        context.addIssue({
-          code: 'custom',
-          message: 'La feature referencia una capa inexistente.',
-          path: ['features', index, 'layerId'],
-        });
-      }
-
-      if (
-        countMapGeometryVertices(feature.geometry) >
-        MAP_DOCUMENT_LIMITS.maxVerticesPerFeature
-      ) {
-        context.addIssue({
-          code: 'custom',
-          message: 'La feature supera el número máximo de vértices.',
-          path: ['features', index, 'geometry'],
-        });
-      }
-    }
-  });
+  .superRefine(refineDocumentReferences);
 
 /** Indica si una posición de anillo coincide con la primera. */
 export function isClosedMapRing(ring: readonly MapPosition[]): boolean {
@@ -371,13 +439,34 @@ export function isReservedMapPropertyKey(key: string): boolean {
 /** Capas por defecto de un mapa recién creado. */
 export function createDefaultMapLayers(): readonly MapLayer[] {
   return [
-    { id: 'regions', name: 'Regiones', kind: 'region', visible: true },
-    { id: 'paths', name: 'Caminos', kind: 'path', visible: true },
-    { id: 'places', name: 'Lugares', kind: 'place', visible: true },
+    {
+      id: 'regions',
+      name: 'Regiones',
+      kind: 'region',
+      visible: true,
+      locked: false,
+      style: createDefaultMapLayerStyle(),
+    },
+    {
+      id: 'paths',
+      name: 'Caminos',
+      kind: 'path',
+      visible: true,
+      locked: false,
+      style: createDefaultMapLayerStyle(),
+    },
+    {
+      id: 'places',
+      name: 'Lugares',
+      kind: 'point',
+      visible: true,
+      locked: false,
+      style: createDefaultMapLayerStyle(),
+    },
   ];
 }
 
-/** Documento vacío con las tres capas por defecto. */
+/** Documento vacío v2 con las tres capas por defecto. */
 export function createEmptyMapDocument(): MapDocument {
   return {
     format: MAP_DOCUMENT_FORMAT,
@@ -388,38 +477,42 @@ export function createEmptyMapDocument(): MapDocument {
 }
 
 /**
- * Valida un documento ya deserializado.
+ * Migra un documento v1 a v2.
+ *
+ * `place` pasa a `point`, cada capa se desbloquea y su estilo queda a `null`
+ * para heredar del tipo. Las features y el resto de campos no cambian.
+ */
+export function migrateMapDocumentV1(document: MapDocumentV1): MapDocument {
+  return {
+    format: MAP_DOCUMENT_FORMAT,
+    version: MAP_DOCUMENT_VERSION,
+    layers: document.layers.map((layer) => ({
+      id: layer.id,
+      name: layer.name,
+      kind: layer.kind === 'place' ? 'point' : layer.kind,
+      visible: layer.visible,
+      locked: false,
+      style: createDefaultMapLayerStyle(),
+    })),
+    features: document.features.map((feature) => ({
+      ...feature,
+      geometry: cloneMapGeometry(feature.geometry),
+      properties: { ...feature.properties },
+    })),
+  };
+}
+
+/**
+ * Valida un documento ya deserializado para **escritura** (solo v2).
  *
  * Devuelve códigos estables y no lanza por datos del usuario. La comprobación
  * de tamaño se hace sobre el JSON serializado, no sobre el número de claves.
  */
 export function validateMapDocument(value: unknown): MapDocumentResult {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    const candidate = value as {
-      readonly layers?: unknown;
-      readonly features?: unknown;
-    };
+  const preflight = preflightMapDocument(value);
 
-    if (
-      Array.isArray(candidate.layers) &&
-      candidate.layers.length > MAP_DOCUMENT_LIMITS.maxLayers
-    ) {
-      return failMapDocument('MAP_DOCUMENT_TOO_MANY_LAYERS');
-    }
-
-    if (
-      Array.isArray(candidate.features) &&
-      candidate.features.length > MAP_DOCUMENT_LIMITS.maxFeatures
-    ) {
-      return failMapDocument('MAP_DOCUMENT_TOO_MANY_FEATURES');
-    }
-
-    if (
-      Array.isArray(candidate.features) &&
-      !hasValidRawMapProperties(candidate.features)
-    ) {
-      return failMapDocument('MAP_DOCUMENT_INVALID');
-    }
+  if (preflight !== null) {
+    return failMapDocument(preflight);
   }
 
   let parsed;
@@ -444,9 +537,42 @@ export function validateMapDocument(value: unknown): MapDocumentResult {
 }
 
 /**
+ * Valida y normaliza un documento ya deserializado (v1 o v2).
+ *
+ * Siempre devuelve v2. Un v1 se migra sin reescribir el original; una versión
+ * 3 o superior se rechaza con `MAP_DOCUMENT_UNSUPPORTED_VERSION`.
+ */
+export function parseMapDocument(value: unknown): MapDocumentResult {
+  const preflight = preflightMapDocument(value);
+
+  if (preflight !== null) {
+    return failMapDocument(preflight);
+  }
+
+  if (isRecord(value) && value.version === MAP_DOCUMENT_LEGACY_VERSION) {
+    let parsedV1;
+
+    try {
+      parsedV1 = mapDocumentV1Schema.safeParse(value);
+    } catch {
+      return failMapDocument('MAP_DOCUMENT_INVALID');
+    }
+
+    if (!parsedV1.success) {
+      return failMapDocument('MAP_DOCUMENT_INVALID');
+    }
+
+    return validateMapDocument(migrateMapDocumentV1(parsedV1.data));
+  }
+
+  return validateMapDocument(value);
+}
+
+/**
  * Valida un documento desde JSON.
  *
  * El tamaño se comprueba antes de parsear para no cargar un texto desmedido.
+ * Acepta v1 y v2 y devuelve siempre v2 migrado.
  */
 export function parseMapDocumentJson(text: string): MapDocumentResult {
   if (typeof text !== 'string') {
@@ -465,7 +591,7 @@ export function parseMapDocumentJson(text: string): MapDocumentResult {
     return failMapDocument('MAP_DOCUMENT_INVALID_JSON');
   }
 
-  return validateMapDocument(value);
+  return parseMapDocument(value);
 }
 
 /** Serializa un documento con formato estable e inspeccionable. */
@@ -485,6 +611,87 @@ export function byteLength(text: string): number {
 
 function failMapDocument(code: MapDocumentErrorCode): MapDocumentResult {
   return { ok: false, error: { code } };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Comprobaciones baratas antes de Zod.
+ *
+ * Detecta versiones futuras, excesos de capas o features y propiedades en bruto
+ * inválidas sin asignar memoria al documento completo.
+ */
+function preflightMapDocument(
+  value: unknown,
+): MapDocumentErrorCode | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  if (
+    typeof value.version === 'number' &&
+    Number.isInteger(value.version) &&
+    value.version >= MAP_DOCUMENT_VERSION + 1
+  ) {
+    return 'MAP_DOCUMENT_UNSUPPORTED_VERSION';
+  }
+
+  if (
+    Array.isArray(value.layers) &&
+    value.layers.length > MAP_DOCUMENT_LIMITS.maxLayers
+  ) {
+    return 'MAP_DOCUMENT_TOO_MANY_LAYERS';
+  }
+
+  if (
+    Array.isArray(value.features) &&
+    value.features.length > MAP_DOCUMENT_LIMITS.maxFeatures
+  ) {
+    return 'MAP_DOCUMENT_TOO_MANY_FEATURES';
+  }
+
+  if (
+    Array.isArray(value.features) &&
+    !hasValidRawMapProperties(value.features)
+  ) {
+    return 'MAP_DOCUMENT_INVALID';
+  }
+
+  return null;
+}
+
+/** Refina referencias y vértices comunes a v1 y v2. */
+function refineDocumentReferences(
+  document: {
+    readonly layers: readonly { readonly id: string }[];
+    readonly features: readonly MapFeature[];
+  },
+  context: z.RefinementCtx,
+): void {
+  const layerIds = new Set(document.layers.map((layer) => layer.id));
+
+  for (const [index, feature] of document.features.entries()) {
+    if (!layerIds.has(feature.layerId)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'La feature referencia una capa inexistente.',
+        path: ['features', index, 'layerId'],
+      });
+    }
+
+    if (
+      countMapGeometryVertices(feature.geometry) >
+      MAP_DOCUMENT_LIMITS.maxVerticesPerFeature
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message: 'La feature supera el número máximo de vértices.',
+        path: ['features', index, 'geometry'],
+      });
+    }
+  }
 }
 
 /**
@@ -535,3 +742,28 @@ function hasValidRawMapProperties(features: readonly unknown[]): boolean {
 
   return true;
 }
+
+function cloneMapGeometry(geometry: MapGeometry): MapGeometry {
+  switch (geometry.type) {
+    case 'Point':
+      return { type: 'Point', coordinates: [...geometry.coordinates] as const };
+    case 'LineString':
+      return {
+        type: 'LineString',
+        coordinates: geometry.coordinates.map(
+          (position) => [...position] as const,
+        ),
+      };
+    case 'Polygon':
+      return {
+        type: 'Polygon',
+        coordinates: geometry.coordinates.map((ring) =>
+          ring.map((position) => [...position] as const),
+        ),
+      };
+  }
+}
+
+/** Reexporta tipos de color para consumidores del documento. */
+export type { MapColorRole };
+export { isMapLayerKind, MAP_LAYER_KINDS };

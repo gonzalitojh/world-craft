@@ -81,7 +81,6 @@ describe('catálogo de mensajes', () => {
           map: 'Map',
           trash: 'Trash',
           samples: 'Samples',
-          'maps-spike': 'Maps lab',
           settings: 'Settings',
         },
       },

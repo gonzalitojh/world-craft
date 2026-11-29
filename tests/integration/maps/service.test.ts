@@ -366,6 +366,142 @@ describe('servicio de mapas', () => {
     }
   });
 
+  it('lee un documento v1 como v2, guarda v2 y conserva locked y style al duplicar', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa heredado',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      const v1Document = JSON.stringify({
+        format: 'world-craft-map',
+        version: 1,
+        layers: [
+          { id: 'regions', name: 'Regiones', kind: 'region', visible: true },
+          { id: 'places', name: 'Lugares', kind: 'place', visible: true },
+        ],
+        features: [
+          {
+            id: 'faro',
+            layerId: 'places',
+            geometry: { type: 'Point', coordinates: [3, 4] },
+            properties: { nombre: 'Faro' },
+          },
+        ],
+      });
+      const v1Style = JSON.stringify({
+        format: 'world-craft-map-style',
+        version: 1,
+        background: null,
+        region: { color: null, strokeWidth: 1.5, opacity: 0.35 },
+        path: { color: null, strokeWidth: 2, opacity: 0.9 },
+        place: { color: 'ochre', strokeWidth: 2, opacity: 1 },
+      });
+
+      fixture.database.client.sqlite
+        .prepare('UPDATE maps SET document = ?, style = ? WHERE id = ?')
+        .run(v1Document, v1Style, created.map.id);
+
+      const read = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(read?.document?.version).toBe(2);
+      expect(read?.document?.layers.map((layer) => layer.kind)).toEqual([
+        'region',
+        'point',
+      ]);
+      expect(read?.document?.layers.every((layer) => !layer.locked)).toBe(true);
+      expect(read?.style.version).toBe(2);
+      expect(read?.style.point).toEqual({
+        fill: 'ochre',
+        stroke: 'ochre',
+        width: 2,
+        opacity: 1,
+      });
+
+      const stored = fixture.database.client.sqlite
+        .prepare('SELECT document FROM maps WHERE id = ?')
+        .get(created.map.id) as { document: string } | undefined;
+
+      expect(JSON.parse(stored?.document ?? '{}').version).toBe(1);
+
+      const document = {
+        ...(read?.document ?? createEmptyMapDocument()),
+        layers: (read?.document?.layers ?? []).map((layer, index) =>
+          index === 0
+            ? {
+                ...layer,
+                locked: true,
+                style: {
+                  fill: 'danger' as const,
+                  stroke: null,
+                  width: 4,
+                  opacity: null,
+                },
+              }
+            : layer,
+        ),
+      };
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document,
+        style: read?.style ?? createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      const persisted = fixture.database.client.sqlite
+        .prepare('SELECT document, style FROM maps WHERE id = ?')
+        .get(created.map.id) as
+        | { document: string; style: string }
+        | undefined;
+
+      expect(JSON.parse(persisted?.document ?? '{}').version).toBe(2);
+      expect(JSON.parse(persisted?.style ?? '{}').version).toBe(2);
+
+      const duplicated = fixture.service.duplicate({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        name: 'Copia heredada',
+      });
+
+      expect(duplicated.status).toBe('duplicated');
+
+      if (duplicated.status !== 'duplicated') {
+        return;
+      }
+
+      const sourceLayer = (
+        read?.document?.layers ?? []
+      )[0];
+      const duplicateLayer = duplicated.map.document?.layers[0];
+
+      expect(duplicateLayer?.locked).toBe(true);
+      expect(duplicateLayer?.style).toEqual({
+        fill: 'danger',
+        stroke: null,
+        width: 4,
+        opacity: null,
+      });
+      expect(sourceLayer?.id).not.toBe(duplicateLayer?.id);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it('rechaza documentos, estilos y revisiones inválidas', async () => {
     const fixture = await createFixture();
 

@@ -49,6 +49,7 @@ para cambiar la decisión: se crea otro que lo supersede. La plantilla está en
 | [0032](0032-assets-world-fk-quarantine.md) | Integridad de assets: FK a mundos, cuarentena y purga sin huérfanos (#116) | Aceptado | D-056; complementa 0016, 0017 y 0028 |
 | [0033](0033-spike-mapas-m2-01.md) | Spike de mapas M2-01: GO con límites para MapLibre y Terra Draw (#80) | Aceptado | D-057; valida 0008 sin supersederlo |
 | [0034](0034-editor-mapas-m2-02.md) | Editor de mapas M2-02: alcance por fases A/B/C, documento v1 y persistencia (#81) | Aceptado | D-058; desarrolla 0008 y 0033 sin supersederlos |
+| [0035](0035-documento-estilo-mapa-v2.md) | Documento y estilo de mapa v2: bloqueo y estilo por capa (#154) | Aceptado | D-059; evoluciona 0034 sin supersederlo |
 
 ## 3. Relación con otros documentos
 
@@ -107,3 +108,4 @@ para cambiar la decisión: se crea otro que lo supersede. La plantilla está en
 | 2026-11-27 | Se añade el ADR 0032 (integridad de assets: FK a mundos, cuarentena y purga sin huérfanos, #116), con la decisión D-056. Complementa los ADR 0016 (runner con FKs desactivadas y `foreign_key_check`), 0017 (FK y cuarentena), 0028 (purga con cuarentena), 0029/0031 (`schemaVersion` 10 y formato v2) y 0030 (recuento y aviso de cuarentena) sin supersederlos. |
 | 2026-11-28 | Se añade el ADR 0033 (spike de mapas M2-01: GO con límites para MapLibre y Terra Draw, #80), con la decisión D-057. **Valida** el ADR 0008 sin supersederlo y traslada a M2-02 los límites de SVG v1, `Multi*`/agujeros, ratón, 2.000 features y la excepción de antigüedad de `maplibre-gl@6.20.0`. |
 | 2026-11-28 | Se añade el ADR 0034 (editor de mapas M2-02: alcance por fases A/B/C, documento v1, persistencia y transferencia v3, #81/#153/#154/#155), con la decisión D-058. **Desarrolla** los ADR 0008 y 0033 sin supersederlos. La fase A está implementada en #153 (migración `0010_maps`, CRUD, visor de solo lectura y transferencia v3); las fases B (#154) y C (#155) siguen pendientes. |
+| 2026-11-29 | Se añade el ADR 0035 (documento y estilo de mapa v2: bloqueo y estilo por capa, #154), con la decisión D-059. **Evoluciona** el documento y el estilo v1 del ADR 0034 sin supersederlo: migración de lectura v1→v2, sin migración SQL y con `0010_maps` intacta. La fase B está implementada en la rama `feat/issue-154-map-editor`; su E2E está en verde, **QA da PASS** y **seguridad da PASS con 0 HIGH**. Solo queda la publicación local. |

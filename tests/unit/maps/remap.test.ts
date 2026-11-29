@@ -11,6 +11,22 @@ function createIdGenerator(): () => string {
 
 const document = {
   ...createEmptyMapDocument(),
+  layers: [
+    {
+      id: 'regions',
+      name: 'Regiones',
+      kind: 'region' as const,
+      visible: true,
+      locked: true,
+      style: {
+        fill: 'danger' as const,
+        stroke: null,
+        width: 3,
+        opacity: null,
+      },
+    },
+    ...createEmptyMapDocument().layers.slice(1),
+  ],
   features: [
     {
       id: 'feature-1',
@@ -46,6 +62,10 @@ describe('remapeo de IDs', () => {
     expect(result.document.features[0]?.layerId).toBe('new-3');
     expect(result.document.features[1]?.layerId).toBe('new-2');
     expect(result.document.features[0]?.properties).toEqual({ nombre: 'Faro' });
+    expect(result.document.layers[0]).toMatchObject({
+      locked: true,
+      style: { fill: 'danger', stroke: null, width: 3, opacity: null },
+    });
     expect(result.document.features[1]?.geometry).toEqual(
       document.features[1]?.geometry,
     );

@@ -1,7 +1,7 @@
 # Continuidad y recuperación
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 28/11/2026 con los mapas (#153) y la integridad de assets (#116). El modo seguro, la
+> 29/11/2026 con los mapas (#153 y #154) y la integridad de assets (#116). El modo seguro, la
 > comprobación de integridad y la copia pre-migración se implementaron en M0-04
 > (#64); las copias automáticas con retención y la restauración desde el diálogo
 > de modo seguro, en M0-07 (#67); el instalador por usuario, la actualización
@@ -17,9 +17,10 @@
 > la auditoría visual de todas las pantallas en ambos temas y tres anchos, sin
 > cambios de datos ni de copias. #116 añadió la FK de assets, la cuarentena y la
 > purga sin huérfanos. El spike interno de mapas M2-01 (#80) validó MapLibre y
-> Terra Draw con límites; #153 añadió los mapas de producto (migración `0010`,
-> CRUD, miniatura, papelera, búsqueda y visor de solo lectura). El editor de
-> dibujo sigue previsto (#154) y el grafo, también (#83). Quedan previstas la
+> Terra Draw con límites y se retiró en #154; #153 añadió los mapas de producto
+> (migración `0010`, CRUD, miniatura, papelera, búsqueda y visor) y #154 el
+> editor base con capas, dibujo y autoguardado, el documento v2 y la
+> exportación/importación de mapas. El grafo sigue previsto (#83). Quedan previstas la
 > escritura (M3), las copias manuales y la restauración guiada desde Ajustes, los
 > avisos en la top layer de los diálogos modales (#144), el módulo actual no
 > interactivo de la página de mundo (#93) y la release pública con actualización
@@ -102,9 +103,10 @@ excepción: incluye la base y una copia verificada de los assets porque el borra
 total los elimina. Los **mapas de producto** viven en la base y sus miniaturas
 son assets del mundo: la fila del mapa viaja en las copias de la base y el
 archivo de la miniatura, en la exportación portable y en la copia `pre-delete`.
-Las exportaciones del laboratorio de mapas (`userData/data/spike-maps`) **no son
-datos de producto ni copias**: no entran en ningún manifiesto, se pueden borrar a
-mano y el borrado total las elimina junto con `data/`.
+La carpeta histórica del laboratorio de mapas (`userData/data/spike-maps`) **no
+contiene datos de producto ni copias**: #154 dejó de crearla, no entra en ningún
+manifiesto y, si existe de una versión anterior, no se borra automáticamente; el
+borrado total la elimina junto con `data/`.
 
 ### 3.2 Manuales
 

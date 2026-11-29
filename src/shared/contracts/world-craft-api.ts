@@ -70,14 +70,11 @@ import {
   type WorldCraftEntityTypesApi,
 } from './entity-types';
 import {
-  isSpikeExportResult,
-  type SpikeExportInput,
-  type SpikeExportResult,
-} from './maps-spike';
-import {
   isMapCreateResult,
   isMapDetail,
   isMapDuplicateResult,
+  isMapExportResult,
+  isMapImportGeoJsonResult,
   isMapPage,
   isMapRemoveResult,
   isMapSaveResult,
@@ -86,7 +83,9 @@ import {
   type MapCreateInput,
   type MapDetail,
   type MapDuplicateInput,
+  type MapExportInput,
   type MapGetInput,
+  type MapImportGeoJsonInput,
   type MapListInput,
   type MapSaveInput,
   type MapThumbnailInput,
@@ -260,18 +259,6 @@ export interface WorldCraftDataApi {
   >;
 }
 
-/**
- * Puente de exportación del laboratorio de mapas (#80).
- *
- * El renderer aporta el tipo y los bytes; el proceso principal decide carpeta,
- * nombre y extensión. No existe un canal para elegir rutas.
- */
-export interface WorldCraftMapsSpikeApi {
-  readonly saveExport: (
-    input: SpikeExportInput,
-  ) => Promise<IpcResult<SpikeExportResult>>;
-}
-
 /** API mínima disponible en `window.worldCraft`. */
 export interface WorldCraftApi {
   readonly appInfo: AppInfo;
@@ -291,7 +278,6 @@ export interface WorldCraftApi {
   readonly versions: WorldCraftVersionsApi;
   readonly transfer: WorldCraftTransferApi;
   readonly data: WorldCraftDataApi;
-  readonly mapsSpike: WorldCraftMapsSpikeApi;
 }
 
 export interface WorldCraftApiOptions {
@@ -409,8 +395,8 @@ function isNullableRelationEdge(value: unknown): value is RelationEdge | null {
  *
  * Se congelan el objeto raíz, `appInfo`, `shell`, `updates`, `preferences`,
  * `worlds`, `entityTypes`, `entities`, `tags`, `relationTypes`, `relations`,
- * `search`, `assets`, `trash`, `versions`, `transfer`, `data` y `mapsSpike`
- * para que el renderer no pueda sustituirlos en tiempo de ejecución.
+ * `search`, `assets`, `trash`, `versions`, `transfer` y `data` para que el
+ * renderer no pueda sustituirlos en tiempo de ejecución.
  */
 export function createWorldCraftApi(
   options: WorldCraftApiOptions,
@@ -699,6 +685,14 @@ export function createWorldCraftApi(
       ),
     remove: (input: MapGetInput) =>
       invokeWorldCommand(IPC_CHANNELS.mapsRemove, input, isMapRemoveResult),
+    export: (input: MapExportInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsExport, input, isMapExportResult),
+    importGeoJson: (input: MapImportGeoJsonInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapsImportGeoJson,
+        input,
+        isMapImportGeoJsonResult,
+      ),
   });
 
   const search: WorldCraftSearchApi = Object.freeze({
@@ -834,15 +828,6 @@ export function createWorldCraftApi(
       ),
   });
 
-  const mapsSpike: WorldCraftMapsSpikeApi = Object.freeze({
-    saveExport: (input: SpikeExportInput) =>
-      invokeWorldCommand(
-        IPC_CHANNELS.mapsSpikeSaveExport,
-        input,
-        isSpikeExportResult,
-      ),
-  });
-
   return Object.freeze({
     appInfo,
     shell,
@@ -861,6 +846,5 @@ export function createWorldCraftApi(
     versions,
     transfer,
     data,
-    mapsSpike,
   });
 }

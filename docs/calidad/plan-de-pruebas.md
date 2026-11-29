@@ -919,73 +919,26 @@ igual que la aplicación. El recuento vigente tras #132 está en §3.18.
   `preservation.test.ts` y las expectativas de versión actual); los fixtures
   históricos que se detienen antes de `0009` conservan `user_version` 9.
 
-### 3.22 Laboratorio de mapas M2-01 (implementado, #80)
+### 3.22 Laboratorio de mapas M2-01 (histórico, #80; retirado en #154)
 
-**Naturaleza interna.** El prototipo se abre solo con
-`#/internal/maps-spike`; no está en el rail, la paleta, `lastView` ni el manual y
-no se presenta como funcionalidad de producto. Su objetivo es medir MapLibre,
-Terra Draw y la exportación SVG/PNG antes de abrir el editor de mapas (M2-02).
-El veredicto y los límites están en
+El laboratorio interno `maps-spike` midió MapLibre, Terra Draw y la exportación
+SVG/PNG antes de abrir el editor de mapas. Se abría solo con
+`#/internal/maps-spike`, fuera del rail, la paleta, `lastView` y el manual. Su
+veredicto y sus umbrales están en
 [`docs/mapas/spike-m2-01.md`](../mapas/spike-m2-01.md) y en el
 [ADR 0033](../adr/0033-spike-mapas-m2-01.md).
 
-**Pruebas de dominio, componentes e integración.**
+**#154 lo retiró por completo**: ya no existen la ruta, la página, los estilos,
+el canal `mapsSpike:saveExport`, su entrada en la allowlist, el almacén
+`userData/data/spike-maps` ni sus pruebas unitarias, de componentes, de
+integración y E2E. Esta sección se conserva como referencia histórica del método
+y de los umbrales; las pruebas vigentes del producto están en §3.23 y §3.24.
 
-- `tests/unit/maps-spike/` cubre capas, validación GeoJSON con 5 MiB y 2.000
-  features, rechazo de `Multi*`/`GeometryCollection`/agujeros, coordenadas
-  finitas y en rango, generación determinista de 500 (250/170/80), proyección,
-  serializador SVG, métricas y umbrales, informe JSON/Markdown con
-  `limitations`, paleta, estado, contratos, esquema Zod y handler de
-  `mapsSpike:saveExport`.
-- `tests/integration/spike-maps/` cubre el almacén de exportaciones: contención
-  en `userData/data/spike-maps`, nombre generado, `wx`, rechazo de rutas,
-  junctions, modo seguro y errores sin rutas.
-- `tests/components/maps-spike-*.test.tsx` cubre la vista, la paleta y el
-  estado sin WebGL, con ambos temas y foco.
+### 3.23 Mapas M2-02a: persistencia, CRUD y visor (estado en #153)
 
-**E2E del laboratorio (6/6).**
-
-- [`maps-spike.spec.ts`](../../tests/e2e/maps-spike.spec.ts): arranque, worker
-  local, sin peticiones HTTP, sin errores de CSP y `lastView` intacto.
-- [`maps-spike-lab.spec.ts`](../../tests/e2e/maps-spike-lab.spec.ts): flujo
-  completo con 500, dibujo de polígono, métricas, informe JSON/Markdown y
-  exportaciones SVG/PNG/GeoJSON en `userData/data/spike-maps`.
-- [`maps-spike-geometry.spec.ts`](../../tests/e2e/maps-spike-geometry.spec.ts):
-  línea, rectángulo, círculo y arrastre de vértice.
-- [`maps-spike-layers.spec.ts`](../../tests/e2e/maps-spike-layers.spec.ts):
-  importación atómica, error inline, capas ocultas y vaciado confirmado.
-- [`maps-spike-export.spec.ts`](../../tests/e2e/maps-spike-export.spec.ts):
-  guardado sin exponer rutas y validación del contenido.
-- [`maps-spike-layout.spec.ts`](../../tests/e2e/maps-spike-layout.spec.ts):
-  layout, temas, axe y movimiento reducido.
-
-**Matriz de ventana y temas.** `maps-spike-layout.spec.ts` recorre 1024, 1280 y
-1600 px × Claro/Oscuro × rail expandido/plegado, comprueba `scrollWidth <=
-clientWidth` en `html` y `body`, el canvas con `aria-describedby`, el foco y axe
-sin violaciones. El lienzo mide 719×335, 648×399 y 931×449 px según el ancho y el
-rail, y el movimiento reducido desactiva las animaciones.
-
-**Umbrales.** Los fija el plan de la issue y los evalúa el panel de métricas:
-
-| Métrica | Umbral | Medición registrada |
-|---|---:|---:|
-| Carga de 500 | ≤ 1.500 ms | 46–63 ms |
-| Paneo p95 | ≤ 33 ms | 16,8–16,9 ms |
-| SVG, tiempo | ≤ 2.000 ms | 13,7–23,6 ms |
-| SVG, tamaño | ≤ 5 MiB | 141–144 kB |
-| PNG, tiempo | ≤ 1.000 ms | 60–84 ms |
-| Chunk diferido | ≤ 600 KiB gzip | 335–337 KiB gzip |
-| Long tasks | 0 | 0 |
-
-La edición (4,1–15,6 ms) se mide sobre una feature temporal y no es un arrastre
-real; la carga excluye la generación y las tres pasadas comparten SVG/PNG/edición.
-El E2E comprueba que el informe existe y que las exportaciones son válidas, pero
-no aserta los umbrales: dependen del equipo y se revisan en la evidencia del task
-file. La suite de #80 deja 852 unitarias (5 omitidas), 308 de componentes, 265 de
-integración (1 omitida) y 6/6 E2E del laboratorio; typecheck, lint, build y
-`verify:build` en verde.
-
-### 3.23 Mapas M2-02a: persistencia, CRUD y visor (implementado, #153)
+> **Nota:** esta sección conserva la evidencia de #153. En #154 el visor de solo
+> lectura se sustituye por el editor y el documento/estilo pasan a v2; las
+> pruebas descritas aquí se actualizan o se amplían en §3.24.
 
 **Alcance.** Persistencia `0010_maps`, documento v1 y estilo v1, CRUD por mundo,
 duplicado, miniatura, papelera, búsqueda, transferencia v3 y visor MapLibre de
@@ -996,8 +949,9 @@ los marcadores (#82) ni `map_entity_links`.
 
 - `document`, `style` y `bounds`: Zod estricto, límites de 8 MiB/64 capas/2.000
   elementos/10.000 vértices, coordenadas, IDs y rechazo de JSON inválido.
-- `geojson`: 5 MiB y 2.000 elementos, `Multi*`, `GeometryCollection` y agujeros
-  rechazados, coordenadas finitas y en rango.
+- `geojson`: 5 MiB y 2.000 elementos; geometrías múltiples y `GeometryCollection`
+  rechazadas con un código propio, distinto del de geometría no admitida; agujeros
+  rechazados; coordenadas finitas y en rango.
 - `remap`: IDs nuevos deterministas y referencias de capas.
 - `contracts` y `handlers`: canales `maps:*`, validación, guardas del preload sin
   Zod y modo seguro.
@@ -1035,6 +989,8 @@ visor; restauración de homónimo con aviso y foco; plegado del panel de capas;
 ambos temas, miniatura y sin red/worker local; axe y capturas estables en lista y
 visor; layout 1024/1280/1600 con nombre de 120 caracteres y descripción de 1.000.
 Se suman papelera 2/2, transferencia 1/1, búsqueda 2/2 y accesibilidad 7/7.
+En #154, `maps.spec.ts` se reescribió contra el editor y sigue en **7/7**; el
+detalle actualizado está en §3.24.
 
 **Rendimiento y offline.** El visor de 500 elementos mantiene la interacción sin
 long tasks perceptibles y sin scroll horizontal; MapLibre se carga en un chunk
@@ -1049,6 +1005,144 @@ componentes, 291 de integración (1 omitida), typecheck, lint, build,
 lista sin `color-contrast` en jsdom, capturas locales en `test-results/qa-153/`
 que `pnpm clean` elimina y miniaturas antiguas que el planificador de huérfanos
 puede limpiar.
+
+### 3.24 Mapas M2-02b: editor, capas y autoguardado (implementado, #154)
+
+**Alcance.** Documento y estilo v2 con lectura v1; editor con banda de
+instrumentos, capas, cinco geometrías, selección y vértices, duplicado, borrado,
+historial, autoguardado y conflicto; exportación/importación GeoJSON, SVG y PNG;
+y retirada del laboratorio `maps-spike`. **No cubre** etiquetas, snap, alineación,
+medida, escala, leyenda, fondo raster, medición de 2.000 ni exportación a
+extensión completa (#155), ni marcadores (#82). La **evidencia E2E de F7 está
+disponible**, **QA da PASS** en la tercera pasada y **seguridad da PASS con
+0 HIGH** en el re-chequeo.
+
+**Unitarias (`tests/unit/maps/`).**
+
+- `document-v2` y `style-v2`: documento/estilo v2, `locked`, estilo por capa,
+  límites y migración de lectura v1 (`place`→`point`, `color`→`fill`/`stroke`,
+  `strokeWidth`→`width`), rechazo de v3+ con
+  `MAP_DOCUMENT_UNSUPPORTED_VERSION` y estado `invalid` sin vista de consulta, y
+  rechazo de JSON inválido.
+- `editor-document-ops`, `editor-apply`, `editor-geometry` y `editor-selection`:
+  crear, renombrar, reordenar, ocultar, bloquear y eliminar capas; duplicar y
+  borrar features; normalización de rectángulo/círculo a `Polygon`; selección
+  por tolerancia y orden de capas; compatibilidad de herramienta con el tipo de
+  capa.
+- `editor-history` y `editor-autosave`: pila de 50 pasos y 32 MiB, descarte de
+  la rama de rehacer, debounce de 1.200 ms, `maxWait` de 5.000 ms, una escritura
+  en vuelo, reintentos 2/5/10 s, conflicto sin sobrescribir y `dispose`.
+- `editor-shortcuts` y `editor-style`: atajos por contexto, exclusión de campos
+  y diálogos, `Intro` para terminar el borrador, ausencia de atajo para quitar
+  el último vértice, agrupación de cambios de estilo en 600 ms y pintura
+  MapLibre con una fuente y tres capas.
+- `editor-export-plan`, `svg-export`, `export-service` e `import-service`:
+  GeoJSON de capas visibles con `worldCraftLayerId`, SVG determinista sin
+  etiquetas, plan PNG `clamp(1920, 2×CSS, 4096)`, validación de firma/raíz,
+  escritura atómica, cancelación sin escritura, límites 8/16/32 MiB e
+  importación atómica de 5 MiB/2.000 elementos, incluida la separación entre
+  `MAP_GEOJSON_MULTI_GEOMETRY` y `MAP_GEOJSON_UNSUPPORTED_GEOMETRY`.
+- `editor-terra-draw`: solo la feature activa vive en Terra Draw y se restaura
+  al confirmar, cancelar o deseleccionar.
+- Se actualizan `document`, `style`, `geojson`, `remap`, `contracts` y
+  `handlers` para v2 y para los canales `maps:export` y `maps:importGeoJson`.
+
+**Componentes (`tests/components/`).**
+
+- `map-editor-view.test.tsx` y `map-editor-page.test.tsx`: banda de instrumentos,
+  panel de capas y propiedades, aviso de capa activa oculta o bloqueada, barra
+  de estado, estados de guardado, banner de conflicto, diálogos de capa, de
+  exportación y de salida, importación directa con sus errores, atajos y axe.
+- `maps.test.tsx` se actualiza para la lista y los diálogos de datos sin el
+  visor de solo lectura ni «Editar» previsto.
+
+**Integración.**
+
+- `tests/integration/maps/service.test.ts`: guardado v2 con revisión, conflicto,
+  lectura de v1, duplicado que conserva `locked` y `style`, miniatura intacta y
+  modo seguro inerte.
+- `tests/integration/transfer/export.test.ts` e `import.test.ts`: round-trip v3
+  con mapas v2, lectura de documentos y estilos v1, remapeo de IDs y avisos.
+- `tests/unit/ipc-registry.test.ts` y `tests/unit/world-craft-api.test.ts`: los
+  diez canales `maps:*` están en la allowlist y en el preload, con Zod y sin
+  rutas.
+
+**E2E (F7 ejecutado sobre el build real).** QA da **PASS** en la tercera pasada.
+La **suite E2E completa queda en 103/103** y los **specs de mapas en 28/28**.
+
+| Suite | Resultado | Cobertura |
+|---|---|---|
+| `tests/e2e/maps.spec.ts` | **7/7** | Lista, CRUD, papelera, búsqueda, panel de capas, 500 elementos, temas, miniatura, axe y layout 1024/1280/1600 |
+| `tests/e2e/map-editor.spec.ts` | **15/15** | Dibujo, selección/movimiento/duplicado, vértices, deshacer/rehacer, capas, conflicto compacto, estados, `Intro`, layout, propiedades, paneles, barra de estado y lista a 1024×700 |
+| `tests/e2e/map-editor-persistence.spec.ts` | **1/1** | Documento y revisión tras cerrar y relanzar sobre el mismo `userDataDir` |
+| `tests/e2e/map-editor-export.spec.ts` | **3/3** | GeoJSON/SVG/PNG, importación directa con catálogo de errores y cancelación del diálogo nativo |
+| `tests/e2e/map-editor-perf.spec.ts` | **1/1** | 500 elementos: carga, paneo y long tasks |
+| `tests/e2e/assets-quarantine.spec.ts` | **1/1** | Sin regresión en la cuarentena de assets |
+| `tests/e2e/assets-quarantine.spec.ts` | **1/1** | Sin regresión en la cuarentena de assets |
+
+**Cierre del fixture.** `tests/e2e/fixtures/electron-app.ts` cierra Electron con
+`app.exit(0)` dentro de `electronApp.evaluate` antes de `application.close()`.
+El editor instala `beforeunload` cuando hay cambios pendientes y Playwright no
+puede responder a ese aviso, así que un `close()` normal se quedaría esperando.
+Es una medida **solo para pruebas** y el `userData` es temporal: el producto
+sigue mostrando su diálogo de descarte y no se cambia el comportamiento real.
+
+**Rendimiento (500 elementos, 3 pasadas en caliente).** Umbrales: carga
+**≤ 1,5 s**, paneo p95 **≤ 33 ms** y **cero long tasks**. Medición final: carga
+**399 / 415 / 493 ms** (mediana **415 ms**); paneo p95 **16,9 ms**; cero long
+tasks en las tres pasadas. Entorno: Windows, Electron 45.3.4, 10 núcleos y
+`deviceMemory` 16. La evidencia está en `test-results/qa-154/perf.json`; las
+capturas de temas, estados y layout están en `test-results/qa-154/` (carpeta
+**gitignored**).
+
+**Metodología de la carga (nota de L5).** La carga de las tres pasadas se mide
+**en caliente**: el chunk diferido de MapLibre/Terra Draw ya se descargó al
+abrir el mapa por primera vez, así que esa cifra **no incluye el arranque en
+frío del chunk**. El arnés mide además, como evidencia separada y sin volver a
+sembrar el documento, la primera apertura tras `page.reload()`:
+`coldStart.reloadOpenMs` es **968 ms** (rango observado **968–991 ms**), también
+por debajo del umbral de 1.500 ms. Ese dato es informativo: el umbral se
+mantiene sobre la mediana de las tres pasadas y **no se rebaja**.
+
+**Ventana, temas, accesibilidad y offline.** El E2E recorre 1024, 1280 y 1600 px
+sin scroll horizontal de página y comprueba Claro/Oscuro, foco visible,
+navegación por teclado, `prefers-reduced-motion` y axe sin errores críticos en la
+lista y el editor. **A 1280×800 se ven al menos 3 filas** de capas; **a 1024×700,
+al menos 1 fila completa** con el estado por defecto, con la nota de capas en
+tres líneas y sin truncar. Propiedades ocupa como máximo el **32 %** del panel y
+Capas reserva al menos **12 rem**. A 1024×700 con
+capa activa oculta o bloqueada, la barra de estado y la ayuda **no se solapan**;
+la página puede ganar scroll vertical, nunca horizontal. Con el banner de
+conflicto, el banner mide **≤ 64 px** (medido **58,7 px**) y el **alto** del
+lienzo se queda en el mínimo duro de **288 px** (18 rem); sin banner sube a unos
+**346 px**. El **ancho** de la columna a 1024 es de **480 px** (≈474 px
+dibujables). La excepción de alto está aceptada en el contrato §2.3.
+**Residual LOW aceptado por QA (conflicto + capa activa bloqueada):** a 1024×700
+la lista queda en unos **93 px** frente a una fila de ~**106 px**; no hay solape
+ni scroll horizontal y el panel sigue desplazándose. No hay contenido inaccesible.
+MapLibre carga su worker local y no hay teselas, glifos, sprites ni estilos
+remotos. Las exportaciones e importaciones usan el diálogo nativo del proceso
+principal y no devuelven rutas al renderer.
+
+**Preservación de datos.** El E2E guarda y vuelve a abrir un mapa; además,
+`map-editor-persistence.spec.ts` **1/1** cierra la aplicación y la relanza sobre
+el mismo `userDataDir` para comprobar que el documento y la revisión sobreviven.
+El conflicto no sobrescribe. La lectura v1→v2 no reescribe la fila hasta
+guardar; duplicar y transferir conservan el documento. Un documento v3+ cae en
+`invalid` sin vista de consulta y **no se modifica**. Un build anterior a
+#154 no muestra mapas v2, pero no los borra ni los convierte. **QA: PASS** en la
+tercera pasada y **seguridad: PASS con 0 HIGH** en el re-chequeo.
+
+**Estado de seguridad.** `security-champion` da **PASS con 0 HIGH**. El MEDIUM
+de lectura acotada de importación queda cerrado (`O_NOFOLLOW` cuando existe,
+`fstat` sobre el handle, lectura máxima `maxBytes + 1` y cierre en `finally`), y
+los dos LOW (cabecera PNG con IHDR/dimensiones y nombre importado sin Cf/Cc)
+están corregidos. Residuales **LOW aceptados**: `O_NOFOLLOW` ausente en Windows
+(mitigado con `lstat` + `fstat`), FIFO POSIX teórico, fallbacks de texto en main
+y tope PNG de 16384 a revisar si #155 sube el ancho. Verificación final:
+`pnpm typecheck`, `pnpm lint`, `pnpm test:unit` 1004 (5 skipped),
+`pnpm test:components` 359, `pnpm test:integration` 288 (1 skipped),
+`pnpm build` y `pnpm verify:build` en verde. Solo queda la **publicación local**.
 
 ## 4. Cobertura
 
@@ -1077,7 +1171,7 @@ descenso injustificado bloquea la puerta de QA.
 |---|---|---|
 | `lint` | Sí | ESLint + `format:check`. |
 | `typecheck` | Sí | `tsc --noEmit` por proyecto (`tsconfig.node`, `tsconfig.web` y `tsconfig.tests`). |
-| `test` | Sí | `pnpm test`: 909 unitarias (5 omitidas), 335 de componentes y 291 de integración (1 omitida). |
+| `test` | Sí | `pnpm test`: **1004 unitarias** (5 omitidas), **359 de componentes** y **288 de integración** (1 omitida) con la verificación final de #154. La primera integración en paralelo agotó el tiempo de un test pesado de 8 MiB; la ejecución aislada pasó 288/288. |
 | `build` | Sí desde #69 | `pnpm db:check`, `pnpm build` y `pnpm verify:build`: journal, artefactos, CSP, URLs remotas y externalización. |
 | `package` | No, hasta M5 | `windows-latest`: `verify:native`, `dist`, `verify:build`, `package:checksums` y `verify:package --installer`; sin publicar ni subir artefactos. |
 | `e2e` | No en CI | Sin job de PR: `pnpm test:e2e` se ejecuta en local antes de `review` y en el workflow de release de M5, en Windows. |

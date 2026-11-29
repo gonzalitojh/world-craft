@@ -3,11 +3,23 @@
  *
  * El router valida la forma con Zod y aquí se traducen los errores de dominio a
  * `INVALID_INPUT`; los resultados de conflicto, nombre ocupado o no encontrado
- * viajan como uniones tipadas. Nunca se devuelven rutas, SQL ni stacks.
+ * viajan como uniones tipadas. La exportación y la importación GeoJSON abren el
+ * diálogo nativo en el proceso principal: el renderer nunca recibe rutas.
+ * Nunca se devuelven rutas, SQL ni stacks.
  */
 import { IPC_CHANNELS } from '../../../shared/contracts/channels';
 import type { MapsService } from '../../maps/service';
 import { MapInputError } from '../../maps/errors';
+import {
+  createUnavailableMapExportService,
+  isMapExportInputError,
+  type MapExportService,
+} from '../../maps/export';
+import {
+  createUnavailableMapImportService,
+  isMapImportInputError,
+  type MapImportService,
+} from '../../maps/import-geojson';
 import { IpcInputError } from '../errors';
 import { defineIpcHandler, type IpcHandlers } from '../registry';
 import {
@@ -18,6 +30,8 @@ import {
   mapSavePayloadSchema,
   mapSetThumbnailPayloadSchema,
   mapUpdatePayloadSchema,
+  mapsExportPayloadSchema,
+  mapsImportGeoJsonPayloadSchema,
   mapsListPayloadSchema,
   type MapCreatePayload,
   type MapDuplicatePayload,
@@ -26,6 +40,8 @@ import {
   type MapSavePayload,
   type MapSetThumbnailPayload,
   type MapUpdatePayload,
+  type MapsExportPayload,
+  type MapsImportGeoJsonPayload,
   type MapsListPayload,
 } from '../schemas/maps';
 
@@ -40,7 +56,15 @@ export type MapsIpcHandlers = Pick<
   | typeof IPC_CHANNELS.mapsSave
   | typeof IPC_CHANNELS.mapsSetThumbnail
   | typeof IPC_CHANNELS.mapsRemove
+  | typeof IPC_CHANNELS.mapsExport
+  | typeof IPC_CHANNELS.mapsImportGeoJson
 >;
+
+/** Dependencias de archivos; si faltan, se usan servicios inertes. */
+export interface MapsFileIpcDependencies {
+  readonly exportService: MapExportService;
+  readonly importService: MapImportService;
+}
 
 function runMapOperation<T>(operation: () => T): T {
   try {
@@ -68,8 +92,40 @@ async function runMapOperationAsync<T>(
   }
 }
 
+async function runMapExport<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (isMapExportInputError(error)) {
+      throw new IpcInputError();
+    }
+
+    throw error;
+  }
+}
+
+async function runMapImport<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (isMapImportInputError(error)) {
+      throw new IpcInputError();
+    }
+
+    throw error;
+  }
+}
+
 /** Construye los handlers de los canales de mapas. */
-export function createMapsIpcHandlers(service: MapsService): MapsIpcHandlers {
+export function createMapsIpcHandlers(
+  service: MapsService,
+  files: Partial<MapsFileIpcDependencies> = {},
+): MapsIpcHandlers {
+  const exportService =
+    files.exportService ?? createUnavailableMapExportService();
+  const importService =
+    files.importService ?? createUnavailableMapImportService();
+
   return {
     [IPC_CHANNELS.mapsList]: defineIpcHandler<MapsListPayload>({
       schema: mapsListPayloadSchema,
@@ -111,5 +167,18 @@ export function createMapsIpcHandlers(service: MapsService): MapsIpcHandlers {
       schema: mapRemovePayloadSchema,
       handle: (payload) => service.remove(payload),
     }),
+
+    [IPC_CHANNELS.mapsExport]: defineIpcHandler<MapsExportPayload>({
+      schema: mapsExportPayloadSchema,
+      handle: (payload) => runMapExport(() => exportService.export(payload)),
+    }),
+
+    [IPC_CHANNELS.mapsImportGeoJson]: defineIpcHandler<MapsImportGeoJsonPayload>(
+      {
+        schema: mapsImportGeoJsonPayloadSchema,
+        handle: (payload) =>
+          runMapImport(() => importService.importGeoJson(payload)),
+      },
+    ),
   };
 }

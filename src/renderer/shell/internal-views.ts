@@ -10,19 +10,8 @@ import type { AppView } from './views';
  */
 export const INTERNAL_SAMPLES_HASH = '#/internal/samples';
 
-/**
- * Vista interna del laboratorio de mapas (#80).
- *
- * Valida MapLibre GL 6, Terra Draw y el worker en el build real antes de abrir
- * el editor de mapas de M2. Igual que Muestras, solo se llega por hash: no
- * aparece en el rail, la paleta ni `lastView`, y el manual no la presenta como
- * funcionalidad disponible.
- */
-export const INTERNAL_MAPS_SPIKE_HASH = '#/internal/maps-spike';
-
 const INTERNAL_VIEWS: Readonly<Record<string, AppView>> = {
   [INTERNAL_SAMPLES_HASH]: 'samples',
-  [INTERNAL_MAPS_SPIKE_HASH]: 'maps-spike',
 };
 
 /**

@@ -88,13 +88,12 @@ describe('importación GeoJSON', () => {
     ).toBe(true);
   });
 
-  it('rechaza Multi*, GeometryCollection y geometrías nulas con códigos estables', () => {
+  it('distingue geometrías múltiples de geometrías no admitidas', () => {
     for (const type of [
       'MultiPoint',
       'MultiLineString',
       'MultiPolygon',
       'GeometryCollection',
-      'CircularString',
     ]) {
       expect(
         parseMapGeoJson(
@@ -103,9 +102,30 @@ describe('importación GeoJSON', () => {
         ),
       ).toEqual({
         ok: false,
-        error: { code: 'MAP_GEOJSON_UNSUPPORTED_GEOMETRY' },
+        error: { code: 'MAP_GEOJSON_MULTI_GEOMETRY' },
       });
     }
+
+    expect(
+      parseMapGeoJson(
+        collection([feature({ type: 'CircularString', coordinates: [] })]),
+        options(),
+      ),
+    ).toEqual({
+      ok: false,
+      error: { code: 'MAP_GEOJSON_UNSUPPORTED_GEOMETRY' },
+    });
+
+    // `GeometryCollection` llega sin `coordinates`, como en GeoJSON real.
+    expect(
+      parseMapGeoJson(
+        collection([feature({ type: 'GeometryCollection', geometries: [] })]),
+        options(),
+      ),
+    ).toEqual({
+      ok: false,
+      error: { code: 'MAP_GEOJSON_MULTI_GEOMETRY' },
+    });
 
     expect(
       parseMapGeoJson(
@@ -239,6 +259,33 @@ describe('importación GeoJSON', () => {
       ok: false,
       error: { code: 'MAP_GEOJSON_INVALID_LAYER' },
     });
+  });
+
+  it('descarta worldCraftLayerId de las propiedades importadas', () => {
+    const text = collection([
+      feature(
+        { type: 'Point', coordinates: [0, 0] },
+        { worldCraftLayerId: 'places', nombre: 'Faro' },
+      ),
+    ]);
+    const targeted = parseMapGeoJson(text, options());
+
+    expect(targeted.ok).toBe(true);
+
+    if (targeted.ok) {
+      expect(targeted.data.features[0]?.properties).toEqual({ nombre: 'Faro' });
+    }
+
+    const automatic = parseMapGeoJsonAuto(text, {
+      generateId: createIdGenerator(),
+    });
+
+    expect(automatic.ok).toBe(true);
+
+    if (automatic.ok) {
+      expect(automatic.data.features[0]?.layerId).toBe('places');
+      expect(automatic.data.features[0]?.properties).toEqual({ nombre: 'Faro' });
+    }
   });
 
   it('exporta una colección determinista que conserva la capa y las propiedades', () => {

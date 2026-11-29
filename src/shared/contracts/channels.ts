@@ -72,7 +72,6 @@ export const IPC_CHANNELS = {
   dataDeleteAll: 'data:deleteAll',
   dataPlanOrphans: 'data:planOrphans',
   dataPurgeOrphans: 'data:purgeOrphans',
-  mapsSpikeSaveExport: 'mapsSpike:saveExport',
   mapsList: 'maps:list',
   mapsGet: 'maps:get',
   mapsCreate: 'maps:create',
@@ -81,6 +80,8 @@ export const IPC_CHANNELS = {
   mapsSave: 'maps:save',
   mapsSetThumbnail: 'maps:setThumbnail',
   mapsRemove: 'maps:remove',
+  mapsExport: 'maps:export',
+  mapsImportGeoJson: 'maps:importGeoJson',
 } as const;
 
 /** Unión de todos los canales admitidos. */

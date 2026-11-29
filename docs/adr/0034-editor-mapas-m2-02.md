@@ -314,3 +314,29 @@ contrato con el que se implementará y se actualizará en cada sub-issue.
 - [`THIRD-PARTY-NOTICES.md`](../../THIRD-PARTY-NOTICES.md) y
   `resources/licenses/`: licencias de MapLibre, Terra Draw y su adaptador.
 - Documentación oficial de MapLibre GL JS y Terra Draw consultada el 28/11/2026.
+
+## Nota de seguimiento (2026-11-29)
+
+La fase B (#154) está implementada en la rama `feat/issue-154-map-editor`; el
+E2E está completo y **QA da PASS** en la tercera pasada. La puerta de seguridad
+sigue pendiente. Esta nota **no cambia** la decisión de este ADR; registra cómo
+se ha desarrollado:
+
+- El **documento y el estilo pasan a v2** con `locked` y estilo por capa; el tipo
+  `place` pasa a `point`. La migración es de **lectura** y no hay migración SQL:
+  `0010_maps` queda intacta. El detalle y las alternativas están en el
+  [ADR 0035](0035-documento-estilo-mapa-v2.md), D-059, que **evoluciona** este
+  ADR sin supersederlo.
+- La **visibilidad de capa se persiste** en el documento, a diferencia del visor
+  de #153, y es una operación con historial y autoguardado.
+- El **laboratorio `maps-spike` se ha retirado**: ya no existen su ruta, su
+  página, sus estilos, su canal IPC, su entrada en la allowlist ni sus pruebas.
+- La exportación y la importación de un mapa suelto usan los canales
+  `maps:export` y `maps:importGeoJson`; el diálogo nativo vive en el proceso
+  principal y el renderer no recibe rutas.
+- La **evidencia E2E de #154 está disponible**: suite completa **103/103** y
+  specs de mapas **28/28** (`maps` 7/7, `map-editor` 15/15, `persistence` 1/1,
+  `export` 3/3, `perf` 1/1 y `assets-quarantine` 1/1), con carga y paneo dentro
+  de umbral y apertura en frío de **968–991 ms**. **QA: PASS** en la tercera
+  pasada y **seguridad: PASS con 0 HIGH**. Solo queda la publicación local. La
+  fase C (#155) no se ha abierto.

@@ -11,10 +11,24 @@ import {
 function makeDocument(): MapDocument {
   return {
     format: 'world-craft-map',
-    version: 1,
+    version: 2,
     layers: [
-      { id: 'regions', name: 'Regiones', kind: 'region', visible: true },
-      { id: 'places', name: 'Lugares', kind: 'place', visible: false },
+      {
+        id: 'regions',
+        name: 'Regiones',
+        kind: 'region',
+        visible: true,
+        locked: false,
+        style: { fill: null, stroke: null, width: null, opacity: null },
+      },
+      {
+        id: 'places',
+        name: 'Lugares',
+        kind: 'point',
+        visible: false,
+        locked: false,
+        style: { fill: null, stroke: null, width: null, opacity: null },
+      },
     ],
     features: [
       {

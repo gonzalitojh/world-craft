@@ -1,7 +1,7 @@
 # Persistencia local de World Craft
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 28/11/2026 con los mapas de producto (#153). La base local, las migraciones, el modo
+> 29/11/2026 con el editor de mapas y el documento v2 (#154). La base local, las migraciones, el modo
 > seguro, el servicio de assets con `wc-asset://`, las copias automáticas, la
 > rotación, la restauración desde el diálogo de modo seguro, el instalador por
 > usuario y la actualización manual están implementados en M0-04 (#64), M0-06
@@ -14,9 +14,11 @@
 > completo, en M1-07 (#78); la pantalla de Ajustes y la gestión de datos, en
 > M1-08 (#79); la descripción enriquecida del mundo, con la migración `0008`,
 > en #114; la FK de assets, la cuarentena y la purga sin huérfanos, con la
-> migración `0009`, en #116; y los mapas de producto, con la migración `0010`,
-> el CRUD, la miniatura, la papelera, la búsqueda y la transferencia v3, en #153.
-> El editor de dibujo de mapas sigue previsto (#154). La release pública con
+> migración `0009`, en #116; los mapas de producto, con la migración `0010`,
+> el CRUD, la miniatura, la papelera, la búsqueda y la transferencia v3, en #153;
+> y el editor base, el documento y el estilo v2 y la exportación/importación de
+> un mapa suelto, en #154. El documento v2 se migra al leer desde v1 y **no hay
+> migración SQL nueva**: `0010_maps` queda intacta. La release pública con
 > actualización real llega en M5. Las secciones distinguen lo implementado de lo
 > previsto.
 > **Ámbito:** ubicación de datos, SQLite, assets, migraciones, copias,
@@ -26,8 +28,8 @@
 > ADR 0019 (mundos del MVP), ADR 0020 (tipos de entidad y campos
 > personalizados), ADR 0023 (búsqueda global FTS5), ADR 0028 (papelera,
 > versiones y copia previa a la purga), ADR 0029 (exportación e importación de
-> mundos), ADR 0032 (FK de assets, cuarentena y purga) y ADR 0034 (mapas por
-> fases, documento v1 y persistencia).
+> mundos), ADR 0032 (FK de assets, cuarentena y purga), ADR 0034 (mapas por
+> fases, documento v1 y persistencia) y ADR 0035 (documento y estilo v2).
 
 ## 1. Principio
 
@@ -57,8 +59,7 @@ binarios y recursos. El instalador y el desinstalador no tocan `userData`.
   │   ├─ world-craft.sqlite-wal
   │   ├─ world-craft.sqlite-shm
   │   ├─ .restore.lock              (durante una restauración; obsoleto tras un cierre)
-  │   ├─ .restore.pending           (marcador durable de restauración)
-  │   └─ spike-maps\                (spike interno M2-01; exportaciones del laboratorio)
+  │   └─ .restore.pending           (marcador durable de restauración)
   ├─ assets\
   │   ├─ worlds\
   │   │   └─ <worldId>\
@@ -130,7 +131,7 @@ arranque los detecta y **no crea una base vacía** (sección 7).
 | `data/*-wal`, `data/*-shm` | Ficheros auxiliares de SQLite | Se consolidan al cerrar; no borrar sueltos |
 | `data/.restore.lock`, `data/.restore.pending` | Restauración en curso o interrumpida | Solo si la app está cerrada y no hay restauración activa (sección 7.4) |
 | `data/*.rollback*`, `data/*.restore.tmp*` | Restos de una restauración interrumpida | No: se preservan y la app entra en modo seguro |
-| `data/spike-maps/` | Exportaciones del laboratorio interno de mapas (SVG, PNG, GeoJSON, JSON y Markdown). No son datos de producto ni copias | Sí, con la app cerrada; el borrado total elimina `data/` |
+| `data/spike-maps/` | **Carpeta histórica del laboratorio M2-01.** #154 dejó de crearla y eliminó su canal y su código. Si existe de una versión anterior, no se borra automáticamente | Sí, con la app cerrada; no contiene datos de producto ni copias |
 | `assets/worlds/<worldId>/` | WebP de cada mundo y su miniatura `.thumb.webp` (implementado) | Solo desde la app o con exportación previa |
 | `assets/.tmp/` | Assets procesados de una importación en curso, en `<operationId>/<worldId>/`; se limpian al arrancar | Sí, con la app cerrada; nunca contiene assets publicados |
 | `backups/orphans/<timestamp>/` | Copia verificable de huérfanos purgados | Solo tras comprobar que no hace falta recuperar |
@@ -265,36 +266,53 @@ consume y añade densidad y tamaño de texto sin almacenamiento paralelo
   incluyen las preferencias y una restauración las recupera. La exportación de un
   mundo **no** las incluye: son preferencias de aplicación, no del mundo.
 
-### 3.5 Mapas (implementado, #153)
+### 3.5 Mapas (implementado, #153 y #154)
 
 **Modelo.** Un mapa vive en la tabla `maps`, siempre dentro de un mundo y con
-borrado lógico. El **documento v1 `world-craft-map`** es la fuente de verdad:
-capas ordenadas (el orden del array es el orden Z) y features planas con
-`layerId`, IDs estables y solo `Point`, `LineString` y `Polygon`. El **estilo v1
-`world-craft-map-style`** usa roles cerrados (`moss`, `ochre`, `prussian` y
-`danger`) que se resuelven con los tokens `--entity-*` del tema; no guarda hex
-libres. `bounds` guarda el encuadre del visor. Los tres JSON se validan con Zod
-al leer y al escribir, y la base comprueba con `CHECK` que `document` y `style`
-son objetos JSON válidos y que `bounds` es un objeto o `NULL`.
+borrado lógico. El **documento v2 `world-craft-map`** es la fuente de verdad:
+capas ordenadas (el orden del array es el orden Z) con `visible`, `locked` y un
+`style` propio, y features planas con `layerId`, IDs estables y solo `Point`,
+`LineString` y `Polygon`. Los tipos de capa son `region`, `path` y `point`; el
+`place` de v1 se migra a `point`. El **estilo v2 `world-craft-map-style`** guarda
+`{ fill, stroke, width, opacity }` por familia con roles cerrados (`moss`,
+`ochre`, `prussian` y `danger`) que se resuelven con los tokens `--entity-*` del
+tema; no guarda hex libres. `bounds` guarda el encuadre del mapa. Los tres JSON
+se validan con Zod al leer y al escribir, y la base comprueba con `CHECK` que
+`document` y `style` son objetos JSON válidos y que `bounds` es un objeto o
+`NULL`.
+
+**Migración de lectura v1→v2.** `parseMapDocument` y `parseMapDocumentJson`
+aceptan v1 y v2, migran `place`→`point`, fijan `locked: false` y dejan el estilo
+de capa a `null`; `validateMapDocument` solo acepta v2 al escribir. La
+migración **no reescribe la fila**: el documento se guarda v2 cuando el usuario
+lo edita. No hay migración SQL, `0010_maps` no cambia y `user_version` sigue en
+**11**. Un documento v3 o superior devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION` y
+la pantalla cae en el estado **`invalid`** (`data-editor-mode="invalid"`): el
+editor no se monta, no hay vista de consulta y los datos **no se tocan**. Un
+build anterior a #154 no puede mostrar un mapa v2: los datos no se borran, pero
+el mapa no se ve hasta volver a una versión compatible.
 
 **Límites.** Documento de **8 MiB**, **64 capas**, **2.000 elementos** y
 **10.000 vértices por elemento**; nombre de 1 a 120 caracteres y descripción de
-hasta 1.000. La importación GeoJSON del contrato compartido admite **5 MiB** y
-**2.000 elementos**, rechaza `MultiPoint`, `MultiLineString`, `MultiPolygon`,
+hasta 1.000. La importación GeoJSON admite **5 MiB** y **2.000 elementos** por
+lote, rechaza `MultiPoint`, `MultiLineString`, `MultiPolygon`,
 `GeometryCollection` y polígonos con agujeros, y exige coordenadas finitas y en
-rango. En #153 ese lector es dominio puro y todavía no tiene botón en la
-interfaz: la importación de GeoJSON llega con el editor (#154).
+rango. La exportación de un mapa suelto limita el contenido a **8 MiB** GeoJSON,
+**16 MiB** SVG y **32 MiB** PNG.
 
 **Revisión y guardado.** `revision` empieza en 1 y se incrementa en cada guardado
 del documento; `feature_count` se recalcula al guardar para que la lista no tenga
 que abrir el JSON. El canal `maps:save` acepta `baseRevision` y devuelve
 `conflict` con la revisión actual si otra escritura llegó antes, **sin
-sobrescribir**. El editor que usará ese contrato llega en #154; en #153 solo se
-crean documentos vacíos, se editan metadatos, se duplica y se guarda la
-miniatura. Duplicar remapea los IDs de capas y elementos y exige un nombre
-nuevo: dos mapas vivos del mismo mundo no pueden repetirlo.
+sobrescribir**. El editor de #154 usa ese contrato con autoguardado: debounce de
+**1.200 ms**, `maxWait` de **5.000 ms**, una escritura en vuelo, reintentos de
+2/5/10 s y conflicto que detiene las escrituras y ofrece recargar o guardar una
+copia. El historial del editor conserva **50 pasos** y **32 MiB** en memoria; no
+se persiste. Duplicar remapea los IDs de capas y elementos, conserva `locked` y
+`style`, y exige un nombre nuevo: dos mapas vivos del mismo mundo no pueden
+repetirlo.
 
-**Miniatura.** Se captura con una acción explícita del visor y se envía como
+**Miniatura.** Se captura con una acción explícita del editor y se envía como
 bytes PNG por `maps:setThumbnail`; el renderer no manda rutas, base64 ni data
 URLs. El proceso principal valida la firma PNG, el tamaño (**2 MiB**) y las
 dimensiones (**1.024×1.024** como máximo), re-codifica con `sharp` para descartar
@@ -1181,9 +1199,11 @@ en la carpeta de datos del usuario.
   deduplicación; se revisarán con la UI de M1.
 - Listas paginadas por cursor; virtualización en tablas largas.
 - **Mapas:** 24 mapas por página en la lista y cursor opaco; documento de 8 MiB,
-  64 capas, 2.000 elementos y 10.000 vértices por elemento. El visor carga el
-  chunk de MapLibre bajo demanda, no guarda miniaturas automáticamente y no
-  descarga teselas. El panel de capas limita su altura y desplaza en vertical.
+  64 capas, 2.000 elementos y 10.000 vértices por elemento. El editor carga
+  MapLibre y Terra Draw bajo demanda, guarda con autoguardado y revisión, no
+  genera miniaturas automáticamente y no descarga teselas. El historial se
+  limita a 50 pasos y 32 MiB en memoria; las exportaciones se escriben en la ruta
+  elegida por el usuario y no se acumulan en `userData`.
 - **Exportación e importación:** límites D4 en la sección 8.3 y en el
   [formato](formato-de-exportacion.md). La importación exige ratio 100:1 por
   entrada y comprueba el espacio libre con un margen de 64 MiB; la exportación
