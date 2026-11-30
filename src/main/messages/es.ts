@@ -30,6 +30,8 @@ export interface MainMessages {
     readonly importDialogTitle: string;
     readonly importFilterName: string;
     readonly importAllFilesFilterName: string;
+    readonly backgroundDialogTitle: string;
+    readonly backgroundFilterName: string;
   };
   readonly safeMode: {
     readonly buttons: {
@@ -127,6 +129,8 @@ export const messages: MainMessages = {
     importDialogTitle: 'Importar GeoJSON',
     importFilterName: 'GeoJSON',
     importAllFilesFilterName: 'Todos los archivos',
+    backgroundDialogTitle: 'Elegir fondo del mapa',
+    backgroundFilterName: 'Imágenes',
   },
   safeMode: {
     buttons: {

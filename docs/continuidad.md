@@ -1,7 +1,7 @@
 # Continuidad y recuperación
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 29/11/2026 con los mapas (#153 y #154) y la integridad de assets (#116). El modo seguro, la
+> 30/11/2026 con los mapas (#153, #154 y #155) y la integridad de assets (#116). El modo seguro, la
 > comprobación de integridad y la copia pre-migración se implementaron en M0-04
 > (#64); las copias automáticas con retención y la restauración desde el diálogo
 > de modo seguro, en M0-07 (#67); el instalador por usuario, la actualización
@@ -18,9 +18,11 @@
 > cambios de datos ni de copias. #116 añadió la FK de assets, la cuarentena y la
 > purga sin huérfanos. El spike interno de mapas M2-01 (#80) validó MapLibre y
 > Terra Draw con límites y se retiró en #154; #153 añadió los mapas de producto
-> (migración `0010`, CRUD, miniatura, papelera, búsqueda y visor) y #154 el
+> (migración `0010`, CRUD, miniatura, papelera, búsqueda y visor), #154 el
 > editor base con capas, dibujo y autoguardado, el documento v2 y la
-> exportación/importación de mapas. El grafo sigue previsto (#83). Quedan previstas la
+> exportación/importación de mapas, y #155 las etiquetas, las herramientas
+> cartográficas, el fondo raster y el documento/estilo v3 con lectura v1/v2. El
+> grafo sigue previsto (#83). Quedan previstas la
 > escritura (M3), las copias manuales y la restauración guiada desde Ajustes, los
 > avisos en la top layer de los diálogos modales (#144), el módulo actual no
 > interactivo de la página de mundo (#93) y la release pública con actualización
@@ -100,9 +102,10 @@ reverifica antes de borrarla.
 Las **copias automáticas** contienen **solo la base SQLite y su manifiesto**: los
 assets no se incluyen ni se sustituyen al restaurar. La copia `pre-delete` es la
 excepción: incluye la base y una copia verificada de los assets porque el borrado
-total los elimina. Los **mapas de producto** viven en la base y sus miniaturas
-son assets del mundo: la fila del mapa viaja en las copias de la base y el
-archivo de la miniatura, en la exportación portable y en la copia `pre-delete`.
+total los elimina. Los **mapas de producto** viven en la base y sus miniaturas y
+**fondos raster** son assets del mundo: la fila del mapa viaja en las copias de la
+base y el archivo de la miniatura y del fondo, en la exportación portable y en la
+copia `pre-delete`.
 La carpeta histórica del laboratorio de mapas (`userData/data/spike-maps`) **no
 contiene datos de producto ni copias**: #154 dejó de crearla, no entra en ningún
 manifiesto y, si existe de una versión anterior, no se borra automáticamente; el

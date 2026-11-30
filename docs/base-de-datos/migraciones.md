@@ -385,6 +385,13 @@ drizzle/
   mantiene tal cual, no hay `0011` y `user_version` sigue en **11**. Un build
   anterior a #154 no puede leer un documento v2; los datos no se convierten ni se
   borran, y el mapa no se muestra hasta volver a una versión compatible.
+- **#155 tampoco crea migración SQL.** El documento y el estilo v3 (etiqueta por
+  feature y `background` en el estilo) se obtienen migrando **en lectura** los
+  v1/v2; la referencia del fondo se guarda en `maps.style` y se consulta con
+  `json_extract`, sin columna nueva. `0010_maps` sigue intacta, no hay `0011` y
+  `user_version` permanece en **11**. Un build anterior a #155 no puede leer un
+  documento v3; los datos no se borran y el mapa no se muestra hasta volver a una
+  versión compatible.
 
 ## 5. Pruebas
 

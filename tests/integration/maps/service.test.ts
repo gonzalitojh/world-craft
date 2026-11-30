@@ -366,7 +366,7 @@ describe('servicio de mapas', () => {
     }
   });
 
-  it('lee un documento v1 como v2, guarda v2 y conserva locked y style al duplicar', async () => {
+  it('lee un documento v1 como v3, guarda v3 y conserva locked y style al duplicar', async () => {
     const fixture = await createFixture();
 
     try {
@@ -415,13 +415,13 @@ describe('servicio de mapas', () => {
         id: created.map.id,
       });
 
-      expect(read?.document?.version).toBe(2);
+      expect(read?.document?.version).toBe(3);
       expect(read?.document?.layers.map((layer) => layer.kind)).toEqual([
         'region',
         'point',
       ]);
       expect(read?.document?.layers.every((layer) => !layer.locked)).toBe(true);
-      expect(read?.style.version).toBe(2);
+      expect(read?.style.version).toBe(3);
       expect(read?.style.point).toEqual({
         fill: 'ochre',
         stroke: 'ochre',
@@ -467,8 +467,8 @@ describe('servicio de mapas', () => {
         .prepare('SELECT document, style FROM maps WHERE id = ?')
         .get(created.map.id) as { document: string; style: string } | undefined;
 
-      expect(JSON.parse(persisted?.document ?? '{}').version).toBe(2);
-      expect(JSON.parse(persisted?.style ?? '{}').version).toBe(2);
+      expect(JSON.parse(persisted?.document ?? '{}').version).toBe(3);
+      expect(JSON.parse(persisted?.style ?? '{}').version).toBe(3);
 
       const duplicated = fixture.service.duplicate({
         worldId: WORLD_ID,

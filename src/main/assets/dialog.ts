@@ -29,3 +29,33 @@ export async function pickImageFiles(): Promise<readonly string[]> {
 
   return result.canceled ? [] : result.filePaths;
 }
+
+/**
+ * Selector nativo de una sola imagen para el fondo raster de un mapa (#155).
+ *
+ * Devuelve la ruta elegida o `null` al cancelar. La ruta se queda en el proceso
+ * principal: el renderer solo recibe el resumen del asset importado.
+ */
+export async function pickMapBackgroundFile(): Promise<string | null> {
+  const options: OpenDialogOptions = {
+    title: messages.maps.backgroundDialogTitle,
+    properties: ['openFile'],
+    filters: [
+      {
+        name: messages.maps.backgroundFilterName,
+        extensions: IMAGE_EXTENSIONS,
+      },
+    ],
+  };
+  const window = getMainWindow();
+  const result =
+    window === null
+      ? await dialog.showOpenDialog(options)
+      : await dialog.showOpenDialog(window, options);
+
+  if (result.canceled) {
+    return null;
+  }
+
+  return result.filePaths[0] ?? null;
+}

@@ -13,6 +13,10 @@
  * - `svg` y `export-plan`: exportación determinista SVG/GeoJSON/PNG.
  * - `apply`: fuentes, capas y pintura para el render diferencial.
  * - `projection`: Web Mercator puro para pantalla y exportación.
+ * - `labels`, `measure`, `scale-bar` y `legend`: etiquetas, medida, escala y
+ *   leyenda puras de la cartografía de #155.
+ * - `snap`, `alignment`, `multiselect` y `keyboard-edit`: ajuste, guías,
+ *   selección múltiple y edición por teclado de #155.
  */
 
 export * from './document-ops';
@@ -23,7 +27,16 @@ export * from './selection';
 export * from './shortcuts';
 export * from './svg';
 export * from './export-plan';
+export * from './export-extent';
 export * from './apply';
 export * from './projection';
+export * from './labels';
+export * from './measure';
+export * from './scale-bar';
+export * from './legend';
+export * from './snap';
+export * from './alignment';
+export * from './multiselect';
+export * from './keyboard-edit';
 
 export type { MapCaptureCamera, MapCapturePlan } from '../capture-plan';

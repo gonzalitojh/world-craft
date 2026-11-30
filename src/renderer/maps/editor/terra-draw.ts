@@ -9,6 +9,7 @@
  * Todos los colores salen de roles del tema: no hay hex de producto.
  */
 import type { ResolvedMapLayerStyle } from '../../../shared/maps/style';
+import type { SnapToCustom } from 'terra-draw';
 import type { MapPalette } from '../palette';
 import {
   normalizeDraftGeometry,
@@ -70,6 +71,47 @@ export const MAP_EDITOR_SELECT_FLAGS = Object.freeze({
     },
   },
 });
+
+/**
+ * Configuración de ajuste que consumen los modos de Terra Draw.
+ *
+ * Es el subconjunto que el editor usa: predicado propio, ángulo a 90° e
+ * indicador nativo. Terra Draw no exporta su tipo `Snapping`, así que se
+ * declara aquí con la forma que espera.
+ */
+export interface MapEditorSnapping {
+  readonly toCustom?: SnapToCustom | undefined;
+  readonly toDegree?: { readonly degree: number } | undefined;
+  readonly showSnappingPoint?: boolean | undefined;
+}
+
+/**
+ * Banderas de edición del modo `select` con ajuste opcional.
+ *
+ * Clona las banderas de #154 y añade `snappable` a las coordenadas: el ajuste
+ * de vértices al arrastrarlos usa el mismo predicado que el dibujo. Sin ajuste
+ * (`undefined`) las banderas quedan como en #154.
+ */
+export function mapEditorSelectFlags(
+  snapping: MapEditorSnapping | undefined,
+): Record<string, unknown> {
+  const coordinates = {
+    midpoints: true,
+    draggable: true,
+    deletable: true,
+    snappable: snapping,
+  };
+
+  return {
+    point: {
+      feature: { draggable: true, coordinates: { snappable: snapping } },
+    },
+    linestring: { feature: { draggable: true, coordinates } },
+    polygon: { feature: { draggable: true, coordinates } },
+    rectangle: { feature: { draggable: true, coordinates } },
+    circle: { feature: { draggable: true, coordinates } },
+  };
+}
 
 /** Estilos de dibujo de las asas y las guías. */
 function vertexStyles(palette: MapPalette): Record<string, unknown> {

@@ -8,16 +8,26 @@
  * El contrato no transporta rutas, SQL, stacks ni rutas de assets: solo IDs y
  * metadatos. Las miniaturas se sirven con `wc-asset://` a partir de su ID.
  */
+import { UUID_V7_PATTERN } from '../entities/uuid';
+import { isAssetSummary, type AssetSummary } from './assets';
 import type { MapBounds } from '../maps/bounds';
 import type {
   MapDocument,
   MapDocumentErrorCode,
+  MapFeature,
   MapGeometry,
+  MapLabel,
   MapLayer,
   MapLayerKind,
   MapPropertyValue,
-  MapFeature,
 } from '../maps/document';
+import {
+  MAP_LABEL_COLOR_ROLES,
+  MAP_LABEL_SIZE_MAX,
+  MAP_LABEL_SIZE_MIN,
+  MAP_LABEL_TEXT_MAX_LENGTH,
+  type MapLabelColorRole,
+} from '../maps/kinds';
 import type { MapGeoJsonErrorCode } from '../maps/geojson';
 import type { MapColorRole, MapStyle } from '../maps/style';
 import type { IpcResult } from './result';
@@ -216,10 +226,50 @@ export type MapImportGeoJsonResult =
       /** Basename del archivo elegido, para mostrarlo en la interfaz. */
       readonly fileName: string;
       readonly layerId: string;
+      /** Features de entrada que eran `Multi*` y se aplanaron. */
+      readonly flattened: number;
       readonly features: readonly MapFeature[];
     }
   | { readonly status: 'cancelled' }
   | { readonly status: 'invalid'; readonly reason: MapGeoJsonErrorCode };
+
+/**
+ * Importación del fondo raster de un mapa (#155).
+ *
+ * El proceso principal comprueba que el mapa existe, abre el diálogo nativo de
+ * una sola imagen, la importa como asset `kind: 'map'` y devuelve solo el
+ * resumen. La ruta elegida y los bytes nunca cruzan el IPC.
+ */
+export interface MapImportBackgroundInput {
+  readonly worldId: string;
+  readonly mapId: string;
+}
+
+export type MapImportBackgroundResult =
+  | { readonly status: 'imported'; readonly asset: AssetSummary }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'not-found' }
+  | { readonly status: 'invalid' };
+
+/**
+ * Lectura de los bytes del fondo raster referenciado por el estilo del mapa.
+ *
+ * Solo se sirve el asset que el documento del mapa referencia, del mismo mundo
+ * y con `kind: 'map'`. La respuesta no incluye rutas.
+ */
+export interface MapReadBackgroundInput {
+  readonly worldId: string;
+  readonly mapId: string;
+  readonly assetId: string;
+}
+
+export type MapReadBackgroundResult =
+  | {
+      readonly status: 'ok';
+      readonly content: Uint8Array;
+      readonly mime: 'image/webp';
+    }
+  | { readonly status: 'not-found' };
 
 /** API tipada de mapas expuesta por el preload. */
 export interface WorldCraftMapsApi {
@@ -245,6 +295,12 @@ export interface WorldCraftMapsApi {
   readonly importGeoJson: (
     input: MapImportGeoJsonInput,
   ) => Promise<IpcResult<MapImportGeoJsonResult>>;
+  readonly importBackground: (
+    input: MapImportBackgroundInput,
+  ) => Promise<IpcResult<MapImportBackgroundResult>>;
+  readonly readBackground: (
+    input: MapReadBackgroundInput,
+  ) => Promise<IpcResult<MapReadBackgroundResult>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -273,6 +329,7 @@ const CONTRACT_MAP_GEOJSON_ERROR_CODES = [
   'MAP_GEOJSON_TOO_MANY_FEATURES',
   'MAP_GEOJSON_INVALID_COLLECTION',
   'MAP_GEOJSON_MULTI_GEOMETRY',
+  'MAP_GEOJSON_GEOMETRY_COLLECTION',
   'MAP_GEOJSON_UNSUPPORTED_GEOMETRY',
   'MAP_GEOJSON_INVALID_GEOMETRY',
   'MAP_GEOJSON_POLYGON_HOLES',
@@ -388,6 +445,28 @@ function isMapGeometry(value: unknown): value is MapGeometry {
   }
 }
 
+function isMapLabelColorRole(value: unknown): value is MapLabelColorRole {
+  return (
+    typeof value === 'string' &&
+    (MAP_LABEL_COLOR_ROLES as readonly string[]).includes(value)
+  );
+}
+
+function isMapLabel(value: unknown): value is MapLabel {
+  return (
+    isRecord(value) &&
+    typeof value.text === 'string' &&
+    value.text.length >= 1 &&
+    value.text.length <= MAP_LABEL_TEXT_MAX_LENGTH &&
+    typeof value.size === 'number' &&
+    Number.isInteger(value.size) &&
+    value.size >= MAP_LABEL_SIZE_MIN &&
+    value.size <= MAP_LABEL_SIZE_MAX &&
+    (value.color === null || isMapLabelColorRole(value.color)) &&
+    typeof value.halo === 'boolean'
+  );
+}
+
 /** Indica si un valor es una feature del documento con la forma esperada. */
 export function isMapFeature(value: unknown): value is MapFeature {
   return (
@@ -396,7 +475,8 @@ export function isMapFeature(value: unknown): value is MapFeature {
     typeof value.layerId === 'string' &&
     isMapGeometry(value.geometry) &&
     isRecord(value.properties) &&
-    Object.values(value.properties).every(isMapPropertyValue)
+    Object.values(value.properties).every(isMapPropertyValue) &&
+    (value.label === undefined || isMapLabel(value.label))
   );
 }
 
@@ -445,7 +525,7 @@ function isMapDocument(value: unknown): value is MapDocument {
   return (
     isRecord(value) &&
     value.format === 'world-craft-map' &&
-    value.version === 2 &&
+    value.version === 3 &&
     Array.isArray(value.layers) &&
     value.layers.every(isMapLayer) &&
     Array.isArray(value.features) &&
@@ -453,12 +533,35 @@ function isMapDocument(value: unknown): value is MapDocument {
   );
 }
 
+function isMapBackground(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.assetId === 'string' &&
+    UUID_V7_PATTERN.test(value.assetId) &&
+    isRecord(value.bounds) &&
+    typeof value.bounds.west === 'number' &&
+    Number.isFinite(value.bounds.west) &&
+    typeof value.bounds.south === 'number' &&
+    Number.isFinite(value.bounds.south) &&
+    typeof value.bounds.east === 'number' &&
+    Number.isFinite(value.bounds.east) &&
+    typeof value.bounds.north === 'number' &&
+    Number.isFinite(value.bounds.north) &&
+    value.bounds.west <= value.bounds.east &&
+    value.bounds.south <= value.bounds.north &&
+    typeof value.opacity === 'number' &&
+    Number.isFinite(value.opacity) &&
+    value.opacity >= 0 &&
+    value.opacity <= 1
+  );
+}
+
 function isMapStyle(value: unknown): value is MapStyle {
   return (
     isRecord(value) &&
     value.format === 'world-craft-map-style' &&
-    value.version === 2 &&
-    value.background === null &&
+    value.version === 3 &&
+    (value.background === null || isMapBackground(value.background)) &&
     isMapFamilyStyle(value.region) &&
     isMapFamilyStyle(value.path) &&
     isMapFamilyStyle(value.point)
@@ -679,8 +782,47 @@ export function isMapImportGeoJsonResult(
     !value.fileName.includes('/') &&
     !value.fileName.includes('\\') &&
     typeof value.layerId === 'string' &&
+    isNonNegativeInteger(value.flattened) &&
     Array.isArray(value.features) &&
     value.features.every(isMapFeature)
+  );
+}
+
+/** Comprueba el resultado de importación del fondo raster. */
+export function isMapImportBackgroundResult(
+  value: unknown,
+): value is MapImportBackgroundResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'imported') {
+    return isAssetSummary(value.asset);
+  }
+
+  return (
+    value.status === 'cancelled' ||
+    value.status === 'not-found' ||
+    value.status === 'invalid'
+  );
+}
+
+/** Comprueba el resultado de lectura del fondo raster. */
+export function isMapReadBackgroundResult(
+  value: unknown,
+): value is MapReadBackgroundResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status !== 'ok') {
+    return value.status === 'not-found';
+  }
+
+  return (
+    value.content instanceof Uint8Array &&
+    value.content.byteLength > 0 &&
+    value.mime === 'image/webp'
   );
 }
 

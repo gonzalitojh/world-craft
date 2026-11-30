@@ -55,6 +55,7 @@ export function remapMapDocument(
       ...feature,
       id,
       layerId,
+      ...(feature.label === undefined ? {} : { label: { ...feature.label } }),
     };
   });
 
@@ -81,6 +82,7 @@ export function cloneMapDocument(document: MapDocument): MapDocument {
       ...feature,
       geometry: cloneGeometry(feature.geometry),
       properties: { ...feature.properties },
+      ...(feature.label === undefined ? {} : { label: { ...feature.label } }),
     })),
   });
 }

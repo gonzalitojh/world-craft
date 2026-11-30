@@ -11,7 +11,7 @@ import {
   validateMapStyle,
 } from '@/shared/maps/style';
 
-describe('estilo de mapa v2', () => {
+describe('estilo de mapa v3', () => {
   it('usa roles nulos por defecto y resuelve los tokens por tipo', () => {
     expect(DEFAULT_MAP_STYLE.background).toBeNull();
     expect(DEFAULT_MAP_STYLE.region.fill).toBeNull();
@@ -46,10 +46,11 @@ describe('estilo de mapa v2', () => {
     expect(validateMapStyle(hex).ok).toBe(false);
   });
 
-  it('rechaza un fondo guardado, la versión 1 y campos extra', () => {
+  it('rechaza fondos con forma inválida, versiones anteriores y campos extra', () => {
     for (const value of [
       { ...createDefaultMapStyle(), background: 'white' },
       { ...createDefaultMapStyle(), version: 1 },
+      { ...createDefaultMapStyle(), version: 2 },
       { ...createDefaultMapStyle(), extra: true },
       { ...createDefaultMapStyle(), region: { fill: null } },
       {
@@ -61,7 +62,7 @@ describe('estilo de mapa v2', () => {
     }
   });
 
-  it('serializa y vuelve a leer el estilo v2', () => {
+  it('serializa y vuelve a leer el estilo v3', () => {
     const style = createDefaultMapStyle();
     const text = serializeMapStyle(style);
 

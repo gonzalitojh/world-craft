@@ -9,7 +9,7 @@ histórico de la conversación y del plan.
 > **Nota de alcance.** Las entradas anteriores al 18/11/2026 correspondían a la
 > etapa web (Next.js, Supabase, Vercel y Cloudflare R2) y se conservan en el
 > historial de git. Este registro se reinicia con el pivote a escritorio: las
-> decisiones vigentes son las de esta página y las de los ADRs 0001–0035.
+> decisiones vigentes son las de esta página y las de los ADRs 0001–0036.
 
 ## 2026-11-18 — Pivote a aplicación de escritorio Windows
 
@@ -559,3 +559,62 @@ base.
 > 3/3, `perf` 1/1 y `assets-quarantine` 1/1, con los umbrales de rendimiento
 > cumplidos y apertura en frío de **968–991 ms**). **QA: PASS** en la tercera
 > pasada y **seguridad: PASS con 0 HIGH**. Solo queda la publicación local.
+
+## 2026-11-30 — Documento y estilo de mapa v3 (#155)
+
+**Contexto.** El editor base de #154 cubre capas, dibujo, edición y autoguardado,
+pero las herramientas cartográficas de #155 necesitan un sitio validado donde
+guardar etiquetas y un fondo raster georreferenciado. Además, el spike (#80) y
+el ADR 0034 dejaron abiertos `Multi*`, los agujeros, el teclado mínimo, la
+medición de 2.000 y la exportación a extensión completa. El usuario ratificó el
+2026-11-30 las decisiones del plan de `task-architect`
+(`tasks/task-issue-155.json`) antes de implementar.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-060 | Documento y estilo de mapa v3 | **Documento `world-craft-map` v3:** cada feature puede llevar una `label` opcional `{ text 1..200, size 8..48, color rol cerrado o null, halo }`; máximo **500 etiquetas** por documento; `properties` sigue siendo solo datos del usuario. **Estilo `world-craft-map-style` v3:** `background: null` o `{ assetId, bounds { west, south, east, north }, opacity 0..1 }` para un raster local, importado como asset `kind: 'map'` y re-codificado a WebP; la referencia vive en `maps.style` (sin columna nueva ni migración SQL). **Migración de lectura v1/v2→v3** en `parseMapDocument`/`parseMapDocumentJson` y `parseMapStyle`/`parseMapStyleJson`; `validate*` solo acepta v3; `0010_maps` y `user_version` 11 intactas. **Etiquetas:** layout puro (punto, mitad de línea o centroide), overlay SVG en el editor y composición en SVG/PNG, texto escapado, sin `symbol` de MapLibre, sin glifos remotos y nunca HTML. **Fondo raster:** canales previstos `maps:importBackground` y `maps:readBackground` (bytes acotados), Blob URL + `<img>` + canvas fuera del DOM → fuente `canvas` de MapLibre; sin cambiar CSP ni `wc-asset`; fallback con `connect-src blob:` solo documentado y sujeto a enmienda futura. **`Multi*`** se aplana con aviso, los **agujeros** se conservan y renderizan en solo lectura (no se editan en Terra Draw) y `GeometryCollection` se rechaza con código propio. **2.000** se mide y el límite se decide con evidencia. **Exportación** a extensión completa con etiquetas, escala, leyenda y raster (data URL si cabe; si no, aviso), sin acumular archivos en `userData`. **Transferencia v3** sigue leyendo paquetes v1/v2 y escribe v3; la validación de escritura pasa a `parse*` donde hoy se usa el esquema v2. | El documento sigue siendo la fuente única y las etiquetas viajan, se borran y se remapean con su feature. El fondo raster no añade esquema ni relaja la seguridad: usa assets locales servidos por IPC. Los mapas de #153/#154 siguen abriéndose sin copia de base; un build anterior no lee v3 pero no toca los datos. El documento y el ZIP crecen con etiquetas y raster, y el `canvas` source puede fallar en el build empaquetado (fallback condicionado a enmienda). `Multi*` pierde identidad y los agujeros no se editan; 2.000 no se promete hasta medirlo. ADR 0036, que evoluciona los ADR 0034 y 0035 sin supersederlos. |
+
+- **Relación con D-059 y el ADR 0035:** D-060 **evoluciona** el documento y el
+  estilo v2 sin cambiar el bloqueo, el estilo por capa ni la persistencia de la
+  visibilidad. La migración de lectura no sustituye a `0010_maps`.
+- **Relación con D-058 y el ADR 0034:** se mantiene el alcance por fases y la
+  transferencia v3; el fondo raster sigue siendo un asset local y no hay tiles,
+  cuentas ni servicios remotos.
+- **Relación con D-024 y el ADR 0004:** los canales `maps:importBackground` y
+  `maps:readBackground` están en la allowlist de #155 con Zod, remitente
+  confiable y bytes acotados; **no se habilita `fetch` en `wc-asset` ni
+  `connect-src blob:`** (el fallback `image` usa `img-src blob:`, ya permitido).
+- **Relación con D-051 y D-056:** el fondo raster se añade a las referencias de
+  `asset-references.ts`; la papelera, la purga con `pre-purge` y la cuarentena
+  siguen aplicando y un fondo ausente degrada a mapa sin fondo.
+- Referencias: ADR 0036, ADR 0035, ADR 0034, ADR 0033, ADR 0008, #155, #154,
+  #153, `tasks/task-issue-155.json`, `docs/adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md`,
+  `src/shared/maps/document.ts`, `src/shared/maps/style.ts`,
+  `src/shared/contracts/maps.ts`, `src/main/trash/asset-references.ts`,
+  `src/main/transfer/import/plan.ts`, `docs/persistencia.md`,
+  `docs/formato-de-exportacion.md`, `docs/manual-de-usuario.md` y
+  `docs/arquitectura.md`.
+
+> **Nota de seguimiento (2026-11-30).** La decisión se registra en F0 de #155 con
+> el ADR 0036 creado y la nota de seguimiento añadida a los ADR 0034 y 0035. El
+> plan está aprobado y **la implementación no ha empezado**: el documento, el
+> estilo, los canales de fondo, las etiquetas, la política `Multi*`/agujeros, la
+> medición de 2.000 y la exportación a extensión completa se actualizarán con
+> evidencia (migración probada, E2E, QA y seguridad) al cerrar la sub-issue. El
+> manual §8 y `CHANGELOG.md` quedan pendientes de la implementación visible.
+
+> **Nota de verificación (2026-11-30).** D-060 queda **implementada y
+> verificada**; no se reescribe la decisión. El documento y el estilo v3 están en
+> producción con `label` por feature y `background` en el estilo, lectura
+> v1/v2→v3, `validate*` solo v3, `0010_maps` intacta y sin migración SQL. Los
+> canales `maps:importBackground` y `maps:readBackground` están en la allowlist
+> (12 canales `maps:*`) con Zod y validación de pertenencia, `kind`, MIME y
+> tamaño; el fondo se pinta con fuente `canvas` y fallback `image` sin cambiar la
+> CSP. La transferencia v3 lee v1/v2/v3, remapea el asset del fondo y rechaza el
+> paquete si falta. La medición de 2.000 da **p95 16,8–16,9 ms, 60,2–60,6 fps y 0
+> long tasks** en caliente (el p95 absoluto supera 16,67 ms en ~0,23 ms por la
+> cuantización de `requestAnimationFrame`); la garantía se mantiene en **2.000**,
+> no se rebaja a 1.000 y el arranque en frío no se midió. **QA: PASS** y
+> **seguridad: PASS con 0 HIGH**; residuales aceptados en el ADR 0036. Manual §8,
+> formato de exportación, persistencia, arquitectura, sistema de diseño, plan de
+> pruebas y `CHANGELOG.md` actualizados.

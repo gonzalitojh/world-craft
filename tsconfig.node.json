@@ -43,6 +43,7 @@
     "src/renderer/maps/layers.ts",
     "src/renderer/maps/camera.ts",
     "src/renderer/maps/capture-plan.ts",
+    "src/renderer/maps/raster.ts",
     "src/renderer/maps/accessibility.ts",
     "src/renderer/maps/editor-style.ts",
     "src/renderer/maps/editor/**/*.ts",

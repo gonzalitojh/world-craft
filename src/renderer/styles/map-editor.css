@@ -15,6 +15,12 @@
   --wc-map-selection-halo: var(--surface-raised);
   --wc-map-active-layer: var(--accent-surface);
   --wc-map-active-rule: var(--accent);
+  --wc-map-label-halo: var(--surface-raised);
+  --wc-map-guide: var(--focus);
+  --wc-map-guide-halo: var(--surface-raised);
+  --wc-map-overlay: var(--surface-raised);
+  --wc-map-overlay-border: var(--border-strong);
+  --wc-map-measure: var(--focus);
 
   gap: var(--space-3);
   max-inline-size: 96rem;
@@ -234,7 +240,11 @@
   padding: var(--space-3);
   border-radius: var(--radius-md);
   background-color: var(--surface);
-  overflow: hidden;
+  overflow-x: hidden;
+  /* Red de seguridad: si el contenido de Capas + Propiedades supera el alto,
+   * el panel desplaza en vertical en vez de recortar detalles o controles. */
+  overflow-y: auto;
+  scroll-padding-block: var(--space-3);
 }
 
 .wc-map-editor__panel[hidden] {
@@ -301,7 +311,10 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  min-height: 12rem;
+  /* Mínimo de una fila completa en la ventana estrecha (1024×700, M3 de QA).
+   * En ventanas mayores sube a 16,5 rem para conservar tres filas. */
+  min-height: 8.5rem;
+  flex-shrink: 0;
 }
 
 .wc-map-editor__layers-header {
@@ -395,7 +408,7 @@
   align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-1);
+  padding: 2px var(--space-1);
   border: 0;
   border-radius: var(--radius-sm);
   background-color: transparent;
@@ -430,7 +443,7 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  padding: 0 0 var(--space-1);
+  padding: 0 0 2px;
 }
 
 .wc-map-editor__layer-facts {
@@ -468,16 +481,15 @@
 
 /* --- Propiedades -------------------------------------------------------- */
 
-/* La sección completa no desplaza: solo el cuerpo lo hace (H1 de QA). Así la
- * cabecera con «Propiedades» y la insignia «Bloqueada» nunca queda recortada ni
- * fuera del área visible, y el título puede envolver sin comprimirse. El tope
- * del 32 % sigue por debajo del 35 % prometido y deja a Capas el alto necesario
- * para tres filas completas a 1280×800. */
+/* La sección completa no desplaza: la lista y los detalles son dos regiones
+ * hermanas con scroll propio (D-155-09). El reparto es 50 % a ≤1120 px, 45 % a
+ * ≥1280 y 40 % a ≥1520. La cabecera con «Propiedades» y la insignia «Bloqueada»
+ * nunca queda recortada. */
 .wc-map-editor__properties {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  max-block-size: min(20rem, 32%);
+  max-block-size: 50%;
   min-block-size: 0;
   min-width: 0;
   overflow: hidden;
@@ -505,8 +517,8 @@
   margin-inline-start: auto;
 }
 
-/* Único contenedor con scroll vertical; el clip horizontal evita los 2 px del
-   `input[type=range]` nativo (M1 de QA). */
+/* El cuerpo ya no desplaza como bloque: la lista y los detalles gestionan su
+ * propio scroll (dos regiones hermanas, nunca anidadas). */
 .wc-map-editor__properties .wc-disclosure__body {
   display: flex;
   flex: 1 1 auto;
@@ -514,9 +526,181 @@
   min-block-size: 0;
   min-width: 0;
   padding-block: var(--space-2);
+  overflow: hidden;
+}
+
+.wc-map-editor__properties-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-block-size: 0;
+  min-width: 0;
+}
+
+/* --- Lista de elementos de la capa (#155) ------------------------------- */
+
+.wc-map-editor__features {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-block-size: 4.5rem;
+  /* La lista cede altura a los detalles antes de llegar a su máximo: a 1024
+   * mantiene tres filas y deja ~80 px de detalles; a 1280/1600 crece por
+   * tramos sin vaciar el formulario. */
+  max-block-size: 4.5rem;
+  min-width: 0;
+}
+
+.wc-map-editor__features-title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__features-summary {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__features-empty {
+  margin: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__features-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--warning-surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__features-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__feature-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-block-size: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  list-style: none;
   overflow-x: clip;
   overflow-y: auto;
   scroll-padding-block: var(--space-2);
+}
+
+.wc-map-editor__feature-list:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.wc-map-editor__feature {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-block-size: 1.75rem;
+  min-width: 0;
+  padding: 2px var(--space-1);
+  border-radius: 3px;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  cursor: pointer;
+}
+
+.wc-map-editor__feature:hover {
+  background-color: var(--surface-raised);
+}
+
+.wc-map-editor__feature[data-active='true'] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.wc-map-editor__feature[data-selected='true'] {
+  background-color: var(--selection);
+}
+
+.wc-map-editor__feature[data-primary='true'] {
+  border-inline-start: 3px solid var(--accent);
+  font-weight: var(--weight-semibold);
+}
+
+.wc-map-editor__feature[data-readonly='true'] .wc-map-editor__feature-flag {
+  color: var(--muted);
+}
+
+.wc-map-editor__feature-icon {
+  flex: 0 0 auto;
+  inline-size: 12px;
+  block-size: 12px;
+  margin-block-start: 2px;
+  color: var(--muted);
+}
+
+.wc-map-editor__feature-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__feature-flag {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* --- Detalles con scroll propio (#155) ---------------------------------- */
+
+.wc-map-editor__details {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* Mínimo real del contrato §2.3: una fila de campo a 1024 y espacio de
+   * formulario a 1280/1600. El scroll vive aquí, nunca en el panel de Capas. */
+  min-block-size: 5rem;
+  min-width: 0;
+  padding-block-end: var(--space-2);
+  overflow-x: clip;
+  overflow-y: auto;
+  scroll-padding-block: var(--space-2);
+}
+
+.wc-map-editor__details:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.wc-map-editor__principal {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .wc-map-editor__property-body {
@@ -575,6 +759,109 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* --- Etiqueta del elemento (#155) --------------------------------------- */
+
+.wc-map-editor__label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-map-editor__label-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-map-editor__label-title {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__label-badge {
+  padding: 0 var(--space-1);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-surface);
+  color: var(--fg);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.wc-map-editor__label-hidden {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--warning-surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__label-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 3rem;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+  overflow: hidden;
+}
+
+.wc-map-editor__label-preview-text {
+  max-inline-size: 100%;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* --- Coordenadas de punto (#155) ---------------------------------------- */
+
+.wc-map-editor__coordinates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wc-map-editor__coordinates > legend {
+  padding: 0;
+  margin-block-end: var(--space-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.wc-map-editor__coordinates-readonly {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 
 /* --- Estilo por capa ---------------------------------------------------- */
@@ -723,6 +1010,35 @@
   overflow-wrap: break-word;
 }
 
+.wc-map-editor__export-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.wc-map-editor__export-content > legend {
+  padding: 0;
+  margin-block-end: var(--space-1);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.wc-map-editor__export-warning {
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background-color: var(--warning-surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .wc-map-editor__shortcuts {
   display: flex;
   flex-direction: column;
@@ -758,6 +1074,245 @@
   text-align: end;
 }
 
+/* --- Overlays de cartografía (#155) ------------------------------------ */
+
+/* Capas SVG sobre el lienzo. No capturan puntero ni foco: son decorativas.
+ * `inset` coincide con el relleno de 2 px del marco compartido. */
+.wc-map-editor__labels,
+.wc-map-editor__guides {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: calc(100% - 4px);
+  block-size: calc(100% - 4px);
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.wc-map-editor__labels text {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  paint-order: stroke fill;
+  stroke: var(--surface-raised);
+}
+
+.wc-map-editor__labels text[data-label-color='ink'] {
+  fill: var(--fg);
+}
+
+.wc-map-editor__labels text[data-label-color='moss'] {
+  fill: var(--accent);
+}
+
+.wc-map-editor__labels text[data-label-color='ochre'] {
+  fill: var(--entity-ochre);
+}
+
+.wc-map-editor__labels text[data-label-color='prussian'] {
+  fill: var(--entity-prussian);
+}
+
+.wc-map-editor__labels text[data-label-color='danger'] {
+  fill: var(--danger);
+}
+
+.wc-map-editor__guide-halo {
+  stroke: var(--surface-raised);
+}
+
+.wc-map-editor__guide-line {
+  stroke: var(--focus);
+}
+
+.wc-map-editor__label-preview-text {
+  -webkit-text-stroke: var(--wc-label-preview-halo) var(--surface-raised);
+  paint-order: stroke fill;
+}
+
+.wc-map-editor__label-preview-text[data-label-color='ink'],
+.wc-map-editor__label-preview-text[data-label-color='auto'] {
+  color: var(--fg);
+}
+
+.wc-map-editor__label-preview-text[data-label-color='moss'] {
+  color: var(--accent);
+}
+
+.wc-map-editor__label-preview-text[data-label-color='ochre'] {
+  color: var(--entity-ochre);
+}
+
+.wc-map-editor__label-preview-text[data-label-color='prussian'] {
+  color: var(--entity-prussian);
+}
+
+.wc-map-editor__label-preview-text[data-label-color='danger'] {
+  color: var(--danger);
+}
+
+.wc-map-editor__snap {
+  position: absolute;
+  box-sizing: content-box;
+  inline-size: 7px;
+  block-size: 7px;
+  margin-block-start: -5.5px;
+  margin-inline-start: -5.5px;
+  border: 2px solid var(--wc-map-guide-halo);
+  background-color: var(--wc-map-guide);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.wc-map-editor__scale-bar,
+.wc-map-editor__legend {
+  position: absolute;
+  color: var(--fg);
+  background-color: var(--wc-map-overlay);
+  border: 1px solid var(--wc-map-overlay-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.wc-map-editor__scale-bar {
+  inset-block-end: 12px;
+  inset-inline-start: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-inline-size: calc(100% - 24px);
+  padding: 8px;
+  font-family: var(--font-mono);
+}
+
+.wc-map-editor__scale-bar-line {
+  display: block;
+  box-sizing: border-box;
+  block-size: 6px;
+  border-block-start: 1px solid var(--fg);
+  border-inline: 1px solid var(--fg);
+}
+
+.wc-map-editor__legend {
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-inline-size: min(12rem, calc(100% - 24px));
+  max-block-size: 45%;
+  padding: 8px;
+  font-family: var(--font-ui);
+  overflow: hidden;
+}
+
+.wc-map-editor__legend-title {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+}
+
+.wc-map-editor__legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wc-map-editor__legend-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wc-map-editor__legend-swatch {
+  flex: 0 0 auto;
+  inline-size: 10px;
+  block-size: 10px;
+  margin-block-start: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 1px;
+}
+
+.wc-map-editor__legend-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wc-map-editor__legend-more {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* --- Diálogo de fondo raster ------------------------------------------- */
+
+.wc-map-editor__background-state {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-block-start: var(--space-3);
+}
+
+.wc-map-editor__background-status {
+  margin: 0;
+  color: var(--muted);
+}
+
+.wc-map-editor__background-preview {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 16rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+}
+
+.wc-map-editor__background-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-map-editor__background-bounds {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wc-map-editor__background-bounds > legend {
+  padding: 0;
+  margin-block-end: var(--space-1);
+}
+
+.wc-map-editor__background-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.wc-map-editor__shortcuts-note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* --- Ventana ------------------------------------------------------------ */
 
 @media (min-width: 1280px) {
@@ -768,6 +1323,27 @@
   .wc-map-editor__body[data-panels='closed'] {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .wc-map-editor__properties {
+    max-block-size: 55%;
+  }
+
+  .wc-map-editor__features {
+    max-block-size: 6rem;
+  }
+
+  .wc-map-editor__details {
+    min-block-size: 7.5rem;
+  }
+}
+
+/* La lista de capas debe conservar tres filas completas a 1280×800 (§14.3).
+ * El reparto 55/60 de Propiedades y el mínimo de 16,5 rem de Capas dejan
+ * espacio real a la lista de elementos y a los detalles (≥120 px a 1280). */
+@media (min-width: 1121px) and (min-height: 760px) {
+  .wc-map-editor__layers {
+    min-height: 16.5rem;
+  }
 }
 
 @media (min-width: 1520px) {
@@ -777,6 +1353,18 @@
 
   .wc-map-editor__body[data-panels='closed'] {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wc-map-editor__properties {
+    max-block-size: 60%;
+  }
+
+  .wc-map-editor__features {
+    max-block-size: 8rem;
+  }
+
+  .wc-map-editor__details {
+    min-block-size: 10rem;
   }
 }
 
@@ -794,6 +1382,7 @@
    * contenido ni recortar la nota con clamp. */
   .wc-map-editor__layers {
     gap: var(--space-1);
+    min-height: 8.5rem;
   }
 
   .wc-map-editor__layers-header {
@@ -806,14 +1395,6 @@
 
   .wc-map-editor__layer-list {
     gap: 0;
-  }
-
-  .wc-map-editor__layer-select {
-    padding-block: 2px;
-  }
-
-  .wc-map-editor__layer-meta {
-    padding-block-end: 2px;
   }
 }
 

@@ -12,7 +12,9 @@ import type {
   MapPosition,
 } from '../../../shared/maps/document';
 import {
+  hasMapGeometryHoles,
   hitTest,
+  isReadOnlyGeometry,
   MAP_HIT_TOLERANCE_PX,
   projectMapGeometry,
   type MapHitTestCandidate,
@@ -31,6 +33,13 @@ export interface MapFeatureSelection {
   readonly visible: boolean;
   /** La capa está bloqueada: se consulta, pero no se edita. */
   readonly locked: boolean;
+  /**
+   * La selección no admite edición de geometría: capa bloqueada o polígono con
+   * agujeros. Borrar, duplicar y etiquetar siguen disponibles.
+   */
+  readonly readOnly: boolean;
+  /** La geometría declara agujeros (polígono de solo lectura para vértices). */
+  readonly hasHoles: boolean;
 }
 
 /** Motivo por el que un borrador deja de ser válido. */
@@ -51,7 +60,10 @@ function findFeature(
   return document.features.find((feature) => feature.id === featureId);
 }
 
-/** Indica si una feature existe y su capa está visible y desbloqueada. */
+/**
+ * Indica si una feature existe, su capa está visible y desbloqueada y su
+ * geometría no es de solo lectura (agujeros).
+ */
 export function canEditFeature(
   document: MapDocument,
   featureId: string,
@@ -64,7 +76,17 @@ export function canEditFeature(
 
   const layer = document.layers.find((entry) => entry.id === feature.layerId);
 
-  return layer !== undefined && layer.visible && !layer.locked;
+  return (
+    layer !== undefined &&
+    layer.visible &&
+    !layer.locked &&
+    !isReadOnlyGeometry(feature.geometry)
+  );
+}
+
+/** Indica si una selección permite editar la geometría. */
+export function isSelectionEditable(selection: MapFeatureSelection): boolean {
+  return selection.visible && !selection.readOnly;
 }
 
 /**
@@ -88,6 +110,8 @@ export function selectionForFeature(
     return null;
   }
 
+  const hasHoles = hasMapGeometryHoles(feature.geometry);
+
   return {
     featureId: feature.id,
     layerId: layer.id,
@@ -97,7 +121,33 @@ export function selectionForFeature(
     geometryKind: feature.geometry.type,
     visible: layer.visible,
     locked: layer.locked,
+    readOnly: layer.locked || hasHoles,
+    hasHoles,
   };
+}
+
+/**
+ * Selecciones normalizadas de varias features, en el orden pedido.
+ *
+ * Descarta los IDs que ya no existen o cuya capa desapareció; una capa
+ * bloqueada o una geometría con agujeros se devuelve igualmente, marcada como
+ * `readOnly`.
+ */
+export function selectionsForFeatures(
+  document: MapDocument,
+  featureIds: readonly string[],
+): readonly MapFeatureSelection[] {
+  const selections: MapFeatureSelection[] = [];
+
+  for (const featureId of featureIds) {
+    const selection = selectionForFeature(document, featureId);
+
+    if (selection !== null) {
+      selections.push(selection);
+    }
+  }
+
+  return selections;
 }
 
 /** Opciones de la selección por pantalla. */

@@ -311,6 +311,7 @@ export function createMapImportService(
         status: 'imported',
         fileName: sanitizeImportedFileName(filePath),
         layerId: input.layerId,
+        flattened: parsed.data.flattened,
         features: parsed.data.features,
       };
     },

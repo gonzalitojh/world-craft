@@ -21,8 +21,11 @@ import type {
   MapFeature,
   MapGeometry,
   MapLayer,
+  MapPosition,
 } from '../../shared/maps/document';
 import { resolveMapLayerStyle, type MapStyle } from '../../shared/maps/style';
+import type { MapScreenPoint } from './editor/geometry';
+import type { MapScreenRect } from './editor/multiselect';
 import type { MapFeatureSelection } from './editor/selection';
 import type { MapPalette } from './palette';
 
@@ -34,6 +37,12 @@ export const MAP_EDITOR_SELECTION_SOURCE_ID = 'wc-editor-selection';
 
 /** Capa del fondo del lienzo. */
 export const MAP_EDITOR_BACKGROUND_LAYER_ID = 'wc-editor-background';
+
+/** Fuente raster del fondo georreferenciado (#155). */
+export const MAP_EDITOR_RASTER_SOURCE_ID = 'wc-editor-raster';
+
+/** Capa raster del fondo georreferenciado; vive bajo los vectores. */
+export const MAP_EDITOR_RASTER_LAYER_ID = 'wc-editor-raster-layer';
 
 /** Capa de relleno de polígonos. */
 export const MAP_EDITOR_FILL_LAYER_ID = 'wc-editor-fill';
@@ -52,6 +61,42 @@ export const MAP_EDITOR_SELECTION_LINE_LAYER_ID = 'wc-editor-selection-line';
 
 /** Punto de la selección de solo lectura (capa bloqueada). */
 export const MAP_EDITOR_SELECTION_POINT_LAYER_ID = 'wc-editor-selection-point';
+
+/** Fuente de la marquesina de selección (`Shift` + arrastrar). */
+export const MAP_EDITOR_MARQUEE_SOURCE_ID = 'wc-editor-marquee';
+
+/** Relleno del 10 % de la marquesina. */
+export const MAP_EDITOR_MARQUEE_FILL_LAYER_ID = 'wc-editor-marquee-fill';
+
+/** Halo de la marquesina. */
+export const MAP_EDITOR_MARQUEE_HALO_LAYER_ID = 'wc-editor-marquee-halo';
+
+/** Línea discontinua de la marquesina. */
+export const MAP_EDITOR_MARQUEE_LINE_LAYER_ID = 'wc-editor-marquee-line';
+
+/** Fuente de la medida efímera. */
+export const MAP_EDITOR_MEASURE_SOURCE_ID = 'wc-editor-measure';
+
+/** Relleno del 12 % de la medida de área. */
+export const MAP_EDITOR_MEASURE_FILL_LAYER_ID = 'wc-editor-measure-fill';
+
+/** Halo de la medida. */
+export const MAP_EDITOR_MEASURE_HALO_LAYER_ID = 'wc-editor-measure-halo';
+
+/** Línea discontinua de la medida. */
+export const MAP_EDITOR_MEASURE_LINE_LAYER_ID = 'wc-editor-measure-line';
+
+/** Trazo discontinuo de la marquesina. */
+export const MAP_EDITOR_MARQUEE_DASH = [4, 3] as const;
+
+/** Trazo discontinuo de la medida. */
+export const MAP_EDITOR_MEASURE_DASH = [6, 4] as const;
+
+/** Opacidad del relleno de la marquesina. */
+export const MAP_EDITOR_MARQUEE_FILL_OPACITY = 0.1;
+
+/** Opacidad del relleno de la medida. */
+export const MAP_EDITOR_MEASURE_FILL_OPACITY = 0.12;
 
 /** Propiedad interna con el id de la feature. */
 export const MAP_EDITOR_FEATURE_ID_PROPERTY = 'wcId' as const;
@@ -121,7 +166,7 @@ export interface MapEditorGeoJsonSource {
 /** Propiedades admitidas por una capa del estilo del editor. */
 export interface MapEditorStyleLayer {
   readonly id: string;
-  readonly type: 'background' | 'fill' | 'line' | 'circle';
+  readonly type: 'background' | 'fill' | 'line' | 'circle' | 'raster';
   readonly source?: string | undefined;
   readonly filter?: readonly unknown[] | undefined;
   readonly paint: Readonly<Record<string, unknown>>;
@@ -148,7 +193,9 @@ export type MapEditorPaintProperty =
   | 'circle-radius'
   | 'circle-opacity'
   | 'circle-stroke-color'
-  | 'circle-stroke-width';
+  | 'circle-stroke-width'
+  | 'raster-opacity'
+  | 'raster-fade-duration';
 
 /** Actualización de una propiedad de pintura sin recrear el mapa. */
 export interface MapEditorPaintUpdate {
@@ -259,6 +306,29 @@ export function mapEditorFeatureCollection(
   return {
     type: 'FeatureCollection',
     features: mapEditorFeatures(document, options),
+  };
+}
+
+/**
+ * Capa raster del fondo georreferenciado.
+ *
+ * Se añade dinámicamente cuando el fondo está listo y siempre por debajo de la
+ * capa de relleno de los vectores. `raster-fade-duration: 0` evita que un cambio
+ * de opacidad o de bounds muestre un fundido a medias en una captura.
+ */
+export function mapEditorRasterLayer(opacity: number): MapEditorStyleLayer {
+  const value = Number.isFinite(opacity)
+    ? Math.min(1, Math.max(0, opacity))
+    : 1;
+
+  return {
+    id: MAP_EDITOR_RASTER_LAYER_ID,
+    type: 'raster',
+    source: MAP_EDITOR_RASTER_SOURCE_ID,
+    paint: {
+      'raster-opacity': value,
+      'raster-fade-duration': 0,
+    },
   };
 }
 
@@ -397,14 +467,99 @@ export function mapEditorPaintUpdates(
 }
 
 /**
- * Selección de solo lectura: solo las capas bloqueadas se pintan con las capas
- * de selección. Una feature editable vive en Terra Draw (con asas) y no se
- * duplica aquí.
+ * Selección de solo lectura: la primaria editable vive en Terra Draw (con asas)
+ * y no se duplica aquí; las secundarias y la primaria bloqueada o con agujeros
+ * se pintan en la fuente de selección con la línea discontinua de #154.
+ *
+ * Acepta una única selección (firma de #154) o una lista con su primaria.
  */
 export function mapEditorSelectionCollection(
   selection: MapFeatureSelection | null,
+): MapEditorFeatureCollection;
+export function mapEditorSelectionCollection(
+  selections: readonly MapFeatureSelection[],
+  primaryId?: string | null,
+): MapEditorFeatureCollection;
+export function mapEditorSelectionCollection(
+  input: MapFeatureSelection | readonly MapFeatureSelection[] | null,
+  primaryId?: string | null,
 ): MapEditorFeatureCollection {
-  if (selection === null || !selection.locked || !selection.visible) {
+  const selections: readonly MapFeatureSelection[] =
+    input === null
+      ? []
+      : Array.isArray(input)
+        ? input
+        : [input as MapFeatureSelection];
+  const primary =
+    primaryId === undefined
+      ? input === null || Array.isArray(input)
+        ? null
+        : (input as MapFeatureSelection).featureId
+      : primaryId;
+
+  const features = selections
+    .filter(
+      (selection) =>
+        selection.visible &&
+        !(
+          selection.featureId === primary &&
+          !selection.readOnly &&
+          !selection.locked
+        ),
+    )
+    .map((selection) => ({
+      type: 'Feature' as const,
+      id: selection.featureId,
+      geometry: selection.geometry,
+      properties: {
+        [MAP_EDITOR_FEATURE_ID_PROPERTY]: selection.featureId,
+        [MAP_EDITOR_FEATURE_LAYER_PROPERTY]: selection.layerId,
+      },
+    }));
+
+  return { type: 'FeatureCollection', features };
+}
+
+/**
+ * Colección de la marquesina: un polígono cerrado con las esquinas
+ * desproyectadas. Sin rectángulo o con coordenadas no finitas devuelve vacío.
+ */
+export function mapEditorMarqueeCollection(
+  rect: MapScreenRect | null,
+  unproject: (point: MapScreenPoint) => MapPosition,
+): MapEditorFeatureCollection {
+  if (rect === null) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
+  const values = [rect.x1, rect.y1, rect.x2, rect.y2];
+
+  if (values.some((value) => !Number.isFinite(value))) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
+  const minX = Math.min(rect.x1, rect.x2);
+  const minY = Math.min(rect.y1, rect.y2);
+  const maxX = Math.max(rect.x1, rect.x2);
+  const maxY = Math.max(rect.y1, rect.y2);
+
+  if (minX === maxX || minY === maxY) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
+  const corners: readonly MapScreenPoint[] = [
+    { x: minX, y: minY },
+    { x: maxX, y: minY },
+    { x: maxX, y: maxY },
+    { x: minX, y: maxY },
+  ];
+  const ring = corners.map((corner) => unproject(corner));
+  const first = ring[0];
+
+  if (
+    first === undefined ||
+    ring.some((position) => !isFinitePosition(position))
+  ) {
     return { type: 'FeatureCollection', features: [] };
   }
 
@@ -413,15 +568,200 @@ export function mapEditorSelectionCollection(
     features: [
       {
         type: 'Feature',
-        id: selection.featureId,
-        geometry: selection.geometry,
+        id: 'marquee',
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[...ring, first]],
+        },
         properties: {
-          [MAP_EDITOR_FEATURE_ID_PROPERTY]: selection.featureId,
-          [MAP_EDITOR_FEATURE_LAYER_PROPERTY]: selection.layerId,
+          [MAP_EDITOR_FEATURE_ID_PROPERTY]: 'marquee',
+          [MAP_EDITOR_FEATURE_LAYER_PROPERTY]: 'marquee',
         },
       },
     ],
   };
+}
+
+function isFinitePosition(position: MapPosition): boolean {
+  return Number.isFinite(position[0]) && Number.isFinite(position[1]);
+}
+
+/** Opciones de la colección de la medida efímera. */
+export interface MapEditorMeasureCollectionOptions {
+  /** Punto elástico bajo el puntero; no forma parte de la lectura. */
+  readonly hover?: MapPosition | null | undefined;
+  /** Medida terminada: no se dibuja el segmento elástico. */
+  readonly finished?: boolean | undefined;
+}
+
+/**
+ * Colección de la medida: línea con dos puntos y polígono cerrado desde tres.
+ *
+ * Con un único punto no se dibuja nada salvo que haya un punto elástico bajo el
+ * puntero. No toca el documento ni el historial: es una fuente efímera.
+ */
+export function mapEditorMeasureCollection(
+  points: readonly MapPosition[],
+  options: MapEditorMeasureCollectionOptions = {},
+): MapEditorFeatureCollection {
+  const valid = points.filter((position) => isFinitePosition(position));
+  const hover =
+    options.finished === true ||
+    options.hover === null ||
+    options.hover === undefined ||
+    !isFinitePosition(options.hover)
+      ? null
+      : options.hover;
+  const coordinates: MapPosition[] =
+    hover === null ? [...valid] : [...valid, hover];
+
+  if (coordinates.length < 2) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
+  const geometry: MapGeometry =
+    coordinates.length >= 3
+      ? {
+          type: 'Polygon',
+          coordinates: [[...coordinates, coordinates[0] as MapPosition]],
+        }
+      : { type: 'LineString', coordinates };
+
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        id: 'measure',
+        geometry,
+        properties: {
+          [MAP_EDITOR_FEATURE_ID_PROPERTY]: 'measure',
+          [MAP_EDITOR_FEATURE_LAYER_PROPERTY]: 'measure',
+        },
+      },
+    ],
+  };
+}
+
+/** Capas de la marquesina de selección. */
+export function mapEditorMarqueeLayers(
+  palette: MapPalette,
+): readonly MapEditorStyleLayer[] {
+  return [
+    {
+      id: MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+      type: 'fill',
+      source: MAP_EDITOR_MARQUEE_SOURCE_ID,
+      paint: {
+        'fill-color': palette.selection,
+        'fill-opacity': MAP_EDITOR_MARQUEE_FILL_OPACITY,
+      },
+    },
+    {
+      id: MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+      type: 'line',
+      source: MAP_EDITOR_MARQUEE_SOURCE_ID,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': palette.raised,
+        'line-width': 3,
+        'line-opacity': 1,
+      },
+    },
+    {
+      id: MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
+      type: 'line',
+      source: MAP_EDITOR_MARQUEE_SOURCE_ID,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': palette.selection,
+        'line-width': 1,
+        'line-opacity': 1,
+        'line-dasharray': [...MAP_EDITOR_MARQUEE_DASH],
+      },
+    },
+  ];
+}
+
+/** Capas de la medida efímera. */
+export function mapEditorMeasureLayers(
+  palette: MapPalette,
+): readonly MapEditorStyleLayer[] {
+  return [
+    {
+      id: MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+      type: 'fill',
+      source: MAP_EDITOR_MEASURE_SOURCE_ID,
+      filter: MAP_EDITOR_FILL_FILTER,
+      paint: {
+        'fill-color': palette.selection,
+        'fill-opacity': MAP_EDITOR_MEASURE_FILL_OPACITY,
+      },
+    },
+    {
+      id: MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+      type: 'line',
+      source: MAP_EDITOR_MEASURE_SOURCE_ID,
+      filter: MAP_EDITOR_LINE_FILTER,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': palette.raised,
+        'line-width': 3,
+        'line-opacity': 1,
+      },
+    },
+    {
+      id: MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+      type: 'line',
+      source: MAP_EDITOR_MEASURE_SOURCE_ID,
+      filter: MAP_EDITOR_LINE_FILTER,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': palette.selection,
+        'line-width': 1.5,
+        'line-opacity': 1,
+        'line-dasharray': [...MAP_EDITOR_MEASURE_DASH],
+      },
+    },
+  ];
+}
+
+/** Actualizaciones de color de marquesina y medida al cambiar de tema. */
+export function mapEditorOverlayPaintUpdates(
+  palette: MapPalette,
+): readonly MapEditorPaintUpdate[] {
+  return [
+    {
+      layerId: MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+      property: 'fill-color',
+      value: palette.selection,
+    },
+    {
+      layerId: MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+      property: 'line-color',
+      value: palette.raised,
+    },
+    {
+      layerId: MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
+      property: 'line-color',
+      value: palette.selection,
+    },
+    {
+      layerId: MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+      property: 'fill-color',
+      value: palette.selection,
+    },
+    {
+      layerId: MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+      property: 'line-color',
+      value: palette.raised,
+    },
+    {
+      layerId: MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+      property: 'line-color',
+      value: palette.selection,
+    },
+  ];
 }
 
 /**
@@ -518,9 +858,16 @@ export function mapEditorSelectionPaintUpdates(
 export function mapEditorLayerOrder(): readonly string[] {
   return [
     MAP_EDITOR_BACKGROUND_LAYER_ID,
+    MAP_EDITOR_RASTER_LAYER_ID,
     MAP_EDITOR_FILL_LAYER_ID,
     MAP_EDITOR_LINE_LAYER_ID,
     MAP_EDITOR_CIRCLE_LAYER_ID,
+    MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+    MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+    MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+    MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+    MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+    MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
     MAP_EDITOR_SELECTION_HALO_LAYER_ID,
     MAP_EDITOR_SELECTION_LINE_LAYER_ID,
     MAP_EDITOR_SELECTION_POINT_LAYER_ID,

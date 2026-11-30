@@ -33,6 +33,12 @@ const document = {
       layerId: 'places',
       geometry: { type: 'Point' as const, coordinates: [1, 2] as const },
       properties: { nombre: 'Faro' },
+      label: {
+        text: 'Faro',
+        size: 14,
+        color: 'moss' as const,
+        halo: true,
+      },
     },
     {
       id: 'feature-2',
@@ -62,6 +68,12 @@ describe('remapeo de IDs', () => {
     expect(result.document.features[0]?.layerId).toBe('new-3');
     expect(result.document.features[1]?.layerId).toBe('new-2');
     expect(result.document.features[0]?.properties).toEqual({ nombre: 'Faro' });
+    expect(result.document.features[0]?.label).toEqual({
+      text: 'Faro',
+      size: 14,
+      color: 'moss',
+      halo: true,
+    });
     expect(result.document.layers[0]).toMatchObject({
       locked: true,
       style: { fill: 'danger', stroke: null, width: 3, opacity: null },
@@ -81,11 +93,13 @@ describe('remapeo de IDs', () => {
     expect(() => remapMapDocument(document, () => 'same')).toThrow();
   });
 
-  it('clona conservando IDs', () => {
+  it('clona conservando IDs y etiquetas sin compartir referencias', () => {
     const clone = cloneMapDocument(document);
 
     expect(clone).toEqual(document);
     expect(clone).not.toBe(document);
     expect(clone.features[0]).not.toBe(document.features[0]);
+    expect(clone.features[0]?.label).toEqual(document.features[0]?.label);
+    expect(clone.features[0]?.label).not.toBe(document.features[0]?.label);
   });
 });

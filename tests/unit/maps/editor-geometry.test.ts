@@ -4,8 +4,10 @@ import type { MapPosition } from '@/shared/maps/document';
 import {
   countVertices,
   geometryKindOf,
+  hasMapGeometryHoles,
   hitTest,
   isGeometryAllowedInLayer,
+  isReadOnlyGeometry,
   layerKindForGeometry,
   normalizeDraftGeometry,
   offsetGeometry,
@@ -144,7 +146,48 @@ describe('normalizeDraftGeometry', () => {
     });
   });
 
-  it('rechaza agujeros y polígonos degenerados', () => {
+  it('acepta agujeros y conserva el orden y el cierre de cada anillo', () => {
+    const result = normalizeDraftGeometry({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [4, 0],
+          [4, 4],
+          [0, 4],
+        ],
+        [
+          [1, 1],
+          [2, 1],
+          [2, 2],
+          [1, 2],
+          [1, 1],
+        ],
+      ],
+    });
+
+    expect(result.ok && result.geometry).toEqual({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [4, 0],
+          [4, 4],
+          [0, 4],
+          [0, 0],
+        ],
+        [
+          [1, 1],
+          [2, 1],
+          [2, 2],
+          [1, 2],
+          [1, 1],
+        ],
+      ],
+    });
+  });
+
+  it('rechaza un agujero degenerado y un exterior vacío', () => {
     expect(
       normalizeDraftGeometry({
         type: 'Polygon',
@@ -158,12 +201,11 @@ describe('normalizeDraftGeometry', () => {
           [
             [1, 1],
             [2, 1],
-            [2, 2],
             [1, 1],
           ],
         ],
       }),
-    ).toEqual({ ok: false, error: { code: 'holes' } });
+    ).toEqual({ ok: false, error: { code: 'degenerate' } });
 
     expect(
       normalizeDraftGeometry({
@@ -177,6 +219,51 @@ describe('normalizeDraftGeometry', () => {
         ],
       }),
     ).toEqual({ ok: false, error: { code: 'degenerate' } });
+
+    expect(
+      normalizeDraftGeometry({ type: 'Polygon', coordinates: [] }),
+    ).toEqual({ ok: false, error: { code: 'invalid-geometry' } });
+  });
+
+  it('clasifica un polígono con agujeros como solo lectura', () => {
+    const simple = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [4, 0],
+          [4, 4],
+          [0, 4],
+          [0, 0],
+        ],
+      ],
+    } as const;
+    const holed = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [4, 0],
+          [4, 4],
+          [0, 4],
+          [0, 0],
+        ],
+        [
+          [1, 1],
+          [2, 1],
+          [2, 2],
+          [1, 1],
+        ],
+      ],
+    } as const;
+
+    expect(hasMapGeometryHoles(simple)).toBe(false);
+    expect(isReadOnlyGeometry(simple)).toBe(false);
+    expect(hasMapGeometryHoles(holed)).toBe(true);
+    expect(isReadOnlyGeometry(holed)).toBe(true);
+    expect(isReadOnlyGeometry({ type: 'Point', coordinates: [0, 0] })).toBe(
+      false,
+    );
   });
 
   it('rechaza tipos no admitidos y entradas que no son objetos', () => {
@@ -362,6 +449,31 @@ describe('hitTest', () => {
 
     expect(hitTest([polygon], { x: 50, y: 50 })?.featureId).toBe('polygon');
     expect(hitTest([polygon], { x: 150, y: 50 })).toBeNull();
+  });
+
+  it('no selecciona dentro del agujero de un polígono (evenodd)', () => {
+    const holed = candidate('holed', 0, 0, {
+      type: 'Polygon',
+      coordinates: [
+        [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 100 },
+          { x: 0, y: 100 },
+          { x: 0, y: 0 },
+        ],
+        [
+          { x: 40, y: 40 },
+          { x: 60, y: 40 },
+          { x: 60, y: 60 },
+          { x: 40, y: 60 },
+          { x: 40, y: 40 },
+        ],
+      ],
+    });
+
+    expect(hitTest([holed], { x: 20, y: 20 })?.featureId).toBe('holed');
+    expect(hitTest([holed], { x: 50, y: 50 })).toBeNull();
   });
 
   it('acepta una tolerancia inyectada y normaliza valores inválidos', () => {

@@ -25,6 +25,8 @@ export const MAP_STYLE_BURST_MS = 600;
 export interface MapStyleControlsProps {
   readonly layer: MapLayer;
   readonly style: MapStyle;
+  /** Capa bloqueada: se consulta el estilo, pero no se edita. */
+  readonly readOnly?: boolean;
   readonly onStyle: (patch: {
     readonly fill?: MapColorRole | null;
     readonly stroke?: MapColorRole | null;
@@ -44,6 +46,7 @@ function clampPercent(value: number): number {
 export function MapStyleControls({
   layer,
   style,
+  readOnly = false,
   onStyle,
   onReset,
 }: MapStyleControlsProps) {
@@ -140,7 +143,7 @@ export function MapStyleControls({
         label={copy.fillLabel}
         options={roleOptions}
         value={fillValue}
-        disabled={layer.kind === 'path'}
+        disabled={readOnly || layer.kind === 'path'}
         hint={
           layer.kind === 'path'
             ? copy.pathFillHint
@@ -161,6 +164,7 @@ export function MapStyleControls({
         label={copy.strokeLabel}
         options={roleOptions}
         value={strokeValue}
+        disabled={readOnly}
         hint={layer.style.stroke === null ? copy.inherited : undefined}
         onChange={(event) => {
           const value = event.target.value;
@@ -188,6 +192,7 @@ export function MapStyleControls({
           max={8}
           step={0.5}
           value={widthValue}
+          disabled={readOnly}
           aria-valuetext={widthLabel}
           onChange={(event) => {
             const value = Number(event.target.value);
@@ -232,6 +237,7 @@ export function MapStyleControls({
           max={100}
           step={5}
           value={opacityValue}
+          disabled={readOnly}
           aria-valuetext={opacityLabel}
           onChange={(event) => {
             const value = Number(event.target.value);
@@ -265,6 +271,7 @@ export function MapStyleControls({
       <Button
         variant="ghost"
         size="sm"
+        disabled={readOnly}
         onClick={() => {
           clearTimers();
           widthPending.current = null;

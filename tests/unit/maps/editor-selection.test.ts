@@ -4,8 +4,10 @@ import type { MapDocument } from '@/shared/maps/document';
 import {
   canEditFeature,
   cancelDraftIfLayerUnavailable,
+  isSelectionEditable,
   nextSelectionAfterDelete,
   selectionForFeature,
+  selectionsForFeatures,
   topmostFeatureAt,
 } from '@/renderer/maps/editor/selection';
 import {
@@ -48,6 +50,8 @@ describe('reglas de edición y selección', () => {
       geometryKind: 'Point',
       visible: true,
       locked: false,
+      readOnly: false,
+      hasHoles: false,
     });
     expect(selectionForFeature(sampleDocument(), 'missing')).toBeNull();
 
@@ -99,6 +103,75 @@ describe('reglas de edición y selección', () => {
     expect(
       topmostFeatureAt(sampleDocument(), { x: 900, y: 900 }, project),
     ).toBeNull();
+  });
+
+  it('marca como solo lectura las capas bloqueadas', () => {
+    const locked = selectionForFeature(
+      testDocument(
+        [testLayer('places', 'point', { locked: true })],
+        [testFeature('a', 'places', { type: 'Point', coordinates: [0, 0] })],
+      ),
+      'a',
+    );
+
+    expect(locked).toMatchObject({
+      locked: true,
+      readOnly: true,
+      hasHoles: false,
+    });
+    expect(locked !== null && isSelectionEditable(locked)).toBe(false);
+  });
+
+  it('marca los polígonos con agujeros como solo lectura y no editables', () => {
+    const document = testDocument(
+      [testLayer('regions', 'region')],
+      [
+        testFeature('holed', 'regions', {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [0, 0],
+              [4, 0],
+              [4, 4],
+              [0, 4],
+              [0, 0],
+            ],
+            [
+              [1, 1],
+              [2, 1],
+              [2, 2],
+              [1, 1],
+            ],
+          ],
+        }),
+      ],
+    );
+    const selection = selectionForFeature(document, 'holed');
+
+    expect(selection).toMatchObject({
+      readOnly: true,
+      hasHoles: true,
+      locked: false,
+    });
+    expect(canEditFeature(document, 'holed')).toBe(false);
+    expect(selection !== null && isSelectionEditable(selection)).toBe(false);
+  });
+
+  it('normaliza varias selecciones en el orden pedido y descarta huérfanas', () => {
+    const selections = selectionsForFeatures(sampleDocument(), [
+      'place-1',
+      'missing',
+      'region-1',
+    ]);
+
+    expect(selections.map((selection) => selection.featureId)).toEqual([
+      'place-1',
+      'region-1',
+    ]);
+    expect(
+      selections.every((selection) => isSelectionEditable(selection)),
+    ).toBe(true);
+    expect(selectionsForFeatures(sampleDocument(), [])).toEqual([]);
   });
 
   it('elige la siguiente feature de la misma capa al borrar', () => {

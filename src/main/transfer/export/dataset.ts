@@ -36,7 +36,7 @@ import {
 import { TransferError } from '../errors';
 import { parseMapBoundsJson } from '../../../shared/maps/bounds';
 import { parseMapDocumentJson } from '../../../shared/maps/document';
-import { parseMapStyleJson } from '../../../shared/maps/style';
+import { parseMapStyleJson, type MapStyle } from '../../../shared/maps/style';
 import {
   countWorldTransfer,
   parseWorldTransfer,
@@ -298,7 +298,7 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
         name: map.name,
         description: map.description,
         document: document.document,
-        style: style.style,
+        style: remapMapStyleBackground(style.style, assetIdMap),
         bounds,
         revision: map.revision,
         // El recuento denormalizado se recalcula: el documento manda.
@@ -350,6 +350,33 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
     world: payload,
     counts: countWorldTransfer(payload),
     warnings: warnings.toList(),
+  };
+}
+
+/**
+ * Remapea el fondo raster del estilo al asset del paquete.
+ *
+ * En la exportación los IDs se conservan, pero la comprobación evita escribir
+ * una referencia rota si el asset no viajó. El resto del estilo (familias,
+ * bounds y opacidad) se mantiene intacto.
+ */
+function remapMapStyleBackground(
+  style: MapStyle,
+  assetIdMap: ReadonlyMap<string, string>,
+): MapStyle {
+  if (style.background === null) {
+    return style;
+  }
+
+  const assetId = assetIdMap.get(style.background.assetId);
+
+  if (assetId === undefined) {
+    throw new TransferError('TRANSFER_ASSET_INVALID');
+  }
+
+  return {
+    ...style,
+    background: { ...style.background, assetId },
   };
 }
 

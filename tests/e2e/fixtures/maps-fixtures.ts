@@ -1,6 +1,8 @@
 import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import sharp from 'sharp';
 
 import { es as messages } from '../../../src/renderer/messages/es';
 import type { MapDetail } from '../../../src/shared/contracts/maps';
@@ -10,10 +12,12 @@ import {
   createDefaultMapLayers,
   type MapDocument,
   type MapFeature,
+  type MapLabel,
   type MapLayer,
 } from '../../../src/shared/maps/document';
 import {
   createDefaultMapStyle,
+  type MapBackground,
   type MapStyle,
 } from '../../../src/shared/maps/style';
 
@@ -36,6 +40,8 @@ export const LONG_DESCRIPTION = 'Bajíos,rutas,faros.'
   .repeat(60)
   .slice(0, 1_000);
 export const QA_EVIDENCE_DIR = 'test-results/qa-154';
+/** Evidencia de la ronda de #155 (no pisa la de #154). */
+export const QA_155_EVIDENCE_DIR = 'test-results/qa-155';
 
 /** Estado de guardado publicado por el editor. */
 export type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
@@ -54,7 +60,7 @@ export interface SeedDocumentInput {
   readonly mapName?: string;
 }
 
-/** Constructor de documentos v2 con las capas por defecto. */
+/** Constructor de documentos v3 con las capas por defecto. */
 export function buildEditorDocument(
   options: {
     readonly layers?: readonly MapLayer[];
@@ -67,6 +73,63 @@ export function buildEditorDocument(
     layers: options.layers ?? createDefaultMapLayers(),
     features: options.features ?? [],
   };
+}
+
+/** Etiqueta v3 válida para sembrar documentos o comparar lo editado. */
+export function buildMapLabel(
+  text: string,
+  overrides: Partial<Omit<MapLabel, 'text'>> = {},
+): MapLabel {
+  return {
+    text,
+    size: 18,
+    color: null,
+    halo: true,
+    ...overrides,
+  };
+}
+
+/** Documento v3 con la etiqueta aplicada a una feature. */
+export function withMapLabel(feature: MapFeature, label: MapLabel): MapFeature {
+  return { ...feature, label };
+}
+
+/** Estilo v3 con fondo raster opcional (F6b). */
+export function buildEditorStyle(
+  background: MapBackground | null = null,
+): MapStyle {
+  return { ...createDefaultMapStyle(), background };
+}
+
+/**
+ * Crea un PNG opaco de prueba para el fondo raster (#155, F6b).
+ *
+ * Se escribe en `directory` (por defecto una carpeta temporal de la prueba) y
+ * devuelve la ruta absoluta que el proceso principal recibirá del diálogo
+ * nativo parcheado. El renderer nunca la ve.
+ */
+export async function createPngFile(
+  directory: string,
+  name = 'fondo.png',
+  width = 96,
+  height = 54,
+): Promise<string> {
+  await mkdir(directory, { recursive: true });
+
+  const file = join(directory, name);
+
+  await sharp({
+    create: {
+      width,
+      height,
+      channels: 3,
+      background: { r: 20, g: 60, b: 90 },
+    },
+  })
+    .png()
+    .toFile(file);
+
+  return file;
 }
 
 export async function dismissToasts(page: Page): Promise<void> {
@@ -438,6 +501,81 @@ export async function waitForFeatureCount(
   );
 }
 
+/** Espera al recuento de etiquetas del documento en memoria. */
+export async function waitForLabelCount(
+  page: Page,
+  count: number,
+): Promise<void> {
+  await expect(editorRoot(page)).toHaveAttribute(
+    'data-label-count',
+    String(count),
+  );
+}
+
+/** Enfoca el lienzo sin hacer clic (evita añadir puntos o cambiar la vista). */
+export async function focusCanvas(page: Page): Promise<void> {
+  await page
+    .locator('.wc-map-editor__stage .maplibregl-canvas-container')
+    .focus();
+}
+
+/** Lista de elementos de la capa activa (`listbox` de #155). */
+export function featureList(page: Page) {
+  return page.locator('ul[data-feature-list="true"]');
+}
+
+/** Opción de la lista de elementos por su id opaco. */
+export function featureOption(page: Page, featureId: string) {
+  return page.locator(`li[data-feature-id="${featureId}"]`);
+}
+
+/** Capa superpuesta de etiquetas del editor (#155). */
+export function labelsOverlay(page: Page) {
+  return page.locator('svg.wc-map-editor__labels');
+}
+
+/** Abre el menú «Cartografía» de la banda. */
+export async function openCartographyMenu(page: Page): Promise<void> {
+  await page
+    .getByRole('button', {
+      name: messages.maps.editor.toolbar.cartographyMenu,
+    })
+    .click();
+}
+
+/** Activa o desactiva un ítem marcable del menú «Cartografía». */
+export async function toggleCartographyItem(
+  page: Page,
+  name: string,
+): Promise<void> {
+  await openCartographyMenu(page);
+  await page.getByRole('menuitemcheckbox', { name }).click();
+}
+
+/**
+ * Fija un `input[type=range]` controlado por React y confirma al perder foco.
+ *
+ * `fill` no admite rangos en Playwright; se usa el setter nativo para que React
+ * reciba el evento `input` igual que con el puntero.
+ */
+export async function setRangeValue(
+  locator: Locator,
+  value: number,
+): Promise<void> {
+  await locator.focus();
+  await locator.evaluate((element, next) => {
+    const input = element as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set;
+
+    setter?.call(input, String(next));
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, value);
+  await locator.blur();
+}
+
 /** Fila de capa por nombre exacto. */
 export function layerRow(page: Page, name: string) {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -565,6 +703,19 @@ export async function saveEvidence(
   });
 }
 
+/** Captura de evidencia de #155; `test-results/` está en `.gitignore`. */
+export async function saveEvidence155(
+  page: Page,
+  name: string,
+  fullPage = false,
+): Promise<void> {
+  await mkdir(QA_155_EVIDENCE_DIR, { recursive: true });
+  await page.screenshot({
+    path: `${QA_155_EVIDENCE_DIR}/${name}.png`,
+    fullPage,
+  });
+}
+
 /**
  * Parchea el diálogo nativo de guardado del proceso principal.
  *
@@ -631,3 +782,11 @@ export async function restoreNativeDialogs(
     }
   });
 }
+
+/**
+ * Alias de `patchOpenDialog` para la importación de fondo raster.
+ *
+ * El canal `maps:importBackground` reutiliza el diálogo nativo de apertura; F6b
+ * lo parchea igual y restaura con `restoreNativeDialogs`.
+ */
+export const patchBackgroundImportDialog = patchOpenDialog;

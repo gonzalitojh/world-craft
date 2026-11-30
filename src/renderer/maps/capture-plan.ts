@@ -12,9 +12,24 @@ import type {
   MapFeature,
   MapLayer,
 } from '../../shared/maps/document';
-import type { MapStyle } from '../../shared/maps/style';
+import type { MapBackgroundBounds, MapStyle } from '../../shared/maps/style';
 import { computeVisibleFeatureBounds } from './camera';
 import type { MapPalette } from './palette';
+
+/** Fuente raster del mapa temporal de captura. */
+export const MAP_CAPTURE_RASTER_SOURCE_ID = 'wc-capture-raster';
+
+/** Capa raster del mapa temporal de captura. */
+export const MAP_CAPTURE_RASTER_LAYER_ID = 'wc-capture-raster-layer';
+
+/** Fondo raster ya validado que se pinta bajo los vectores de la captura. */
+export interface MapCaptureBackground {
+  /** Data URL local (`data:image/...`); nunca una URL remota. */
+  readonly dataUrl: string;
+  readonly bounds: MapBackgroundBounds;
+  /** Opacidad entre 0 y 1; 0 equivale a no pintar el fondo. */
+  readonly opacity: number;
+}
 
 /** Tamaño fijo de la miniatura (16:9). */
 export const MAP_THUMBNAIL_WIDTH = 960;
@@ -54,6 +69,8 @@ export interface MapCapturePlanInput {
    */
   readonly width?: number | undefined;
   readonly height?: number | undefined;
+  /** Fondo raster opcional que se pinta bajo las capas visibles. */
+  readonly background?: MapCaptureBackground | null | undefined;
 }
 
 /** Límite técnico del mapa temporal de captura (no del contrato de miniatura). */
@@ -84,6 +101,8 @@ export interface MapCapturePlan {
   readonly style: MapStyle;
   readonly palette: MapPalette;
   readonly visibleLayerIds: readonly string[];
+  /** Fondo raster ya normalizado; `null` si no se pinta. */
+  readonly background: MapCaptureBackground | null;
 }
 
 function uniqueVisibleLayerIds(
@@ -142,6 +161,54 @@ export function normalizeCaptureCamera(
 }
 
 /**
+ * Normaliza el fondo de la captura.
+ *
+ * Solo acepta una data URL local, bounds finitos y no invertidos y una opacidad
+ * positiva; cualquier otro valor equivale a capturar sin raster. La validación
+ * es defensiva: el estilo ya pasó Zod al guardarse.
+ */
+export function normalizeCaptureBackground(
+  background: MapCaptureBackground | null | undefined,
+): MapCaptureBackground | null {
+  if (background === null || background === undefined) {
+    return null;
+  }
+
+  const { dataUrl, bounds } = background;
+
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+    return null;
+  }
+
+  const { west, south, east, north } = bounds;
+
+  if (
+    !Number.isFinite(west) ||
+    !Number.isFinite(south) ||
+    !Number.isFinite(east) ||
+    !Number.isFinite(north) ||
+    west > east ||
+    south > north
+  ) {
+    return null;
+  }
+
+  const opacity = Number.isFinite(background.opacity)
+    ? Math.min(1, Math.max(0, background.opacity))
+    : 1;
+
+  if (!(opacity > 0)) {
+    return null;
+  }
+
+  return {
+    dataUrl,
+    bounds: { west, south, east, north },
+    opacity,
+  };
+}
+
+/**
  * Crea el plan de captura.
  *
  * Los límites del contrato (960×540 y un máximo de 1.024 px por lado) se
@@ -182,6 +249,7 @@ export function createMapCapturePlan(
     style: input.style,
     palette: input.palette,
     visibleLayerIds,
+    background: normalizeCaptureBackground(input.background),
   };
 }
 

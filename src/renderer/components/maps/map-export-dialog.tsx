@@ -1,8 +1,10 @@
 /**
- * Diálogo de exportación del editor de mapas (#154).
+ * Diálogo de exportación del editor de mapas (#154, ampliado en #155).
  *
- * Solo capas visibles y encuadre actual. El nombre se valida en la interfaz; la
- * extensión la añade el proceso principal y el renderer nunca ve rutas.
+ * Se exportan solo las capas visibles. El encuadre puede ser el actual o la
+ * extensión completa del contenido visible; etiquetas, escala y leyenda se
+ * eligen por separado y GeoJSON las deshabilita con su ayuda. El nombre se
+ * valida aquí; la extensión la añade el proceso principal.
  */
 import { useState } from 'react';
 
@@ -10,10 +12,16 @@ import {
   MAP_EXPORT_FORMATS,
   type MapExportFormat,
 } from '../../../shared/contracts/maps';
-import { suggestMapExportName } from '../../maps/editor/export-plan';
-import { MAP_EXPORT_NAME_MAX_LENGTH } from '../../maps/editor/export-plan';
+import {
+  backgroundDataUrlFits,
+  MAP_EXPORT_NAME_MAX_LENGTH,
+  suggestMapExportName,
+  type MapEditorExportOptions,
+} from '../../maps/editor/export-plan';
+import type { MapEditorBackgroundStatus } from '../../hooks/use-map-editor';
 import { useI18n } from '../../i18n/provider';
 import { Button } from '../button';
+import { Checkbox } from '../checkbox';
 import { Dialog } from '../dialog';
 import { Radio, RadioGroup } from '../radio';
 import { TextField } from '../text-field';
@@ -24,9 +32,19 @@ export interface MapExportDialogProps {
   readonly exporting: boolean;
   readonly error: string | null;
   readonly hasVisibleLayers: boolean;
+  /** Etiquetas del documento: decide el valor por defecto de la casilla. */
+  readonly labelCount: number;
+  readonly backgroundStatus: MapEditorBackgroundStatus;
+  readonly backgroundDataUrl: string | null;
   readonly onClose: () => void;
-  readonly onSubmit: (format: MapExportFormat, name: string) => void;
+  readonly onSubmit: (
+    format: MapExportFormat,
+    name: string,
+    options: MapEditorExportOptions,
+  ) => void;
 }
+
+type ExtentValue = 'current' | 'full';
 
 export function MapExportDialog({
   open,
@@ -34,14 +52,33 @@ export function MapExportDialog({
   exporting,
   error,
   hasVisibleLayers,
+  labelCount,
+  backgroundStatus,
+  backgroundDataUrl,
   onClose,
   onSubmit,
 }: MapExportDialogProps) {
   const { messages } = useI18n();
   const copy = messages.maps.editor.export;
   const [format, setFormat] = useState<MapExportFormat>('geojson');
+  const [extent, setExtent] = useState<ExtentValue>('current');
+  const [includeLabels, setIncludeLabels] = useState(labelCount > 0);
+  const [includeScale, setIncludeScale] = useState(true);
+  const [includeLegend, setIncludeLegend] = useState(true);
   const [name, setName] = useState(suggestMapExportName(mapName));
   const [nameError, setNameError] = useState<string | null>(null);
+
+  const isGeoJson = format === 'geojson';
+  const hasLabels = labelCount > 0;
+  const labelsDisabled = exporting || isGeoJson || !hasLabels;
+  const overlaysDisabled = exporting || isGeoJson;
+  const backgroundMissing =
+    backgroundStatus !== 'ready' || backgroundDataUrl === null;
+  const largeBackground =
+    format === 'svg' &&
+    backgroundStatus === 'ready' &&
+    backgroundDataUrl !== null &&
+    !backgroundDataUrlFits(backgroundDataUrl);
 
   const submit = (): void => {
     const trimmed = name.trim();
@@ -56,7 +93,12 @@ export function MapExportDialog({
       return;
     }
 
-    onSubmit(format, trimmed);
+    onSubmit(format, trimmed, {
+      extent: isGeoJson ? 'current' : extent,
+      includeLabels: !isGeoJson && includeLabels && hasLabels,
+      includeScaleBar: !isGeoJson && includeScale,
+      includeLegend: !isGeoJson && includeLegend,
+    });
   };
 
   return (
@@ -81,7 +123,11 @@ export function MapExportDialog({
         </>
       }
     >
-      <div data-export-status={exporting ? 'exporting' : 'idle'}>
+      <div
+        data-export-status={exporting ? 'exporting' : 'idle'}
+        data-export-extent={extent}
+        data-export-labels={includeLabels && hasLabels ? 'true' : 'false'}
+      >
         <p className="wc-map-editor__hint">{copy.lead}</p>
 
         <RadioGroup legend={copy.formatLegend}>
@@ -103,8 +149,87 @@ export function MapExportDialog({
           ))}
         </RadioGroup>
 
+        <RadioGroup
+          legend={copy.extentLegend}
+          hint={isGeoJson ? copy.geojsonNoExtent : undefined}
+        >
+          {(
+            [
+              ['current', copy.extent.current],
+              ['full', copy.extent.full],
+            ] as const
+          ).map(([value, option]) => (
+            <div className="wc-map-editor__format" key={value}>
+              <Radio
+                label={option.label}
+                value={value}
+                checked={extent === value}
+                disabled={exporting || isGeoJson}
+                onChange={() => {
+                  setExtent(value);
+                }}
+              />
+              <p className="wc-map-editor__format-description">
+                {option.description}
+              </p>
+            </div>
+          ))}
+        </RadioGroup>
+
+        <fieldset className="wc-map-editor__export-content">
+          <legend>{copy.contentLegend}</legend>
+
+          <Checkbox
+            label={copy.includeLabels}
+            checked={includeLabels}
+            disabled={labelsDisabled}
+            hint={
+              isGeoJson
+                ? copy.geojsonNoOptions
+                : hasLabels
+                  ? copy.includeLabelsHint
+                  : copy.noLabels
+            }
+            onChange={(event) => {
+              setIncludeLabels(event.target.checked);
+            }}
+          />
+
+          <Checkbox
+            label={copy.includeScale}
+            checked={includeScale}
+            disabled={overlaysDisabled}
+            hint={isGeoJson ? copy.geojsonNoOptions : copy.overlaysOnlyRaster}
+            onChange={(event) => {
+              setIncludeScale(event.target.checked);
+            }}
+          />
+
+          <Checkbox
+            label={copy.includeLegend}
+            checked={includeLegend}
+            disabled={overlaysDisabled}
+            hint={isGeoJson ? copy.geojsonNoOptions : copy.overlaysOnlyRaster}
+            onChange={(event) => {
+              setIncludeLegend(event.target.checked);
+            }}
+          />
+        </fieldset>
+
         <p className="wc-map-editor__hint">{copy.hiddenNote}</p>
-        <p className="wc-map-editor__hint">{copy.note}</p>
+        <p className="wc-map-editor__hint">{copy.backgroundNote}</p>
+
+        {backgroundMissing ? (
+          <p className="wc-map-editor__export-warning" role="status">
+            {copy.backgroundMissing}
+          </p>
+        ) : null}
+
+        {largeBackground ? (
+          <p className="wc-map-editor__export-warning" role="status">
+            {copy.largeBackgroundWarning}
+          </p>
+        ) : null}
 
         <TextField
           label={copy.nameLabel}

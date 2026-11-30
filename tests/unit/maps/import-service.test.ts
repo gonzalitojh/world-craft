@@ -159,45 +159,38 @@ describe('importación GeoJSON: diálogo, tamaño y atomicidad', () => {
     expect(JSON.stringify(result)).not.toContain('C:');
   });
 
-  it('es atómica: una feature inválida invalida todo el lote', async () => {
+  it('es atómica: una parte inválida de un Multi* invalida todo el lote', async () => {
     const text = collection([
       feature({ type: 'Point', coordinates: [0, 0] }),
-      feature({ type: 'MultiPoint', coordinates: [[0, 0]] }),
+      feature({
+        type: 'MultiLineString',
+        coordinates: [
+          [
+            [0, 0],
+            [1, 1],
+          ],
+          [[2, 2]],
+        ],
+      }),
     ]);
     const { service } = createImport({ text });
 
     await expect(service.importGeoJson({ layerId: 'places' })).resolves.toEqual(
       {
         status: 'invalid',
-        reason: 'MAP_GEOJSON_MULTI_GEOMETRY',
+        reason: 'MAP_GEOJSON_INVALID_GEOMETRY',
       },
     );
   });
 
-  it('traduce JSON roto, agujeros y capa incoherente a códigos estables', async () => {
+  it('traduce JSON roto, colecciones de geometrías y capa incoherente a códigos estables', async () => {
     const cases: { readonly text: string; readonly reason: string }[] = [
       { text: '{', reason: 'MAP_GEOJSON_INVALID_JSON' },
       {
         text: collection([
-          feature({
-            type: 'Polygon',
-            coordinates: [
-              [
-                [0, 0],
-                [4, 0],
-                [4, 4],
-                [0, 0],
-              ],
-              [
-                [1, 1],
-                [2, 1],
-                [2, 2],
-                [1, 1],
-              ],
-            ],
-          }),
+          feature({ type: 'GeometryCollection', geometries: [] }),
         ]),
-        reason: 'MAP_GEOJSON_POLYGON_HOLES',
+        reason: 'MAP_GEOJSON_GEOMETRY_COLLECTION',
       },
       {
         text: collection([

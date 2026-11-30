@@ -53,7 +53,7 @@ export function testDocument(
   layers: readonly MapLayer[],
   features: readonly MapFeature[],
 ): MapDocument {
-  return { format: 'world-craft-map', version: 2, layers, features };
+  return { format: 'world-craft-map', version: 3, layers, features };
 }
 
 /** Documento de trabajo con una capa por familia y una feature cada una. */

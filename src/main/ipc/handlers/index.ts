@@ -12,6 +12,7 @@ import type { EntitiesService } from '../../entities/service';
 import type { EntityTypesService } from '../../entity-types/service';
 import type { MapsService } from '../../maps/service';
 import { createUnavailableMapsService } from '../../maps/service';
+import type { MapBackgroundService } from '../../maps/background';
 import type { MapExportService } from '../../maps/export';
 import type { MapImportService } from '../../maps/import-geojson';
 import type { PreferencesService } from '../../preferences/service';
@@ -53,6 +54,8 @@ export interface IpcDependencies {
   readonly mapExport?: MapExportService;
   /** Importación GeoJSON con diálogo nativo; si falta, canal inerte. */
   readonly mapImport?: MapImportService;
+  /** Fondo raster con diálogo nativo; si falta, canal inerte. */
+  readonly mapBackground?: MapBackgroundService;
   readonly search: SearchService;
   readonly assets: AssetsService;
   readonly trash: TrashService;
@@ -83,6 +86,9 @@ export function createIpcHandlers(dependencies: IpcDependencies): IpcHandlers {
         ...(dependencies.mapImport === undefined
           ? {}
           : { importService: dependencies.mapImport }),
+        ...(dependencies.mapBackground === undefined
+          ? {}
+          : { backgroundService: dependencies.mapBackground }),
       },
     ),
     ...createSearchIpcHandlers(dependencies.search),

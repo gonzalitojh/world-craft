@@ -81,6 +81,25 @@ export function CircleToolIcon(props: IconProps) {
   );
 }
 
+export function MeasureIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m3.2 12.2 9-9 4.6 4.6-9 9z" />
+      <path d="m6.4 9 1.7 1.7M8.6 6.8l1.7 1.7M10.8 4.6l1.7 1.7M13 9.4l1.7 1.7" />
+    </Icon>
+  );
+}
+
+export function CartographyIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="10" cy="10" r="6.3" />
+      <path d="m12.9 7.1-1.6 4.2-4.2 1.6 1.6-4.2z" />
+      <path d="M10 3.7v1.1M10 15.2v1.1M3.7 10h1.1M15.2 10h1.1" opacity="0.6" />
+    </Icon>
+  );
+}
+
 export function UndoIcon(props: IconProps) {
   return (
     <Icon {...props}>

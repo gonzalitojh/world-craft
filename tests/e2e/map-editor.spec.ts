@@ -15,6 +15,7 @@ import {
   editorRoot,
   expectAxeClean,
   expectNoOverflow,
+  featureList,
   getMapScope,
   layerRow,
   layersPanel,
@@ -92,6 +93,14 @@ async function selectTool(page: Page): Promise<void> {
 }
 
 async function selectFeatureAt(page: Page, position: Point): Promise<void> {
+  // Terra Draw cambia de modo en el siguiente frame tras `setMode('select')`;
+  // un clic inmediato puede caer todavía en el modo de dibujo y no seleccionar.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
   await page.mouse.click(position.x, position.y);
   await expect(editorRoot(page)).toHaveAttribute('data-selection', 'feature');
 }
@@ -389,7 +398,7 @@ test('selección: mover con el ratón, duplicar desde el panel y borrar', async 
   await expect(properties).toHaveAttribute('data-feature-id', originalId);
   await expect(properties.getByText(editor.properties.selected)).toBeVisible();
   await expect(
-    properties.getByText(editor.properties.type.point),
+    properties.getByText(editor.properties.type.point, { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: editor.properties.duplicate }),
@@ -441,6 +450,29 @@ test('selección: mover con el ratón, duplicar desde el panel y borrar', async 
   ]);
 });
 
+test('lista: Esc deselecciona y mantiene el foco en la lista', async ({
+  page,
+}) => {
+  await createEditorMap(page);
+
+  const box = await canvasBox(page);
+
+  await drawPoint(page, at(box, 0.22, 0.72));
+  await waitForFeatureCount(page, 1);
+  await waitForSaveState(page, 'saved');
+
+  const list = featureList(page);
+
+  await list.focus();
+  await page.keyboard.press('Enter');
+  await expect(editorRoot(page)).toHaveAttribute('data-selection', 'feature');
+
+  await page.keyboard.press('Escape');
+
+  await expect(editorRoot(page)).toHaveAttribute('data-selection', 'none');
+  await expect(list).toBeFocused();
+});
+
 test('vértices: el polígono se dibuja con doble clic y una asa mueve un vértice', async ({
   page,
 }) => {
@@ -488,10 +520,10 @@ test('vértices: el polígono se dibuja con doble clic y una asa mueve un vérti
   const properties = page.locator('#wc-map-editor-properties');
 
   await expect(
-    properties.getByText(editor.properties.type.polygon),
+    properties.getByText(editor.properties.type.polygon, { exact: true }),
   ).toBeVisible();
   await expect(
-    properties.getByText(editor.properties.verticesLabel),
+    properties.getByText(editor.properties.verticesLabel, { exact: true }),
   ).toBeVisible();
 
   // Arrastrar el asa del primer vértice (coordenadas del clic original).
@@ -1123,7 +1155,9 @@ test('atajos de dibujo: Intro termina la línea y la ayuda ya no promete Retroce
   await page.getByRole('button', { name: editor.shortcuts.open }).click();
   const dialog = page.getByRole('dialog', { name: editor.shortcuts.title });
 
-  await expect(dialog.getByText('Intro', { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByText('Intro', { exact: true }).first(),
+  ).toBeVisible();
   await expect(dialog.getByText('Retroceso')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
@@ -1164,9 +1198,10 @@ test('layout: a 1280×800 la lista de capas muestra al menos tres filas', async 
   expect(metrics.row).toBeGreaterThan(0);
   // El contrato y el manual prometen tres filas visibles; la medición lo cumple.
   expect(metrics.list).toBeGreaterThanOrEqual(metrics.row * 3);
-  // Propiedades no se lleva más del 35 % del panel (con 2 px de margen).
+  // El reparto de #155 (D-155-09) da como máximo el 45 % del panel a
+  // Propiedades a este ancho (con 2 px de margen por el redondeo del layout).
   expect(metrics.properties).toBeLessThanOrEqual(
-    Math.ceil(metrics.panel * 0.35) + 2,
+    Math.ceil(metrics.panel * 0.45) + 2,
   );
 });
 
@@ -1224,6 +1259,9 @@ test('propiedades: título e insignia caben en la cabecera a 240, 280 y 320 px',
           '.wc-map-editor__property-summary',
         );
         const body = section.querySelector<HTMLElement>('.wc-disclosure__body');
+        const details = section.querySelector<HTMLElement>(
+          '.wc-map-editor__details',
+        );
         const panel = document.querySelector<HTMLElement>(
           '#wc-map-editor-panel',
         );
@@ -1233,6 +1271,7 @@ test('propiedades: título e insignia caben en la cabecera a 240, 280 y 320 px',
           title === null ||
           summary === null ||
           body === null ||
+          details === null ||
           panel === null
         ) {
           throw new Error('Faltan nodos de la sección de propiedades.');
@@ -1247,6 +1286,7 @@ test('propiedades: título e insignia caben en la cabecera a 240, 280 y 320 px',
           summary: rect(summary),
           sectionOverflowY: getComputedStyle(section).overflowY,
           bodyOverflowY: getComputedStyle(body).overflowY,
+          detailsOverflowY: getComputedStyle(details).overflowY,
           titleText: title.textContent ?? '',
         };
       });
@@ -1257,10 +1297,11 @@ test('propiedades: título e insignia caben en la cabecera a 240, 280 y 320 px',
       expect(metrics.titleText, context).toBe(
         messages.maps.editor.properties.title,
       );
-      // El scroll vive solo en el cuerpo; la sección recorta y la cabecera no
-      // encoge (H1 de QA).
+      // D-155-09: la sección recorta; el cuerpo reparte lista y detalles, y el
+      // scroll vive en cada región hermana (nunca anidado).
       expect(metrics.sectionOverflowY, context).toBe('hidden');
-      expect(metrics.bodyOverflowY, context).toBe('auto');
+      expect(metrics.bodyOverflowY, context).toBe('hidden');
+      expect(metrics.detailsOverflowY, context).toBe('auto');
       // El título cabe en la cabecera y no se solapa con el cuerpo.
       expect(metrics.title.height, context).toBeLessThanOrEqual(
         metrics.header.height + 0.5,
@@ -1645,5 +1686,58 @@ test('temas: capturas del editor listo, con selección y con conflicto', async (
     await setTheme(page, theme);
     await expectAxeClean(page, `editor conflicto ${theme}`);
     await saveEvidence(page, `editor-conflict-${theme}`);
+  }
+});
+
+test('propiedades: los detalles conservan el mínimo del contrato a 1024, 1280 y 1600', async ({
+  electronApp,
+  page,
+}) => {
+  await createEditorMap(page);
+
+  const box = await canvasBox(page);
+  const position = at(box, 0.24, 0.7);
+
+  await drawPoint(page, position);
+  await waitForFeatureCount(page, 1);
+  await waitForSaveState(page, 'saved');
+  await selectTool(page);
+  await selectFeatureAt(page, position);
+
+  for (const [width, height, minimum] of [
+    [1024, 700, 72],
+    [1280, 800, 112],
+    [1600, 900, 152],
+  ] as const) {
+    await setViewport(electronApp, page, width, height);
+    await expectNoOverflow(page);
+
+    const metrics = await page.evaluate(() => {
+      const details = document.querySelector<HTMLElement>(
+        '.wc-map-editor__details',
+      );
+
+      if (details === null) {
+        throw new Error('No existe la zona de detalles.');
+      }
+
+      const rect = details.getBoundingClientRect();
+
+      return {
+        height: rect.height,
+        scrollHeight: details.scrollHeight,
+        clientHeight: details.clientHeight,
+      };
+    });
+
+    const context = `${width}×${height}`;
+
+    // El contrato §2.3 exige ~80/120/160 px; se permite 8 px de tolerancia
+    // para no medir el redondeo del layout. Si el formulario no cabe, el
+    // scroll vive en `.wc-map-editor__details`, nunca en el panel de Capas.
+    expect(metrics.height, context).toBeGreaterThanOrEqual(minimum);
+    expect(metrics.scrollHeight, context).toBeGreaterThanOrEqual(
+      metrics.clientHeight,
+    );
   }
 });

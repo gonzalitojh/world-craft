@@ -1,4 +1,9 @@
-import { useId, type ChangeEvent, type FocusEvent } from 'react';
+import {
+  useId,
+  type ChangeEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react';
 
 import { cx } from '../lib/class-names';
 import { useMessages } from '../i18n/provider';
@@ -10,6 +15,10 @@ export interface TextFieldProps {
   readonly hint?: string | undefined;
   /** Error asociado al campo; marca el control como inválido. */
   readonly error?: string | undefined;
+  /** Marca el control como inválido sin pintar un error propio. */
+  readonly invalid?: boolean;
+  /** Ids externos que describen el campo, además de la ayuda y el error. */
+  readonly describedBy?: string | undefined;
   readonly required?: boolean;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
@@ -28,6 +37,8 @@ export interface TextFieldProps {
   readonly defaultValue?: string;
   readonly onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
   readonly onFocus?: (event: FocusEvent<HTMLInputElement>) => void;
+  readonly onBlur?: (event: FocusEvent<HTMLInputElement>) => void;
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   readonly className?: string;
 }
 
@@ -43,6 +54,8 @@ export function TextField({
   label,
   hint,
   error,
+  invalid = false,
+  describedBy: describedByProp,
   required = false,
   disabled = false,
   readOnly = false,
@@ -59,6 +72,8 @@ export function TextField({
   defaultValue,
   onChange,
   onFocus,
+  onBlur,
+  onKeyDown,
   className,
 }: TextFieldProps) {
   const messages = useMessages();
@@ -67,7 +82,13 @@ export function TextField({
   const hintId = `${fieldId}-hint`;
   const errorId = `${fieldId}-error`;
 
-  const describedBy = [hint ? hintId : null, error ? errorId : null]
+  const describedBy = [
+    hint ? hintId : null,
+    error ? errorId : null,
+    describedByProp === undefined || describedByProp.length === 0
+      ? null
+      : describedByProp,
+  ]
     .filter((entry): entry is string => entry !== null)
     .join(' ');
 
@@ -105,7 +126,9 @@ export function TextField({
         data-autofocus={autoFocus || autoFocusOnOpen ? 'true' : undefined}
         maxLength={maxLength}
         onFocus={onFocus}
-        aria-invalid={error ? true : undefined}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+        aria-invalid={error !== undefined || invalid ? true : undefined}
         aria-describedby={describedBy.length > 0 ? describedBy : undefined}
       />
       {hint ? (

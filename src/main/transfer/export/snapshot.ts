@@ -27,6 +27,7 @@ import { relationTypes, relations } from '../../db/schema/relations';
 import { entityVersions } from '../../db/schema/versions';
 import { worlds } from '../../db/schema/worlds';
 import { ASSET_KINDS, type AssetKind } from '../../assets/constants';
+import { parseMapStyleJson } from '../../../shared/maps/style';
 import {
   TRANSFER_MAX_ASSETS,
   TRANSFER_MAX_ENTITIES,
@@ -400,6 +401,7 @@ function buildSnapshot(options: SnapshotOptions): WorldSnapshot {
   }
 
   const referencedAssetIds = new Set<string>();
+  const backgroundAssetIds = new Set<string>();
 
   if (world.coverAssetId !== null) {
     referencedAssetIds.add(world.coverAssetId);
@@ -419,6 +421,19 @@ function buildSnapshot(options: SnapshotOptions): WorldSnapshot {
     if (map.thumbnailAssetId !== null) {
       referencedAssetIds.add(map.thumbnailAssetId);
     }
+
+    // El fondo raster vive en el estilo. Se valida aquí para que un mapa con
+    // estilo corrupto no se exporte a medias y su asset viaje en el paquete.
+    const style = parseMapStyleJson(map.style);
+
+    if (!style.ok) {
+      throw new TransferError('TRANSFER_WORLD_INVALID');
+    }
+
+    if (style.style.background !== null) {
+      referencedAssetIds.add(style.style.background.assetId);
+      backgroundAssetIds.add(style.style.background.assetId);
+    }
   }
 
   if (referencedAssetIds.size > TRANSFER_MAX_ASSETS) {
@@ -429,6 +444,14 @@ function buildSnapshot(options: SnapshotOptions): WorldSnapshot {
 
   if (assetRows.length !== referencedAssetIds.size) {
     throw new TransferError('TRANSFER_ASSET_INVALID');
+  }
+
+  // El fondo solo puede apuntar a un asset de tipo mapa; si la fila quedó con
+  // otro tipo, el paquete no se publica porque la importación lo rechazaría.
+  for (const asset of assetRows) {
+    if (backgroundAssetIds.has(asset.id) && asset.kind !== 'map') {
+      throw new TransferError('TRANSFER_ASSET_INVALID');
+    }
   }
 
   return {

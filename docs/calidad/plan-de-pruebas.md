@@ -932,7 +932,8 @@ veredicto y sus umbrales están en
 el canal `mapsSpike:saveExport`, su entrada en la allowlist, el almacén
 `userData/data/spike-maps` ni sus pruebas unitarias, de componentes, de
 integración y E2E. Esta sección se conserva como referencia histórica del método
-y de los umbrales; las pruebas vigentes del producto están en §3.23 y §3.24.
+y de los umbrales; las pruebas vigentes del producto están en §3.23, §3.24 y
+§3.25.
 
 ### 3.23 Mapas M2-02a: persistencia, CRUD y visor (estado en #153)
 
@@ -1064,8 +1065,8 @@ disponible**, **QA da PASS** en la tercera pasada y **seguridad da PASS con
 - `tests/integration/transfer/export.test.ts` e `import.test.ts`: round-trip v3
   con mapas v2, lectura de documentos y estilos v1, remapeo de IDs y avisos.
 - `tests/unit/ipc-registry.test.ts` y `tests/unit/world-craft-api.test.ts`: los
-  diez canales `maps:*` están en la allowlist y en el preload, con Zod y sin
-  rutas.
+  diez canales `maps:*` de #154 están en la allowlist y en el preload, con Zod y
+  sin rutas (#155 los amplía a doce; ver §3.25).
 
 **E2E (F7 ejecutado sobre el build real).** QA da **PASS** en la tercera pasada.
 La **suite E2E completa queda en 103/103** y los **specs de mapas en 28/28**.
@@ -1143,6 +1144,96 @@ y tope PNG de 16384 a revisar si #155 sube el ancho. Verificación final:
 `pnpm typecheck`, `pnpm lint`, `pnpm test:unit` 1004 (5 skipped),
 `pnpm test:components` 359, `pnpm test:integration` 288 (1 skipped),
 `pnpm build` y `pnpm verify:build` en verde. Solo queda la **publicación local**.
+
+### 3.25 Mapas M2-02c: etiquetas, herramientas y exportación cartográfica (implementado, #155)
+
+**Alcance.** Documento y estilo v3 con lectura v1/v2; etiquetas; snap y
+alineación; multiselección; medida, escala y leyenda; fondo raster local; teclado
+AA; política `Multi*`/agujeros/`GeometryCollection`; exportación a encuadre actual
+o extensión completa; y garantía de 2.000 elementos medida. **No cubre** los
+marcadores mapa-ficha ni `map_entity_links` (#82), la edición de agujeros ni el
+dibujo de líneas y polígonos por teclado (límites declarados). **QA: PASS**
+(segunda pasada) y **seguridad: PASS con 0 HIGH**.
+
+**Unitarias (`tests/unit/maps/`).** `document-v3`, `style-v3`, `document-v2` y
+`style-v2`: lectura v1/v2→v3, escritura solo v3, `label` y `background`, límites
+de 500 etiquetas, rechazo de v4+ y estado `invalid`. `geojson-multi`,
+`geojson` e `import-feedback`: aplanado de `Multi*` con aviso, agujeros
+conservados, `GeometryCollection` con código propio y mensajes de importación.
+`editor-labels`, `editor-measure`, `editor-scale-bar`, `editor-legend`,
+`editor-snap`, `editor-alignment`, `editor-multiselect`, `editor-keyboard-edit`,
+`editor-extent`, `raster`, `editor-background` y `background`: anclas y escape,
+unidades y área, pasos 1-2-5, prioridad de snap, marquesina y bbox, nudge y
+coordenadas, viewport de extensión, canvas acotado y validación del fondo.
+`contracts`, `handlers`, `remap` y `world-craft-api`: 12 canales `maps:*`,
+guardas y remapeo de etiquetas y fondo. `svg-export` y `editor-export-plan`:
+composición determinista con etiquetas, escala, leyenda y raster, y aviso
+`backgroundOmitted` por encima de 1,5 MiB.
+
+**Componentes (`tests/components/`).** `map-label-controls`,
+`map-background-dialog`, `map-export-dialog`, `map-feature-list`,
+`map-editor-properties` y `map-editor-view`: etiqueta, color y halo, estados del
+fondo (`none`/`loading`/`ready`/`missing`/`error`), opciones de exportación,
+lista de elementos con ventana de 20 y `aria-activedescendant`, coordenadas
+editables y nudge, con axe en ambos temas.
+
+**Integración.** `tests/integration/maps/service.test.ts` guarda y relee v3;
+`tests/integration/transfer/export.test.ts`, `import.test.ts` y
+`background.test.ts` cubren el round-trip v3 con etiquetas y fondo, el remapeo
+del `assetId`, el rechazo si falta el asset y la lectura de paquetes v1/v2;
+`tests/integration/trash/asset-references.test.ts` comprueba
+`json_extract` sobre `maps.style` y que un asset referenciado no se borra;
+`tests/integration/assets/service.test.ts` cubre el flujo de importación del
+fondo. `0010_maps` y `user_version` 11 siguen intactas.
+
+**E2E (build real).**
+
+| Suite | Resultado | Cobertura |
+|---|---|---|
+| `map-editor.spec.ts` | **verde** | Editor base de #154 sin regresión, detalles y layout |
+| `map-editor-labels.spec.ts` | **2/2** | Crear, editar, ocultar y exportar etiquetas; color AA; detalles a 1024/1280/1600 |
+| `map-editor-tools.spec.ts` | **verde** | Snap, alineación, medida, escala y leyenda |
+| `map-editor-background.spec.ts` | **3/3** | Importar fondo, estado `ready`, asset ausente y exportación |
+| `map-editor-keyboard.spec.ts` | **verde** | Lista, nudge, coordenadas y añadir punto con `Intro` |
+| `map-editor-multi-holes.spec.ts` | **verde** | Aplanado de `Multi*`, agujeros y `GeometryCollection` |
+| `map-editor-export-extent.spec.ts` | **verde** | Encuadre actual vs extensión completa en SVG y PNG con raster |
+| `map-editor-perf-2000.spec.ts` | **verde** | 2.000 elementos (500 etiquetas y 1 raster) |
+| Suite completa | **131/133** | Dos flakes externos: `visual-audit.spec.ts:785` (pasó al repetir) y `worlds.spec.ts:563` (reproducido en `origin/dev`) |
+
+**Rendimiento de 2.000.** Tres pasadas en caliente con 2.000 features, 500
+etiquetas y un raster: carga **310–356 ms**, p95 de frame **16,8–16,9 ms**, fps
+efectivos **60,2–60,6** y **0 long tasks**. El p95 absoluto supera 16,67 ms en
+~0,23 ms por la cuantización de `requestAnimationFrame`; se acepta y la garantía
+se mantiene en **2.000** (2.000 es también el límite de importación). El
+**arranque en frío de 2.000 no se midió**: `page.reload()` resultó inestable y
+no forma parte de la garantía. Evidencia en
+`test-results/qa-155/perf-2000.json` (carpeta gitignored).
+
+**Ventana, temas, accesibilidad y offline.** Ventana comprobada a 1024, 1280 y
+1600 px sin scroll horizontal de página; Capas reserva 8,5 rem en ventanas
+estrechas y 16,5 rem desde 1121 px, y Propiedades ocupa 50/55/60 % con lista y
+detalles con scroll propio. Etiquetas y halo se verifican en Claro y Oscuro con
+`design-tokens.test.ts` (63/63, `ochre` 4,83:1 en Claro y 8,24:1 en Oscuro), y
+axe pasa en el editor con selección. El teclado cubre lista, nudge, coordenadas y
+añadir punto; las líneas y los polígonos se dibujan con ratón y así se declara.
+`prefers-reduced-motion` se respeta. Offline: sin teselas, glifos, sprites ni
+fuentes remotas; el fondo es un asset local por IPC.
+
+**Preservación y residuales.** Etiquetas, agujeros y fondo sobreviven a guardar,
+reabrir y transferir; un asset ausente degrada a mapa sin fondo sin perder el
+resto y no se borra un asset referenciado. **Residuales aceptados:** el diálogo de
+fondo aplica al momento y «Cerrar» no revierte (claves `background.apply/cancel/
+pending` sin uso y un `removeDialog.body` que promete `Ctrl+Z`; limpieza
+posterior), la miniatura no incluye etiquetas/escala/leyenda/raster, el snap no se
+aplica al arrastrar la forma completa, las guías no siempre son visibles, el
+arranque en frío de 2.000 no se mide y `data-export-warnings` no se implementó.
+Los flakes de `visual-audit` y `worlds` se tratan en una issue aparte.
+
+**Recuentos finales.** `pnpm test` ejecuta **1.198 unitarias**, **424 de
+componentes** y **299 de integración** (1 omitida) en **162 archivos**; `pnpm
+build`, `pnpm typecheck` y `pnpm lint` están en verde. La suite E2E completa queda
+en **131/133** por los dos flakes externos indicados; no queda ningún fallo de
+#155.
 
 ## 4. Cobertura
 

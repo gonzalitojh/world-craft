@@ -1,10 +1,10 @@
 /**
- * Piezas compartidas entre el documento y el estilo de mapa (`v2`).
+ * Piezas compartidas entre el documento y el estilo de mapa (`v3`).
  *
  * Este módulo rompe el ciclo `document ↔ style`: define los tipos de capa, los
- * roles de color cerrados, sus tokens CSS y los valores por defecto de cada
- * familia. Ni el documento ni el estilo importan el uno del otro; ambos
- * consumen estas piezas.
+ * roles de color cerrados, sus tokens CSS, los roles de etiqueta y los valores
+ * por defecto de cada familia. Ni el documento ni el estilo importan el uno del
+ * otro; ambos consumen estas piezas.
  *
  * Es un módulo puro: no importa Electron, Node, React ni MapLibre. Lo usan el
  * proceso principal, el worker de transferencia, el preload y el renderer.
@@ -40,6 +40,40 @@ export const MAP_DEFAULT_LAYER_COLORS: Readonly<
 /** Grosor mínimo y máximo admitido por el estilo. */
 export const MAP_LAYER_STYLE_WIDTH_MIN = 0.5;
 export const MAP_LAYER_STYLE_WIDTH_MAX = 8;
+
+/** Roles de color admitidos en una etiqueta (subconjunto AA). */
+export const MAP_LABEL_COLOR_ROLES = [
+  'ink',
+  'moss',
+  'ochre',
+  'prussian',
+  'danger',
+] as const;
+
+export type MapLabelColorRole = (typeof MAP_LABEL_COLOR_ROLES)[number];
+
+/**
+ * Token CSS de cada rol de etiqueta.
+ *
+ * No se reutiliza `MAP_COLOR_TOKENS`: los roles de etiqueta incluyen `ink` y
+ * resuelven tokens distintos (`--fg`, `--accent`).
+ */
+export const MAP_LABEL_COLOR_TOKENS: Readonly<
+  Record<MapLabelColorRole, string>
+> = {
+  ink: '--fg',
+  moss: '--accent',
+  ochre: '--entity-ochre',
+  prussian: '--entity-prussian',
+  danger: '--danger',
+};
+
+/** Tamaño de etiqueta admitido, en píxeles de pantalla. */
+export const MAP_LABEL_SIZE_MIN = 8;
+export const MAP_LABEL_SIZE_MAX = 48;
+
+/** Longitud máxima del texto de una etiqueta. */
+export const MAP_LABEL_TEXT_MAX_LENGTH = 200;
 
 /**
  * Ajustes de estilo de una capa o de una familia.
@@ -95,5 +129,15 @@ export function isMapColorRole(value: unknown): value is MapColorRole {
   return (
     typeof value === 'string' &&
     (MAP_COLOR_ROLES as readonly string[]).includes(value)
+  );
+}
+
+/** Indica si un valor es un rol de color de etiqueta admitido. */
+export function isMapLabelColorRole(
+  value: unknown,
+): value is MapLabelColorRole {
+  return (
+    typeof value === 'string' &&
+    (MAP_LABEL_COLOR_ROLES as readonly string[]).includes(value)
   );
 }

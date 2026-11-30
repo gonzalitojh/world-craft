@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { MapInputError } from '@/main/maps/errors';
+import { AssetError } from '@/main/assets/errors';
+import type { MapBackgroundService } from '@/main/maps/background';
 import { MapExportError, type MapExportService } from '@/main/maps/export';
 import {
   MapImportError,
@@ -46,6 +48,10 @@ function createFiles(
     importService: {
       importGeoJson: async () => ({ status: 'cancelled' }),
     } satisfies MapImportService,
+    backgroundService: {
+      importBackground: async () => ({ status: 'cancelled' }),
+      readBackground: async () => ({ status: 'not-found' }),
+    } satisfies MapBackgroundService,
     ...overrides,
   };
 }
@@ -195,6 +201,7 @@ describe('handlers IPC de mapas', () => {
       status: 'imported' as const,
       fileName: 'costa.geojson',
       layerId: 'places',
+      flattened: 0,
       features: [
         {
           id: 'f1',
@@ -235,6 +242,119 @@ describe('handlers IPC de mapas', () => {
       data: { status: 'imported', fileName: 'costa.geojson' },
     });
     expect(importGeoJson).toHaveBeenCalledWith({ layerId: 'places' });
+  });
+
+  it('atiende la importación y la lectura del fondo raster', async () => {
+    const asset = {
+      id: '01900000-0000-7000-8000-000000000020',
+      worldId: WORLD_ID,
+      width: 1024,
+      height: 768,
+      alt: null,
+      createdAt: 1_760_000_000_000,
+    };
+    const importBackground = vi.fn(async () => ({
+      status: 'imported' as const,
+      asset,
+    }));
+    const readBackground = vi.fn(async () => ({
+      status: 'ok' as const,
+      content: new Uint8Array([1, 2, 3]),
+      mime: 'image/webp' as const,
+    }));
+    const route = createRoute(
+      createService(),
+      createFiles({
+        backgroundService: { importBackground, readBackground },
+      }),
+    );
+
+    await expect(
+      route(IPC_CHANNELS.mapsImportBackground, {
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'imported', asset } });
+    expect(importBackground).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      mapId: MAP_ID,
+    });
+
+    await expect(
+      route(IPC_CHANNELS.mapsReadBackground, {
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+        assetId: asset.id,
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      data: {
+        status: 'ok',
+        content: new Uint8Array([1, 2, 3]),
+        mime: 'image/webp',
+      },
+    });
+    expect(readBackground).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      mapId: MAP_ID,
+      assetId: asset.id,
+    });
+  });
+
+  it('devuelve not-found en los canales de fondo si el mapa no existe', async () => {
+    const route = createRoute(
+      createService(),
+      createFiles({
+        backgroundService: {
+          importBackground: async () => ({ status: 'not-found' }),
+          readBackground: async () => ({ status: 'not-found' }),
+        },
+      }),
+    );
+
+    await expect(
+      route(IPC_CHANNELS.mapsImportBackground, {
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
+    await expect(
+      route(IPC_CHANNELS.mapsReadBackground, {
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+        assetId: MAP_ID,
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
+  });
+
+  it('valida el payload de importación y lectura del fondo raster', async () => {
+    const route = createRoute(createService(), createFiles());
+
+    for (const [channel, payload] of [
+      [IPC_CHANNELS.mapsImportBackground, { worldId: WORLD_ID }],
+      [
+        IPC_CHANNELS.mapsImportBackground,
+        { worldId: 'no-uuid', mapId: MAP_ID },
+      ],
+      [
+        IPC_CHANNELS.mapsImportBackground,
+        { worldId: WORLD_ID, mapId: MAP_ID, extra: true },
+      ],
+      [IPC_CHANNELS.mapsReadBackground, { worldId: WORLD_ID, mapId: MAP_ID }],
+      [
+        IPC_CHANNELS.mapsReadBackground,
+        { worldId: WORLD_ID, mapId: MAP_ID, assetId: 'no-uuid' },
+      ],
+      [
+        IPC_CHANNELS.mapsReadBackground,
+        { worldId: WORLD_ID, mapId: MAP_ID, assetId: MAP_ID, extra: true },
+      ],
+    ] as const) {
+      await expect(route(channel, payload)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
   });
 
   it('valida el payload de exportación e importación', async () => {
@@ -328,6 +448,46 @@ describe('handlers IPC de mapas', () => {
     await expect(
       invalidImport(IPC_CHANNELS.mapsImportGeoJson, { layerId: 'places' }),
     ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+
+    const invalidBackground = createRoute(
+      createService(),
+      createFiles({
+        backgroundService: {
+          importBackground: async () => {
+            throw new AssetError('ASSET_INPUT_INVALID');
+          },
+          readBackground: async () => {
+            throw new AssetError('ASSET_INPUT_INVALID');
+          },
+        },
+      }),
+    );
+
+    await expect(
+      invalidBackground(IPC_CHANNELS.mapsImportBackground, {
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+
+    const brokenBackground = createRoute(
+      createService(),
+      createFiles({
+        backgroundService: {
+          importBackground: async () => {
+            throw new Error('C:\\rutas\\internas');
+          },
+          readBackground: async () => ({ status: 'not-found' }),
+        },
+      }),
+    );
+
+    await expect(
+      brokenBackground(IPC_CHANNELS.mapsImportBackground, {
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
   });
 
   it('serializa un documento válido para el contrato de guardado', () => {

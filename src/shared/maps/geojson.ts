@@ -2,15 +2,19 @@
  * Importación y exportación GeoJSON pura.
  *
  * La importación es **atómica**: valida el lote completo antes de devolver
- * ninguna feature. Rechaza `MultiPoint`, `MultiLineString`, `MultiPolygon` y
- * `GeometryCollection` con `MAP_GEOJSON_MULTI_GEOMETRY` (el aplanado llega con C,
- * #155) y también los polígonos con agujeros (Terra Draw 1 no los admite en A). Las propiedades del archivo
- * se sanean: solo se conservan cadenas, números finitos y booleanos, sin claves
- * reservadas y con los límites del documento.
+ * ninguna feature. `MultiPoint`, `MultiLineString` y `MultiPolygon` se
+ * aplanan en N `Point`, N `LineString` y N `Polygon` conservando los anillos;
+ * cada parte recibe un ID nuevo con el generador inyectado. `GeometryCollection`
+ * se rechaza con `MAP_GEOJSON_GEOMETRY_COLLECTION`. Los polígonos con agujeros
+ * se aceptan y se conservan.
  *
- * Límites de importación: 5 MiB de texto y 2.000 features por lote. Los IDs
- * del archivo se ignoran: cada feature recibe un ID nuevo con el generador
- * inyectado para que la importación nunca colisione.
+ * Las propiedades del archivo se sanean: solo se conservan cadenas, números
+ * finitos y booleanos, sin claves reservadas y con los límites del documento.
+ * Las etiquetas del documento no se exportan: GeoJSON es datos vectoriales.
+ *
+ * Límites de importación: 5 MiB de texto, 2.000 features de entrada y 2.000
+ * features de salida tras aplanar. Los IDs del archivo se ignoran: cada feature
+ * recibe un ID nuevo.
  */
 import { z } from 'zod';
 
@@ -45,6 +49,7 @@ export type MapGeoJsonErrorCode =
   | 'MAP_GEOJSON_TOO_MANY_FEATURES'
   | 'MAP_GEOJSON_INVALID_COLLECTION'
   | 'MAP_GEOJSON_MULTI_GEOMETRY'
+  | 'MAP_GEOJSON_GEOMETRY_COLLECTION'
   | 'MAP_GEOJSON_UNSUPPORTED_GEOMETRY'
   | 'MAP_GEOJSON_INVALID_GEOMETRY'
   | 'MAP_GEOJSON_POLYGON_HOLES'
@@ -71,6 +76,13 @@ export interface MapGeoJsonImportOptions {
 /** Resumen de una importación. */
 export interface MapGeoJsonImportResult {
   readonly features: readonly MapFeature[];
+  /**
+   * Número de features de **entrada** que eran `Multi*` y se aplanaron.
+   *
+   * No es el número de partes generadas: un `MultiPolygon` con tres polígonos
+   * cuenta 1. La interfaz lo usa para avisar del aplanado.
+   */
+  readonly flattened: number;
 }
 
 const collectionEnvelopeSchema = z.object({
@@ -158,39 +170,15 @@ export function sanitizeMapProperties(
   return properties;
 }
 
-function detectMultiGeometry(type: string): boolean {
-  return (
-    type === 'MultiPoint' ||
-    type === 'MultiLineString' ||
-    type === 'MultiPolygon' ||
-    type === 'GeometryCollection'
-  );
+interface ParsedGeometryBatch {
+  readonly geometries: readonly MapGeometry[];
+  /** `true` si la feature de entrada era `Multi*`. */
+  readonly multi: boolean;
 }
 
-function parseGeometry(rawGeometry: {
-  readonly type: string;
-  readonly coordinates?: unknown;
-}): MapGeoJsonResult<MapGeometry> {
-  if (detectMultiGeometry(rawGeometry.type)) {
-    return fail('MAP_GEOJSON_MULTI_GEOMETRY');
-  }
-
-  if (
-    rawGeometry.type !== 'Point' &&
-    rawGeometry.type !== 'LineString' &&
-    rawGeometry.type !== 'Polygon'
-  ) {
-    return fail('MAP_GEOJSON_UNSUPPORTED_GEOMETRY');
-  }
-
-  if (rawGeometry.type === 'Polygon') {
-    const coordinates = rawGeometry.coordinates;
-
-    if (Array.isArray(coordinates) && coordinates.length > 1) {
-      return fail('MAP_GEOJSON_POLYGON_HOLES');
-    }
-  }
-
+function parseSingleGeometry(
+  rawGeometry: unknown,
+): MapGeoJsonResult<MapGeometry> {
   const parsed = mapGeometrySchema.safeParse(rawGeometry);
 
   if (!parsed.success) {
@@ -202,6 +190,71 @@ function parseGeometry(rawGeometry: {
   }
 
   return ok(parsed.data);
+}
+
+function flattenMultiGeometry(
+  type: 'MultiPoint' | 'MultiLineString' | 'MultiPolygon',
+  coordinates: unknown,
+): MapGeoJsonResult<readonly MapGeometry[]> {
+  if (!Array.isArray(coordinates)) {
+    return fail('MAP_GEOJSON_INVALID_GEOMETRY');
+  }
+
+  const partType =
+    type === 'MultiPoint'
+      ? 'Point'
+      : type === 'MultiLineString'
+        ? 'LineString'
+        : 'Polygon';
+  const geometries: MapGeometry[] = [];
+
+  for (const part of coordinates) {
+    const parsed = parseSingleGeometry({ type: partType, coordinates: part });
+
+    if (!parsed.ok) {
+      return parsed;
+    }
+
+    geometries.push(parsed.data);
+  }
+
+  return ok(geometries);
+}
+
+function parseGeometryBatch(rawGeometry: {
+  readonly type: string;
+  readonly coordinates?: unknown;
+}): MapGeoJsonResult<ParsedGeometryBatch> {
+  if (rawGeometry.type === 'GeometryCollection') {
+    return fail('MAP_GEOJSON_GEOMETRY_COLLECTION');
+  }
+
+  if (
+    rawGeometry.type === 'MultiPoint' ||
+    rawGeometry.type === 'MultiLineString' ||
+    rawGeometry.type === 'MultiPolygon'
+  ) {
+    const flattened = flattenMultiGeometry(
+      rawGeometry.type,
+      rawGeometry.coordinates,
+    );
+
+    return flattened.ok
+      ? ok({ geometries: flattened.data, multi: true })
+      : flattened;
+  }
+
+  if (
+    rawGeometry.type !== 'Point' &&
+    rawGeometry.type !== 'LineString' &&
+    rawGeometry.type !== 'Polygon'
+  ) {
+    return fail('MAP_GEOJSON_UNSUPPORTED_GEOMETRY');
+  }
+
+  const parsed = parseSingleGeometry(rawGeometry);
+
+  return parsed.ok ? ok({ geometries: [parsed.data], multi: false }) : parsed;
 }
 
 function resolveLayerId(
@@ -227,13 +280,18 @@ function resolveLayerId(
   return fail('MAP_GEOJSON_INVALID_LAYER');
 }
 
+interface ParsedFeatureBatch {
+  readonly features: readonly MapFeature[];
+  readonly flattened: boolean;
+}
+
 function parseFeature(
   rawFeature: unknown,
   options: {
     readonly layerId?: string | undefined;
     readonly generateId: () => string;
   },
-): MapGeoJsonResult<MapFeature> {
+): MapGeoJsonResult<ParsedFeatureBatch> {
   const envelope = featureEnvelopeSchema.safeParse(rawFeature);
 
   if (!envelope.success) {
@@ -244,10 +302,10 @@ function parseFeature(
     return fail('MAP_GEOJSON_INVALID_GEOMETRY');
   }
 
-  const geometry = parseGeometry(envelope.data.geometry);
+  const batch = parseGeometryBatch(envelope.data.geometry);
 
-  if (!geometry.ok) {
-    return geometry;
+  if (!batch.ok) {
+    return batch;
   }
 
   const rawProperties = envelope.data.properties ?? {};
@@ -261,18 +319,24 @@ function parseFeature(
   }
 
   const properties = sanitizeMapProperties(rawProperties);
-  const id = options.generateId();
+  const features: MapFeature[] = [];
 
-  if (!MAP_ELEMENT_ID_PATTERN.test(id)) {
-    return fail('MAP_GEOJSON_INVALID_INPUT');
+  for (const geometry of batch.data.geometries) {
+    const id = options.generateId();
+
+    if (!MAP_ELEMENT_ID_PATTERN.test(id)) {
+      return fail('MAP_GEOJSON_INVALID_INPUT');
+    }
+
+    features.push({
+      id,
+      layerId: layer.data,
+      geometry,
+      properties: { ...properties },
+    });
   }
 
-  return ok({
-    id,
-    layerId: layer.data,
-    geometry: geometry.data,
-    properties,
-  });
+  return ok({ features, flattened: batch.data.multi });
 }
 
 function parseFeatureCollectionValue(
@@ -293,18 +357,29 @@ function parseFeatureCollectionValue(
   }
 
   const features: MapFeature[] = [];
+  let flattened = 0;
 
   for (const rawFeature of collection.data.features) {
-    const feature = parseFeature(rawFeature, options);
+    const batch = parseFeature(rawFeature, options);
 
-    if (!feature.ok) {
-      return feature;
+    if (!batch.ok) {
+      return batch;
     }
 
-    features.push(feature.data);
+    if (batch.data.flattened) {
+      flattened += 1;
+    }
+
+    for (const feature of batch.data.features) {
+      features.push(feature);
+
+      if (features.length > MAP_GEOJSON_MAX_FEATURES) {
+        return fail('MAP_GEOJSON_TOO_MANY_FEATURES');
+      }
+    }
   }
 
-  return ok({ features });
+  return ok({ features, flattened });
 }
 
 /**

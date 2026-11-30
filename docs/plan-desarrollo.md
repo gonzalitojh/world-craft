@@ -447,16 +447,18 @@ El spike M2-01 (#80) se cerró el 28/11/2026 con **GO con límites** y el
 [ADR 0033](adr/0033-spike-mapas-m2-01.md): el motor funciona con worker local,
 CSP estricta y sin red, y los umbrales de 500 elementos se cumplen. La decisión
 de producto se fijó en el [ADR 0034](adr/0034-editor-mapas-m2-02.md): la épica
-M2-02 se dividió en A (#153), B (#154) y C (#155). **A y B están implementadas**:
-migración `0010_maps`, documento y estilo v2 con lectura de v1, CRUD por mundo,
-miniatura, papelera, búsqueda, transferencia v3, visor y editor base con capas,
-cinco geometrías, selección y vértices, historial, autoguardado y exportación e
-importación GeoJSON, SVG y PNG, con MapLibre `6.19.0` y Terra Draw `1.40.0` (la
-exclusión de antigüedad se retiró tras revalidar). La evidencia E2E está
-completa y **QA y seguridad dan PASS** (seguridad, 0 HIGH); solo queda la
-publicación local. Quedan las etiquetas, snap, escala, medida, leyenda y fondo
-raster (#155), los marcadores (#82) y la edición de `Multi*`/agujeros. La
-persistencia de producto ya no es una incógnita.
+M2-02 se dividió en A (#153), B (#154) y C (#155). **Las tres están
+implementadas**: migración `0010_maps`, documento y estilo v3 con lectura de
+v1/v2, CRUD por mundo, miniatura, papelera, búsqueda, transferencia v3, editor
+base con capas, cinco geometrías, selección y vértices, historial, autoguardado,
+etiquetas, snap y alineación, multiselección, medida, escala, leyenda, fondo
+raster, teclado AA y exportación e importación GeoJSON, SVG y PNG con extensión
+completa, con MapLibre `6.19.0` y Terra Draw `1.40.0` (la exclusión de antigüedad
+se retiró tras revalidar). La evidencia E2E está completa, **2.000 elementos se
+garantizan en caliente** (p95 16,8–16,9 ms y 0 long tasks) y **QA y seguridad dan
+PASS** (seguridad, 0 HIGH). Quedan los marcadores (#82), el grafo (#83) y la
+edición de agujeros como límites declarados. La persistencia de producto ya no
+es una incógnita.
 
 #### D8. Grafo: React Flow + ELK.js
 
@@ -915,7 +917,7 @@ issues posteriores se consultan en GitHub. Resumen:
 | **M0** | Base técnica y proceso | Pivote documental, scaffold Electron, SQLite/Drizzle, IPC, sistema de diseño, assets, backups, CI, instalador. |
 | **M1** | Núcleo local | Mundos, fichas, tipos, etiquetas, relaciones, búsqueda, ajustes, papelera y versiones. |
 | **M1.5** | Rediseño visual | Dirección v2, tokens y primitivas, shell, Inicio, mundo, ficha, relaciones, editor, preferencias y auditoría. |
-| **M2** | Mapas y grafo | Spike MapLibre/Terra Draw validado con límites (#80) y retirado en #154; mapas de producto con persistencia, CRUD, visor y editor base con capas y autoguardado (#153 y #154); herramientas avanzadas (#155), marcadores (#82) y grafo (#83) pendientes. |
+| **M2** | Mapas y grafo | Spike MapLibre/Terra Draw validado con límites (#80) y retirado en #154; mapas de producto con persistencia, CRUD, editor, herramientas cartográficas y documento/estilo v3 (#153, #154 y #155); marcadores (#82) y grafo (#83) pendientes. |
 | **M3** | Escritura | Editor Tiptap, diálogos y enfoque, exportación/importación. |
 | **M4** | Juego | Dados y tablas, contenido inicial, tablas personalizadas y packs. |
 | **M5** | Calidad y distribución | Auditoría a11y/temas/rendimiento, release y auto-update, manual, pruebas de datos, beta 1.0. |
@@ -987,7 +989,7 @@ El detalle y las comprobaciones están en
 | Corrupción de SQLite | Alto | WAL, integridad al arrancar, copias rotativas y restauración guiada. |
 | Instalador sin firma y SmartScreen | Medio | Documentar el aviso, publicar checksums y valorar firma con ADR. |
 | Tamaño y consumo de Electron | Medio | `asar`, sin dependencias innecesarias, carga diferida y medición. |
-| Complejidad de mapas/exportación SVG | Medio | Spike M2-01 (#80) validado con GO y límites; plan B con editor SVG propio no activado. #153 cerró persistencia, CRUD y visor; #154 añadió el editor base, el documento v2 y la exportación/importación GeoJSON, SVG y PNG. Quedan las etiquetas, 2.000 y edición de `Multi*` para #155. |
+| Complejidad de mapas/exportación SVG | Medio | Spike M2-01 (#80) validado con GO y límites; plan B con editor SVG propio no activado. #153 cerró persistencia, CRUD y visor; #154 añadió el editor base, el documento v2 y la exportación/importación GeoJSON, SVG y PNG; #155 añadió etiquetas, herramientas cartográficas, fondo raster, documento v3 y 2.000 medidos. |
 | Migración de datos web (si hubiera) | Bajo | La etapa web no llegó a producto; no hay datos reales que migrar. |
 | Dependencia de GitHub Releases | Bajo | Los datos y la app funcionan sin actualizaciones; el instalador se conserva. |
 | Fuga de datos por logs o exportaciones | Medio | Logs sin contenido, exportaciones locales, borrado seguro y revisión de seguridad. |

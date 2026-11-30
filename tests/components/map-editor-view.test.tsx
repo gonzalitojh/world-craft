@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MapEditorExitDialog } from '@/renderer/components/maps/map-editor-exit-dialog';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
+import { buildLegendEntries } from '@/renderer/maps/editor/legend';
 import { MapEditorView } from '@/renderer/pages/map-editor-view';
 import type {
   MapEditorActions,
@@ -61,7 +62,7 @@ const DEFAULT_LAYERS: readonly MapLayer[] = [
 
 const DEFAULT_DOCUMENT: MapDocument = {
   format: 'world-craft-map',
-  version: 2,
+  version: 3,
   layers: DEFAULT_LAYERS,
   features: [
     {
@@ -123,12 +124,18 @@ function makeDetail(overrides: Partial<MapDetail> = {}): MapDetail {
 }
 
 function makeState(overrides: Partial<MapEditorState> = {}): MapEditorState {
+  const selection = overrides.selection ?? null;
+
   return {
     status: 'ready',
     document: DEFAULT_DOCUMENT,
     activeLayerId: 'regions',
     tool: 'select',
-    selection: null,
+    selection,
+    selectionIds:
+      overrides.selectionIds ??
+      (selection === null ? [] : [selection.featureId]),
+    selectionCount: overrides.selectionCount ?? (selection === null ? 0 : 1),
     save: {
       state: 'idle',
       revision: 1,
@@ -143,6 +150,22 @@ function makeState(overrides: Partial<MapEditorState> = {}): MapEditorState {
     announcement: '',
     alert: '',
     draftVertices: 0,
+    labels: [],
+    labelCount: 0,
+    labelsVisible: true,
+    snapEnabled: true,
+    snapIndicator: null,
+    alignmentGuides: [],
+    measure: {
+      active: false,
+      points: [],
+      distanceMeters: 0,
+      areaM2: 0,
+      finished: false,
+    },
+    backgroundStatus: 'none',
+    background: null,
+    backgroundDataUrl: null,
     exportStatus: 'idle',
     exportError: null,
     importStatus: 'idle',
@@ -168,6 +191,17 @@ function makeActions(
     duplicateSelected: vi.fn(),
     deleteSelected: vi.fn(),
     deselect: vi.fn(),
+    toggleFeatureInSelection: vi.fn(),
+    selectFeatures: vi.fn(),
+    selectNextFeature: vi.fn(),
+    nudgeSelection: vi.fn(),
+    setLabelsVisible: vi.fn(),
+    setFeatureLabel: vi.fn(),
+    setFeatureCoordinates: vi.fn(),
+    toggleSnap: vi.fn(),
+    setSnapEnabled: vi.fn(),
+    clearMeasure: vi.fn(),
+    finishMeasure: vi.fn(),
     createLayer: vi.fn<MapEditorActions['createLayer']>(() => ({
       ok: true,
       value: layer,
@@ -207,6 +241,8 @@ const pointSelection: MapFeatureSelection = {
   geometryKind: 'Point',
   visible: true,
   locked: false,
+  readOnly: false,
+  hasHoles: false,
 };
 
 function renderWithI18n(ui: ReactElement) {
@@ -316,7 +352,7 @@ describe('editor de mapas: estados de pantalla', () => {
     const user = userEvent.setup();
     const document: MapDocument = {
       format: 'world-craft-map',
-      version: 2,
+      version: 3,
       layers: [],
       features: [],
     };
@@ -455,7 +491,7 @@ describe('editor de mapas: banda de instrumentos', () => {
     expect(
       screen.getByRole('button', { name: toolbar.polygon }),
     ).toBeDisabled();
-    expect(screen.getByText(/está oculta/)).toBeInTheDocument();
+    expect(screen.getAllByText(/está oculta/).length).toBeGreaterThan(0);
 
     const lockedLayers = DEFAULT_LAYERS.map((layer) =>
       layer.id === 'regions' ? { ...layer, locked: true } : layer,
@@ -696,7 +732,7 @@ describe('editor de mapas: propiedades y estilo', () => {
     expect(screen.getByText(style.pathFillHint)).toBeInTheDocument();
   });
 
-  it('muestra coordenadas de punto con seis decimales y acciones', async () => {
+  it('muestra coordenadas de punto editables con siete decimales y acciones', async () => {
     const user = userEvent.setup();
     const actions = makeActions();
 
@@ -709,8 +745,8 @@ describe('editor de mapas: propiedades y estilo', () => {
     });
 
     expect(container.querySelector('[data-feature-id="p1"]')).not.toBeNull();
-    expect(screen.getByText('-3,703790')).toBeInTheDocument();
-    expect(screen.getByText('40,416780')).toBeInTheDocument();
+    expect(screen.getByLabelText(copy.longitude)).toHaveValue('-3,7037900');
+    expect(screen.getByLabelText(copy.latitude)).toHaveValue('40,4167800');
     expect(screen.getByText(copy.type.point)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: copy.duplicate }));
@@ -721,6 +757,41 @@ describe('editor de mapas: propiedades y estilo', () => {
 
     await user.click(screen.getByRole('button', { name: copy.deselect }));
     expect(actions.deselect).toHaveBeenCalledTimes(1);
+  });
+
+  it('Esc en la lista deselecciona sin devolver el foco al lienzo', async () => {
+    const actions = makeActions();
+    const { container } = renderView({
+      actions,
+      state: makeState({
+        activeLayerId: 'places',
+        selection: pointSelection,
+      }),
+    });
+    const canvas = container.querySelector<HTMLElement>(
+      '.wc-map-viewer__canvas',
+    );
+    const canvasContainer = document.createElement('div');
+
+    canvasContainer.className = 'maplibregl-canvas-container';
+    canvasContainer.tabIndex = 0;
+    canvas?.append(canvasContainer);
+
+    const list = screen.getByRole('listbox', {
+      name: messages.maps.editor.features.listLabel('Lugares'),
+    });
+
+    list.focus();
+    expect(list).toHaveFocus();
+
+    fireEvent.keyDown(list, { key: 'Escape' });
+
+    expect(actions.deselect).toHaveBeenCalledTimes(1);
+    // §9.4: al deseleccionar desde la lista, el foco se queda en ella.
+    await waitFor(() => {
+      expect(list).toHaveFocus();
+    });
+    expect(canvasContainer).not.toHaveFocus();
   });
 
   it('en una capa bloqueada deja consultar pero no editar', async () => {
@@ -746,6 +817,48 @@ describe('editor de mapas: propiedades y estilo', () => {
 
     await user.click(screen.getByRole('button', { name: copy.unlockLayer }));
     expect(actions.setLayerLocked).toHaveBeenCalledWith('places', false);
+  });
+
+  it('selecciona desde la lista y actualiza la fila activa de la lista', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+    const { container } = renderView({ actions });
+
+    await user.click(
+      screen.getByRole('option', {
+        name: `${copy.type.polygon} 1, sin etiqueta`,
+      }),
+    );
+
+    expect(actions.selectFeatures).toHaveBeenCalledWith(['r1']);
+    expect(
+      container.querySelector('[data-feature-list="true"]'),
+    ).toHaveAttribute('data-active-feature-id', 'r1');
+  });
+
+  it('resume la multiselección y actúa en lote', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+
+    const { container } = renderView({
+      actions,
+      state: makeState({
+        selection: { ...pointSelection, layerId: 'places' },
+        selectionIds: ['p1', 'l1'],
+        selectionCount: 2,
+        activeLayerId: 'places',
+      }),
+    });
+
+    expect(screen.getByText('2 elementos seleccionados')).toBeInTheDocument();
+    expect(screen.getByText(copy.principalLine('Punto 1'))).toBeInTheDocument();
+    expect(root(container)).toHaveAttribute('data-multi-select', 'multi');
+    expect(root(container)).toHaveAttribute('data-selection-count', '2');
+
+    await user.click(
+      screen.getByRole('button', { name: 'Duplicar 2 elementos' }),
+    );
+    expect(actions.duplicateSelected).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -967,7 +1080,12 @@ describe('editor de mapas: exportación e importación', () => {
       }),
     );
 
-    expect(actions.exportMap).toHaveBeenCalledWith('png', 'Costa exportada');
+    expect(actions.exportMap).toHaveBeenCalledWith('png', 'Costa exportada', {
+      extent: 'current',
+      includeLabels: false,
+      includeScaleBar: true,
+      includeLegend: true,
+    });
   });
 
   it('muestra el error de exportación dentro del diálogo', async () => {
@@ -1159,5 +1277,461 @@ describe('diálogo de salida con cambios', () => {
     expect(
       screen.getByText(messages.maps.editor.exit.conflictBody),
     ).toBeInTheDocument();
+  });
+});
+
+describe('editor de mapas: cartografía de #155', () => {
+  const toolbar = messages.maps.editor.toolbar;
+  const cartography = messages.maps.editor.cartography;
+
+  it('alterna la herramienta Medir con su estado y su atajo', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+    const { container } = renderView({ actions });
+
+    const measure = screen.getByRole('button', { name: toolbar.measure });
+
+    expect(measure).toHaveAttribute('aria-keyshortcuts', 'M');
+    expect(measure).toHaveAttribute('aria-pressed', 'false');
+    expect(root(container)).toHaveAttribute('data-active-tool', 'select');
+
+    await user.click(measure);
+    expect(actions.setTool).toHaveBeenCalledWith('measure');
+  });
+
+  it('marca Medir como activo y permite volver a Seleccionar', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+    const { container } = renderView({
+      actions,
+      state: makeState({ tool: 'measure' }),
+    });
+
+    const measure = screen.getByRole('button', { name: toolbar.measure });
+
+    expect(measure).toHaveAttribute('aria-pressed', 'true');
+    expect(root(container)).toHaveAttribute('data-active-tool', 'measure');
+
+    await user.click(measure);
+    expect(actions.setTool).toHaveBeenCalledWith('select');
+  });
+
+  it('expone los conmutadores de sesión en el menú Cartografía', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+    const { container } = renderView({
+      actions,
+      state: makeState({ labelCount: 1 }),
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: cartography.labels }),
+    ).toHaveAttribute('aria-checked', 'true');
+    expect(
+      screen.getByRole('menuitemcheckbox', {
+        name: toolbar.withShortcut(cartography.snap, 'A'),
+      }),
+    ).toHaveAttribute('aria-checked', 'true');
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: cartography.scale }),
+    ).toHaveAttribute('aria-checked', 'false');
+    expect(
+      screen.getByRole('menuitemcheckbox', { name: cartography.legend }),
+    ).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.scale }),
+    );
+    expect(root(container)).toHaveAttribute('data-scale', 'on');
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.legend }),
+    );
+    expect(root(container)).toHaveAttribute('data-legend', 'on');
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', {
+        name: toolbar.withShortcut(cartography.snap, 'A'),
+      }),
+    );
+    expect(actions.toggleSnap).toHaveBeenCalledTimes(1);
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.labels }),
+    );
+    expect(actions.setLabelsVisible).toHaveBeenCalledWith(false);
+  });
+
+  it('deshabilita «Mostrar etiquetas» si el mapa no tiene etiquetas', async () => {
+    const user = userEvent.setup();
+
+    renderView({ state: makeState({ labelCount: 0 }) });
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+
+    expect(
+      screen.getByRole('menuitemcheckbox', {
+        name: new RegExp(cartography.labels),
+      }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('menuitemcheckbox', {
+        name: new RegExp(cartography.labelsEmpty),
+      }),
+    ).toBeDisabled();
+  });
+
+  it('abre el diálogo de fondo desde el menú', async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: cartography.background }),
+    );
+
+    expect(
+      screen.getByRole('dialog', {
+        name: messages.maps.editor.background.title,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.editor.background.choose,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('incluye los atajos nuevos y la limitación del dibujo con ratón', async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.editor.shortcuts.open }),
+    );
+
+    expect(
+      screen.getByText(messages.maps.editor.shortcuts.rows.measure),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.maps.editor.shortcuts.rows.snap),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.maps.editor.shortcuts.rows.features),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.maps.editor.shortcuts.rows.nudge),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.maps.editor.shortcuts.rows.addPoint),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.maps.editor.shortcuts.pointerLimit),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('editor de mapas: overlays de cartografía', () => {
+  const toolbar = messages.maps.editor.toolbar;
+  const cartography = messages.maps.editor.cartography;
+
+  it('pinta las etiquetas como SVG escapado y con halo', () => {
+    const { container } = renderView({
+      state: makeState({
+        labels: [
+          {
+            featureId: 'p1',
+            layerId: 'places',
+            text: 'Cabo <Norte>',
+            size: 18,
+            color: 'ink',
+            halo: true,
+            x: 40,
+            y: 30,
+          },
+        ],
+        labelsVisible: true,
+        labelCount: 1,
+      }),
+    });
+
+    const svg = container.querySelector('svg.wc-map-editor__labels');
+
+    expect(svg).not.toBeNull();
+    expect(svg).toHaveAttribute('aria-hidden', 'true');
+
+    const text = svg?.querySelector('text');
+
+    expect(text).not.toBeNull();
+    expect(text).toHaveTextContent('Cabo <Norte>');
+    expect(text).toHaveAttribute('x', '40');
+    expect(text).toHaveAttribute('y', '30');
+    expect(text).toHaveAttribute('font-size', '18');
+    expect(text).toHaveAttribute('text-anchor', 'middle');
+    expect(text).toHaveAttribute('paint-order', 'stroke fill');
+    expect(text).toHaveClass('wc-map-editor__label-text');
+    expect(text).toHaveAttribute('data-label-color', 'ink');
+  });
+
+  it('oculta las etiquetas sin borrarlas cuando el toggle está apagado', () => {
+    const { container } = renderView({
+      state: makeState({
+        labels: [
+          {
+            featureId: 'p1',
+            layerId: 'places',
+            text: 'Cabo Norte',
+            size: 18,
+            color: 'ink',
+            halo: true,
+            x: 40,
+            y: 30,
+          },
+        ],
+        labelsVisible: false,
+      }),
+    });
+
+    expect(container.querySelector('svg.wc-map-editor__labels')).toBeNull();
+  });
+
+  it('pinta el indicador de ajuste y como máximo dos guías', () => {
+    const { container } = renderView({
+      state: makeState({
+        snapEnabled: true,
+        snapIndicator: { x: 12, y: 24 },
+        alignmentGuides: [
+          { orientation: 'horizontal', x1: 0, y1: 10, x2: 40, y2: 10 },
+          { orientation: 'vertical', x1: 20, y1: 0, x2: 20, y2: 40 },
+          { orientation: 'vertical', x1: 80, y1: 0, x2: 80, y2: 40 },
+        ],
+      }),
+    });
+
+    const snap = container.querySelector('.wc-map-editor__snap');
+
+    expect(snap).not.toBeNull();
+    expect(snap).toHaveAttribute('aria-hidden', 'true');
+    expect((snap as HTMLElement).style.left).toBe('12px');
+    expect((snap as HTMLElement).style.top).toBe('24px');
+    expect(
+      container.querySelectorAll('.wc-map-editor__guides line'),
+    ).toHaveLength(4);
+  });
+
+  it('oculta el ajuste cuando está desactivado', () => {
+    const { container } = renderView({
+      state: makeState({
+        snapEnabled: false,
+        snapIndicator: { x: 12, y: 24 },
+        alignmentGuides: [
+          { orientation: 'horizontal', x1: 0, y1: 10, x2: 40, y2: 10 },
+        ],
+      }),
+    });
+
+    expect(container.querySelector('.wc-map-editor__snap')).toBeNull();
+    expect(container.querySelector('.wc-map-editor__guides')).toBeNull();
+  });
+
+  it('pinta la escala como imagen accesible y la leyenda agrupada', async () => {
+    const user = userEvent.setup();
+    const style = createDefaultMapStyle();
+    const entries = buildLegendEntries(
+      DEFAULT_DOCUMENT,
+      DEFAULT_LAYERS.filter((layer) => layer.visible).map((layer) => layer.id),
+      style,
+    );
+
+    const { container } = renderView({
+      state: makeState({
+        zoom: 5,
+        bounds: { west: -10, south: 35, east: 10, north: 45, zoom: 5 },
+      }),
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.scale }),
+    );
+
+    expect(root(container)).toHaveAttribute('data-scale', 'on');
+    expect(
+      screen.getByRole('img', { name: /^Escala gráfica: / }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.legend }),
+    );
+
+    expect(root(container)).toHaveAttribute('data-legend', 'on');
+
+    const legend = screen.getByRole('group', {
+      name: messages.maps.editor.legend.title,
+    });
+
+    for (const entry of entries) {
+      expect(
+        within(legend).getByText(
+          messages.maps.editor.legend.row(
+            entry.name,
+            messages.maps.editor.style.roles[entry.role],
+            '1 elemento',
+          ),
+        ),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it('sustituye la herramienta por la lectura de medida en la barra', () => {
+    renderView({
+      state: makeState({
+        tool: 'measure',
+        measure: {
+          active: true,
+          points: [
+            [0, 0],
+            [0, 1],
+          ],
+          distanceMeters: 12_400,
+          areaM2: 0,
+          finished: false,
+        },
+      }),
+    });
+
+    expect(
+      screen.getByText(messages.maps.editor.measure.tool),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2 puntos')).toBeInTheDocument();
+    expect(screen.getByText('12,4 km')).toBeInTheDocument();
+  });
+
+  it('muestra el área terminada con su unidad', () => {
+    renderView({
+      state: makeState({
+        tool: 'measure',
+        measure: {
+          active: true,
+          points: [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+          ],
+          distanceMeters: 222_000,
+          areaM2: 32_500,
+          finished: true,
+        },
+      }),
+    });
+
+    expect(screen.getByText(`Área: 3,25 ha`)).toBeInTheDocument();
+  });
+
+  it('publica los atributos estables del contrato §13', () => {
+    const { container } = renderView({
+      state: makeState({
+        tool: 'measure',
+        labelsVisible: false,
+        labelCount: 4,
+        snapEnabled: false,
+        backgroundStatus: 'ready',
+        background: {
+          assetId: 'asset-1',
+          bounds: { west: -1, south: 0, east: 1, north: 2 },
+          opacity: 0.5,
+        },
+        backgroundDataUrl: 'data:image/webp;base64,AAAA',
+      }),
+    });
+
+    const element = root(container);
+
+    expect(element).toHaveAttribute('data-active-tool', 'measure');
+    expect(element).toHaveAttribute('data-measure', 'idle');
+    expect(element).toHaveAttribute('data-snap', 'off');
+    expect(element).toHaveAttribute('data-labels', 'hidden');
+    expect(element).toHaveAttribute('data-label-count', '4');
+    expect(element).toHaveAttribute('data-scale', 'off');
+    expect(element).toHaveAttribute('data-legend', 'off');
+    expect(element).toHaveAttribute('data-background', 'ready');
+    expect(element).toHaveAttribute('data-background-visible', 'true');
+  });
+
+  it('no tiene violaciones críticas con overlays y el diálogo de fondo', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView({
+      state: makeState({
+        tool: 'measure',
+        labels: [
+          {
+            featureId: 'p1',
+            layerId: 'places',
+            text: 'Cabo Norte',
+            size: 18,
+            color: 'moss',
+            halo: false,
+            x: 40,
+            y: 30,
+          },
+        ],
+        labelCount: 1,
+        zoom: 5,
+        bounds: { west: -10, south: 35, east: 10, north: 45, zoom: 5 },
+      }),
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.scale }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitemcheckbox', { name: cartography.legend }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: toolbar.cartographyMenu }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: cartography.background }),
+    );
+
+    const results = await axeCore.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    const blocking = results.violations.filter(
+      (violation) =>
+        violation.impact === 'critical' || violation.impact === 'serious',
+    );
+
+    expect(blocking, JSON.stringify(blocking)).toEqual([]);
   });
 });

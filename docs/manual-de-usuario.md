@@ -29,8 +29,9 @@
 > **Ajustes** para cambiar la apariencia, consultar el idioma y los atajos, ver
 > el estado de las actualizaciones y **gestionar tus datos**: abrir las carpetas,
 > ver el uso de disco, exportar todo, limpiar imágenes huérfanas y eliminar
-> todos los datos con una copia recuperable. Las **etiquetas y herramientas
-> avanzadas de los mapas**, los manuscritos y el juego siguen previstos. La
+> todos los datos con una copia recuperable. Los mapas ya incluyen **etiquetas,
+> snap, medida, escala, leyenda, fondo raster y exportación a extensión
+> completa**; los manuscritos y el juego siguen previstos. La
 > aplicación **recuerda entre sesiones** el tema, la densidad, el tamaño del
 > texto, la barra lateral plegada, el panel de propiedades con su ancho y las
 > secciones de la ficha, y **Continuar** retoma el último mundo o ficha aunque
@@ -135,8 +136,7 @@ relaciones, las versiones, las imágenes y los mapas con sus miniaturas (secció
 mundo** se escribe con el mismo editor que las fichas: formato básico, menciones
 a fichas del mundo y enlaces internos (sección 4.7). Cada mundo puede tener su
 **portada**, que se elige desde su propia página o al editarlo (sección 4.4).
-Las **etiquetas y herramientas avanzadas de los mapas**, los manuscritos y el
-grafo todavía no existen. **No hay una release
+Los **manuscritos** y el **grafo** todavía no existen. **No hay una release
 pública**: el instalador se genera y se prueba en local, y la publicación oficial
 llegará con M5.
 
@@ -671,9 +671,8 @@ editar mundo. Usa el mismo editor que la descripción de una ficha (sección 5.3
 
 - **Grafo y manuscrito:** siguen previstos y se explican en las secciones 7.4 y
   9.
-- **Etiquetas y herramientas avanzadas de los mapas:** el editor ya permite
-  crear capas, dibujar y exportar; las etiquetas, el snap, la medida, la escala,
-  la leyenda y el fondo raster llegan en una próxima versión (sección 8).
+- **Marcadores de mapas vinculados a fichas:** siguen previstos (#82); el resto
+  de herramientas cartográficas ya está disponible (sección 8).
 
 ## 5. Fichas y entidades
 
@@ -1124,9 +1123,11 @@ Los mapas viven **dentro de cada mundo** y reúnen sus regiones, caminos y
 lugares. Se abren desde el módulo **Mapas** de la página del mundo. En esta
 versión puedes crear y organizar mapas y **editarlos**: añadir capas, dibujar
 puntos, líneas y polígonos, mover y duplicar elementos, deshacer cambios,
-exportar e importar GeoJSON, SVG y PNG, y guardar la miniatura. El editor
-**autoguarda** mientras trabajas y resuelve los conflictos sin sobrescribir.
-Todo funciona sin conexión y no se descargan mapas ni imágenes de Internet.
+rotular con **etiquetas**, medir distancias y áreas, colocar un **fondo raster**
+local, añadir **escala** y **leyenda**, exportar e importar GeoJSON, SVG y PNG, y
+guardar la miniatura. El editor **autoguarda** mientras trabajas y resuelve los
+conflictos sin sobrescribir. Todo funciona sin conexión y no se descargan mapas,
+imágenes, teselas ni fuentes de Internet.
 
 ### 8.1 La lista de mapas
 
@@ -1178,21 +1179,35 @@ mapa y el número de capas y de elementos.
 - **Banda de instrumentos:** arriba están las herramientas de dibujo
   (**Seleccionar**, **Punto**, **Línea**, **Polígono**, **Rectángulo** y
   **Círculo**), **Deshacer** y **Rehacer**, **Guardar ahora**, **Exportar…** e
-  **Importar GeoJSON en la capa activa…**, y los controles de vista **Alejar**,
-  **Acercar** y **Encuadrar el mapa**. El botón **Paneles** pliega o despliega
-  el panel derecho para dejar más sitio al lienzo.
+  **Importar GeoJSON en la capa activa…**, los controles de vista **Alejar**,
+  **Acercar** y **Encuadrar el mapa**, y el grupo **Cartografía** con el
+  conmutador **Medir** y el menú **Cartografía** (etiquetas visibles, escala,
+  leyenda, ajuste y fondo del mapa). El botón **Paneles** pliega o despliega el
+  panel derecho para dejar más sitio al lienzo.
 - **Panel de capas:** a la derecha. Cada fila muestra un ojo para mostrar u
   ocultar, el nombre, un candado para bloquear, un menú `⋯` y una línea con el
   tipo (Regiones, Caminos o Lugares), el recuento y el estado **Activa**,
   **Oculta** o **Bloqueada**. La nota del panel resume: «Arriba se pinta encima.
   Ocultas: no se dibujan ni seleccionan. Bloqueadas: se ven, no se editan.»
   **Subir** y **Bajar** cambian el orden. La visibilidad y el bloqueo **se
-  guardan en el mapa** y se recuperan al volver a abrirlo. La lista de capas
-  ocupa al menos **12 rem** y **Propiedades** como máximo el **32 %** del panel:
-  a 1280×800 se ven al menos tres filas y a 1024×700, al menos una completa. Si
-  coinciden un conflicto y una capa activa bloqueada a 1024×700, puede quedar
-  algo menos de una fila; la lista sigue desplazándose y es un límite conocido
-  aceptado por QA.
+  guardan en el mapa** y se recuperan al volver a abrirlo.
+- **Reparto del panel:** **Capas** reserva al menos **8,5 rem** en ventanas
+  estrechas y **16,5 rem** desde 1121 px con suficiente alto (tres filas).
+  **Propiedades** ocupa como máximo el **50 %** del panel hasta 1279 px, el
+  **55 %** desde 1280 y el **60 %** desde 1520. La lista de elementos y los
+  detalles tienen cada uno su propio desplazamiento. Si el alto no llega para
+  ambos mínimos, el panel entero se desplaza en vertical; la página nunca se
+  desplaza en horizontal.
+- **Lista de elementos:** dentro de **Propiedades** aparece **Elementos de la
+  capa** con los elementos de la capa activa. Puedes recorrerla con las flechas,
+  seleccionar con `Intro` o `Espacio`, añadir o quitar de la selección múltiple
+  con `Shift+Espacio` y deseleccionar todo con `Esc`. Cada fila muestra el icono
+  del tipo y el nombre: la etiqueta si la tiene o «Punto 12», «Línea 4»,
+  «Polígono 7». La lista no reordena el mapa; solo facilita la selección.
+- **Toggles de sesión:** **Mostrar etiquetas** (marcado), **Escala gráfica**
+  (desmarcado), **Leyenda** (desmarcado) y **Ajuste** (marcado) se eligen en el
+  menú **Cartografía**. No se guardan en el documento: al reabrir el mapa,
+  vuelven a sus valores iniciales.
 - **Crear, renombrar y eliminar capas:** **Nueva capa** pide un nombre de hasta
   120 caracteres y un tipo que **no se puede cambiar después**: Regiones
   (polígonos, rectángulos y círculos), Caminos (líneas) o Lugares (puntos). El
@@ -1207,12 +1222,15 @@ mapa y el número de capas y de elementos.
   vuelve a los valores heredados. Los cambios se confirman al soltar el control
   y se guardan con el mapa.
 - **Atajos:** `V` seleccionar, `P` punto, `L` línea, `G` polígono, `R`
-  rectángulo y `C` círculo; `Ctrl+Z` deshacer; `Ctrl+Shift+Z` o `Ctrl+Y` rehacer;
-  `Ctrl+S` guardar; `Supr` borrar el elemento seleccionado; `Esc` cancelar el
-  dibujo o deseleccionar; `Intro` terminar el dibujo. Con el foco en el lienzo,
-  las flechas mueven el mapa, `+` y `-` acercan y alejan y `0` encuadra. En una
-  fila de capa, `Alt+↑` y `Alt+↓` la suben o la bajan. El botón **Atajos**
-  muestra la lista completa.
+  rectángulo, `C` círculo y `M` medir; `A` activa o desactiva el ajuste;
+  `[` y `]` recorren los elementos de la capa activa; `Ctrl+Z` deshacer;
+  `Ctrl+Shift+Z` o `Ctrl+Y` rehacer; `Ctrl+S` guardar; `Supr` borrar el elemento
+  seleccionado; `Esc` cancelar el dibujo o deseleccionar; `Intro` terminar el
+  dibujo y, con la herramienta **Punto** y el foco en el lienzo, añadir un punto
+  en el centro. Con el foco en el lienzo y algo seleccionado, las flechas
+  desplazan la selección 1 px (**10 px** con `Shift`); sin selección, mueven el
+  mapa. `+` y `-` acercan y alejan y `0` encuadra. En una fila de capa, `Alt+↑`
+  y `Alt+↓` la suben o la bajan. El botón **Atajos** muestra la lista completa.
 - **Temas:** el fondo, las capas y la selección se adaptan a **Claro** y
   **Oscuro**. Al cambiar el tema con el editor abierto, el mapa no se recrea ni
   pierde la posición.
@@ -1251,6 +1269,9 @@ mapa y el número de capas y de elementos.
 - **Seleccionar:** con **Seleccionar** (`V`), haz clic en un elemento. El panel
   de **Propiedades** muestra su tipo, su capa, el número de vértices y, si es un
   punto, su longitud y latitud. Un clic en vacío deselecciona.
+- **Coordenadas de un punto:** en **Propiedades** puedes editar la **longitud** y
+  la **latitud** con hasta **7 decimales**. Se aplican con `Intro` o al salir del
+  campo y `Esc` descarta el valor escrito; cada campo es un paso de deshacer.
 - **Mover y editar vértices:** arrastra un elemento seleccionado para moverlo.
   Alrededor de la selección aparecen asas para arrastrar los vértices; el cambio
   se guarda al soltar. Una capa **bloqueada** se puede seleccionar y consultar,
@@ -1266,6 +1287,103 @@ mapa y el número de capas y de elementos.
   seleccionar; una bloqueada se ve y se selecciona, pero no se edita. La barra de
   estado y **Propiedades** explican el motivo y ofrecen **Mostrar capa** o
   **Desbloquear capa**.
+
+#### Etiquetas
+
+Cada elemento puede llevar **una etiqueta** de texto plano:
+
+- **Crear y editar:** con un elemento seleccionado, **Propiedades** muestra la
+  subsección **Etiqueta**. Escribe el texto (hasta **200 caracteres**), elige el
+  **tamaño** (de **8 a 48 px**, que no cambia al acercar o alejar el mapa) y el
+  **color**: **Automático (tinta)**, **Musgo**, **Ocre**, **Pizarra** o
+  **Peligro**. El texto es plano: no admite HTML, enlaces ni imágenes, y los
+  saltos de línea se convierten en espacios. **Quitar etiqueta** la elimina; se
+  puede deshacer.
+- **Halo:** la etiqueta siempre lleva un halo de legibilidad. **Halo reforzado**
+  es el valor por defecto; desmarcarlo deja el halo fino, que sigue siendo el
+  mínimo para que el texto se lea sobre cualquier fondo.
+- **Mostrar u ocultar:** **Cartografía → Mostrar etiquetas** oculta o muestra
+  todas las etiquetas del lienzo sin borrar ninguna. Es una preferencia de
+  sesión: no se guarda y no cambia la exportación, que decide por su cuenta.
+- **Límite:** un mapa admite hasta **500 etiquetas**. Al llegar al límite, los
+  elementos sin etiqueta muestran el campo deshabilitado y la ayuda «Este mapa ya
+  tiene el máximo de 500 etiquetas.».
+- **Recorte:** la etiqueta se pinta en una sola línea. Si es más ancha que el
+  lienzo, se recorta; el texto completo sigue en **Propiedades** y en la lista de
+  elementos. El tamaño no cambia con el zoom.
+- **Dónde se ve:** en el lienzo, en el SVG y en el PNG exportados. La
+  **miniatura no incluye** etiquetas (tampoco escala, leyenda ni fondo raster).
+
+#### Multiselección
+
+- **Shift + clic** en el mapa o en la lista añade o quita un elemento de la
+  selección. La última añadida es el **elemento principal**: es la única que
+  muestra asas de vértices y cuyos datos se editan en **Propiedades**.
+- **Shift + arrastrar** en el lienzo dibuja una **marquesina** y selecciona los
+  elementos de la capa activa cuya caja los interseca. Es una aproximación: una
+  forma muy cóncava puede incluir elementos que no están del todo dentro.
+- La multiselección es **de una sola capa**. Si añades un elemento de otra capa,
+  la capa activa cambia y la selección se reinicia con ese elemento.
+- **Mover, duplicar y borrar en lote:** arrastra el elemento principal para mover
+  toda la selección; **Duplicar N elementos**, **Borrar N elementos** y `Supr`
+  actúan sobre todo el lote en un solo paso de deshacer. Con más de un elemento
+  no se editan vértices.
+- **Flechas:** con el foco en el lienzo, mueven toda la selección 1 px (10 px con
+  `Shift`) y se agrupan en un paso por ráfaga. `Esc` deselecciona todo.
+- La selección múltiple **no se guarda**: es estado de la ventana.
+
+#### Ajuste y guías
+
+- **Ajuste (snap):** activo por defecto y se controla con **Cartografía →
+  Ajuste** o con `A`. Al dibujar o editar vértices, el punto se pega a un vértice,
+  a un borde o a un elemento cercano (tolerancia de 8 px de pantalla). Se indica
+  con un rombo y un punto; no se anuncia cada ajuste.
+- **Límite declarado:** el ajuste **no se aplica al arrastrar una forma completa**
+  y las guías de alineación no aparecen en todos los gestos. Son una ayuda
+  visual; la posición ajustada se guarda igual.
+
+#### Medir, escala y leyenda
+
+- **Medir (`M`):** activa la herramienta de medida. Haz clic para añadir puntos;
+  `Intro` o doble clic termina y `Esc` borra la medida. La lectura aparece en la
+  **barra de estado**, nunca como texto flotante sobre el mapa:
+  **Distancia** en metros o kilómetros (`42,7 m`, `12,4 km`) y **área** en metros
+  cuadrados, hectáreas o kilómetros cuadrados (`8.400 m²`, `3,25 ha`,
+  `1,2 km²`). En polígonos que se cruzan, el área es aproximada.
+- **Escala y leyenda:** **Cartografía → Escala gráfica** y **Cartografía →
+  Leyenda** muestran u ocultan una **placa opaca** en el lienzo. La escala se
+  calcula con la latitud y el zoom actuales. La leyenda lista las capas visibles
+  con elementos, su color en palabras y el recuento. Ambas son de **sesión**: no
+  se guardan en el documento y no se añaden al historial. En la exportación se
+  eligen por separado y, para SVG y PNG, vienen marcadas por defecto.
+- **Medida, escala y leyenda no forman parte del documento** ni del historial: al
+  cambiar de herramienta, capa o diálogo, la medida se descarta.
+
+#### Fondo del mapa
+
+- **Elegir imagen:** **Cartografía → Fondo del mapa…** abre un diálogo para
+  escoger una **imagen local de este equipo**. Se guarda como asset del mundo,
+  viaja con el mapa y **no se descarga nada de Internet**: no hay teselas,
+  proveedores ni nubes.
+- **Límites y opacidad:** la imagen se georreferencia con cuatro valores
+  (**Oeste**, **Sur**, **Este** y **Norte**) en grados decimales, y una
+  **opacidad** del 0 % al 100 %. **Usar la vista actual** rellena los límites con
+  el encuadre que había al abrir el diálogo. El 0 % oculta el fondo sin quitarlo.
+- **Se aplica al momento:** mover la opacidad o cambiar los límites aplica el
+  cambio en el acto y se autoguarda con el estilo. **Cerrar** (o `Esc`) solo
+  cierra el diálogo y **no revierte** lo aplicado. El fondo **no se deshace con
+  `Ctrl+Z`**: el historial cubre el documento, no el estilo. Es un límite
+  conocido.
+- **Reemplazar y quitar:** **Reemplazar imagen…** sustituye el fondo al momento;
+  la imagen anterior deja de usarse en ese mapa y queda **huérfana hasta la
+  limpieza de assets**. **Quitar fondo** pide confirmación y deja el mapa sin
+  fondo.
+- **Estados:** si la imagen ya no está disponible, el mapa se abre **sin fondo**
+  y conserva el resto de datos, con un aviso «El fondo de este mapa ya no está
+  disponible…» y la opción de elegir otra o quitar la referencia. Si la imagen no
+  se puede leer o dibujar, el mapa sigue usable y se puede reintentar.
+- El fondo se pinta **debajo** de las capas vectoriales y se mueve con el mapa.
+  La miniatura **no lo incluye**.
 
 ### 8.5 Guardar, autoguardado y conflictos
 
@@ -1290,15 +1408,21 @@ Mientras editas, el mapa **se guarda solo**. La barra de estado indica el estado
 ### 8.6 Exportar e importar un mapa
 
 **Exportar** abre un diálogo con tres formatos. Se exportan **solo las capas
-visibles** y el **encuadre actual**; si no hay capas visibles, la exportación no
-está disponible.
+visibles**; si no hay capas visibles, la exportación no está disponible. Puedes
+elegir el **encuadre actual** o la **extensión completa** del contenido visible,
+y decidir si el SVG o el PNG incluyen **etiquetas** (marcadas si hay),
+**escala** y **leyenda** (marcadas por defecto para SVG y PNG).
 
 - **GeoJSON:** datos vectoriales para otras herramientas. Incluye capas visibles,
   geometrías y propiedades, y conserva la capa con `worldCraftLayerId`; no
-  guarda colores ni grosores.
-- **SVG:** dibujo vectorial del encuadre actual. **No incluye etiquetas**; las
-  etiquetas están **previstas** para una próxima entrega (#155).
-- **PNG:** imagen del encuadre actual con **al menos 1.920 px de ancho**.
+  guarda colores, grosores **ni etiquetas** (las etiquetas son presentación, no
+  datos del usuario).
+- **SVG:** dibujo vectorial del encuadre actual o de la extensión completa, con
+  las capas visibles, las etiquetas escapadas, la escala y la leyenda opcionales
+  y el fondo raster si cabe. Si el fondo supera **1,5 MiB** en el SVG, se omite y
+  el diálogo lo avisa; el archivo se genera igual, sin fondo.
+- **PNG:** imagen del encuadre actual o de la extensión completa con **al menos
+  1.920 px de ancho**; incluye el fondo raster y los mismos rótulos opcionales.
 
 Escribe un **nombre de archivo** (la extensión se añade sola); el diálogo del
 sistema elige la carpeta. Al terminar, un aviso confirma el nombre del archivo.
@@ -1318,12 +1442,14 @@ elemento falla, **no se importa ninguno**.
 Errores que puedes ver y qué hacer:
 
 - **El archivo no es un GeoJSON válido:** comprueba que sea un `.geojson`.
-- **Geometrías múltiples o colección de geometrías:** el archivo contiene
-  `MultiPoint`, `MultiLineString`, `MultiPolygon` o `GeometryCollection`. Esta
-  versión solo admite **una geometría simple por elemento**; sepáralas en
-  elementos individuales.
-- **Polígonos con agujeros:** esta versión no los admite; divídelos o expórtalos
-  sin agujeros.
+- **Geometrías múltiples:** `MultiPoint`, `MultiLineString` y `MultiPolygon` se
+  **aplanan**: cada parte se convierte en un elemento individual y el aviso lo
+  indica. Se importan, pero dejan de ser una geometría múltiple.
+- **Colección de geometrías:** `GeometryCollection` se **rechaza** con un mensaje
+  propio; sepárala en elementos individuales.
+- **Polígonos con agujeros:** se aceptan. Se ven y se exportan, pero son de **solo
+  lectura**: se pueden seleccionar, duplicar, borrar y etiquetar, pero no editar
+  sus vértices ni arrastrarlos. La edición de agujeros llegará más adelante.
 - **Geometría no admitida:** solo se admiten puntos, líneas y polígonos.
 - **Mezcla de puntos, líneas y polígonos:** impórtalos por tipos en capas
   distintas.
@@ -1351,7 +1477,9 @@ sola**: se captura cuando tú lo pides.
    intentarlo.
 
 La captura usa el tema activo y un encuadre de 16:9. Es una imagen de datos: no
-se vuelve a generar al cambiar de tema y no se sube a ningún sitio. La acción se
+se vuelve a generar al cambiar de tema y no se sube a ningún sitio. La captura
+**no incluye etiquetas, escala, leyenda ni fondo raster**: la composición
+cartográfica completa existe solo en la exportación SVG/PNG. La acción se
 deshabilita mientras el mapa se está preparando o cuando no hay elementos
 visibles.
 
@@ -1364,20 +1492,34 @@ un mapa, o borrar o restaurar su mundo, actualiza el índice de búsqueda.
 
 ### 8.9 Límites, datos y privacidad
 
-- Un mapa admite hasta **64 capas** y **2.000 elementos**, y cada elemento hasta
-  **10.000 vértices**. El documento completo no supera **8 MiB**.
+- Un mapa admite hasta **64 capas**, **2.000 elementos** y **500 etiquetas**; cada
+  elemento hasta **10.000 vértices**. El documento completo no supera **8 MiB**.
 - El nombre admite 120 caracteres y la descripción 1.000.
-- Los mapas y sus miniaturas se guardan en la base y en la carpeta de datos del
-  equipo, fuera de la carpeta de instalación. Actualizar o desinstalar la
-  aplicación no los borra.
-- **Todo es local:** no hay cuentas, teselas remotas, telemetría ni subida de
-  contenido. Exportar escribe solo el archivo que elijas en el diálogo del
-  sistema y las exportaciones no se acumulan en la carpeta de datos.
-- **Funciones previstas:** las etiquetas, el ajuste automático (snap), la
-  alineación, la medida, la escala, la leyenda, el fondo raster, la medición de
-  2.000 elementos y la exportación a extensión completa llegarán en una próxima
-  entrega (#155). Los **marcadores vinculados a fichas** también siguen previstos
-  (#82): hoy un mapa no se enlaza con fichas.
+- **Rendimiento:** con **2.000 elementos** (500 de ellos con etiqueta) y un fondo
+  raster, el editor mantiene **60 fps** en caliente (p95 de 16,8–16,9 ms y cero
+  tareas largas en la medición del 2026-11-30). Es una garantía en **caliente**:
+  el arranque en frío de un mapa de 2.000 elementos **no se ha medido** y puede
+  tardar más.
+- **Geometrías especiales:** `Multi*` se aplana al importar con aviso; los
+  **agujeros** se ven y se exportan pero no se editan; `GeometryCollection` se
+  rechaza. El **ajuste** no se aplica al arrastrar una forma completa y las guías
+  de alineación no aparecen en todos los gestos.
+- **Miniatura:** no incluye etiquetas, escala, leyenda ni fondo raster.
+- Los mapas, sus miniaturas y el fondo raster se guardan en la base y en la
+  carpeta de datos del equipo, fuera de la carpeta de instalación. Actualizar o
+  desinstalar la aplicación no los borra.
+- **Todo es local:** no hay cuentas, teselas remotas, fuentes descargadas,
+  telemetría ni subida de contenido. Exportar escribe solo el archivo que elijas
+  en el diálogo del sistema y las exportaciones no se acumulan en la carpeta de
+  datos.
+- **Compatibilidad de datos:** el documento y el estilo del mapa usan la
+  **versión 3**. Un build anterior a esta entrega **no puede leer** un mapa v3:
+  muestra el aviso de mapa no compatible y **no modifica los datos**; para sacar
+  el contenido de un equipo con una versión anterior, exporta el mundo (JSON v3)
+  desde una versión compatible. Las versiones 1 y 2 se siguen leyendo y se
+  convierten a la 3 al abrirlas, sin reescribir la fila hasta que guardes.
+- **Funciones previstas:** los **marcadores vinculados a fichas** siguen
+  previstos (#82): hoy un mapa no se enlaza con fichas.
 
 ## 9. Escritura (previsto)
 
@@ -2013,7 +2155,7 @@ las funciones correspondientes.
 | El editor no muestra el mapa | Comprueba que el equipo puede usar WebGL 2. Si el aviso habla de un documento inválido o de una versión más reciente, el mapa no se ha modificado, no se puede abrir ni consultar y solo puedes volver a la lista. Si el mapa está vacío, no tiene capas o todas están ocultas, la placa del lienzo lo explica (sección 8.3). |
 | El mapa no se guarda y aparece «Conflicto sin resolver» | Otra ventana guardó antes una versión más reciente. No se ha sobrescrito nada: usa **Recargar el mapa** para cargar la versión guardada o **Guardar como copia** para conservar tu trabajo en un mapa nuevo (sección 8.5). |
 | La exportación no escribe el archivo | Comprueba que hay capas visibles, que el destino existe, que tienes permisos y espacio libre. Si cancelaste el diálogo del sistema, no se ha escrito nada y el diálogo de la aplicación sigue abierto. |
-| La importación de GeoJSON falla | Revisa el mensaje: geometrías múltiples, polígonos con agujeros, mezcla de tipos, capa incompatible o límites de 5 MiB/2.000 elementos. Si un elemento falla, no se ha importado ninguno (sección 8.6). |
+| La importación de GeoJSON falla | Revisa el mensaje: colección de geometrías, mezcla de tipos, capa incompatible o límites de 5 MiB/2.000 elementos. Las geometrías múltiples se aplanan con aviso y los polígonos con agujeros se importan como solo lectura. Si un elemento falla, no se ha importado ninguno (sección 8.6). |
 | Quiero deshacer una eliminación definitiva | No hay un botón de deshacer en la papelera. La copia de `backups/pre-purge` es la red de recuperación: se restaura desde el aviso de modo seguro o a mano (secciones 13.3 y 13.4). |
 
 ## 17. Glosario
@@ -2113,8 +2255,8 @@ las funciones correspondientes.
 | Visor de mapas con pan/zoom, encuadre y capas | Implementado (en desarrollo) (#153); sustituido por el editor en #154 |
 | Guardar la miniatura del mapa desde el editor | Implementado (en desarrollo); captura 16:9 con acción explícita, sin generación automática (#153/#154) |
 | Editor de mapas: capas, cinco geometrías, selección y vértices, historial y autoguardado | Implementado (en desarrollo) (#154); QA PASS y seguridad PASS con 0 HIGH |
-| Exportar e importar un mapa en GeoJSON, SVG y PNG | Implementado (en desarrollo) (#154); solo capas visibles, SVG sin etiquetas y PNG de al menos 1.920 px |
-| Etiquetas, snap, alineación, escala, medida, leyenda, fondo raster y exportación a extensión completa | Previstos (#155) |
+| Exportar e importar un mapa en GeoJSON, SVG y PNG | Implementado (en desarrollo) (#154/#155); solo capas visibles, encuadre actual o extensión completa, etiquetas/escala/leyenda opcionales y PNG de al menos 1.920 px |
+| Etiquetas, snap, alineación, escala, medida, leyenda, fondo raster y exportación a extensión completa | Implementados (en desarrollo) (#155); 500 etiquetas, 2.000 elementos garantizados en caliente, QA PASS y seguridad PASS con 0 HIGH |
 | Marcadores y vínculos entre mapas y fichas | Previstos (#82) |
 | Relaciones entre fichas, etiquetas inversas y backlinks | Implementada (en desarrollo); lectura por dirección y tipo, etiqueta recíproca, menú `⋯` con edición y borrado confirmado; los metadatos quedan en la API |
 | Búsqueda global con prefijos, acentos y errores tipográficos | Implementada (en desarrollo); índice local reconstruible |
@@ -2122,7 +2264,7 @@ las funciones correspondientes.
 | Paleta de comandos `Ctrl+K` | Implementada (en desarrollo); sin entrada a Muestras |
 | Recientes y favoritos en la búsqueda | Implementados (en desarrollo) |
 | Grafo | Previsto |
-| Mapas | Implementada (en desarrollo); lista, editor con capas y autoguardado, exportación e importación; las herramientas avanzadas siguen previstas (#155) |
+| Mapas | Implementada (en desarrollo); lista, editor con capas y autoguardado, herramientas cartográficas y exportación e importación; los marcadores siguen previstos (#82) |
 | Escritura | Prevista |
 | Juego | Prevista |
 | Ajustes | Implementada (en desarrollo); apariencia, idioma informativo, atajos, actualizaciones, datos y restablecimiento |

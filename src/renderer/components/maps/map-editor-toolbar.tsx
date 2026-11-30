@@ -14,12 +14,15 @@ import type { MapEditorTool } from '../../maps/editor/shortcuts';
 import { useI18n } from '../../i18n/provider';
 import { Dialog } from '../dialog';
 import { IconButton } from '../icon-button';
+import { Menu, type MenuItem } from '../menu';
 import {
+  CartographyIcon,
   CircleToolIcon,
   ExportIcon,
   FitIcon,
   ImportIcon,
   LineToolIcon,
+  MeasureIcon,
   PanelsIcon,
   PointToolIcon,
   PolygonToolIcon,
@@ -40,6 +43,9 @@ export const MAP_EDITOR_TOOL_DATA: Readonly<Record<MapEditorTool, string>> = {
   polygon: 'polygon',
   rectangle: 'rectangle',
   circle: 'circle',
+  // Herramienta efímera de #155: el control llega en F5; el valor estable ya
+  // forma parte del contrato de datos.
+  measure: 'measure',
 };
 
 export interface MapEditorToolbarProps {
@@ -57,6 +63,11 @@ export interface MapEditorToolbarProps {
   readonly panelsOpen: boolean;
   /** Aviso de capa activa oculta/bloqueada; describe las herramientas. */
   readonly noticeId: string | null;
+  readonly labelsVisible: boolean;
+  readonly labelCount: number;
+  readonly snapEnabled: boolean;
+  readonly scaleVisible: boolean;
+  readonly legendVisible: boolean;
   readonly onSelectTool: (tool: MapEditorTool) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -67,6 +78,11 @@ export interface MapEditorToolbarProps {
   readonly onZoomOut: () => void;
   readonly onFit: () => void;
   readonly onTogglePanels: () => void;
+  readonly onToggleLabels: () => void;
+  readonly onToggleSnap: () => void;
+  readonly onToggleScale: () => void;
+  readonly onToggleLegend: () => void;
+  readonly onOpenBackground: () => void;
 }
 
 function GroupDivider() {
@@ -86,6 +102,11 @@ export function MapEditorToolbar({
   operationBusy,
   panelsOpen,
   noticeId,
+  labelsVisible,
+  labelCount,
+  snapEnabled,
+  scaleVisible,
+  legendVisible,
   onSelectTool,
   onUndo,
   onRedo,
@@ -96,10 +117,17 @@ export function MapEditorToolbar({
   onZoomOut,
   onFit,
   onTogglePanels,
+  onToggleLabels,
+  onToggleSnap,
+  onToggleScale,
+  onToggleLegend,
+  onOpenBackground,
 }: MapEditorToolbarProps) {
   const { messages } = useI18n();
   const toolbar = messages.maps.editor.toolbar;
+  const cartography = messages.maps.editor.cartography;
   const canSelect = mapReady && hasVisibleLayers;
+  const canMeasure = mapReady && hasVisibleLayers;
   const layerUsable =
     activeLayer !== null && activeLayer.visible && !activeLayer.locked;
   const canDraw = mapReady && layerUsable;
@@ -145,6 +173,44 @@ export function MapEditorToolbar({
     mapReady && (saveState === 'dirty' || saveState === 'error');
   const exportEnabled = mapReady && !operationBusy && hasVisibleLayers;
   const importEnabled = mapReady && !operationBusy && canImport;
+  const cartographyItems: readonly MenuItem[] = [
+    {
+      id: 'labels',
+      label: cartography.labels,
+      role: 'menuitemcheckbox',
+      checked: labelsVisible,
+      disabled: labelCount === 0,
+      description: labelCount === 0 ? cartography.labelsEmpty : undefined,
+      onSelect: onToggleLabels,
+    },
+    {
+      id: 'snap',
+      label: toolbar.withShortcut(cartography.snap, 'A'),
+      role: 'menuitemcheckbox',
+      checked: snapEnabled,
+      onSelect: onToggleSnap,
+    },
+    {
+      id: 'scale',
+      label: cartography.scale,
+      role: 'menuitemcheckbox',
+      checked: scaleVisible,
+      onSelect: onToggleScale,
+    },
+    {
+      id: 'legend',
+      label: cartography.legend,
+      role: 'menuitemcheckbox',
+      checked: legendVisible,
+      onSelect: onToggleLegend,
+    },
+    { id: 'cartography-separator', separator: true },
+    {
+      id: 'background',
+      label: cartography.background,
+      onSelect: onOpenBackground,
+    },
+  ];
 
   return (
     <div
@@ -279,6 +345,36 @@ export function MapEditorToolbar({
       <GroupDivider />
 
       <div
+        className="wc-map-editor__toolbar-group"
+        role="group"
+        aria-label={toolbar.cartographyGroup}
+      >
+        <IconButton
+          label={toolbar.measure}
+          tooltip={toolbar.withShortcut(toolbar.measure, 'M')}
+          icon={<MeasureIcon />}
+          pressed={tool === 'measure'}
+          disabled={!canMeasure}
+          aria-keyshortcuts="M"
+          data-tool={MAP_EDITOR_TOOL_DATA.measure}
+          onClick={() => {
+            onSelectTool(tool === 'measure' ? 'select' : 'measure');
+          }}
+        />
+        <Menu
+          label={toolbar.cartographyMenu}
+          triggerTooltip={toolbar.cartographyMenu}
+          triggerIcon={<CartographyIcon />}
+          checkable
+          align="start"
+          disabled={!mapReady}
+          items={cartographyItems}
+        />
+      </div>
+
+      <GroupDivider />
+
+      <div
         className="wc-map-editor__toolbar-group wc-map-editor__toolbar-group--panels"
         role="group"
         aria-label={toolbar.panelsGroup}
@@ -309,6 +405,23 @@ export function MapShortcutsDialog({ open, onClose }: MapShortcutsDialogProps) {
 
   const rows = [
     { key: 'tools', keys: shortcuts.keys.tools, label: shortcuts.rows.tools },
+    {
+      key: 'measure',
+      keys: shortcuts.keys.measure,
+      label: shortcuts.rows.measure,
+    },
+    { key: 'snap', keys: shortcuts.keys.snap, label: shortcuts.rows.snap },
+    {
+      key: 'features',
+      keys: shortcuts.keys.features,
+      label: shortcuts.rows.features,
+    },
+    { key: 'nudge', keys: shortcuts.keys.nudge, label: shortcuts.rows.nudge },
+    {
+      key: 'addPoint',
+      keys: shortcuts.keys.addPoint,
+      label: shortcuts.rows.addPoint,
+    },
     { key: 'undo', keys: shortcuts.keys.undo, label: shortcuts.rows.undo },
     { key: 'redo', keys: shortcuts.keys.redo, label: shortcuts.rows.redo },
     { key: 'save', keys: shortcuts.keys.save, label: shortcuts.rows.save },
@@ -352,6 +465,7 @@ export function MapShortcutsDialog({ open, onClose }: MapShortcutsDialogProps) {
           </div>
         ))}
       </dl>
+      <p className="wc-map-editor__shortcuts-note">{shortcuts.pointerLimit}</p>
     </Dialog>
   );
 }

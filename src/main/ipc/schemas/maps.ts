@@ -131,6 +131,19 @@ export const mapsImportGeoJsonPayloadSchema = z.strictObject({
   layerId: z.string().regex(MAP_ELEMENT_ID_PATTERN),
 });
 
+/** Payload de `maps:importBackground`; solo mundo y mapa. */
+export const mapsImportBackgroundPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  mapId: idSchema,
+});
+
+/** Payload de `maps:readBackground`; el asset debe ser el referenciado. */
+export const mapsReadBackgroundPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  mapId: idSchema,
+  assetId: idSchema,
+});
+
 export type MapsListPayload = z.infer<typeof mapsListPayloadSchema>;
 export type MapGetPayload = z.infer<typeof mapGetPayloadSchema>;
 export type MapCreatePayload = z.infer<typeof mapCreatePayloadSchema>;
@@ -144,4 +157,10 @@ export type MapRemovePayload = z.infer<typeof mapRemovePayloadSchema>;
 export type MapsExportPayload = z.infer<typeof mapsExportPayloadSchema>;
 export type MapsImportGeoJsonPayload = z.infer<
   typeof mapsImportGeoJsonPayloadSchema
+>;
+export type MapsImportBackgroundPayload = z.infer<
+  typeof mapsImportBackgroundPayloadSchema
+>;
+export type MapsReadBackgroundPayload = z.infer<
+  typeof mapsReadBackgroundPayloadSchema
 >;

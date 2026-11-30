@@ -88,24 +88,7 @@ describe('importación GeoJSON', () => {
     ).toBe(true);
   });
 
-  it('distingue geometrías múltiples de geometrías no admitidas', () => {
-    for (const type of [
-      'MultiPoint',
-      'MultiLineString',
-      'MultiPolygon',
-      'GeometryCollection',
-    ]) {
-      expect(
-        parseMapGeoJson(
-          collection([feature({ type, coordinates: [] })]),
-          options(),
-        ),
-      ).toEqual({
-        ok: false,
-        error: { code: 'MAP_GEOJSON_MULTI_GEOMETRY' },
-      });
-    }
-
+  it('distingue GeometryCollection de una geometría no admitida', () => {
     expect(
       parseMapGeoJson(
         collection([feature({ type: 'CircularString', coordinates: [] })]),
@@ -124,7 +107,7 @@ describe('importación GeoJSON', () => {
       ),
     ).toEqual({
       ok: false,
-      error: { code: 'MAP_GEOJSON_MULTI_GEOMETRY' },
+      error: { code: 'MAP_GEOJSON_GEOMETRY_COLLECTION' },
     });
 
     expect(
@@ -138,7 +121,7 @@ describe('importación GeoJSON', () => {
     });
   });
 
-  it('rechaza polígonos con agujeros y anillos abiertos', () => {
+  it('acepta polígonos con agujeros y rechaza anillos abiertos', () => {
     const withHole = collection([
       feature({
         type: 'Polygon',
@@ -158,10 +141,14 @@ describe('importación GeoJSON', () => {
         ],
       }),
     ]);
-    expect(parseMapGeoJson(withHole, options())).toEqual({
-      ok: false,
-      error: { code: 'MAP_GEOJSON_POLYGON_HOLES' },
-    });
+    const holesResult = parseMapGeoJson(withHole, options());
+
+    expect(holesResult.ok).toBe(true);
+
+    if (holesResult.ok) {
+      expect(holesResult.data.flattened).toBe(0);
+      expect(holesResult.data.features).toHaveLength(1);
+    }
 
     const openRing = collection([
       feature({

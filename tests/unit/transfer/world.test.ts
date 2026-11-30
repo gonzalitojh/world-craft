@@ -298,4 +298,44 @@ describe('world.json', () => {
       }),
     ).toThrow(TransferError);
   });
+
+  it('normaliza el estilo v2 de un mapa de un paquete v3 a v3 sin fondo', () => {
+    const parsed = parseWorldTransfer({
+      ...world({ formatVersion: 3 }),
+      maps: [
+        {
+          id: '018f1000-0000-7000-8000-000000000501',
+          name: 'Costa',
+          description: null,
+          document: {
+            format: 'world-craft-map',
+            version: 3,
+            layers: [],
+            features: [],
+          },
+          style: {
+            format: 'world-craft-map-style',
+            version: 2,
+            background: null,
+            region: { fill: null, stroke: null, width: 1.5, opacity: 1 },
+            path: { fill: null, stroke: null, width: 2, opacity: 1 },
+            point: { fill: null, stroke: null, width: 2, opacity: 1 },
+          },
+          bounds: null,
+          revision: 1,
+          featureCount: 0,
+          thumbnailAssetId: null,
+          createdAt: 1,
+          updatedAt: 2,
+        },
+      ],
+    });
+
+    expect(parsed.maps).toHaveLength(1);
+    expect(parsed.maps[0]?.style).toMatchObject({
+      format: 'world-craft-map-style',
+      version: 3,
+      background: null,
+    });
+  });
 });

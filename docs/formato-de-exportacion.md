@@ -6,9 +6,11 @@
 > **versión 2**, que mantiene la lectura de paquetes v1; actualizado en #116
 > con `schemaVersion` 10 y la exclusión de las filas en cuarentena; y en #153
 > con el formato de mundo **versión 3** (`maps`, miniaturas `kind: 'map'` y
-> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3; y en #154 con
+> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3; en #154 con
 > el **documento y estilo de mapa v2** (lectura de v1) y la **exportación de un
-> mapa suelto** a GeoJSON, SVG y PNG. La
+> mapa suelto** a GeoJSON, SVG y PNG; y en #155 con el **documento y estilo de
+> mapa v3** (etiquetas y fondo raster, lectura de v1/v2) y la exportación
+> cartográfica. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
@@ -25,7 +27,8 @@
 
 Un archivo de mundo es un **ZIP abierto y legible** que contiene un mundo
 completo: su descripción, fichas, tipos personalizados, etiquetas, relaciones,
-versiones de la descripción, imágenes y mapas con sus miniaturas. Se puede inspeccionar con cualquier
+versiones de la descripción, imágenes y mapas con sus miniaturas y fondos
+raster. Se puede inspeccionar con cualquier
 herramienta de ZIP y con un editor de texto; no hace falta World Craft para leer
 los JSON.
 
@@ -421,45 +424,54 @@ tipo de relación, una etiqueta, un asset, una versión y una relación.
 Un mapa del paquete conserva el documento y el estilo con la misma forma que la
 base, pero con los IDs de sus capas y elementos ya remapeados al importar:
 
-- `document`: `format: "world-craft-map"`, `version: 2`, capas ordenadas con
+- `document`: `format: "world-craft-map"`, `version: 3`, capas ordenadas con
   `visible`, `locked` y `style`, y features planas con `layerId`. Los tipos son
-  `region`, `path` y `point`. Solo `Point`, `LineString` y `Polygon`; se rechazan
-  `Multi*`, `GeometryCollection` y polígonos con agujeros. El lector acepta
-  también `version: 1` y lo normaliza a v2 (`place`→`point`, `locked: false`,
-  estilo de capa `null`).
-- `style`: `format: "world-craft-map-style"`, `version: 2`, con `fill`,
-  `stroke`, `width` y `opacity` por familia y roles de color cerrados o `null`.
-  No hay hex libres. El lector acepta v1 (`color`→`fill`/`stroke`,
-  `strokeWidth`→`width`, `place`→`point`).
+  `region`, `path` y `point`. Cada feature puede llevar una **`label` opcional**
+  `{ text 1..200, size 8..48, color rol cerrado o null, halo }`; el documento
+  admite **500 etiquetas**. Solo `Point`, `LineString` y `Polygon`; los
+  `Multi*` se **aplanan** al importar (con aviso), los **agujeros** se conservan
+  y `GeometryCollection` se rechaza con un código propio. El lector acepta
+  `version: 1` y `version: 2` y los normaliza a v3 (`place`→`point`,
+  `locked: false`, estilo de capa `null`, `label` ausente y `background: null`).
+- `style`: `format: "world-craft-map-style"`, `version: 3`, con `fill`, `stroke`,
+  `width` y `opacity` por familia, roles de color cerrados o `null`, y un
+  **`background`** `null` o `{ assetId, bounds { west, south, east, north },
+  opacity 0..1 }` que referencia un asset local del mismo mundo con
+  `kind: "map"`. No hay hex libres. El lector acepta v1 (`color`→`fill`/`stroke`,
+  `strokeWidth`→`width`, `place`→`point`) y v2, y los normaliza a v3.
 - `bounds`: objeto con el encuadre o `null`.
 - `revision` y `featureCount`: se conservan y se validan; el documento no puede
-  superar **8 MiB** ni superar **64 capas**, **2.000 elementos** o **10.000
-  vértices por elemento**.
+  superar **8 MiB** ni superar **64 capas**, **2.000 elementos**, **500
+  etiquetas** o **10.000 vértices por elemento**.
 - `thumbnailAssetId`: apunta a un asset del bloque `assets` con
   `kind: "map"`. Si falta o no es válido, el mapa se importa **sin miniatura** y
   se cuenta `missing-map-thumbnail`; no se rechaza el mundo entero.
 
-Los nombres de los mapas importados son únicos dentro del mundo; la validación
-v3 rechaza duplicados. El asset de la miniatura se remapea como cualquier otro
-asset y su archivo viaja en `assets/<uuidv7>.webp`. Los mapas v2 de un paquete
-no se pueden importar en builds anteriores a #154; los v1 y los paquetes v1/v2
-siguen leyéndose.
+El asset de la miniatura y el del **fondo raster** se remapean como cualquier
+otro asset y sus archivos viajan en `assets/<uuidv7>.webp`. Si el fondo
+referenciado falta o su asset no es `kind: "map"`, el paquete se rechaza con un
+código propio en lugar de importar un mapa roto. Los nombres de los mapas
+importados son únicos dentro del mundo; la validación v3 rechaza duplicados. Los
+mapas v3 de un paquete **no se pueden importar en builds anteriores a #155**;
+los paquetes v1/v2/v3 siguen leyéndose.
 
-### 4.6 Exportación de un mapa suelto (#154)
+### 4.6 Exportación de un mapa suelto (#154 y #155)
 
 Además del ZIP de mundo, el editor exporta **un mapa** a un archivo local. No es
 un formato de paquete ni sustituye a la exportación del mundo: el diálogo nativo
-vive en el proceso principal y solo se exportan las **capas visibles** y el
-**encuadre actual**. El renderer envía el formato, un nombre sugerido sin
-extensión ni rutas y los bytes; el proceso principal valida, escribe con
-temporal + renombrado atómico y devuelve únicamente `{ status, fileName }` o
-`{ status: 'cancelled' }`.
+vive en el proceso principal y solo se exportan las **capas visibles** (también
+en la extensión completa, D-155-11). Puedes elegir el **encuadre actual** o la
+**extensión completa** del contenido visible y decidir si el SVG/PNG incluyen
+**etiquetas**, **escala** y **leyenda**. El renderer envía el formato, un nombre
+sugerido sin extensión ni rutas y los bytes; el proceso principal valida, escribe
+con temporal + renombrado atómico y devuelve únicamente
+`{ status, fileName }` o `{ status: 'cancelled' }`.
 
 | Formato | Contenido | Límite |
 |---|---|---:|
-| GeoJSON | `FeatureCollection` con las features de las capas visibles, sus geometrías y propiedades. Añade `worldCraftLayerId` para conservar la capa al reimportar; no guarda colores ni grosores. | **8 MiB** |
-| SVG | Dibujo vectorial del encuadre actual, determinista, con el fondo del tema y las capas visibles en orden. **No incluye etiquetas**, propiedades del usuario, selección ni handles. | **16 MiB** |
-| PNG | Imagen del encuadre actual de al menos **1.920 px** de ancho: `clamp(1920, 2 × ancho CSS, 4096)` con alto proporcional y tope **2.304 px**. | **32 MiB** |
+| GeoJSON | `FeatureCollection` con las features de las capas visibles, sus geometrías y propiedades. Añade `worldCraftLayerId` para conservar la capa al reimportar; no guarda colores, grosores **ni etiquetas**. | **8 MiB** |
+| SVG | Dibujo vectorial del encuadre actual o de la extensión completa, determinista, con el fondo del tema y las capas visibles en orden. Incluye las **etiquetas escapadas**, la **escala** y la **leyenda** si se marcan, y el **fondo raster** como `<image href="data:image/webp;base64,…">` si no supera **1,5 MiB**; si lo supera, se omite con el aviso `backgroundOmitted`. No incluye propiedades del usuario, selección ni handles. | **16 MiB** |
+| PNG | Imagen del encuadre actual o de la extensión completa de al menos **1.920 px** de ancho: `clamp(1920, 2 × ancho CSS, 4096)` con alto proporcional y tope **2.304 px**. Compone el fondo raster y los mismos rótulos opcionales. | **32 MiB** |
 
 Reglas:
 
@@ -470,14 +482,15 @@ Reglas:
   sanea para Windows (NFC, caracteres prohibidos, nombres reservados y 80
   caracteres) y la extensión se añade o corrige según el formato.
 - El renderer nunca recibe rutas absolutas y las exportaciones **no se acumulan
-  en `userData`**: se escriben solo en el destino elegido.
+  en `userData`**: se escriben solo en el destino elegido y los mapas temporales
+  del PNG se destruyen.
 - La **importación** de GeoJSON es la operación inversa: máximo **5 MiB** y
   **2.000 elementos** por archivo, **directa a la capa activa** (visible y
   desbloqueada, sin diálogo ni vista previa), validación atómica (si una feature
-  falla no se aplica ninguna), IDs nuevos y rechazo de `Multi*`,
-  `GeometryCollection`, polígonos con agujeros y geometrías no admitidas. Las
-  geometrías múltiples y la colección tienen un mensaje propio, distinto del de
-  geometría no admitida. El lote se aplica como un único paso de historial.
+  falla no se aplica ninguna), IDs nuevos y rechazo de `GeometryCollection` y
+  geometrías no admitidas. Los `Multi*` se **aplanan** con aviso y los polígonos
+  con **agujeros** se importan como **solo lectura**. El lote se aplica como un
+  único paso de historial.
 
 ## 5. Checksums
 
@@ -541,10 +554,12 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
   además un `formatVersion` nuevo. **`schemaVersion` 11** corresponde a `maps` y
   a la migración `0010_maps`; los paquetes v2 con `schemaVersion` 10 se siguen
   aceptando porque no traen mapas.
-- **Mapas v1 y v2:** el lector de v3 acepta ambos documentos y estilos y los
-  normaliza a v2; el paquete que se escribe usa v2. Un build anterior a #154 no
-  puede leer mapas v2: los datos no se convierten ni se borran, y el mapa no se
-  muestra hasta volver a una versión compatible.
+- **Mapas v1, v2 y v3:** el lector de v3 acepta documentos y estilos v1 y v2 y
+  los normaliza a v3 (etiqueta ausente y `background: null`); la escritura usa
+  v3. Un build anterior a #155 no puede leer mapas v3: los datos no se convierten
+  ni se borran, y el mapa no se muestra hasta volver a una versión compatible.
+  La exportación del mundo (JSON v3) sirve de salida desde una versión
+  compatible.
 - **Campos desconocidos:** se rechazan. No hay campos opcionales fuera de los
   documentados.
 - **Bloques futuros:** manuscritos, escenas y juego no existen en v3 y no se
@@ -563,7 +578,7 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 | Índice FTS5 y `search_documents` | Es reconstruible; los triggers lo repueblan al importar. |
 | Preferencias de aplicación (`app_settings`, claves `ui.*`) | Son de la aplicación, no del mundo. |
 | Miniaturas derivadas `.thumb.webp` de las imágenes | Se regeneran al importar con los límites del servicio de assets. La miniatura de un mapa **sí** viaja como asset `kind: 'map'`. |
-| Assets no referenciados | Solo viajan portada, imágenes principales, galería y miniaturas de mapas. |
+| Assets no referenciados | Solo viajan portada, imágenes principales, galería, miniaturas de mapas y fondos raster referenciados. |
 | IDs internos de los tipos del sistema | Los 18 tipos de entidad y los 18 de relación se resuelven por clave. |
 | `description_text` | Se recalcula en la importación a partir de la descripción. |
 | `relative_path` | La ruta canónica se reconstruye con el nuevo `worldId` y el nuevo `assetId`. |
