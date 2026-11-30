@@ -39,8 +39,10 @@ import {
   FIXTURE_ASSET_MAP_THUMB_ID,
   FIXTURE_ENTITY_ARIA_ID,
   FIXTURE_ENTITY_DELETED_ID,
+  FIXTURE_MAP_ID,
   FIXTURE_TRASHED_WORLD_ID,
   FIXTURE_WORLD_ID,
+  insertAsset,
   type TransferFixture,
 } from '../helpers/transfer-fixture';
 
@@ -254,12 +256,12 @@ describe('exportación de un mundo', () => {
     expect(map?.name).toBe('Costa norte');
     expect(map?.description).toBe('Mapa de la costa y el faro.');
     expect(map?.document.layers).toHaveLength(3);
-    expect(map?.document.version).toBe(2);
+    expect(map?.document.version).toBe(3);
     expect(map?.document.features).toHaveLength(2);
     expect(map?.featureCount).toBe(2);
     expect(map?.revision).toBe(3);
     expect(map?.style.format).toBe('world-craft-map-style');
-    expect(map?.style.version).toBe(2);
+    expect(map?.style.version).toBe(3);
     expect(map?.bounds).toEqual({
       west: -10,
       south: 0,
@@ -294,6 +296,111 @@ describe('exportación de un mundo', () => {
     expect(JSON.stringify(world)).not.toContain('"world.updated"');
 
     expect(readUserVersion(fixture.sqlite)).toBe(11);
+  });
+
+  it('exporta el fondo raster y remapea su referencia sin perder bounds ni opacidad', async () => {
+    const background = await insertAsset(
+      fixture.database,
+      fixture.assetsDir,
+      FIXTURE_WORLD_ID,
+      {
+        id: '018f1000-0000-7000-8000-000000000308',
+        kind: 'map',
+        width: 320,
+        height: 240,
+        alt: null,
+        createdAt: 1_700_000_000_100,
+      },
+    );
+    const backgroundBounds = {
+      west: -12.5,
+      south: 2.25,
+      east: -3.75,
+      north: 9.5,
+    };
+    const style = {
+      ...createDefaultMapStyle(),
+      background: {
+        assetId: background.id,
+        bounds: backgroundBounds,
+        opacity: 0.65,
+      },
+    };
+
+    fixture.database
+      .update(maps)
+      .set({ style: serializeMapStyle(style) })
+      .where(eq(maps.id, FIXTURE_MAP_ID))
+      .run();
+
+    const result = await exportWorld(exportOptions());
+
+    expect(result.counts.assets).toBe(7);
+
+    const world = await readWorldFromZip(destination);
+    const map = world.maps[0];
+
+    expect(map?.style.version).toBe(3);
+    expect(map?.style.background).toEqual({
+      assetId: background.id,
+      bounds: backgroundBounds,
+      opacity: 0.65,
+    });
+    expect(world.assets.find((asset) => asset.id === background.id)?.kind).toBe(
+      'map',
+    );
+
+    const index = await readArchiveIndex(destination);
+
+    expect(
+      index.entries.some(
+        (entry) => entry.path === `assets/${background.id}.webp`,
+      ),
+    ).toBe(true);
+  });
+
+  it('falla si el estilo del mapa no valida en vez de exportar un mapa roto', async () => {
+    const style = {
+      ...createDefaultMapStyle(),
+      background: {
+        assetId: '018f1000-0000-7000-8000-000000000309',
+        bounds: { west: 0, south: 0, east: 1, north: 1 },
+        opacity: 2,
+      },
+    };
+
+    fixture.database
+      .update(maps)
+      .set({ style: serializeMapStyle(style) })
+      .where(eq(maps.id, FIXTURE_MAP_ID))
+      .run();
+
+    await expect(exportWorld(exportOptions())).rejects.toMatchObject({
+      code: 'TRANSFER_WORLD_INVALID',
+    });
+    await expect(stat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('falla si el asset del fondo no existe en el mundo', async () => {
+    const style = {
+      ...createDefaultMapStyle(),
+      background: {
+        assetId: '018f1000-0000-7000-8000-000000000309',
+        bounds: { west: 0, south: 0, east: 1, north: 1 },
+        opacity: 0.5,
+      },
+    };
+
+    fixture.database
+      .update(maps)
+      .set({ style: serializeMapStyle(style) })
+      .where(eq(maps.id, FIXTURE_MAP_ID))
+      .run();
+
+    await expect(exportWorld(exportOptions())).rejects.toMatchObject({
+      code: 'TRANSFER_ASSET_INVALID',
+    });
+    await expect(stat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('la exportación v3 sigue funcionando tras rechazar restaurar un mapa homónimo', async () => {

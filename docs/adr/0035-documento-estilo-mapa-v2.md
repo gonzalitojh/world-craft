@@ -209,3 +209,20 @@ acotada de importación y los dos LOW (cabecera PNG y nombre importado) están
 corregidos. Solo queda la **publicación local**. Los residuales LOW aceptados y
 la evidencia están en [`docs/calidad/plan-de-pruebas.md`](../calidad/plan-de-pruebas.md)
 y [`docs/diseno/mapas-issue-154.md`](../diseno/mapas-issue-154.md).
+
+## Nota de seguimiento (2026-11-30)
+
+Esta nota **no cambia** la decisión de este ADR; registra la evolución posterior:
+
+- #155 **evoluciona** el documento `world-craft-map` y el estilo
+  `world-craft-map-style` a **v3**, con etiqueta opcional por feature y fondo
+  raster local en el estilo. Se mantiene la migración **solo de lectura**
+  (v1/v2→v3), la escritura exclusiva de v3, la ausencia de migración SQL y
+  `0010_maps` intacta. El detalle, las alternativas descartadas y los riesgos
+  están en el [ADR 0036](0036-documento-estilo-mapa-v3-etiquetas-raster.md),
+  D-060, que evoluciona este ADR sin supersederlo.
+- La transferencia v3 seguirá leyendo paquetes v1/v2 y escribirá v3, y la
+  validación de escritura pasará a `parse*` donde hoy se usa el esquema v2.
+- **#155 está implementada y verificada** (2026-11-30): el ADR 0036 conserva la
+  decisión y añade una nota de verificación con la migración, los canales, la
+  exportación y la medición de 2.000; QA y seguridad dieron PASS.

@@ -12,7 +12,17 @@ import {
   MAP_EDITOR_FILL_LAYER_ID,
   MAP_EDITOR_LINE_FILTER,
   MAP_EDITOR_LINE_LAYER_ID,
+  MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+  MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+  MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
+  MAP_EDITOR_MARQUEE_SOURCE_ID,
+  MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+  MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+  MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+  MAP_EDITOR_MEASURE_SOURCE_ID,
   MAP_EDITOR_POINT_FILTER,
+  MAP_EDITOR_RASTER_LAYER_ID,
+  MAP_EDITOR_RASTER_SOURCE_ID,
   MAP_EDITOR_SELECTION_HALO_LAYER_ID,
   MAP_EDITOR_SELECTION_LINE_LAYER_ID,
   MAP_EDITOR_SELECTION_POINT_LAYER_ID,
@@ -20,7 +30,14 @@ import {
   MAP_EDITOR_SOURCE_ID,
   mapEditorFeatureCollection,
   mapEditorFeatures,
+  mapEditorLayerOrder,
+  mapEditorMarqueeCollection,
+  mapEditorMarqueeLayers,
+  mapEditorMeasureCollection,
+  mapEditorMeasureLayers,
+  mapEditorOverlayPaintUpdates,
   mapEditorPaintUpdates,
+  mapEditorRasterLayer,
   mapEditorSelectionCollection,
   mapEditorSelectionLayers,
   mapEditorStyleLayers,
@@ -104,6 +121,29 @@ describe('estilo del editor de mapas', () => {
       [MAP_EDITOR_FEATURE_ID_PROPERTY]: 'region-1',
       [MAP_EDITOR_FEATURE_LAYER_PROPERTY]: 'regions',
     });
+  });
+
+  it('declara el raster bajo los vectores y sin fundido', () => {
+    const layer = mapEditorRasterLayer(0.5);
+
+    expect(layer).toEqual({
+      id: MAP_EDITOR_RASTER_LAYER_ID,
+      type: 'raster',
+      source: MAP_EDITOR_RASTER_SOURCE_ID,
+      paint: {
+        'raster-opacity': 0.5,
+        'raster-fade-duration': 0,
+      },
+    });
+    expect(mapEditorRasterLayer(4).paint['raster-opacity']).toBe(1);
+    expect(mapEditorRasterLayer(Number.NaN).paint['raster-opacity']).toBe(1);
+
+    const order = mapEditorLayerOrder();
+
+    expect(order.indexOf(MAP_EDITOR_RASTER_LAYER_ID)).toBe(1);
+    expect(order.indexOf(MAP_EDITOR_RASTER_LAYER_ID)).toBeLessThan(
+      order.indexOf(MAP_EDITOR_FILL_LAYER_ID),
+    );
   });
 
   it('no declara teselas, glifos ni sprites', () => {
@@ -331,6 +371,8 @@ describe('estilo del editor de mapas', () => {
       geometryKind: 'Polygon',
       visible: true,
       locked: false,
+      readOnly: false,
+      hasHoles: false,
     };
 
     expect(mapEditorSelectionCollection(editableSelection).features).toEqual(
@@ -371,5 +413,216 @@ describe('estilo del editor de mapas', () => {
     expect(layers[2]?.paint['circle-stroke-color']).toBe(
       MAP_PALETTE_FALLBACK.selection,
     );
+  });
+});
+
+function selectionOf(
+  document: ReturnType<typeof sampleDocument>,
+  featureId: string,
+  overrides: Partial<MapFeatureSelection> = {},
+): MapFeatureSelection {
+  const feature = document.features.find((entry) => entry.id === featureId);
+  const layer = document.layers.find((entry) => entry.id === feature?.layerId)!;
+
+  return {
+    featureId,
+    layerId: layer.id,
+    layerName: layer.name,
+    layerKind: layer.kind,
+    geometry: feature!.geometry,
+    geometryKind: feature!.geometry.type,
+    visible: layer.visible,
+    locked: layer.locked,
+    readOnly: layer.locked,
+    hasHoles: false,
+    ...overrides,
+  };
+}
+
+describe('multiselección en el estilo del editor', () => {
+  it('excluye la primaria editable y pinta las secundarias en la selección', () => {
+    const document = sampleDocument();
+    const primary = selectionOf(document, 'region-1');
+    const secondary = selectionOf(document, 'path-1');
+    const collection = mapEditorSelectionCollection(
+      [primary, secondary],
+      'region-1',
+    );
+
+    expect(collection.features.map((feature) => feature.id)).toEqual([
+      'path-1',
+    ]);
+    expect(
+      mapEditorSelectionCollection([primary, secondary], 'path-1').features.map(
+        (feature) => feature.id,
+      ),
+    ).toEqual(['region-1']);
+  });
+
+  it('pinta la primaria bloqueada o con agujeros como secundaria de solo lectura', () => {
+    const document = sampleDocument();
+    const locked = selectionOf(document, 'region-1', {
+      locked: true,
+      readOnly: true,
+    });
+    const holed = selectionOf(document, 'path-1', {
+      readOnly: true,
+      hasHoles: true,
+    });
+
+    expect(
+      mapEditorSelectionCollection([locked], 'region-1').features,
+    ).toHaveLength(1);
+    expect(
+      mapEditorSelectionCollection([holed, locked], 'path-1').features.map(
+        (feature) => feature.id,
+      ),
+    ).toEqual(['path-1', 'region-1']);
+  });
+
+  it('mantiene la firma de una única selección de #154', () => {
+    const document = sampleDocument();
+
+    expect(
+      mapEditorSelectionCollection(selectionOf(document, 'region-1')).features,
+    ).toEqual([]);
+    expect(
+      mapEditorSelectionCollection(
+        selectionOf(document, 'region-1', { locked: true, readOnly: true }),
+      ).features,
+    ).toHaveLength(1);
+    expect(mapEditorSelectionCollection(null).features).toEqual([]);
+  });
+});
+
+describe('marquesina y medida efímeras', () => {
+  it('construye la colección de la marquesina con las esquinas desproyectadas', () => {
+    const collection = mapEditorMarqueeCollection(
+      { x1: 40, y1: 20, x2: 10, y2: 60 },
+      (point) => [point.x / 10, point.y / 10],
+    );
+
+    expect(collection.features).toHaveLength(1);
+    expect(collection.features[0]?.geometry).toEqual({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [1, 2],
+          [4, 2],
+          [4, 6],
+          [1, 6],
+          [1, 2],
+        ],
+      ],
+    });
+  });
+
+  it('no dibuja una marquesina vacía o con coordenadas no finitas', () => {
+    const unproject = (point: { readonly x: number; readonly y: number }) =>
+      [point.x, point.y] as const;
+
+    expect(mapEditorMarqueeCollection(null, unproject).features).toEqual([]);
+    expect(
+      mapEditorMarqueeCollection({ x1: 0, y1: 0, x2: 0, y2: 0 }, unproject)
+        .features,
+    ).toEqual([]);
+    expect(
+      mapEditorMarqueeCollection(
+        { x1: Number.NaN, y1: 0, x2: 10, y2: 10 },
+        unproject,
+      ).features,
+    ).toEqual([]);
+  });
+
+  it('compone la medida como línea o polígono sin tocar el documento', () => {
+    expect(
+      mapEditorMeasureCollection([
+        [0, 0],
+        [1, 1],
+      ]).features[0]?.geometry,
+    ).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [1, 1],
+      ],
+    });
+    expect(
+      mapEditorMeasureCollection([
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ]).features[0]?.geometry,
+    ).toEqual({
+      type: 'Polygon',
+      coordinates: [
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+          [0, 0],
+        ],
+      ],
+    });
+    expect(
+      mapEditorMeasureCollection([[0, 0]], { hover: [1, 1] }).features[0]
+        ?.geometry,
+    ).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [1, 1],
+      ],
+    });
+    expect(mapEditorMeasureCollection([]).features).toEqual([]);
+    expect(mapEditorMeasureCollection([[0, 0]]).features).toEqual([]);
+  });
+
+  it('declara las capas de marquesina y medida con fuente propia', () => {
+    const marquee = mapEditorMarqueeLayers(MAP_PALETTE_FALLBACK);
+    const measure = mapEditorMeasureLayers(MAP_PALETTE_FALLBACK);
+
+    expect(marquee.map((layer) => layer.id)).toEqual([
+      MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+      MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+      MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
+    ]);
+    expect(
+      marquee.every((layer) => layer.source === MAP_EDITOR_MARQUEE_SOURCE_ID),
+    ).toBe(true);
+    expect(marquee[0]?.paint['fill-opacity']).toBe(0.1);
+    expect(marquee[2]?.paint['line-dasharray']).toEqual([4, 3]);
+
+    expect(measure.map((layer) => layer.id)).toEqual([
+      MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+      MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+      MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+    ]);
+    expect(
+      measure.every((layer) => layer.source === MAP_EDITOR_MEASURE_SOURCE_ID),
+    ).toBe(true);
+    expect(measure[0]?.paint['fill-opacity']).toBe(0.12);
+    expect(measure[2]?.paint['line-dasharray']).toEqual([6, 4]);
+  });
+
+  it('actualiza los colores de las capas efímeras con el tema', () => {
+    const updates = mapEditorOverlayPaintUpdates({
+      ...MAP_PALETTE_FALLBACK,
+      selection: '#9acbaf',
+      raised: '#222723',
+    });
+    const line = updates.find(
+      (update) =>
+        update.layerId === MAP_EDITOR_MARQUEE_LINE_LAYER_ID &&
+        update.property === 'line-color',
+    );
+    const halo = updates.find(
+      (update) =>
+        update.layerId === MAP_EDITOR_MEASURE_HALO_LAYER_ID &&
+        update.property === 'line-color',
+    );
+
+    expect(line?.value).toBe('#9acbaf');
+    expect(halo?.value).toBe('#222723');
   });
 });

@@ -24,7 +24,7 @@ function buildDocument(overrides: Partial<MapDocument> = {}): MapDocument {
   };
 }
 
-describe('documento de mapa v2', () => {
+describe('documento de mapa v3', () => {
   it('crea un documento vacío con tres capas ordenadas, desbloqueadas y con estilo heredado', () => {
     const layers = createDefaultMapLayers();
 
@@ -152,7 +152,7 @@ describe('documento de mapa v2', () => {
       expect(validateMapDocument(value).ok).toBe(false);
     }
 
-    expect(validateMapDocument({ ...buildDocument(), version: 3 })).toEqual({
+    expect(validateMapDocument({ ...buildDocument(), version: 4 })).toEqual({
       ok: false,
       error: { code: 'MAP_DOCUMENT_UNSUPPORTED_VERSION' },
     });

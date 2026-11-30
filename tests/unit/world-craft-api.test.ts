@@ -299,6 +299,7 @@ describe('world-craft-api', () => {
             status: 'imported',
             fileName: 'costa.geojson',
             layerId: 'places',
+            flattened: 0,
             features: [importedFeature],
           },
         };
@@ -336,6 +337,7 @@ describe('world-craft-api', () => {
         status: 'imported',
         fileName: 'costa.geojson',
         layerId: 'places',
+        flattened: 0,
         features: [importedFeature],
       },
     });
@@ -356,6 +358,65 @@ describe('world-craft-api', () => {
         suggestedName: 'Costa',
         content,
       }),
+    ).resolves.toEqual({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR' },
+    });
+  });
+
+  it('envía el fondo del mapa por sus canales y valida la forma', async () => {
+    const mapId = '01900000-0000-7000-8000-000000000010';
+    const assetId = '01900000-0000-7000-8000-000000000020';
+    const asset = {
+      id: assetId,
+      worldId: world.id,
+      width: 1024,
+      height: 768,
+      alt: null,
+      createdAt: 1_760_000_000_000,
+    };
+    const content = new Uint8Array([1, 2, 3]);
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === IPC_CHANNELS.mapsImportBackground) {
+        return { ok: true, data: { status: 'imported', asset } };
+      }
+
+      return {
+        ok: true,
+        data: { status: 'ok', content, mime: 'image/webp' },
+      };
+    });
+    const api = createWorldCraftApi({ invoke });
+
+    await expect(
+      api.maps.importBackground({ worldId: world.id, mapId }),
+    ).resolves.toEqual({ ok: true, data: { status: 'imported', asset } });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.mapsImportBackground, {
+      worldId: world.id,
+      mapId,
+    });
+
+    await expect(
+      api.maps.readBackground({ worldId: world.id, mapId, assetId }),
+    ).resolves.toEqual({
+      ok: true,
+      data: { status: 'ok', content, mime: 'image/webp' },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.mapsReadBackground, {
+      worldId: world.id,
+      mapId,
+      assetId,
+    });
+
+    const broken = createWorldCraftApi({
+      invoke: async () => ({
+        ok: true,
+        data: { status: 'ok', content: [1, 2, 3], mime: 'image/webp' },
+      }),
+    });
+
+    await expect(
+      broken.maps.readBackground({ worldId: world.id, mapId, assetId }),
     ).resolves.toEqual({
       ok: false,
       error: { code: 'INTERNAL_ERROR' },

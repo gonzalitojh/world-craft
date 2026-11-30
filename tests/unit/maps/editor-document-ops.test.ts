@@ -6,10 +6,15 @@ import {
   createLayer,
   deleteLayer,
   duplicateFeature,
+  duplicateFeatures,
+  offsetFeatures,
   removeFeature,
+  removeFeatureLabel,
+  removeFeatures,
   renameLayer,
   reorderLayer,
   replaceFeatures,
+  setFeatureLabel,
   setLayerLocked,
   setLayerStyle,
   setLayerVisible,
@@ -298,6 +303,351 @@ describe('operaciones de features', () => {
         }),
       ]),
     ).toEqual({ ok: false, error: { code: 'layer-locked' } });
+  });
+
+  it('acepta agujeros en replaceFeatures sin relajar el bloqueo', () => {
+    const document = testDocument([testLayer('regions', 'region')], []);
+    const holed = testFeature('holed', 'regions', {
+      type: 'Polygon',
+      coordinates: [
+        squareRing(4),
+        [
+          [1, 1],
+          [2, 1],
+          [2, 2],
+          [1, 2],
+          [1, 1],
+        ],
+      ],
+    });
+
+    expect(replaceFeatures(document, [holed])).toMatchObject({
+      ok: true,
+      value: { added: 1 },
+    });
+  });
+
+  it('rechaza editar la geometría de un polígono con agujeros', () => {
+    const document = testDocument(
+      [testLayer('regions', 'region')],
+      [
+        testFeature('holed', 'regions', {
+          type: 'Polygon',
+          coordinates: [
+            squareRing(4),
+            [
+              [1, 1],
+              [2, 1],
+              [2, 2],
+              [1, 1],
+            ],
+          ],
+        }),
+      ],
+    );
+
+    expect(
+      updateFeatureGeometry(document, 'holed', {
+        type: 'Polygon',
+        coordinates: [squareRing(2)],
+      }),
+    ).toEqual({ ok: false, error: { code: 'feature-read-only' } });
+
+    expect(
+      updateFeatureGeometry(document, 'holed', {
+        type: 'Polygon',
+        coordinates: [
+          squareRing(4),
+          [
+            [1, 1],
+            [2, 1],
+            [2, 2],
+            [1, 1],
+          ],
+        ],
+      }),
+    ).toEqual({ ok: false, error: { code: 'feature-read-only' } });
+  });
+});
+
+describe('etiquetas de feature', () => {
+  it('crea, edita y quita una etiqueta normalizando el texto', () => {
+    const document = withPointLayer();
+    const created = setFeatureLabel(document, 'place-1', {
+      text: '  Puerto\n Viejo  ',
+      size: 14,
+      color: 'ochre',
+      halo: true,
+    });
+
+    expect(created.ok && created.value.feature.label).toEqual({
+      text: 'Puerto Viejo',
+      size: 14,
+      color: 'ochre',
+      halo: true,
+    });
+    expect(document.features[0]?.label).toBeUndefined();
+
+    const holedDocument = {
+      ...document,
+      features: [
+        {
+          ...document.features[0]!,
+          label: {
+            text: 'Puerto Viejo',
+            size: 14,
+            color: 'ochre' as const,
+            halo: true,
+          },
+        },
+      ],
+    };
+    const unchanged = setFeatureLabel(holedDocument, 'place-1', {
+      text: 'Puerto   Viejo',
+      size: 14,
+      color: 'ochre',
+      halo: true,
+    });
+
+    expect(unchanged.ok && unchanged.value.document).toBe(holedDocument);
+
+    const removed = removeFeatureLabel(holedDocument, 'place-1');
+
+    expect(removed.ok && removed.value.feature.label).toBeUndefined();
+    expect(
+      removed.ok && removed.value.document.features[0]?.label,
+    ).toBeUndefined();
+  });
+
+  it('valida tamaño, rol y texto, y protege capas bloqueadas', () => {
+    expect(
+      setFeatureLabel(withPointLayer(), 'place-1', {
+        text: '   ',
+        size: 14,
+        color: null,
+        halo: false,
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid-label' } });
+    expect(
+      setFeatureLabel(withPointLayer(), 'place-1', {
+        text: 'Puerto',
+        size: 7,
+        color: null,
+        halo: false,
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid-label' } });
+    expect(
+      setFeatureLabel(withPointLayer(), 'place-1', {
+        text: 'Puerto',
+        size: 14,
+        color: 'hex' as never,
+        halo: false,
+      }),
+    ).toEqual({ ok: false, error: { code: 'invalid-label' } });
+    expect(
+      setFeatureLabel(withPointLayer(true), 'place-1', {
+        text: 'Puerto',
+        size: 14,
+        color: null,
+        halo: false,
+      }),
+    ).toEqual({ ok: false, error: { code: 'layer-locked' } });
+    expect(
+      setFeatureLabel(withPointLayer(), 'missing', {
+        text: 'Puerto',
+        size: 14,
+        color: null,
+        halo: false,
+      }),
+    ).toEqual({ ok: false, error: { code: 'not-found' } });
+  });
+
+  it('máximo de 500 etiquetas, pero permite editar las existentes', () => {
+    const features = Array.from({ length: 500 }, (_, index) =>
+      testFeature(`f${index}`, 'places', {
+        type: 'Point',
+        coordinates: [index / 1_000, 0],
+      }),
+    ).map((feature) => ({
+      ...feature,
+      label: {
+        text: `Punto ${feature.id}`,
+        size: 12,
+        color: null,
+        halo: false,
+      },
+    }));
+    const document = testDocument(
+      [testLayer('places', 'point')],
+      [
+        ...features,
+        testFeature('extra', 'places', {
+          type: 'Point',
+          coordinates: [1, 1],
+        }),
+      ],
+    );
+
+    expect(
+      setFeatureLabel(document, 'extra', {
+        text: 'Sin sitio',
+        size: 12,
+        color: null,
+        halo: false,
+      }),
+    ).toEqual({ ok: false, error: { code: 'limit-labels' } });
+    expect(
+      setFeatureLabel(document, 'f0', {
+        text: 'Renombrado',
+        size: 14,
+        color: 'moss',
+        halo: true,
+      }).ok,
+    ).toBe(true);
+  });
+});
+
+describe('operaciones en lote', () => {
+  const holedRing: readonly (readonly [number, number])[] = [
+    [1, 1],
+    [2, 1],
+    [2, 2],
+    [1, 2],
+    [1, 1],
+  ];
+
+  function batchDocument(): MapDocument {
+    return testDocument(
+      [testLayer('regions', 'region'), testLayer('places', 'point')],
+      [
+        testFeature(
+          'a',
+          'places',
+          { type: 'Point', coordinates: [0, 0] },
+          {
+            name: 'A',
+          },
+        ),
+        testFeature('b', 'places', { type: 'Point', coordinates: [1, 1] }),
+        testFeature('holed', 'regions', {
+          type: 'Polygon',
+          coordinates: [squareRing(4), holedRing],
+        }),
+      ],
+    );
+  }
+
+  it('desplaza en lote con un solo documento y rechaza agujeros', () => {
+    const document = batchDocument();
+    const moved = offsetFeatures(document, ['a', 'b'], 1.5);
+
+    expect(moved.ok && moved.value.document.features.slice(0, 2)).toMatchObject(
+      [
+        { geometry: { type: 'Point', coordinates: [1.5, 1.5] } },
+        { geometry: { type: 'Point', coordinates: [2.5, 2.5] } },
+      ],
+    );
+    expect(document.features[0]?.geometry).toEqual({
+      type: 'Point',
+      coordinates: [0, 0],
+    });
+    expect(offsetFeatures(document, ['holed'], 1)).toEqual({
+      ok: false,
+      error: { code: 'feature-read-only' },
+    });
+    expect(offsetFeatures(document, ['missing'], 1)).toEqual({
+      ok: false,
+      error: { code: 'not-found' },
+    });
+    const diagonal = offsetFeatures(document, ['a'], [2, -3]);
+
+    expect(
+      diagonal.ok && diagonal.value.document.features[0]?.geometry,
+    ).toEqual({ type: 'Point', coordinates: [2, -3] });
+    const unchanged = offsetFeatures(document, ['a'], 0);
+
+    expect(unchanged.ok && unchanged.value.document).toBe(document);
+  });
+
+  it('borra en lote de forma atómica y permite agujeros', () => {
+    const document = batchDocument();
+    const result = removeFeatures(document, ['a', 'holed']);
+
+    expect(
+      result.ok && result.value.document.features.map((f) => f.id),
+    ).toEqual(['b']);
+    expect(removeFeatures(document, ['a', 'missing'])).toEqual({
+      ok: false,
+      error: { code: 'not-found' },
+    });
+
+    const locked = testDocument(
+      [testLayer('places', 'point', { locked: true })],
+      [testFeature('a', 'places', { type: 'Point', coordinates: [0, 0] })],
+    );
+
+    expect(removeFeatures(locked, ['a'])).toEqual({
+      ok: false,
+      error: { code: 'layer-locked' },
+    });
+  });
+
+  it('duplica en lote conservando etiquetas, propiedades y agujeros', () => {
+    const document: MapDocument = {
+      ...batchDocument(),
+      features: batchDocument().features.map((feature) =>
+        feature.id === 'a'
+          ? {
+              ...feature,
+              label: {
+                text: 'Cabo',
+                size: 14,
+                color: null,
+                halo: true,
+              },
+            }
+          : feature,
+      ),
+    };
+    let counter = 0;
+    const result = duplicateFeatures(
+      document,
+      ['a', 'holed'],
+      () => `copy-${(counter += 1)}`,
+      0,
+    );
+
+    expect(result.ok && result.value.features.map((f) => f.id)).toEqual([
+      'copy-1',
+      'copy-2',
+    ]);
+    expect(
+      result.ok && result.value.document.features.map((f) => f.id),
+    ).toEqual(['a', 'copy-1', 'b', 'holed', 'copy-2']);
+    expect(result.ok && result.value.features[0]?.label?.text).toBe('Cabo');
+    expect(result.ok && result.value.features[0]?.properties).toEqual({
+      name: 'A',
+    });
+    expect(result.ok && result.value.features[1]?.geometry).toEqual(
+      document.features[2]?.geometry,
+    );
+    expect(document.features).toHaveLength(3);
+  });
+
+  it('rechaza duplicados en lote en capas bloqueadas o con IDs repetidos', () => {
+    const locked = testDocument(
+      [testLayer('places', 'point', { locked: true })],
+      [testFeature('a', 'places', { type: 'Point', coordinates: [0, 0] })],
+    );
+
+    expect(duplicateFeatures(locked, ['a'], () => 'copy')).toEqual({
+      ok: false,
+      error: { code: 'layer-locked' },
+    });
+    expect(duplicateFeatures(batchDocument(), ['a'], () => 'b')).toEqual({
+      ok: false,
+      error: { code: 'invalid-id' },
+    });
   });
 });
 

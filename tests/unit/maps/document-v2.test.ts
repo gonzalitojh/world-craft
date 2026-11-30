@@ -46,8 +46,8 @@ function buildV1Document(): MapDocumentV1 {
   };
 }
 
-describe('documento v2: migración y validación', () => {
-  it('lee v1 y devuelve v2 con place → point, locked:false y estilo nulo', () => {
+describe('documento v3: migración de lectura y validación', () => {
+  it('lee v1 y devuelve v3 con place → point, locked:false y estilo nulo', () => {
     const result = parseMapDocumentJson(JSON.stringify(buildV1Document()));
 
     expect(result.ok).toBe(true);
@@ -56,7 +56,7 @@ describe('documento v2: migración y validación', () => {
       return;
     }
 
-    expect(result.document.version).toBe(2);
+    expect(result.document.version).toBe(3);
     expect(result.document.layers.map((layer) => layer.kind)).toEqual([
       'region',
       'path',
@@ -94,13 +94,13 @@ describe('documento v2: migración y validación', () => {
     expect(result.ok).toBe(true);
 
     if (result.ok) {
-      expect(result.document.version).toBe(2);
+      expect(result.document.version).toBe(3);
     }
 
     expect(v1).toEqual(before);
   });
 
-  it('hace round-trip estable de un documento v2', () => {
+  it('hace round-trip estable de un documento v3', () => {
     const document = createEmptyMapDocument();
     const text = serializeMapDocument(document);
 
@@ -116,10 +116,10 @@ describe('documento v2: migración y validación', () => {
     });
   });
 
-  it('devuelve UNSUPPORTED_VERSION para v3 o superior', () => {
+  it('devuelve UNSUPPORTED_VERSION para v4 o superior', () => {
     const future = {
       format: 'world-craft-map',
-      version: 3,
+      version: 4,
       layers: [],
       features: [],
     };

@@ -1,5 +1,5 @@
 /**
- * Paleta del visor y del editor de mapas (#153, #154).
+ * Paleta del visor y del editor de mapas (#153, #154, #155).
  *
  * Módulo puro: no importa MapLibre, React ni Electron. Los colores llegan de
  * los roles del tema activo; el visor y el editor solo leen valores ya
@@ -8,8 +8,14 @@
  *
  * El editor añade `selection` (`--focus`) y `strong` (`--border-strong`): son
  * los roles de la selección, los vértices de Terra Draw y las guías (§9.1 del
- * contrato de #154). No se inventan hex nuevos: todo sale de tokens del tema.
+ * contrato de #154). #155 añade `ink` (`--fg`), `accent` (`--accent`), `muted`
+ * (`--muted`) y los colores de etiqueta por rol, que salen de tokens existentes
+ * (nunca hex nuevos). No se inventan colores: todo sale del tema.
  */
+import {
+  MAP_LABEL_COLOR_TOKENS,
+  type MapLabelColorRole,
+} from '../../shared/maps/kinds';
 import type { MapColorRole } from '../../shared/maps/style';
 
 /** Variables CSS que consumen el visor y el editor. */
@@ -23,6 +29,9 @@ export const MAP_VIEWER_TOKENS = Object.freeze({
   raised: '--surface-raised',
   selection: '--focus',
   strong: '--border-strong',
+  ink: '--fg',
+  accent: '--accent',
+  muted: '--muted',
 });
 
 /** Colores resueltos del mapa para el tema activo. */
@@ -35,6 +44,14 @@ export interface MapPalette {
   readonly selection: string;
   /** Borde fuerte: guías y contraste de los vértices. */
   readonly strong: string;
+  /** Tinta del tema: etiquetas `ink`, escala y leyenda. */
+  readonly ink: string;
+  /** Acento del tema: etiqueta `moss`. */
+  readonly accent: string;
+  /** Texto secundario: títulos de leyenda y meta. */
+  readonly muted: string;
+  /** Color resuelto de cada rol de etiqueta. */
+  readonly labelColors: Readonly<Record<MapLabelColorRole, string>>;
   readonly colors: Readonly<Record<MapColorRole, string>>;
 }
 
@@ -50,6 +67,16 @@ export const MAP_PALETTE_FALLBACK: MapPalette = Object.freeze({
   raised: '#ffffff',
   selection: '#2e5b45',
   strong: '#7d847c',
+  ink: '#222723',
+  accent: '#2e5b45',
+  muted: '#626a64',
+  labelColors: Object.freeze({
+    ink: '#222723',
+    moss: '#2e5b45',
+    ochre: '#8c6d2f',
+    prussian: '#4c6672',
+    danger: '#a03a32',
+  }),
   colors: Object.freeze({
     moss: '#2e5b45',
     ochre: '#8c6d2f',
@@ -90,6 +117,36 @@ export function resolveMapPalette(
       fallback.selection,
     ),
     strong: readOrFallback(read, MAP_VIEWER_TOKENS.strong, fallback.strong),
+    ink: readOrFallback(read, MAP_VIEWER_TOKENS.ink, fallback.ink),
+    accent: readOrFallback(read, MAP_VIEWER_TOKENS.accent, fallback.accent),
+    muted: readOrFallback(read, MAP_VIEWER_TOKENS.muted, fallback.muted),
+    labelColors: {
+      ink: readOrFallback(
+        read,
+        MAP_LABEL_COLOR_TOKENS.ink,
+        fallback.labelColors.ink,
+      ),
+      moss: readOrFallback(
+        read,
+        MAP_LABEL_COLOR_TOKENS.moss,
+        fallback.labelColors.moss,
+      ),
+      ochre: readOrFallback(
+        read,
+        MAP_LABEL_COLOR_TOKENS.ochre,
+        fallback.labelColors.ochre,
+      ),
+      prussian: readOrFallback(
+        read,
+        MAP_LABEL_COLOR_TOKENS.prussian,
+        fallback.labelColors.prussian,
+      ),
+      danger: readOrFallback(
+        read,
+        MAP_LABEL_COLOR_TOKENS.danger,
+        fallback.labelColors.danger,
+      ),
+    },
     colors: {
       moss: readOrFallback(read, MAP_VIEWER_TOKENS.moss, fallback.colors.moss),
       ochre: readOrFallback(

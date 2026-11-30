@@ -1,7 +1,7 @@
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import type { MapDocument, MapFeature } from '../../src/shared/maps/document';
 import { es as messages } from '../../src/renderer/messages/es';
@@ -99,13 +99,59 @@ async function openExportDialog(page: Page) {
   return page.getByRole('dialog', { name: editor.export.title });
 }
 
+interface ExportOptions {
+  readonly extent?: 'current' | 'full';
+  readonly labels?: boolean;
+  readonly scale?: boolean;
+  readonly legend?: boolean;
+}
+
+async function applyExportOptions(
+  dialog: Locator,
+  options: ExportOptions,
+): Promise<void> {
+  if (options.extent !== undefined) {
+    await dialog
+      .getByRole('radio', {
+        name:
+          options.extent === 'full'
+            ? editor.export.extent.full.label
+            : editor.export.extent.current.label,
+        exact: true,
+      })
+      .check();
+  }
+
+  for (const [key, label] of [
+    ['labels', editor.export.includeLabels],
+    ['scale', editor.export.includeScale],
+    ['legend', editor.export.includeLegend],
+  ] as const) {
+    const value = options[key];
+
+    if (value === undefined) {
+      continue;
+    }
+
+    const checkbox = dialog.getByRole('checkbox', { name: label });
+
+    if (value) {
+      await checkbox.check();
+    } else {
+      await checkbox.uncheck();
+    }
+  }
+}
+
 async function exportAs(
   page: Page,
   format: 'GeoJSON' | 'SVG' | 'PNG',
+  options: ExportOptions = {},
 ): Promise<void> {
   const dialog = await openExportDialog(page);
 
   await dialog.getByRole('radio', { name: format, exact: true }).check();
+  await applyExportOptions(dialog, options);
   await dialog.getByRole('button', { name: editor.export.submit }).click();
   await expect(dialog).toHaveCount(0, { timeout: 30_000 });
 }
@@ -170,14 +216,16 @@ test('GeoJSON, SVG y PNG: contenido, determinismo y capas ocultas', async ({
       hidden.features.every((feature) => feature.geometry.type !== 'Point'),
     ).toBe(true);
 
-    // SVG: dos exportaciones idénticas, vectorial y sin etiquetas.
+    // SVG: dos exportaciones idénticas, vectoriales y sin etiquetas. La escala y
+    // la leyenda se desmarcan para que el documento no tenga ningún `<text>`:
+    // las casillas de #155 se prueban en `map-editor-export-extent`.
     const svgOne = join(userDataDir, 'qa-mapa-uno');
     const svgTwo = join(userDataDir, 'qa-mapa-dos');
 
     await patchSaveDialog(electronApp, svgOne);
-    await exportAs(page, 'SVG');
+    await exportAs(page, 'SVG', { scale: false, legend: false });
     await patchSaveDialog(electronApp, svgTwo);
-    await exportAs(page, 'SVG');
+    await exportAs(page, 'SVG', { scale: false, legend: false });
 
     const svgFirst = await readFile(`${svgOne}.svg`, 'utf8');
     const svgSecond = await readFile(`${svgTwo}.svg`, 'utf8');
@@ -192,6 +240,7 @@ test('GeoJSON, SVG y PNG: contenido, determinismo y capas ocultas', async ({
 
     expect(svgBody.startsWith('<svg')).toBe(true);
     expect(svgFirst).not.toContain('<text');
+    expect(svgFirst).not.toContain('data-layer="labels"');
     expect(svgFirst).toMatch(/viewBox="0 0 \d+(\.\d+)? \d+(\.\d+)?"/);
 
     const moss = await page.evaluate(() =>
@@ -382,15 +431,57 @@ test('importar: lote válido, geometrías no admitidas y catálogo de errores', 
 
     await dismissToasts(page);
 
+    // `Multi*` se aplana en elementos individuales: el MultiPolygon de una sola
+    // parte entra como un Polygon más y el recuento lo refleja.
+    await patchOpenDialog(electronApp, multiPath);
+    await page.getByRole('button', { name: editor.toolbar.import }).click();
+    await waitForFeatureCount(page, 3);
+    await waitForSaveState(page, 'saved');
+
+    await expect(
+      page.getByText(editor.import.success('1 elemento', 'Regiones')),
+    ).toBeVisible();
+    await expect(root).toHaveAttribute('data-selection', 'feature');
+
+    const flattened = await readDocument(page);
+
+    expect(flattened?.features).toHaveLength(3);
+    expect(
+      flattened?.features.every(
+        (feature) => feature.geometry.type === 'Polygon',
+      ),
+    ).toBe(true);
+
+    await dismissToasts(page);
+
+    // Los agujeros dejan de ser un error: el polígono se importa con sus dos
+    // anillos y queda en solo lectura (el aviso de Propiedades se prueba en
+    // `map-editor-multi-holes`).
+    await patchOpenDialog(electronApp, holesPath);
+    await page.getByRole('button', { name: editor.toolbar.import }).click();
+    await waitForFeatureCount(page, 4);
+    await waitForSaveState(page, 'saved');
+
+    await expect(
+      page.getByText(editor.import.success('1 elemento', 'Regiones')),
+    ).toBeVisible();
+
+    const holed = await readDocument(page);
+    const holedFeature = holed?.features.at(-1);
+
+    expect(holedFeature?.geometry.type).toBe('Polygon');
+    expect(
+      holedFeature?.geometry.type === 'Polygon'
+        ? holedFeature.geometry.coordinates
+        : [],
+    ).toHaveLength(2);
+
+    await dismissToasts(page);
+
     const failures: readonly {
       readonly path: string;
-      readonly message: string;
-    }[] = [
-      { path: multiPath, message: editor.import.errors.multiGeometry },
-      { path: collectionPath, message: editor.import.errors.multiGeometry },
-      { path: holesPath, message: editor.import.errors.holes },
-      { path: brokenPath, message: editor.import.errors.invalidJson },
-    ];
+      readonly message: string | RegExp;
+    }[] = [{ path: brokenPath, message: editor.import.errors.invalidJson }];
 
     for (const failure of failures) {
       await patchOpenDialog(electronApp, failure.path);
@@ -400,11 +491,21 @@ test('importar: lote válido, geometrías no admitidas y catálogo de errores', 
       await expect(page.getByText(failure.message)).toBeVisible();
 
       // Nada cambia: ni el documento en pantalla ni el guardado.
-      await expect(root).toHaveAttribute('data-feature-count', '2');
-      expect((await readDocument(page))?.features).toHaveLength(2);
+      await expect(root).toHaveAttribute('data-feature-count', '4');
+      expect((await readDocument(page))?.features).toHaveLength(4);
 
       await dismissToasts(page);
     }
+
+    // `GeometryCollection` se rechaza sin tocar el documento. El texto nuevo
+    // («colección de geometrías») está cubierto en `map-editor-multi-holes`
+    // como fallo esperado B1: la UI aún traduce el código a un mensaje genérico.
+    await patchOpenDialog(electronApp, collectionPath);
+    await page.getByRole('button', { name: editor.toolbar.import }).click();
+
+    await expect(root).toHaveAttribute('data-import-status', 'error');
+    await expect(root).toHaveAttribute('data-feature-count', '4');
+    expect((await readDocument(page))?.features).toHaveLength(4);
   } finally {
     await restoreNativeDialogs(electronApp);
   }

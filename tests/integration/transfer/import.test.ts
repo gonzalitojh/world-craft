@@ -127,7 +127,7 @@ async function countMaps(): Promise<number> {
 function buildLargeMapDocument(featureCount: number): MapDocument {
   return {
     format: 'world-craft-map',
-    version: 2,
+    version: 3,
     layers: [
       {
         id: 'places',
@@ -348,7 +348,7 @@ describe('importación de un mundo', () => {
       features: { id: string; layerId: string }[];
     };
 
-    expect(importedDocument.version).toBe(2);
+    expect(importedDocument.version).toBe(3);
     expect(importedDocument.layers).toHaveLength(3);
     expect(importedDocument.layers.map((layer) => layer.kind)).toContain(
       'point',
@@ -365,7 +365,7 @@ describe('importación de un mundo', () => {
     expect(importedMap.revision).toBe(1);
     expect(JSON.parse(importedMap.style)).toMatchObject({
       format: 'world-craft-map-style',
-      version: 2,
+      version: 3,
     });
     expect(JSON.parse(importedMap.bounds ?? 'null')).toEqual({
       west: -10,

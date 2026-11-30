@@ -1,15 +1,20 @@
 /**
- * Operaciones inmutables sobre el documento de mapa v2 (#154).
+ * Operaciones inmutables sobre el documento de mapa v3 (#154, #155).
  *
  * Cada función devuelve un documento nuevo (o el mismo si no hay cambios) y un
  * resultado tipado. Nunca lanza por datos del usuario: los límites, los IDs, los
- * nombres, los estilos y las geometrías se validan antes de tocar el documento.
+ * nombres, los estilos, las geometrías y las etiquetas se validan antes de tocar
+ * el documento.
  *
  * Reglas de edición:
  * - Las features solo se crean, mueven o borran en capas existentes y
  *   desbloqueadas.
  * - La geometría debe pertenecer a la familia de la capa (`region` → polígono,
  *   `path` → línea, `point` → punto).
+ * - Los polígonos con agujeros no admiten edición de geometría
+ *   (`feature-read-only`), pero sí borrado, duplicado y etiqueta.
+ * - Las operaciones en lote devuelven un único documento para que el historial
+ *   las trate como un solo paso.
  * - `replaceFeatures` es atómica: si un elemento falla, no se aplica nada.
  */
 import {
@@ -17,35 +22,47 @@ import {
   MAP_DOCUMENT_VERSION,
   MAP_ELEMENT_ID_PATTERN,
   MAP_DOCUMENT_FORMAT,
+  MAP_LABEL_SIZE_MAX,
+  MAP_LABEL_SIZE_MIN,
+  MAP_LABEL_TEXT_MAX_LENGTH,
+  countMapLabels,
   isMapLayerKind,
+  normalizeMapLabelText,
   type MapDocument,
   type MapFeature,
   type MapFeatureProperties,
   type MapGeometry,
+  type MapLabel,
+  type MapLabelColorRole,
   type MapLayer,
-  type MapPosition,
 } from '../../../shared/maps/document';
 import {
   createDefaultMapLayerStyle,
   isMapColorRole,
+  isMapLabelColorRole,
   type MapLayerStyleSettings,
 } from '../../../shared/maps/kinds';
 import { sanitizeMapProperties } from '../../../shared/maps/geojson';
 import {
   countVertices,
   isGeometryAllowedInLayer,
+  isReadOnlyGeometry,
   normalizeDraftGeometry,
+  offsetGeometry,
 } from './geometry';
 
 /** Códigos estables de rechazo de una operación. */
 export type MapOperationErrorCode =
   | 'not-found'
   | 'layer-locked'
+  | 'feature-read-only'
   | 'limit-layers'
   | 'limit-features'
+  | 'limit-labels'
   | 'limit-vertices'
   | 'invalid-id'
   | 'invalid-geometry'
+  | 'invalid-label'
   | 'invalid-name'
   | 'invalid-style'
   | 'duplicate-id';
@@ -319,6 +336,10 @@ export function updateFeatureGeometry(
     return failure('layer-locked');
   }
 
+  if (isReadOnlyGeometry(feature.geometry)) {
+    return failure('feature-read-only');
+  }
+
   const normalized = normalizeDraftGeometry(geometry);
 
   if (!normalized.ok) {
@@ -327,6 +348,10 @@ export function updateFeatureGeometry(
         ? 'limit-vertices'
         : 'invalid-geometry',
     );
+  }
+
+  if (isReadOnlyGeometry(normalized.geometry)) {
+    return failure('feature-read-only');
   }
 
   const geometryError = validateGeometryForLayer(normalized.geometry, layer);
@@ -414,7 +439,10 @@ export function duplicateFeature(
 
   const offset = options.offsetDegrees ?? MAP_DUPLICATE_OFFSET_DEGREES;
   const safeOffset = Number.isFinite(offset) ? offset : 0;
-  const shifted = shiftMapGeometry(source.geometry, safeOffset);
+  const shifted =
+    safeOffset === 0
+      ? source.geometry
+      : offsetGeometry(source.geometry, [safeOffset, safeOffset]);
   const normalized = normalizeDraftGeometry(shifted);
   const geometry = normalized.ok ? normalized.geometry : source.geometry;
 
@@ -423,6 +451,7 @@ export function duplicateFeature(
     layerId: source.layerId,
     geometry,
     properties: { ...source.properties },
+    ...(source.label === undefined ? {} : { label: { ...source.label } }),
   };
   const index = document.features.findIndex((entry) => entry.id === featureId);
   const features = [...document.features];
@@ -435,28 +464,413 @@ export function duplicateFeature(
   });
 }
 
-function shiftMapGeometry(geometry: MapGeometry, delta: number): MapGeometry {
-  if (delta === 0) {
-    return geometry;
+/** Resultado de una operación que devuelve un documento y varias features. */
+export type MapFeaturesOperation = MapOperationResult<{
+  readonly document: MapDocument;
+  readonly features: readonly MapFeature[];
+}>;
+
+function normalizeFeatureLabel(label: MapLabel): MapLabel | null {
+  if (typeof label !== 'object' || label === null) {
+    return null;
   }
 
-  const shift = (position: MapPosition): MapPosition =>
-    [position[0] + delta, position[1] + delta] as [number, number];
-
-  switch (geometry.type) {
-    case 'Point':
-      return { type: 'Point', coordinates: shift(geometry.coordinates) };
-    case 'LineString':
-      return {
-        type: 'LineString',
-        coordinates: geometry.coordinates.map(shift),
-      };
-    case 'Polygon':
-      return {
-        type: 'Polygon',
-        coordinates: geometry.coordinates.map((ring) => ring.map(shift)),
-      };
+  if (typeof label.text !== 'string') {
+    return null;
   }
+
+  const text = normalizeMapLabelText(label.text);
+
+  if (text.length < 1 || text.length > MAP_LABEL_TEXT_MAX_LENGTH) {
+    return null;
+  }
+
+  if (
+    !Number.isInteger(label.size) ||
+    label.size < MAP_LABEL_SIZE_MIN ||
+    label.size > MAP_LABEL_SIZE_MAX
+  ) {
+    return null;
+  }
+
+  if (label.color !== null && !isMapLabelColorRole(label.color)) {
+    return null;
+  }
+
+  if (typeof label.halo !== 'boolean') {
+    return null;
+  }
+
+  return {
+    text,
+    size: label.size,
+    color: label.color as MapLabelColorRole | null,
+    halo: label.halo,
+  };
+}
+
+function sameLabel(first: MapLabel, second: MapLabel): boolean {
+  return (
+    first.text === second.text &&
+    first.size === second.size &&
+    first.color === second.color &&
+    first.halo === second.halo
+  );
+}
+
+/**
+ * Crea o edita la etiqueta de una feature.
+ *
+ * Normaliza el texto, valida tamaño/color/halo, exige una capa desbloqueada y
+ * respeta el máximo de etiquetas del documento. Un cambio sin efecto devuelve
+ * el mismo documento para no crear un paso de historial vacío.
+ */
+export function setFeatureLabel(
+  document: MapDocument,
+  featureId: string,
+  label: MapLabel,
+): MapFeatureOperation {
+  const feature = findFeature(document, featureId);
+
+  if (feature === undefined) {
+    return failure('not-found');
+  }
+
+  const layer = findLayer(document, feature.layerId);
+
+  if (layer === undefined) {
+    return failure('not-found');
+  }
+
+  if (layer.locked) {
+    return failure('layer-locked');
+  }
+
+  const normalized = normalizeFeatureLabel(label);
+
+  if (normalized === null) {
+    return failure('invalid-label');
+  }
+
+  const current = feature.label;
+
+  if (current !== undefined && sameLabel(current, normalized)) {
+    return success({ document, feature });
+  }
+
+  if (
+    current === undefined &&
+    countMapLabels(document) >= MAP_DOCUMENT_LIMITS.maxLabels
+  ) {
+    return failure('limit-labels');
+  }
+
+  const nextFeature: MapFeature = { ...feature, label: normalized };
+
+  return success({
+    document: withDocument(document, {
+      features: document.features.map((entry) =>
+        entry.id === featureId ? nextFeature : entry,
+      ),
+    }),
+    feature: nextFeature,
+  });
+}
+
+/**
+ * Quita la etiqueta de una feature.
+ *
+ * Si la feature no tenía etiqueta devuelve el mismo documento sin error y sin
+ * paso de historial.
+ */
+export function removeFeatureLabel(
+  document: MapDocument,
+  featureId: string,
+): MapFeatureOperation {
+  const feature = findFeature(document, featureId);
+
+  if (feature === undefined) {
+    return failure('not-found');
+  }
+
+  const layer = findLayer(document, feature.layerId);
+
+  if (layer === undefined) {
+    return failure('not-found');
+  }
+
+  if (layer.locked) {
+    return failure('layer-locked');
+  }
+
+  if (feature.label === undefined) {
+    return success({ document, feature });
+  }
+
+  const nextFeature: MapFeature = {
+    id: feature.id,
+    layerId: feature.layerId,
+    geometry: feature.geometry,
+    properties: feature.properties,
+  };
+
+  return success({
+    document: withDocument(document, {
+      features: document.features.map((entry) =>
+        entry.id === featureId ? nextFeature : entry,
+      ),
+    }),
+    feature: nextFeature,
+  });
+}
+
+/**
+ * Desplaza en lote un conjunto de features como una única operación.
+ *
+ * Acepta un delta uniforme (grados en longitud y latitud) o un par
+ * `[longitud, latitud]` para arrastrar la selección en cualquier dirección.
+ * Rechaza agujeros (solo lectura) y capas bloqueadas antes de tocar nada. Aplica
+ * `offsetGeometry` y vuelve a validar geometría, familia y vértices. Un delta
+ * nulo o sin IDs devuelve el mismo documento.
+ */
+export function offsetFeatures(
+  document: MapDocument,
+  featureIds: readonly string[],
+  deltaDegrees: number | readonly [number, number],
+): MapDocumentOperation {
+  const ids = [...new Set(featureIds)];
+  const [deltaLongitude, deltaLatitude] = Array.isArray(deltaDegrees)
+    ? [
+        Number.isFinite(deltaDegrees[0]) ? deltaDegrees[0] : 0,
+        Number.isFinite(deltaDegrees[1]) ? deltaDegrees[1] : 0,
+      ]
+    : [
+        Number.isFinite(deltaDegrees) ? deltaDegrees : 0,
+        Number.isFinite(deltaDegrees) ? deltaDegrees : 0,
+      ];
+
+  if (ids.length === 0 || (deltaLongitude === 0 && deltaLatitude === 0)) {
+    return success({ document });
+  }
+
+  const targets: MapFeature[] = [];
+
+  for (const featureId of ids) {
+    const feature = findFeature(document, featureId);
+
+    if (feature === undefined) {
+      return failure('not-found');
+    }
+
+    const featureError = validateEditableFeature(document, feature);
+
+    if (featureError !== null) {
+      return failure(featureError);
+    }
+
+    if (isReadOnlyGeometry(feature.geometry)) {
+      return failure('feature-read-only');
+    }
+
+    targets.push(feature);
+  }
+
+  const shiftedById = new Map<string, MapFeature>();
+
+  for (const feature of targets) {
+    const layer = findLayer(document, feature.layerId);
+
+    if (layer === undefined) {
+      return failure('not-found');
+    }
+
+    const normalized = normalizeDraftGeometry(
+      offsetGeometry(feature.geometry, [deltaLongitude, deltaLatitude]),
+    );
+
+    if (!normalized.ok) {
+      return failure(
+        normalized.error.code === 'limit-vertices'
+          ? 'limit-vertices'
+          : 'invalid-geometry',
+      );
+    }
+
+    const geometryError = validateGeometryForLayer(normalized.geometry, layer);
+
+    if (geometryError !== null) {
+      return failure(geometryError);
+    }
+
+    shiftedById.set(feature.id, { ...feature, geometry: normalized.geometry });
+  }
+
+  const features = document.features.map(
+    (feature) => shiftedById.get(feature.id) ?? feature,
+  );
+
+  return success({ document: withDocument(document, { features }) });
+}
+
+/**
+ * Borra en lote un conjunto de features como una única operación.
+ *
+ * Es atómica: si algún ID no existe o pertenece a una capa bloqueada no se
+ * borra nada. Los polígonos con agujeros se pueden borrar.
+ */
+export function removeFeatures(
+  document: MapDocument,
+  featureIds: readonly string[],
+): MapDocumentOperation {
+  const ids = new Set(featureIds);
+
+  if (ids.size === 0) {
+    return success({ document });
+  }
+
+  for (const featureId of ids) {
+    const feature = findFeature(document, featureId);
+
+    if (feature === undefined) {
+      return failure('not-found');
+    }
+
+    const featureError = validateEditableFeature(document, feature);
+
+    if (featureError !== null) {
+      return failure(featureError);
+    }
+  }
+
+  return success({
+    document: withDocument(document, {
+      features: document.features.filter((feature) => !ids.has(feature.id)),
+    }),
+  });
+}
+
+/**
+ * Duplica en lote un conjunto de features como una única operación.
+ *
+ * Cada copia se inserta justo encima de su original y conserva etiqueta y
+ * propiedades. Los agujeros se conservan con el desplazamiento indicado. Es
+ * atómica: si un ID falla (inexistente, capa bloqueada, límite o geometría no
+ * válida) no se aplica ninguna copia. Devuelve las copias en el orden pedido.
+ */
+export function duplicateFeatures(
+  document: MapDocument,
+  featureIds: readonly string[],
+  generateId: () => string,
+  offsetDegrees: number = MAP_DUPLICATE_OFFSET_DEGREES,
+): MapFeaturesOperation {
+  const ids = [...new Set(featureIds)];
+
+  if (ids.length === 0) {
+    return success({ document, features: [] });
+  }
+
+  if (document.features.length + ids.length > MAP_DOCUMENT_LIMITS.maxFeatures) {
+    return failure('limit-features');
+  }
+
+  const sources: MapFeature[] = [];
+
+  for (const featureId of ids) {
+    const feature = findFeature(document, featureId);
+
+    if (feature === undefined) {
+      return failure('not-found');
+    }
+
+    const featureError = validateEditableFeature(document, feature);
+
+    if (featureError !== null) {
+      return failure(featureError);
+    }
+
+    sources.push(feature);
+  }
+
+  const existingIds = new Set(document.features.map((feature) => feature.id));
+  const safeOffset = Number.isFinite(offsetDegrees) ? offsetDegrees : 0;
+  const copies: MapFeature[] = [];
+
+  for (const source of sources) {
+    const layer = findLayer(document, source.layerId);
+
+    if (layer === undefined) {
+      return failure('not-found');
+    }
+
+    let newId = generateId();
+    let attempts = 0;
+
+    while (!hasValidId(newId) || existingIds.has(newId)) {
+      if (attempts > 10_000) {
+        return failure('invalid-id');
+      }
+
+      attempts += 1;
+      newId = generateId();
+    }
+
+    existingIds.add(newId);
+
+    const shifted =
+      safeOffset === 0
+        ? source.geometry
+        : offsetGeometry(source.geometry, [safeOffset, safeOffset]);
+    const normalized = normalizeDraftGeometry(shifted);
+
+    if (!normalized.ok) {
+      return failure(
+        normalized.error.code === 'limit-vertices'
+          ? 'limit-vertices'
+          : 'invalid-geometry',
+      );
+    }
+
+    const geometryError = validateGeometryForLayer(normalized.geometry, layer);
+
+    if (geometryError !== null) {
+      return failure(geometryError);
+    }
+
+    copies.push({
+      id: newId,
+      layerId: source.layerId,
+      geometry: normalized.geometry,
+      properties: { ...source.properties },
+      ...(source.label === undefined ? {} : { label: { ...source.label } }),
+    });
+  }
+
+  const copyBySourceId = new Map<string, MapFeature>();
+
+  for (const [index, source] of sources.entries()) {
+    const copy = copies[index];
+
+    if (copy !== undefined) {
+      copyBySourceId.set(source.id, copy);
+    }
+  }
+
+  const features: MapFeature[] = [];
+
+  for (const feature of document.features) {
+    features.push(feature);
+
+    const copy = copyBySourceId.get(feature.id);
+
+    if (copy !== undefined) {
+      features.push(copy);
+    }
+  }
+
+  return success({
+    document: withDocument(document, { features }),
+    features: copies,
+  });
 }
 
 /**

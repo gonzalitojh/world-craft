@@ -14,7 +14,7 @@ import {
 function makeDocument(): MapDocument {
   return {
     format: 'world-craft-map',
-    version: 2,
+    version: 3,
     layers: [
       {
         id: 'regions',

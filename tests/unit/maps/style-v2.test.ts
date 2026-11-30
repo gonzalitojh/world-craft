@@ -22,8 +22,8 @@ function buildV1Style(): MapStyleV1 {
   };
 }
 
-describe('estilo v2: migración y resolución', () => {
-  it('migra v1 a v2 conservando null y mapeando color, grosor y place', () => {
+describe('estilo v3: migración de v1 y resolución', () => {
+  it('migra v1 a v3 conservando null y mapeando color, grosor y place', () => {
     const style = migrateMapStyleV1(buildV1Style());
 
     expect(style.version).toBe(MAP_STYLE_VERSION);
@@ -48,7 +48,7 @@ describe('estilo v2: migración y resolución', () => {
     expect('place' in style).toBe(false);
   });
 
-  it('lee v1 como objeto y como JSON, y escribe v2', () => {
+  it('lee v1 como objeto y como JSON, y escribe v3', () => {
     const v1 = buildV1Style();
 
     expect(parseMapStyle(v1)).toEqual({
@@ -65,9 +65,9 @@ describe('estilo v2: migración y resolución', () => {
     });
   });
 
-  it('rechaza v1 en escritura y v3 en lectura', () => {
+  it('rechaza v1 en escritura y v4 en lectura', () => {
     expect(validateMapStyle(buildV1Style()).ok).toBe(false);
-    expect(parseMapStyle({ ...createDefaultMapStyle(), version: 3 }).ok).toBe(
+    expect(parseMapStyle({ ...createDefaultMapStyle(), version: 4 }).ok).toBe(
       false,
     );
   });

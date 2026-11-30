@@ -72,16 +72,10 @@ import {
 } from '../../../shared/contracts/maps';
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
 import {
-  mapDocumentSchema,
-  mapDocumentV1Schema,
-  migrateMapDocumentV1,
+  parseMapDocument,
   validateMapDocument,
 } from '../../../shared/maps/document';
-import {
-  mapStyleSchema,
-  mapStyleV1Schema,
-  migrateMapStyleV1,
-} from '../../../shared/maps/style';
+import { parseMapStyle, type MapStyle } from '../../../shared/maps/style';
 import { remapMapDocument } from '../../../shared/maps/remap';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
@@ -201,17 +195,42 @@ const planAssetSchema = z
   })
   .strict();
 
-const planMapDocumentSchema = z
-  .union([mapDocumentSchema, mapDocumentV1Schema])
-  .transform((document) =>
-    document.version === 1 ? migrateMapDocumentV1(document) : document,
-  );
+/**
+ * Documento de mapa de un paquete v1, v2 o v3.
+ *
+ * La lectura usa `parseMapDocument` para aceptar las tres versiones y
+ * normalizar siempre a v3; la escritura del plan también es v3.
+ */
+const planMapDocumentSchema = z.unknown().transform((value, context) => {
+  const result = parseMapDocument(value);
 
-const planMapStyleSchema = z
-  .union([mapStyleSchema, mapStyleV1Schema])
-  .transform((style) =>
-    style.version === 1 ? migrateMapStyleV1(style) : style,
-  );
+  if (!result.ok) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El documento del mapa no es válido.',
+    });
+
+    return z.NEVER;
+  }
+
+  return result.document;
+});
+
+/** Estilo de mapa de un paquete v1, v2 o v3, normalizado a v3. */
+const planMapStyleSchema = z.unknown().transform((value, context) => {
+  const result = parseMapStyle(value);
+
+  if (!result.ok) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El estilo del mapa no es válido.',
+    });
+
+    return z.NEVER;
+  }
+
+  return result.style;
+});
 
 const planMapSchema = z
   .strictObject({
@@ -611,6 +630,24 @@ export const importPlanSchema = z
           path: ['maps'],
         });
       }
+
+      if (map.style.background !== null) {
+        const backgroundAssetId = map.style.background.assetId;
+
+        if (!assetIds.has(backgroundAssetId)) {
+          context.addIssue({
+            code: 'custom',
+            message: 'El fondo de un mapa referencia un asset ausente.',
+            path: ['maps'],
+          });
+        } else if (assetKinds.get(backgroundAssetId) !== 'map') {
+          context.addIssue({
+            code: 'custom',
+            message: 'El fondo de un mapa debe ser un asset de tipo mapa.',
+            path: ['maps'],
+          });
+        }
+      }
     }
 
     const expectedCounts = {
@@ -745,6 +782,20 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
   for (const map of staged.world.maps) {
     if (map.thumbnailAssetId !== null) {
       referencedAssetIds.add(map.thumbnailAssetId);
+    }
+
+    const background = map.style.background;
+
+    if (background !== null) {
+      const stagedBackground = stagedAssetsById.get(background.assetId);
+
+      // Un mapa con fondo roto no se importa: el asset debe viajar en el
+      // paquete y ser de tipo mapa. Se rechaza antes de insertar nada.
+      if (stagedBackground === undefined || stagedBackground.kind !== 'map') {
+        throw new TransferError('TRANSFER_ASSET_INVALID');
+      }
+
+      referencedAssetIds.add(background.assetId);
     }
   }
 
@@ -983,7 +1034,7 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
       description: metadata.description,
       document:
         validatedDocument.document as unknown as ImportPlan['maps'][number]['document'],
-      style: map.style,
+      style: remapImportedMapStyle(map.style, assetIdMap),
       bounds: map.bounds,
       revision: 1,
       // El recuento denormalizado se recalcula y no se confía en el paquete.
@@ -1139,6 +1190,32 @@ export async function readImportPlan(
   }
 
   return parsed.data;
+}
+
+/**
+ * Remapea el fondo raster al asset nuevo del mundo importado.
+ *
+ * El asset ya se validó y se incluyó en el plan; si no se encuentra el remapeo
+ * el paquete es incoherente y no se escribe una referencia rota.
+ */
+function remapImportedMapStyle(
+  style: MapStyle,
+  assetIdMap: ReadonlyMap<string, string>,
+): MapStyle {
+  if (style.background === null) {
+    return style;
+  }
+
+  const assetId = assetIdMap.get(style.background.assetId);
+
+  if (assetId === undefined) {
+    throw new TransferError('TRANSFER_ASSET_INVALID');
+  }
+
+  return {
+    ...style,
+    background: { ...style.background, assetId },
+  };
 }
 
 function normalizeImportedMapMetadata(map: {

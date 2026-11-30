@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import sharp from 'sharp';
+import { join } from 'node:path';
 
+import { ASSET_MAX_FILE_BYTES } from '@/main/assets/constants';
 import { AssetError } from '@/main/assets/errors';
 import { createAssetsService } from '@/main/assets/service';
 import { createAssetRepository } from '@/main/assets/store';
@@ -132,4 +135,74 @@ describe('servicio de assets expuesto al renderer', () => {
       await fixture.close();
     }
   });
+
+  it('importa un fondo como map y solo lo sirve si es del mundo, del tipo y del tamaño', async () => {
+    const fixture = await createFixture();
+
+    try {
+      insertWorld(fixture.sqlite, WORLD_A, 'Mundo A', 'mundo-a');
+      insertWorld(fixture.sqlite, WORLD_B, 'Mundo B', 'mundo-b');
+
+      const source = join(fixture.test.rootDir, 'fondo.png');
+
+      await sharp({
+        create: {
+          width: 96,
+          height: 64,
+          channels: 3,
+          background: '#334455',
+        },
+      })
+        .png()
+        .toFile(source);
+
+      const asset = await fixture.service.importMapBackground(WORLD_A, source);
+
+      expect(asset.worldId).toBe(WORLD_A);
+
+      const read = await fixture.service.readMapBackground(WORLD_A, asset.id);
+
+      expect(read?.mime).toBe('image/webp');
+      expect(read?.content).toBeInstanceOf(Uint8Array);
+      expect(read?.content.byteLength).toBeGreaterThan(0);
+      expect(JSON.stringify(asset)).not.toContain('worlds/');
+
+      // Otro mundo no puede leer el fondo aunque conozca el ID.
+      expect(
+        await fixture.service.readMapBackground(WORLD_B, asset.id),
+      ).toBeNull();
+
+      // Un asset de tipo image no se sirve como fondo.
+      insertAsset(fixture.repository, ASSET_A, WORLD_A, 'Retrato');
+      expect(
+        await fixture.service.readMapBackground(WORLD_A, ASSET_A),
+      ).toBeNull();
+
+      // Un ID ausente devuelve null sin lanzar.
+      expect(
+        await fixture.service.readMapBackground(WORLD_A, ASSET_B),
+      ).toBeNull();
+
+      // Una fila por encima del tope se rechaza sin leer el archivo.
+      fixture.repository.insert({
+        id: ASSET_B,
+        worldId: WORLD_A,
+        kind: 'map',
+        relativePath: `worlds/${WORLD_A}/${ASSET_B}.webp`,
+        mime: 'image/webp',
+        size: ASSET_MAX_FILE_BYTES + 1,
+        width: 96,
+        height: 64,
+        alt: null,
+        hash: 'b'.repeat(64),
+        createdAt: 1_760_000_000_000,
+      });
+
+      expect(
+        await fixture.service.readMapBackground(WORLD_A, ASSET_B),
+      ).toBeNull();
+    } finally {
+      await fixture.close();
+    }
+  }, 60_000);
 });

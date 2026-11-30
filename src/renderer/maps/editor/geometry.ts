@@ -1,10 +1,11 @@
 /**
- * Geometría pura del editor de mapas (#154).
+ * Geometría pura del editor de mapas (#154, #155).
  *
- * Normaliza borradores de Terra Draw al documento v2, clasifica geometrías,
+ * Normaliza borradores de Terra Draw al documento v3, clasifica geometrías,
  * desplaza features duplicadas y resuelve la selección por pantalla sin
  * MapLibre. Todo es inmutable y no toca el DOM: la proyección se inyecta o llega
- * ya resuelta.
+ * ya resuelta. Los polígonos con agujeros se conservan (varios anillos) y se
+ * marcan como de solo lectura para la edición de vértices.
  */
 import {
   MAP_DOCUMENT_LIMITS,
@@ -36,7 +37,7 @@ const MAX_VERTICES = MAP_DOCUMENT_LIMITS.maxVerticesPerFeature;
 
 /** Códigos estables de normalización de geometría. */
 export type MapGeometryNormalizationErrorCode =
-  'invalid-geometry' | 'degenerate' | 'holes' | 'limit-vertices';
+  'invalid-geometry' | 'degenerate' | 'limit-vertices';
 
 /** Resultado tipado de normalizar una geometría de borrador. */
 export type MapGeometryNormalizationResult =
@@ -181,28 +182,20 @@ function normalizeLineString(
   };
 }
 
+/** Anillo normalizado con su cierre y sus posiciones consecutivas deduplicadas. */
+type NormalizedRing =
+  | { readonly ok: true; readonly ring: readonly MapPosition[] }
+  | { readonly ok: false; readonly error: MapGeometryNormalizationErrorCode };
+
 /**
- * Normaliza un polígono simple.
+ * Normaliza un anillo de polígono.
  *
- * El documento v2 solo admite un anillo exterior; un polígono con más anillos
- * (agujeros) se rechaza con un código propio. El anillo se cierra, se deduplica
- * y debe conservar al menos tres vértices distintos.
+ * Deduplica posiciones consecutivas, exige tres vértices distintos y lo cierra
+ * repitiendo el primero. Un anillo vacío o degenerado se rechaza.
  */
-function normalizePolygon(
-  coordinates: unknown,
-): MapGeometryNormalizationResult {
-  if (!Array.isArray(coordinates) || coordinates.length === 0) {
-    return failGeometry('invalid-geometry');
-  }
-
-  if (coordinates.length > 1) {
-    return failGeometry('holes');
-  }
-
-  const rawRing = coordinates[0];
-
+function normalizeRing(rawRing: unknown): NormalizedRing {
   if (!Array.isArray(rawRing)) {
-    return failGeometry('invalid-geometry');
+    return { ok: false, error: 'invalid-geometry' };
   }
 
   const positions: MapPosition[] = [];
@@ -211,7 +204,7 @@ function normalizePolygon(
     const position = readPosition(raw);
 
     if (position === null) {
-      return failGeometry('invalid-geometry');
+      return { ok: false, error: 'invalid-geometry' };
     }
 
     positions.push(position);
@@ -220,28 +213,63 @@ function normalizePolygon(
   const deduped = dedupePositions(positions);
 
   if (distinctCount(deduped) < 3) {
-    return failGeometry('degenerate');
+    return { ok: false, error: 'degenerate' };
   }
 
   const first = deduped[0];
 
   if (first === undefined) {
-    return failGeometry('degenerate');
+    return { ok: false, error: 'degenerate' };
   }
 
   const last = deduped[deduped.length - 1];
-  const closed =
-    last !== undefined && samePosition(first, last)
-      ? deduped
-      : [...deduped, first];
 
-  if (closed.length > MAX_VERTICES) {
-    return failGeometry('limit-vertices');
+  return {
+    ok: true,
+    ring:
+      last !== undefined && samePosition(first, last)
+        ? deduped
+        : [...deduped, first],
+  };
+}
+
+/**
+ * Normaliza un polígono con cero o más agujeros.
+ *
+ * Cada anillo (exterior y agujeros) se valida por separado: cerrado, con al
+ * menos tres vértices distintos y dentro del límite de vértices total. El orden
+ * de los anillos se conserva (el primero es el exterior). Un exterior vacío o
+ * degenerado rechaza el polígono; un agujero degenerado también.
+ */
+function normalizePolygon(
+  coordinates: unknown,
+): MapGeometryNormalizationResult {
+  if (!Array.isArray(coordinates) || coordinates.length === 0) {
+    return failGeometry('invalid-geometry');
+  }
+
+  const rings: (readonly MapPosition[])[] = [];
+  let totalVertices = 0;
+
+  for (const rawRing of coordinates) {
+    const normalized = normalizeRing(rawRing);
+
+    if (!normalized.ok) {
+      return failGeometry(normalized.error);
+    }
+
+    totalVertices += normalized.ring.length;
+
+    if (totalVertices > MAX_VERTICES) {
+      return failGeometry('limit-vertices');
+    }
+
+    rings.push(normalized.ring);
   }
 
   return {
     ok: true,
-    geometry: { type: 'Polygon', coordinates: [closed] },
+    geometry: { type: 'Polygon', coordinates: rings },
   };
 }
 
@@ -275,6 +303,26 @@ export function normalizeDraftGeometry(
 /** Tipo de geometría guardada (`Point`, `LineString` o `Polygon`). */
 export function geometryKindOf(geometry: MapGeometry): MapGeometryKind {
   return geometry.type;
+}
+
+/**
+ * Indica si una geometría declara agujeros (un `Polygon` con más de un anillo).
+ *
+ * Los agujeros se conservan y se renderizan, pero no se editan en Terra Draw:
+ * un polígono con agujeros es de solo lectura para la edición de vértices.
+ */
+export function hasMapGeometryHoles(geometry: MapGeometry): boolean {
+  return geometry.type === 'Polygon' && geometry.coordinates.length > 1;
+}
+
+/**
+ * Indica si la geometría es de solo lectura en el editor.
+ *
+ * Hoy solo los polígonos con agujeros lo son: se pueden seleccionar, consultar,
+ * duplicar, borrar y etiquetar, pero no editar sus vértices ni arrastrarlos.
+ */
+export function isReadOnlyGeometry(geometry: MapGeometry): boolean {
+  return hasMapGeometryHoles(geometry);
 }
 
 /** Familia de capa que corresponde a una geometría. */
@@ -480,8 +528,19 @@ function geometryHits(
     }
     case 'LineString':
       return lineHits(geometry.coordinates, point, tolerance);
-    case 'Polygon':
-      return geometry.coordinates.some((ring) => pointInRing(point, ring));
+    case 'Polygon': {
+      // Regla par-impar (evenodd): un punto dentro de un agujero queda fuera
+      // del polígono porque cruza dos anillos. Coincide con `fill-rule`.
+      let inside = false;
+
+      for (const ring of geometry.coordinates) {
+        if (pointInRing(point, ring)) {
+          inside = !inside;
+        }
+      }
+
+      return inside;
+    }
   }
 }
 

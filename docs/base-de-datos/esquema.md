@@ -18,7 +18,10 @@
 > cambiaron `user_version`, #114 lo subió al añadir la descripción enriquecida,
 > #116 lo subió al reconstruir `assets` y #153 lo sube al abrir los mapas. #154
 > **no cambia el esquema**: el documento y el estilo v2 se migran al leer desde
-> v1 y se guardan v2, sin migración SQL ni columnas nuevas.
+> v1 y se guardan v2, sin migración SQL ni columnas nuevas. #155 tampoco cambia
+> el esquema: el documento y el estilo pasan a **v3** (etiqueta por feature y
+> fondo raster en el estilo) y se migran al leer desde v1/v2, sin migración SQL,
+> columna nueva ni `0011`; `user_version` sigue en **11**.
 > `map_entity_links` sigue prevista para #82; el resto de tablas de contenido
 > llega en M3 y M4 con sus propias migraciones.
 > **Motor:** SQLite 3 con better-sqlite3, Drizzle ORM y FTS5.

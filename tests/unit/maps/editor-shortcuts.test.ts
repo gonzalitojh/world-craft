@@ -15,6 +15,10 @@ function key(
 }
 
 const canvas: MapShortcutContext = { canvasFocused: true };
+const canvasWithSelection: MapShortcutContext = {
+  canvasFocused: true,
+  hasSelection: true,
+};
 
 describe('atajos del editor', () => {
   it('mapea las letras de herramienta sin modificadores', () => {
@@ -110,6 +114,14 @@ describe('atajos del editor', () => {
       'G',
       'R',
       'C',
+      'M',
+      'A',
+      '[',
+      ']',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
       'Control+Z',
       'Control+Shift+Z',
       'Control+Y',
@@ -122,5 +134,90 @@ describe('atajos del editor', () => {
         shortcut,
       );
     }
+  });
+});
+
+describe('atajos cartográficos de #155', () => {
+  it('activa Medir con M y alterna el ajuste con A', () => {
+    expect(resolveMapEditorShortcut(key('m'))).toBe('measure');
+    expect(resolveMapEditorShortcut(key('M'))).toBe('measure');
+    expect(resolveMapEditorShortcut(key('a'))).toBe('toggle-snap');
+    expect(resolveMapEditorShortcut(key('A'), canvas)).toBe('toggle-snap');
+  });
+
+  it('cicla elementos con [ y ] solo con el lienzo enfocado', () => {
+    expect(resolveMapEditorShortcut(key('['), canvas)).toBe('previous-feature');
+    expect(resolveMapEditorShortcut(key(']'), canvas)).toBe('next-feature');
+    expect(resolveMapEditorShortcut(key('['))).toBeNull();
+    expect(resolveMapEditorShortcut(key(']'))).toBeNull();
+  });
+
+  it('usa las flechas como nudge solo con selección y lienzo enfocado', () => {
+    expect(resolveMapEditorShortcut(key('ArrowUp'), canvasWithSelection)).toBe(
+      'nudge-up',
+    );
+    expect(
+      resolveMapEditorShortcut(key('ArrowDown', { shiftKey: true }), {
+        canvasFocused: true,
+        hasSelection: true,
+      }),
+    ).toBe('nudge-down');
+    expect(
+      resolveMapEditorShortcut(key('ArrowLeft'), canvasWithSelection),
+    ).toBe('nudge-left');
+    expect(
+      resolveMapEditorShortcut(key('ArrowRight'), canvasWithSelection),
+    ).toBe('nudge-right');
+  });
+
+  it('deja las flechas al paneo si no hay selección o foco', () => {
+    expect(resolveMapEditorShortcut(key('ArrowUp'), canvas)).toBeNull();
+    expect(resolveMapEditorShortcut(key('ArrowUp'))).toBeNull();
+    expect(
+      resolveMapEditorShortcut(key('ArrowUp'), { hasSelection: true }),
+    ).toBeNull();
+  });
+
+  it('adapta Intro al punto y a la medida', () => {
+    expect(
+      resolveMapEditorShortcut(key('Enter'), { canvasFocused: true }),
+    ).toBe('finish');
+    expect(
+      resolveMapEditorShortcut(key('Enter'), {
+        canvasFocused: true,
+        tool: 'point',
+      }),
+    ).toBe('add-point');
+    expect(
+      resolveMapEditorShortcut(key('Enter'), {
+        canvasFocused: true,
+        tool: 'measure',
+      }),
+    ).toBe('finish-measure');
+    expect(
+      resolveMapEditorShortcut(key('Enter'), {
+        canvasFocused: true,
+        measureActive: true,
+      }),
+    ).toBe('finish-measure');
+  });
+
+  it('no intercepta los atajos nuevos en campos ni diálogos', () => {
+    expect(
+      resolveMapEditorShortcut(key('a'), { target: { tagName: 'INPUT' } }),
+    ).toBeNull();
+    expect(
+      resolveMapEditorShortcut(key(']'), {
+        canvasFocused: true,
+        target: { inDialog: true },
+      }),
+    ).toBeNull();
+    expect(
+      resolveMapEditorShortcut(key('ArrowUp'), {
+        canvasFocused: true,
+        hasSelection: true,
+        target: { isContentEditable: true },
+      }),
+    ).toBeNull();
   });
 });

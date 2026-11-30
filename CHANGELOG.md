@@ -13,6 +13,32 @@ primera versión estable.
 
 ### Añadido
 
+- **Herramientas cartográficas del editor de mapas** (#155): **etiquetas** por
+  elemento (texto plano de hasta 200 caracteres, tamaño 8–48 px, cinco roles de
+  color AA y halo fino o reforzado, máximo 500), **snap** y guías de alineación,
+  **multiselección** con elemento primario y mover/duplicar/borrar en lote,
+  **medida** de distancia y área con unidades y lectura en la barra de estado,
+  **escala gráfica** y **leyenda** como placas opcionales, y **teclado AA** con
+  lista de elementos, nudge, coordenadas editables y añadir punto. Las líneas y
+  los polígonos se dibujan con ratón (limitación declarada).
+- **Fondo raster local** (#155): imagen del equipo georreferenciada por límites y
+  opacidad, guardada como asset del mundo `kind: 'map'` y servida por IPC sin red,
+  teselas ni cambio de CSP; estados de carga, ausente y error, y degradación a
+  mapa sin fondo.
+- **Exportación cartográfica** (#155): encuadre actual o **extensión completa** de
+  las capas visibles, SVG/PNG con etiquetas, escala, leyenda y fondo raster
+  (omitido en SVG con aviso si supera 1,5 MiB), GeoJSON sin etiquetas y
+  exportación sin acumular archivos en `userData`.
+- **`Multi*`, agujeros y `GeometryCollection`** (#155): `Multi*` se aplana con
+  aviso, los agujeros se ven y se exportan en solo lectura y la colección se
+  rechaza con un código propio.
+- **Documento y estilo de mapa v3** (#155): `label` por feature y `background` en
+  el estilo, con lectura v1/v2→v3, sin migración SQL (`0010_maps` intacta) y
+  transferencia v3 con remapeo del asset del fondo. Los builds anteriores no leen
+  v3 y no modifican los datos.
+- **Garantía de 2.000 elementos** (#155): medición en caliente con p95 de
+  16,8–16,9 ms, 60,2–60,6 fps y 0 long tasks (500 etiquetas y 1 raster); el
+  arranque en frío de 2.000 no se midió.
 - **Editor de mapas de producto** (#154): la pantalla del mapa deja de ser un
   visor y pasa a editar. Banda de instrumentos con selección, punto, línea,
   polígono, rectángulo y círculo; deshacer/rehacer; guardado manual y

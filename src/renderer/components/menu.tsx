@@ -28,6 +28,8 @@ export interface MenuActionItem {
   readonly role?: 'menuitem' | 'menuitemradio' | 'menuitemcheckbox';
   /** Estado de un ítem marcable. */
   readonly checked?: boolean;
+  /** Ayuda adicional para un ítem deshabilitado; se anuncia, no se pinta. */
+  readonly description?: string | undefined;
   /** Dibuja un separador de 1 px antes del ítem. */
   readonly separatorBefore?: boolean;
   readonly onSelect: () => void;
@@ -51,6 +53,8 @@ export interface MenuProps {
   readonly triggerTooltip?: string;
   /** Contenido visible del disparador; si existe sustituye el botón «⋯». */
   readonly triggerContent?: ReactNode;
+  /** Icono del disparador por defecto; si falta se usa el botón «⋯». */
+  readonly triggerIcon?: ReactNode;
   readonly triggerClassName?: string;
   /** Reserva una ranura de check de 16 px en todos los ítems. */
   readonly checkable?: boolean;
@@ -109,6 +113,7 @@ export function Menu({
   triggerVariant = 'ghost',
   triggerTooltip,
   triggerContent,
+  triggerIcon,
   triggerClassName,
   checkable = false,
   disabled = false,
@@ -350,8 +355,9 @@ export function Menu({
           ref={triggerRef}
           label={label}
           tooltip={triggerTooltip}
-          icon={<MoreIcon />}
+          icon={triggerIcon ?? <MoreIcon />}
           variant={triggerVariant}
+          className={triggerClassName}
           disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}
@@ -415,6 +421,7 @@ export function Menu({
                       ? item.checked
                       : undefined
                   }
+                  title={item.description}
                   className={cx(
                     'wc-menu__item',
                     item.tone === 'danger' && 'wc-menu__item--danger',
@@ -439,7 +446,15 @@ export function Menu({
                       {item.icon}
                     </span>
                   )}
-                  <span className="wc-menu__item-label">{item.label}</span>
+                  <span className="wc-menu__item-label">
+                    {item.label}
+                    {item.description === undefined ? null : (
+                      <span className="wc-visually-hidden">
+                        {' — '}
+                        {item.description}
+                      </span>
+                    )}
+                  </span>
                 </button>
               </Fragment>
             );

@@ -340,3 +340,22 @@ se ha desarrollado:
   de umbral y apertura en frío de **968–991 ms**. **QA: PASS** en la tercera
   pasada y **seguridad: PASS con 0 HIGH**. Solo queda la publicación local. La
   fase C (#155) no se ha abierto.
+
+## Nota de seguimiento (2026-11-30)
+
+Al abrir la fase C (#155) se ratificó el contrato de las herramientas
+avanzadas. Esta nota **no cambia** la decisión de este ADR; registra que:
+
+- #155 **evoluciona** el documento `world-craft-map` y el estilo
+  `world-craft-map-style` a **v3** con etiqueta opcional por feature y fondo
+  raster local en el estilo, con migración **solo de lectura** v1/v2→v3 y sin
+  migración SQL (`0010_maps` y `user_version` 11 intactas). El detalle está en el
+  [ADR 0036](0036-documento-estilo-mapa-v3-etiquetas-raster.md), D-060, que
+  evoluciona este ADR y el [ADR 0035](0035-documento-estilo-mapa-v2.md) sin
+  supersederlos.
+- La política de `Multi*`/agujeros, el teclado AA mínimo, la medición de 2.000 y
+  la exportación a extensión completa que este ADR dejó abiertos se concretan en
+  el ADR 0036 y en [`tasks/task-issue-155.json`](../../tasks/task-issue-155.json).
+- **#155 está implementada y verificada** (2026-11-30): el ADR 0036 conserva la
+  decisión y añade una nota de verificación con la migración, los canales, la
+  exportación y la medición de 2.000; QA y seguridad dieron PASS.

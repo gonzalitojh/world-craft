@@ -1,22 +1,25 @@
 /**
- * Estilo de mapa v2 (`world-craft-map-style`).
+ * Estilo de mapa v3 (`world-craft-map-style`).
  *
  * Los colores son **roles del tema** o `null`. Un `null` hereda: en una capa,
  * del estilo de su tipo; en un tipo, del rol por defecto de la familia
  * (`--entity-moss`, `--entity-ochre`, `--entity-prussian`). Cambiar de tema no
  * reescribe el documento ni recrea el mapa.
  *
- * El estilo v2 guarda `{ fill, stroke, width, opacity }` por familia. La lectura
- * de v1 se migra a esta forma (`color` → `fill`/`stroke`, `strokeWidth` →
- * `width`, `place` → `point`) y la escritura siempre serializa v2.
+ * El estilo v3 guarda `{ fill, stroke, width, opacity }` por familia y un
+ * `background` opcional que referencia un asset local del mismo mundo con
+ * `kind: 'map'`, sus `bounds` geográficos y una `opacity`. La lectura de v1 y
+ * v2 se migra a v3 (`color` → `fill`/`stroke`, `strokeWidth` → `width`,
+ * `place` → `point`, fondo nulo) y la escritura siempre serializa v3.
  *
  * El contrato no admite hex. Si una versión futura lo admite, el visor deberá
  * añadir un halo de 1 px en `--border-strong`/`--surface-raised` a cada trazo
- * para garantizar 3:1; es un requisito, no una opción. El fondo del mapa
- * tampoco se guarda: es `--surface-sunken` del tema activo.
+ * para garantizar 3:1; es un requisito, no una opción. El fondo sin raster sigue
+ * siendo `--surface-sunken` del tema activo.
  */
 import { z } from 'zod';
 
+import { UUID_V7_PATTERN } from '../entities/uuid';
 import {
   MAP_COLOR_ROLES,
   MAP_COLOR_TOKENS,
@@ -34,10 +37,16 @@ import {
 export const MAP_STYLE_FORMAT = 'world-craft-map-style' as const;
 
 /** Versión del estilo que entiende esta aplicación. */
-export const MAP_STYLE_VERSION = 2 as const;
+export const MAP_STYLE_VERSION = 3 as const;
 
-/** Versión anterior que se sigue leyendo y se migra a v2. */
+/** Versión 2 que se sigue leyendo y se migra a v3. */
+export const MAP_STYLE_V2_VERSION = 2 as const;
+
+/** Versión 1 que se sigue leyendo y se migra a v3. */
 export const MAP_STYLE_LEGACY_VERSION = 1 as const;
+
+/** Patrón estricto del `assetId` del fondo (UUID v7 en minúsculas). */
+export const MAP_ASSET_ID_PATTERN = UUID_V7_PATTERN;
 
 export type { MapColorRole, MapLayerKind };
 export {
@@ -57,11 +66,38 @@ export interface MapLayerStyle {
   readonly opacity: number;
 }
 
+/** Encuadre geográfico del raster: grados WGS84, sin `zoom`. */
+export interface MapBackgroundBounds {
+  readonly west: number;
+  readonly south: number;
+  readonly east: number;
+  readonly north: number;
+}
+
+/** Fondo raster local georreferenciado por `bounds`. */
+export interface MapBackground {
+  /** Asset del mismo mundo con `kind: 'map'` (UUID v7). */
+  readonly assetId: string;
+  readonly bounds: MapBackgroundBounds;
+  /** Opacidad del raster entre 0 y 1. */
+  readonly opacity: number;
+}
+
 /** Estilo completo del mapa. */
 export interface MapStyle {
   readonly format: typeof MAP_STYLE_FORMAT;
   readonly version: typeof MAP_STYLE_VERSION;
-  /** Siempre `null`: el fondo pertenece al tema, no al documento. */
+  /** `null` es un mapa sin raster; el fondo vectorial lo pone el tema. */
+  readonly background: MapBackground | null;
+  readonly region: MapLayerStyle;
+  readonly path: MapLayerStyle;
+  readonly point: MapLayerStyle;
+}
+
+/** Estilo v2: fondo nulo y estilos por familia. */
+export interface MapStyleV2 {
+  readonly format: typeof MAP_STYLE_FORMAT;
+  readonly version: typeof MAP_STYLE_V2_VERSION;
   readonly background: null;
   readonly region: MapLayerStyle;
   readonly path: MapLayerStyle;
@@ -125,11 +161,42 @@ export const mapStyleV1Schema = z.strictObject({
   place: layerStyleV1Schema,
 });
 
-/** Esquema estricto del estilo v2; es la puerta de escritura. */
+/** Esquema estricto del estilo v2 (solo lectura, se migra a v3). */
+export const mapStyleV2Schema = z.strictObject({
+  format: z.literal(MAP_STYLE_FORMAT),
+  version: z.literal(MAP_STYLE_V2_VERSION),
+  background: z.null(),
+  region: layerStyleSchema,
+  path: layerStyleSchema,
+  point: layerStyleSchema,
+});
+
+const backgroundBoundsSchema = z
+  .strictObject({
+    west: z.number().finite().min(-180).max(180),
+    south: z.number().finite().min(-90).max(90),
+    east: z.number().finite().min(-180).max(180),
+    north: z.number().finite().min(-90).max(90),
+  })
+  .refine((bounds) => bounds.west <= bounds.east, {
+    message: 'Los bounds del raster tienen el oeste al este del este.',
+  })
+  .refine((bounds) => bounds.south <= bounds.north, {
+    message: 'Los bounds del raster tienen el sur por encima del norte.',
+  });
+
+/** Esquema estricto del fondo raster local. */
+export const mapBackgroundSchema = z.strictObject({
+  assetId: z.string().regex(MAP_ASSET_ID_PATTERN),
+  bounds: backgroundBoundsSchema,
+  opacity: z.number().finite().min(0).max(1),
+});
+
+/** Esquema estricto del estilo v3; es la puerta de escritura. */
 export const mapStyleSchema = z.strictObject({
   format: z.literal(MAP_STYLE_FORMAT),
   version: z.literal(MAP_STYLE_VERSION),
-  background: z.null(),
+  background: mapBackgroundSchema.nullable(),
   region: layerStyleSchema,
   path: layerStyleSchema,
   point: layerStyleSchema,
@@ -208,9 +275,9 @@ export type MapStyleResult =
   { readonly ok: true; readonly style: MapStyle } | { readonly ok: false };
 
 /**
- * Valida un estilo ya deserializado para **escritura** (solo v2).
+ * Valida un estilo ya deserializado para **escritura** (solo v3).
  *
- * La lectura de v1 pasa por `parseMapStyle` o `parseMapStyleJson`.
+ * La lectura de v1 y v2 pasa por `parseMapStyle` o `parseMapStyleJson`.
  */
 export function validateMapStyle(value: unknown): MapStyleResult {
   try {
@@ -222,7 +289,7 @@ export function validateMapStyle(value: unknown): MapStyleResult {
   }
 }
 
-/** Migra un estilo v1 a v2 conservando los `null`. */
+/** Migra un estilo v1 a v3 conservando los `null`. */
 export function migrateMapStyleV1(style: MapStyleV1): MapStyle {
   const convert = (source: MapLayerStyleV1): MapLayerStyle => ({
     fill: source.color,
@@ -241,14 +308,26 @@ export function migrateMapStyleV1(style: MapStyleV1): MapStyle {
   };
 }
 
-/** Valida y normaliza un estilo ya deserializado (v1 o v2). */
+/** Migra un estilo v2 a v3; el fondo nulo se conserva. */
+export function migrateMapStyleV2(style: MapStyleV2): MapStyle {
+  return {
+    format: MAP_STYLE_FORMAT,
+    version: MAP_STYLE_VERSION,
+    background: null,
+    region: { ...style.region },
+    path: { ...style.path },
+    point: { ...style.point },
+  };
+}
+
+/** Valida y normaliza un estilo ya deserializado (v1, v2 o v3). */
 export function parseMapStyle(value: unknown): MapStyleResult {
-  if (
-    typeof value === 'object' &&
-    value !== null &&
-    (value as { readonly version?: unknown }).version ===
-      MAP_STYLE_LEGACY_VERSION
-  ) {
+  const version =
+    typeof value === 'object' && value !== null
+      ? (value as { readonly version?: unknown }).version
+      : undefined;
+
+  if (version === MAP_STYLE_LEGACY_VERSION) {
     try {
       const parsed = mapStyleV1Schema.safeParse(value);
 
@@ -260,10 +339,22 @@ export function parseMapStyle(value: unknown): MapStyleResult {
     }
   }
 
+  if (version === MAP_STYLE_V2_VERSION) {
+    try {
+      const parsed = mapStyleV2Schema.safeParse(value);
+
+      return parsed.success
+        ? { ok: true, style: migrateMapStyleV2(parsed.data) }
+        : { ok: false };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   return validateMapStyle(value);
 }
 
-/** Valida un estilo desde JSON; acepta v1 y v2 y devuelve v2. */
+/** Valida un estilo desde JSON; acepta v1, v2 y v3 y devuelve v3. */
 export function parseMapStyleJson(text: string): MapStyleResult {
   try {
     return parseMapStyle(JSON.parse(text) as unknown);
@@ -272,7 +363,19 @@ export function parseMapStyleJson(text: string): MapStyleResult {
   }
 }
 
-/** Serializa el estilo con formato estable (siempre v2). */
+/** Indica si el estilo tiene un fondo raster. */
+export function hasMapBackground(
+  style: MapStyle,
+): style is MapStyle & { readonly background: MapBackground } {
+  return style.background !== null;
+}
+
+/** Devuelve el fondo raster o `null` si el mapa no tiene. */
+export function resolveMapBackground(style: MapStyle): MapBackground | null {
+  return style.background;
+}
+
+/** Serializa el estilo con formato estable (siempre v3). */
 export function serializeMapStyle(style: MapStyle): string {
   return `${JSON.stringify(style, null, 2)}\n`;
 }

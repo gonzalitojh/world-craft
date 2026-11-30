@@ -82,6 +82,8 @@ export const IPC_CHANNELS = {
   mapsRemove: 'maps:remove',
   mapsExport: 'maps:export',
   mapsImportGeoJson: 'maps:importGeoJson',
+  mapsImportBackground: 'maps:importBackground',
+  mapsReadBackground: 'maps:readBackground',
 } as const;
 
 /** Unión de todos los canales admitidos. */

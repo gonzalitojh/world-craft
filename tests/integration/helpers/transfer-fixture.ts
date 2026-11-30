@@ -689,7 +689,7 @@ async function seedFixture(
     .run();
 }
 
-interface InsertAssetInput {
+export interface InsertAssetInput {
   readonly id: string;
   readonly width: number;
   readonly height: number;
@@ -698,7 +698,7 @@ interface InsertAssetInput {
   readonly kind?: 'image' | 'map';
 }
 
-async function insertAsset(
+export async function insertAsset(
   database: WorldCraftDatabase,
   assetsDir: string,
   worldId: string,

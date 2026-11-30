@@ -8,8 +8,13 @@
  * Nunca se devuelven rutas, SQL ni stacks.
  */
 import { IPC_CHANNELS } from '../../../shared/contracts/channels';
+import { AssetError } from '../../assets/errors';
 import type { MapsService } from '../../maps/service';
 import { MapInputError } from '../../maps/errors';
+import {
+  createUnavailableMapBackgroundService,
+  type MapBackgroundService,
+} from '../../maps/background';
 import {
   createUnavailableMapExportService,
   isMapExportInputError,
@@ -31,8 +36,10 @@ import {
   mapSetThumbnailPayloadSchema,
   mapUpdatePayloadSchema,
   mapsExportPayloadSchema,
+  mapsImportBackgroundPayloadSchema,
   mapsImportGeoJsonPayloadSchema,
   mapsListPayloadSchema,
+  mapsReadBackgroundPayloadSchema,
   type MapCreatePayload,
   type MapDuplicatePayload,
   type MapGetPayload,
@@ -41,8 +48,10 @@ import {
   type MapSetThumbnailPayload,
   type MapUpdatePayload,
   type MapsExportPayload,
+  type MapsImportBackgroundPayload,
   type MapsImportGeoJsonPayload,
   type MapsListPayload,
+  type MapsReadBackgroundPayload,
 } from '../schemas/maps';
 
 /** Canales que atiende este módulo. */
@@ -58,12 +67,15 @@ export type MapsIpcHandlers = Pick<
   | typeof IPC_CHANNELS.mapsRemove
   | typeof IPC_CHANNELS.mapsExport
   | typeof IPC_CHANNELS.mapsImportGeoJson
+  | typeof IPC_CHANNELS.mapsImportBackground
+  | typeof IPC_CHANNELS.mapsReadBackground
 >;
 
 /** Dependencias de archivos; si faltan, se usan servicios inertes. */
 export interface MapsFileIpcDependencies {
   readonly exportService: MapExportService;
   readonly importService: MapImportService;
+  readonly backgroundService: MapBackgroundService;
 }
 
 function runMapOperation<T>(operation: () => T): T {
@@ -116,6 +128,20 @@ async function runMapImport<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+async function runMapBackground<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    // El fondo combina errores de mapa y de assets; ambos son entrada
+    // inválida. Cualquier otro fallo llega al router como INTERNAL_ERROR.
+    if (error instanceof MapInputError || error instanceof AssetError) {
+      throw new IpcInputError();
+    }
+
+    throw error;
+  }
+}
+
 /** Construye los handlers de los canales de mapas. */
 export function createMapsIpcHandlers(
   service: MapsService,
@@ -125,6 +151,8 @@ export function createMapsIpcHandlers(
     files.exportService ?? createUnavailableMapExportService();
   const importService =
     files.importService ?? createUnavailableMapImportService();
+  const backgroundService =
+    files.backgroundService ?? createUnavailableMapBackgroundService();
 
   return {
     [IPC_CHANNELS.mapsList]: defineIpcHandler<MapsListPayload>({
@@ -178,6 +206,20 @@ export function createMapsIpcHandlers(
         schema: mapsImportGeoJsonPayloadSchema,
         handle: (payload) =>
           runMapImport(() => importService.importGeoJson(payload)),
+      }),
+
+    [IPC_CHANNELS.mapsImportBackground]:
+      defineIpcHandler<MapsImportBackgroundPayload>({
+        schema: mapsImportBackgroundPayloadSchema,
+        handle: (payload) =>
+          runMapBackground(() => backgroundService.importBackground(payload)),
+      }),
+
+    [IPC_CHANNELS.mapsReadBackground]:
+      defineIpcHandler<MapsReadBackgroundPayload>({
+        schema: mapsReadBackgroundPayloadSchema,
+        handle: (payload) =>
+          runMapBackground(() => backgroundService.readBackground(payload)),
       }),
   };
 }

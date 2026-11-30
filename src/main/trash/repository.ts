@@ -532,30 +532,44 @@ export function createTrashRepository(
 
     purgeMap(id) {
       const row = database
-        .select({ thumbnailAssetId: maps.thumbnailAssetId })
+        .select({
+          thumbnailAssetId: maps.thumbnailAssetId,
+          backgroundAssetId: sql<
+            string | null
+          >`json_extract(${maps.style}, '$.background.assetId')`,
+        })
         .from(maps)
         .where(eq(maps.id, id))
         .get();
 
       database.delete(maps).where(eq(maps.id, id)).run();
 
-      if (
-        row?.thumbnailAssetId !== undefined &&
-        row.thumbnailAssetId !== null
-      ) {
-        // El archivo de la miniatura no se borra desde la papelera; solo se
-        // retira el metadato si ya no lo referencia ninguna fila. El análisis
-        // de huérfanos podrá purgar el archivo con copia previa.
+      const candidateAssetIds = new Set<string>();
+
+      if (row?.thumbnailAssetId != null) {
+        candidateAssetIds.add(row.thumbnailAssetId);
+      }
+
+      if (typeof row?.backgroundAssetId === 'string') {
+        candidateAssetIds.add(row.backgroundAssetId);
+      }
+
+      for (const assetId of candidateAssetIds) {
+        // El archivo del asset no se borra desde la papelera; solo se retira
+        // el metadato si ya no lo referencia ninguna fila, incluido el fondo
+        // raster de cualquier mapa. El análisis de huérfanos podrá purgar el
+        // archivo con copia previa.
         database
           .delete(assets)
           .where(
             and(
-              eq(assets.id, row.thumbnailAssetId),
+              eq(assets.id, assetId),
               eq(assets.kind, 'map'),
-              sql`not exists (select 1 from worlds w where w.cover_asset_id = ${row.thumbnailAssetId})`,
-              sql`not exists (select 1 from entities e where e.image_asset_id = ${row.thumbnailAssetId})`,
-              sql`not exists (select 1 from entity_gallery g where g.asset_id = ${row.thumbnailAssetId})`,
-              sql`not exists (select 1 from maps m where m.thumbnail_asset_id = ${row.thumbnailAssetId})`,
+              sql`not exists (select 1 from worlds w where w.cover_asset_id = ${assetId})`,
+              sql`not exists (select 1 from entities e where e.image_asset_id = ${assetId})`,
+              sql`not exists (select 1 from entity_gallery g where g.asset_id = ${assetId})`,
+              sql`not exists (select 1 from maps m where m.thumbnail_asset_id = ${assetId})`,
+              sql`not exists (select 1 from maps m where json_extract(m.style, '$.background.assetId') = ${assetId})`,
             ),
           )
           .run();

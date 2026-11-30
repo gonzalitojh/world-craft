@@ -77,6 +77,15 @@ function createAssetsService(
     assertAvailable: vi.fn(),
     list: vi.fn(() => []),
     importFiles: vi.fn(async () => []),
+    importMapBackground: vi.fn(async () => ({
+      id: '01900000-0000-7000-8000-000000000020',
+      worldId: '01900000-0000-7000-8000-000000000001',
+      width: null,
+      height: null,
+      alt: null,
+      createdAt: 0,
+    })),
+    readMapBackground: vi.fn(async () => null),
     ...overrides,
   };
 }

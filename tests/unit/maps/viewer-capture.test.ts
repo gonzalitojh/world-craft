@@ -15,7 +15,7 @@ import { MAP_PALETTE_FALLBACK } from '@/renderer/maps/palette';
 
 const document: MapDocument = {
   format: 'world-craft-map',
-  version: 2,
+  version: 3,
   layers: [
     {
       id: 'regions',
@@ -125,5 +125,57 @@ describe('plan de captura de la miniatura', () => {
       east: 3,
       north: 3,
     });
+  });
+
+  it('incluye un fondo local normalizado y descarta los inválidos', () => {
+    const bounds = { west: -1, south: -1, east: 1, north: 1 };
+    const plan = createMapCapturePlan({
+      document,
+      style: createDefaultMapStyle(),
+      palette: MAP_PALETTE_FALLBACK,
+      camera: { center: [0, 0], zoom: 4, bearing: 0, pitch: 0 },
+      visibleLayerIds: ['regions'],
+      background: {
+        dataUrl: 'data:image/webp;base64,AAAA',
+        bounds,
+        opacity: 0.6,
+      },
+    });
+
+    expect(plan.background).toEqual({
+      dataUrl: 'data:image/webp;base64,AAAA',
+      bounds,
+      opacity: 0.6,
+    });
+
+    const remote = createMapCapturePlan({
+      document,
+      style: createDefaultMapStyle(),
+      palette: MAP_PALETTE_FALLBACK,
+      camera: { center: [0, 0], zoom: 4, bearing: 0, pitch: 0 },
+      visibleLayerIds: ['regions'],
+      background: {
+        dataUrl: 'https://example.test/fondo.webp',
+        bounds,
+        opacity: 0.6,
+      },
+    });
+
+    expect(remote.background).toBeNull();
+
+    const hidden = createMapCapturePlan({
+      document,
+      style: createDefaultMapStyle(),
+      palette: MAP_PALETTE_FALLBACK,
+      camera: { center: [0, 0], zoom: 4, bearing: 0, pitch: 0 },
+      visibleLayerIds: ['regions'],
+      background: {
+        dataUrl: 'data:image/webp;base64,AAAA',
+        bounds,
+        opacity: 0,
+      },
+    });
+
+    expect(hidden.background).toBeNull();
   });
 });

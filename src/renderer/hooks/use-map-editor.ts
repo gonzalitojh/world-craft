@@ -34,6 +34,7 @@ import {
   TerraDrawPointMode,
   TerraDrawPolygonMode,
   TerraDrawRectangleMode,
+  TerraDrawRenderMode,
   TerraDrawSelectMode,
   type GeoJSONStoreFeatures,
 } from 'terra-draw';
@@ -44,43 +45,71 @@ import type {
   MapExportFormat,
   MapSummary,
 } from '../../shared/contracts/maps';
+import { MAP_EXPORT_MAX_BYTES } from '../../shared/contracts/maps';
 import type { MapBounds } from '../../shared/maps/bounds';
 import {
   MAP_DOCUMENT_LIMITS,
   byteLength,
+  countMapLabels,
   serializeMapDocumentCompact,
   type MapDocument,
   type MapFeature,
   type MapGeometry,
+  type MapLabel,
   type MapLayer,
   type MapLayerKind,
+  type MapPosition,
 } from '../../shared/maps/document';
 import { createDefaultMapLayerStyle } from '../../shared/maps/kinds';
 import type { MapLayerStyleSettings } from '../../shared/maps/kinds';
-import type { MapGeoJsonErrorCode } from '../../shared/maps/geojson';
-import { resolveMapLayerStyle, type MapStyle } from '../../shared/maps/style';
+import {
+  resolveMapLayerStyle,
+  type MapBackground,
+  type MapBackgroundBounds,
+  type MapStyle,
+} from '../../shared/maps/style';
 import { useI18n } from '../i18n/provider';
-import type { MessageCatalog } from '../messages';
 import { MAP_EDITOR_CANVAS_HELP_ID } from '../maps/accessibility';
 import {
   computeVisibleFeatureBounds,
   MAP_FIT_PADDING,
   resolveInitialCamera,
 } from '../maps/camera';
-import { captureMapThumbnail } from '../maps/capture';
+import {
+  captureMapThumbnail,
+  captureMapComposite,
+  loadRasterCanvas,
+} from '../maps/capture';
 import {
   createMapCapturePlan,
   MAP_VIEWER_CANVAS_CONTEXT,
   type MapCapturePlan,
 } from '../maps/capture-plan';
 import {
+  MAP_EDITOR_FILL_LAYER_ID,
+  MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+  MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+  MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
+  MAP_EDITOR_MARQUEE_SOURCE_ID,
+  MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+  MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+  MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+  MAP_EDITOR_MEASURE_SOURCE_ID,
+  MAP_EDITOR_RASTER_LAYER_ID,
+  MAP_EDITOR_RASTER_SOURCE_ID,
   MAP_EDITOR_SELECTION_HALO_LAYER_ID,
   MAP_EDITOR_SELECTION_LINE_LAYER_ID,
   MAP_EDITOR_SELECTION_POINT_LAYER_ID,
   MAP_EDITOR_SELECTION_SOURCE_ID,
   MAP_EDITOR_SOURCE_ID,
   mapEditorFeatureCollection,
+  mapEditorMarqueeCollection,
+  mapEditorMarqueeLayers,
+  mapEditorMeasureCollection,
+  mapEditorMeasureLayers,
+  mapEditorOverlayPaintUpdates,
   mapEditorPaintUpdates,
+  mapEditorRasterLayer,
   mapEditorSelectionCollection,
   mapEditorSelectionLayers,
   mapEditorSelectionPaintUpdates,
@@ -99,10 +128,15 @@ import {
   createLayer as createLayerOperation,
   deleteLayer as deleteLayerOperation,
   duplicateFeature,
+  duplicateFeatures,
+  offsetFeatures,
   removeFeature,
+  removeFeatureLabel,
+  removeFeatures,
   renameLayer as renameLayerOperation,
   reorderLayer,
   replaceFeatures,
+  setFeatureLabel as setFeatureLabelOperation,
   setLayerLocked,
   setLayerStyle as setLayerStyleOperation,
   setLayerVisible,
@@ -114,8 +148,16 @@ import {
   buildGeoJsonExport,
   buildPngPlan,
   buildSvgExport,
+  resolveMapExportOptions,
   sanitizeMapExportName,
+  type MapEditorExportOptions,
 } from '../maps/editor/export-plan';
+import {
+  createMapBackground,
+  withMapBackground,
+  withMapBackgroundBounds,
+  withMapBackgroundOpacity,
+} from '../maps/editor/background';
 import {
   countVertices,
   isGeometryAllowedInLayer,
@@ -125,11 +167,38 @@ import {
   createEditorHistory,
   type MapEditorHistory,
 } from '../maps/editor/history';
+import { importErrorMessage } from '../maps/editor/import-feedback';
+import { buildAlignmentGuides } from '../maps/editor/alignment';
+import {
+  editPointCoordinatesInDocument,
+  nextFeatureId,
+  nudgeSelectionInDocument,
+} from '../maps/editor/keyboard-edit';
+import { projectLabels, type MapProjectedLabel } from '../maps/editor/labels';
+import {
+  formatMeasureAreaValue,
+  formatMeasureDistanceValue,
+  measureAreaM2,
+  measureDistanceMeters,
+} from '../maps/editor/measure';
+import {
+  featureGeometryOffsetDelta,
+  featuresInBox,
+  selectionAfterToggle,
+  type MapScreenRect,
+} from '../maps/editor/multiselect';
 import {
   selectionForFeature,
+  selectionsForFeatures,
   topmostFeatureAt,
   type MapFeatureSelection,
 } from '../maps/editor/selection';
+import {
+  buildSnapCandidates,
+  findSnap,
+  MAP_SNAP_TOLERANCE_PX,
+  type MapSnapCandidates,
+} from '../maps/editor/snap';
 import {
   MAP_EDITOR_CANVAS_ARIA_KEYSHORTCUTS,
   resolveMapEditorShortcut,
@@ -139,15 +208,19 @@ import {
 import {
   MAP_EDITOR_DRAW_MODES,
   MAP_EDITOR_DRAW_PREFIX,
-  MAP_EDITOR_SELECT_FLAGS,
   mapEditorDrawStyleInput,
   mapEditorDrawStyles,
+  mapEditorSelectFlags,
   normalizeEditorDrawGeometry,
+  type MapEditorSnapping,
 } from '../maps/editor/terra-draw';
 import type { MapViewport } from '../maps/editor/projection';
 import { readMapPalette } from '../maps/palette-dom';
 import { MAP_PALETTE_FALLBACK, type MapPalette } from '../maps/palette';
+import { mapRasterCoordinates, mapRasterDataUrl } from '../maps/raster';
 import { supportsWebGl2 } from '../maps/webgl';
+
+export type { MapEditorExportOptions } from '../maps/editor/export-plan';
 
 /** Estados del motor del editor. */
 export type MapEditorStatus =
@@ -167,8 +240,45 @@ export type MapEditorExportStatus = 'idle' | 'exporting' | 'error';
  */
 export type MapEditorExportOutcome = 'saved' | 'cancelled' | 'error';
 
+/** Estado del fondo raster del mapa. */
+export type MapEditorBackgroundStatus =
+  'none' | 'loading' | 'ready' | 'missing' | 'error';
+
 /** Estado de una importación. */
 export type MapEditorImportStatus = 'idle' | 'importing' | 'error';
+
+/** Punto de pantalla del indicador de ajuste o de la marquesina. */
+export interface MapEditorScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Guía de alineación lista para pintar en la capa SVG de la UI. */
+export interface MapEditorAlignmentGuide {
+  readonly orientation: 'horizontal' | 'vertical';
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
+/** Estado efímero de la herramienta Medir. */
+export interface MapEditorMeasureState {
+  readonly active: boolean;
+  readonly points: readonly MapPosition[];
+  readonly distanceMeters: number;
+  readonly areaM2: number;
+  readonly finished: boolean;
+}
+
+/** Medida vacía. */
+const EMPTY_MEASURE: MapEditorMeasureState = Object.freeze({
+  active: false,
+  points: Object.freeze([]),
+  distanceMeters: 0,
+  areaM2: 0,
+  finished: false,
+});
 
 /** Opciones del hook. */
 export interface UseMapEditorOptions {
@@ -194,7 +304,11 @@ export interface MapEditorState {
   readonly document: MapDocument | null;
   readonly activeLayerId: string | null;
   readonly tool: MapEditorTool;
+  /** Selección primaria; las secundarias viven en `selectionIds`. */
   readonly selection: MapFeatureSelection | null;
+  /** Todos los IDs seleccionados, en el orden en que se añadieron. */
+  readonly selectionIds: readonly string[];
+  readonly selectionCount: number;
   readonly save: MapAutosaveSnapshot;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
@@ -204,6 +318,20 @@ export interface MapEditorState {
   /** Mensaje que debe anunciarse en una región viva `assertive`. */
   readonly alert: string;
   readonly draftVertices: number;
+  /** Etiquetas proyectadas a píxeles; el overlay es responsabilidad de F5. */
+  readonly labels: readonly MapProjectedLabel[];
+  readonly labelCount: number;
+  readonly labelsVisible: boolean;
+  /** Estado del fondo raster; F5 lo usa para `data-background`. */
+  readonly backgroundStatus: MapEditorBackgroundStatus;
+  /** Referencia del fondo (asset, bounds y opacidad) o `null`. */
+  readonly background: MapBackground | null;
+  /** Data URL WebP del fondo listo para vista previa y exportación. */
+  readonly backgroundDataUrl: string | null;
+  readonly snapEnabled: boolean;
+  readonly snapIndicator: MapEditorScreenPoint | null;
+  readonly alignmentGuides: readonly MapEditorAlignmentGuide[];
+  readonly measure: MapEditorMeasureState;
   readonly exportStatus: MapEditorExportStatus;
   readonly exportError: string | null;
   readonly importStatus: MapEditorImportStatus;
@@ -224,6 +352,36 @@ export interface MapEditorActions {
   readonly duplicateSelected: () => void;
   readonly deleteSelected: () => void;
   readonly deselect: () => void;
+  /** Añade o quita un elemento de la multiselección de la capa activa. */
+  readonly toggleFeatureInSelection: (featureId: string) => void;
+  /** Selecciona un conjunto de IDs; el último (o `primaryId`) es la primaria. */
+  readonly selectFeatures: (
+    ids: readonly string[],
+    primaryId?: string | undefined,
+  ) => void;
+  /** Cicla la capa activa: `1` siguiente, `-1` anterior. */
+  readonly selectNextFeature: (direction: 1 | -1) => void;
+  /** Mueve toda la selección un delta de píxeles agrupado en una ráfaga. */
+  readonly nudgeSelection: (dxPx: number, dyPx: number) => void;
+  readonly setLabelsVisible: (visible: boolean) => void;
+  /** Importa una imagen local y la aplica como fondo con la vista actual. */
+  readonly importBackground: () => Promise<void>;
+  /** Quita la referencia del fondo sin borrar el asset. */
+  readonly removeBackground: () => void;
+  /** Cambia la opacidad del fondo (0–1) sin tocar el documento. */
+  readonly setBackgroundOpacity: (opacity: number) => void;
+  /** Cambia los bounds geográficos del fondo. */
+  readonly setBackgroundBounds: (bounds: MapBackgroundBounds) => void;
+  /** Crea, edita o quita (`null`) la etiqueta de un elemento. */
+  readonly setFeatureLabel: (featureId: string, label: MapLabel | null) => void;
+  readonly setFeatureCoordinates: (
+    featureId: string,
+    position: MapPosition,
+  ) => void;
+  readonly toggleSnap: () => void;
+  readonly setSnapEnabled: (enabled: boolean) => void;
+  readonly clearMeasure: () => void;
+  readonly finishMeasure: () => void;
   readonly createLayer: (
     name: string,
     kind: MapLayerKind,
@@ -243,10 +401,11 @@ export interface MapEditorActions {
   readonly zoomIn: () => void;
   readonly zoomOut: () => void;
   readonly fit: () => void;
-  /** `fileName` permite el campo de nombre del diálogo de exportación. */
+  /** `fileName` y `options` permiten el diálogo de exportación de F5. */
   readonly exportMap: (
     format: MapExportFormat,
     fileName?: string | undefined,
+    options?: MapEditorExportOptions | undefined,
   ) => Promise<MapEditorExportOutcome>;
   readonly importGeoJson: (layerId?: string) => Promise<void>;
   readonly reloadAfterConflict: () => Promise<void>;
@@ -266,6 +425,9 @@ export interface MapEditorController {
 
 /** Milisegundos para agrupar cambios de estilo en un único paso. */
 const MAP_EDITOR_STYLE_BURST_MS = 600;
+
+/** Milisegundos para agrupar el nudge de teclado en un único paso. */
+const MAP_EDITOR_NUDGE_BURST_MS = 600;
 
 /** Milisegundos mínimos entre dos anuncios de autoguardado rutinario. */
 const MAP_EDITOR_SAVE_ANNOUNCE_MS = 30_000;
@@ -320,6 +482,7 @@ function nextActiveLayerId(
 function toolLayerKind(tool: MapEditorTool): MapLayerKind | null {
   switch (tool) {
     case 'select':
+    case 'measure':
       return null;
     case 'point':
       return 'point';
@@ -346,6 +509,12 @@ function toolFitsLayer(tool: MapEditorTool, layer: MapLayer): boolean {
  * capa sea visible, esté desbloqueada y sea de su familia.
  */
 function toolAllowedOnLayer(tool: MapEditorTool, layer: MapLayer): boolean {
+  // Medir trabaja sobre el documento entero: basta con que haya una capa
+  // visible y no depende de la capa activa ni de su bloqueo.
+  if (tool === 'measure') {
+    return true;
+  }
+
   if (tool === 'select') {
     return layer.visible;
   }
@@ -453,35 +622,77 @@ function sameBounds(
   );
 }
 
-/** Mensajes del editor de mapas, derivados del catálogo. */
-type MapEditorMessages = MessageCatalog['maps']['editor'];
+/** Bounds de reserva si el mapa aún no tiene encuadre al importar el fondo. */
+const MAP_BACKGROUND_FALLBACK_BOUNDS: MapBackgroundBounds = Object.freeze({
+  west: -180,
+  south: -85,
+  east: 180,
+  north: 85,
+});
 
-/** Traduce un código de error de importación a un mensaje legible. */
-function importErrorMessage(
-  reason: MapGeoJsonErrorCode,
-  errors: MapEditorMessages['import']['errors'],
-): string {
-  switch (reason) {
-    case 'MAP_GEOJSON_INVALID_INPUT':
-    case 'MAP_GEOJSON_INVALID_JSON':
-    case 'MAP_GEOJSON_INVALID_COLLECTION':
-      return errors.invalidJson;
-    case 'MAP_GEOJSON_TOO_LARGE':
-      return errors.tooLarge;
-    case 'MAP_GEOJSON_TOO_MANY_FEATURES':
-      return errors.tooManyFeatures;
-    case 'MAP_GEOJSON_MULTI_GEOMETRY':
-      return errors.multiGeometry;
-    case 'MAP_GEOJSON_UNSUPPORTED_GEOMETRY':
-    case 'MAP_GEOJSON_INVALID_GEOMETRY':
-      return errors.unsupportedGeometry;
-    case 'MAP_GEOJSON_POLYGON_HOLES':
-      return errors.holes;
-    case 'MAP_GEOJSON_INVALID_LAYER':
-    case 'MAP_GEOJSON_LAYER_MISMATCH':
-      return errors.layerUnavailable;
-    default:
-      return errors.unknown;
+/**
+ * Microcopy pendiente de la exportación de F5b.
+ *
+ * Los estados del fondo ya viven en `messages.maps.editor.background.*`; este
+ * aviso de la exportación SVG se moverá al bloque `export` cuando F5b amplíe
+ * el diálogo con las opciones de contenido.
+ */
+const MAP_BACKGROUND_ANNOUNCEMENTS = Object.freeze({
+  svgOmitted:
+    'El fondo no cabía en el SVG y se ha omitido; el resto se ha exportado igual.',
+});
+
+/** Retira la fuente y la capa raster del mapa, si existen. */
+function removeEditorRaster(map: MapLibreMap): void {
+  try {
+    if (map.getLayer(MAP_EDITOR_RASTER_LAYER_ID) !== undefined) {
+      map.removeLayer(MAP_EDITOR_RASTER_LAYER_ID);
+    }
+  } catch {
+    // El estilo pudo recrearse mientras se retiraba.
+  }
+
+  try {
+    if (map.getSource(MAP_EDITOR_RASTER_SOURCE_ID) !== undefined) {
+      map.removeSource(MAP_EDITOR_RASTER_SOURCE_ID);
+    }
+  } catch {
+    // La fuente ya no existía.
+  }
+}
+
+/**
+ * Añade el raster bajo los vectores.
+ *
+ * Se prefiere una fuente `canvas` (el canvas fuera del DOM se acota a 4096 px)
+ * porque no necesita `connect-src blob:`. Si MapLibre rechaza el canvas, se cae
+ * a una fuente `image` con el mismo Blob URL, que ya está permitido por
+ * `img-src blob:`. La CSP no cambia.
+ */
+function addEditorRaster(
+  map: MapLibreMap,
+  background: MapBackground,
+  canvas: HTMLCanvasElement,
+  blobUrl: string,
+): void {
+  const coordinates = mapRasterCoordinates(background.bounds);
+  const layer = mapEditorRasterLayer(background.opacity);
+  const add = (source: Record<string, unknown>): void => {
+    removeEditorRaster(map);
+    map.addSource(MAP_EDITOR_RASTER_SOURCE_ID, source as never);
+
+    try {
+      map.addLayer(layer as never, MAP_EDITOR_FILL_LAYER_ID);
+    } catch (error) {
+      removeEditorRaster(map);
+      throw error;
+    }
+  };
+
+  try {
+    add({ type: 'canvas', canvas, coordinates, animate: false });
+  } catch {
+    add({ type: 'image', url: blobUrl, coordinates });
   }
 }
 
@@ -538,6 +749,7 @@ export function useMapEditor({
   const boundsRef = useRef<MapBounds | null>(bounds);
   const documentRef = useRef<MapDocument | null>(initialDocument);
   const selectionRef = useRef<MapFeatureSelection | null>(null);
+  const selectionIdsRef = useRef<readonly string[]>([]);
   const toolRef = useRef<MapEditorTool>('select');
   const activeLayerRef = useRef<MapLayer | null>(null);
   const activeLayerIdRef = useRef<string | null>(
@@ -564,6 +776,47 @@ export function useMapEditor({
   const onThumbnailSavedRef = useRef(onThumbnailSaved);
   const mapNameRef = useRef(mapName);
   const idsRef = useRef({ worldId, mapId });
+  /** Agrupa los movimientos de teclado en un solo paso de historial. */
+  const nudgeBurstRef = useRef<{
+    timer: ReturnType<typeof setTimeout> | null;
+    dirty: boolean;
+  }>({ timer: null, dirty: false });
+  /** Puntos y fin de la medida efímera (fuera del documento e historial). */
+  const measurePointsRef = useRef<readonly MapPosition[]>([]);
+  const measureFinishedRef = useRef(false);
+  const measureHoverRef = useRef<MapPosition | null>(null);
+  const measureFrameRef = useRef<number | null>(null);
+  const labelsFrameRef = useRef<number | null>(null);
+  const snapEnabledRef = useRef(true);
+  const snapCacheRef = useRef<{
+    readonly document: MapDocument;
+    readonly version: number;
+    readonly exclude: string | null;
+    readonly candidates: MapSnapCandidates;
+  } | null>(null);
+  const snapVersionRef = useRef(0);
+  const snapFrameRef = useRef<number | null>(null);
+  const snapVisualRef = useRef<{
+    point: MapEditorScreenPoint | null;
+    targets: readonly MapEditorScreenPoint[];
+  }>({ point: null, targets: [] });
+  const marqueeRef = useRef<{
+    active: boolean;
+    start: MapEditorScreenPoint | null;
+    rect: MapScreenRect | null;
+  }>({ active: false, start: null, rect: null });
+  const marqueeFrameRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const refreshOverlaysRef = useRef<() => void>(() => {});
+  /** Generación del fondo para descartar lecturas antiguas al recargar. */
+  const backgroundGenerationRef = useRef(0);
+  const backgroundBlobUrlRef = useRef<string | null>(null);
+  const backgroundCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backgroundDataUrlRef = useRef<string | null>(null);
+  const backgroundDataUrlAssetRef = useRef<string | null>(null);
+  const backgroundStatusRef = useRef<MapEditorBackgroundStatus>(
+    style.background === null ? 'none' : 'loading',
+  );
 
   const initialLayer = initialActiveLayerId(initialDocument);
   const history = useMemo(
@@ -584,6 +837,7 @@ export function useMapEditor({
   const [selection, setSelectionState] = useState<MapFeatureSelection | null>(
     null,
   );
+  const [selectionIds, setSelectionIds] = useState<readonly string[]>([]);
   const [save, setSave] = useState<MapAutosaveSnapshot>({
     state: 'idle',
     revision: initialRevision,
@@ -600,6 +854,25 @@ export function useMapEditor({
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
   const [draftVertices, setDraftVertices] = useState(0);
+  const [labels, setLabels] = useState<readonly MapProjectedLabel[]>([]);
+  const [labelsVisible, setLabelsVisibleState] = useState(true);
+  const [backgroundStatus, setBackgroundStatusState] =
+    useState<MapEditorBackgroundStatus>(
+      style.background === null ? 'none' : 'loading',
+    );
+  const [background, setBackgroundState] = useState<MapBackground | null>(
+    style.background,
+  );
+  const [backgroundDataUrl, setBackgroundDataUrlState] = useState<
+    string | null
+  >(null);
+  const [snapEnabled, setSnapEnabledState] = useState(true);
+  const [snapIndicator, setSnapIndicator] =
+    useState<MapEditorScreenPoint | null>(null);
+  const [alignmentGuides, setAlignmentGuides] = useState<
+    readonly MapEditorAlignmentGuide[]
+  >([]);
+  const [measure, setMeasure] = useState<MapEditorMeasureState>(EMPTY_MEASURE);
   const [exportStatus, setExportStatus] =
     useState<MapEditorExportStatus>('idle');
   const [exportError, setExportError] = useState<string | null>(null);
@@ -650,6 +923,10 @@ export function useMapEditor({
   useEffect(() => {
     statusRef.current = status;
   }, [status]);
+
+  useEffect(() => {
+    backgroundStatusRef.current = backgroundStatus;
+  }, [backgroundStatus]);
 
   useEffect(() => {
     boundsRef.current = boundsState;
@@ -747,21 +1024,34 @@ export function useMapEditor({
     }
   }, []);
 
-  /** Publica la selección en el estado y en Terra Draw. */
-  const applySelection = useCallback(
-    (next: MapFeatureSelection | null): void => {
+  /**
+   * Publica una selección múltiple y su primaria.
+   *
+   * Solo la primaria editable se carga en Terra Draw; el resto (y una primaria
+   * bloqueada o con agujeros) se pinta en la fuente de selección. La selección
+   * múltiple es de sesión: no se persiste.
+   */
+  const applySelectionSet = useCallback(
+    (
+      selections: readonly MapFeatureSelection[],
+      primaryId: string | null,
+    ): void => {
       const draw = drawRef.current;
       const previous = selectionRef.current;
+      const primary =
+        primaryId === null
+          ? null
+          : (selections.find((entry) => entry.featureId === primaryId) ?? null);
 
       managingSelectionRef.current = true;
 
       try {
         if (draw !== null && previous !== null) {
           const mustLeaveDraw =
-            next === null ||
-            next.featureId !== previous.featureId ||
-            next.locked ||
-            !next.visible;
+            primary === null ||
+            primary.featureId !== previous.featureId ||
+            primary.readOnly ||
+            !primary.visible;
 
           if (mustLeaveDraw && draw.hasFeature(previous.featureId)) {
             try {
@@ -778,12 +1068,21 @@ export function useMapEditor({
           }
         }
 
-        selectionRef.current = next;
-        setSelectionState(next);
+        const ids = selections.map((entry) => entry.featureId);
 
-        if (draw !== null && next !== null && next.visible && !next.locked) {
+        selectionIdsRef.current = ids;
+        selectionRef.current = primary;
+        setSelectionIds(ids);
+        setSelectionState(primary);
+
+        if (
+          draw !== null &&
+          primary !== null &&
+          primary.visible &&
+          !primary.readOnly
+        ) {
           const feature = documentRef.current?.features.find(
-            (entry) => entry.id === next.featureId,
+            (entry) => entry.id === primary.featureId,
           );
 
           if (feature !== undefined) {
@@ -834,6 +1133,20 @@ export function useMapEditor({
     [],
   );
 
+  /** Publica una selección simple (firma pública de #154). */
+  const applySelection = useCallback(
+    (next: MapFeatureSelection | null): void => {
+      if (next === null) {
+        applySelectionSet([], null);
+
+        return;
+      }
+
+      applySelectionSet([next], next.featureId);
+    },
+    [applySelectionSet],
+  );
+
   /** Fuente y pintura del documento y de la selección. */
   const refreshRender = useCallback((): void => {
     const map = mapRef.current;
@@ -846,7 +1159,7 @@ export function useMapEditor({
     const currentSelection = selectionRef.current;
     const editableSelectionId =
       currentSelection !== null &&
-      !currentSelection.locked &&
+      !currentSelection.readOnly &&
       currentSelection.visible
         ? currentSelection.featureId
         : undefined;
@@ -863,8 +1176,10 @@ export function useMapEditor({
           excludeFeatureId: editableSelectionId,
         }) as unknown as Parameters<GeoJSONSource['setData']>[0],
       );
-      const selectionCollection =
-        mapEditorSelectionCollection(currentSelection);
+      const selectionCollection = mapEditorSelectionCollection(
+        selectionsForFeatures(document, selectionIdsRef.current),
+        currentSelection?.featureId ?? null,
+      );
 
       selectionSource?.setData(
         selectionCollection as unknown as Parameters<
@@ -902,14 +1217,670 @@ export function useMapEditor({
           update.value as never,
         );
       }
+
+      for (const update of mapEditorOverlayPaintUpdates(palette)) {
+        map.setPaintProperty(
+          update.layerId,
+          update.property,
+          update.value as never,
+        );
+      }
+
+      refreshOverlaysRef.current();
     } catch {
       // El estilo aún se está cargando; se reintenta al terminar `load`.
     }
   }, []);
 
+  /** Datos de las fuentes efímeras de la medida y de la marquesina. */
+  const refreshOverlays = useCallback((): void => {
+    const map = mapRef.current;
+
+    if (map === null) {
+      return;
+    }
+
+    try {
+      const measureSource = map.getSource(MAP_EDITOR_MEASURE_SOURCE_ID) as
+        GeoJSONSource | undefined;
+      const marqueeSource = map.getSource(MAP_EDITOR_MARQUEE_SOURCE_ID) as
+        GeoJSONSource | undefined;
+      const measureCollection = mapEditorMeasureCollection(
+        measurePointsRef.current,
+        {
+          hover: measureHoverRef.current,
+          finished: measureFinishedRef.current,
+        },
+      );
+      const marqueeCollection = mapEditorMarqueeCollection(
+        marqueeRef.current.active ? marqueeRef.current.rect : null,
+        (point) => {
+          const position = map.unproject([point.x, point.y]);
+
+          return [position.lng, position.lat];
+        },
+      );
+
+      measureSource?.setData(
+        measureCollection as unknown as Parameters<GeoJSONSource['setData']>[0],
+      );
+      marqueeSource?.setData(
+        marqueeCollection as unknown as Parameters<GeoJSONSource['setData']>[0],
+      );
+
+      for (const layerId of [
+        MAP_EDITOR_MEASURE_FILL_LAYER_ID,
+        MAP_EDITOR_MEASURE_HALO_LAYER_ID,
+        MAP_EDITOR_MEASURE_LINE_LAYER_ID,
+      ]) {
+        map.setLayoutProperty(
+          layerId,
+          'visibility',
+          measureCollection.features.length > 0 ? 'visible' : 'none',
+        );
+      }
+
+      for (const layerId of [
+        MAP_EDITOR_MARQUEE_FILL_LAYER_ID,
+        MAP_EDITOR_MARQUEE_HALO_LAYER_ID,
+        MAP_EDITOR_MARQUEE_LINE_LAYER_ID,
+      ]) {
+        map.setLayoutProperty(
+          layerId,
+          'visibility',
+          marqueeCollection.features.length > 0 ? 'visible' : 'none',
+        );
+      }
+    } catch {
+      // El estilo aún no está listo; se reintenta al cargar o al cambiar.
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshOverlaysRef.current = refreshOverlays;
+  }, [refreshOverlays]);
+
+  // ---------------------------------------------------------------------
+  // Fondo raster (#155, F4b)
+  // ---------------------------------------------------------------------
+
+  const updateBackgroundStatus = useCallback(
+    (next: MapEditorBackgroundStatus): void => {
+      backgroundStatusRef.current = next;
+      setBackgroundStatusState(next);
+    },
+    [],
+  );
+
+  const updateBackgroundDataUrl = useCallback((next: string | null): void => {
+    backgroundDataUrlRef.current = next;
+    setBackgroundDataUrlState(next);
+  }, []);
+
+  /** Revoca el Blob URL, suelta el canvas y retira la capa raster. */
+  const releaseBackgroundResources = useCallback((): void => {
+    const map = mapRef.current;
+
+    if (map !== null) {
+      removeEditorRaster(map);
+    }
+
+    if (backgroundBlobUrlRef.current !== null) {
+      URL.revokeObjectURL(backgroundBlobUrlRef.current);
+      backgroundBlobUrlRef.current = null;
+    }
+
+    backgroundCanvasRef.current = null;
+    backgroundDataUrlRef.current = null;
+    backgroundDataUrlAssetRef.current = null;
+  }, []);
+
+  /**
+   * Lee y pinta el fondo del estilo actual.
+   *
+   * Si el asset falta o falla la lectura, el mapa se queda sin raster pero el
+   * estilo y el documento no se tocan. Una generación creciente descarta las
+   * respuestas que llegan después de quitar o reemplazar el fondo.
+   */
+  const syncBackground =
+    useCallback(async (): Promise<MapEditorBackgroundStatus> => {
+      const map = mapRef.current;
+      const background = styleRef.current.background;
+      const generation = backgroundGenerationRef.current + 1;
+
+      backgroundGenerationRef.current = generation;
+
+      if (background === null) {
+        releaseBackgroundResources();
+        setBackgroundState(null);
+        updateBackgroundDataUrl(null);
+        updateBackgroundStatus('none');
+
+        return 'none';
+      }
+
+      // Una imagen de otro asset no puede exportarse con los bounds nuevos.
+      if (backgroundDataUrlAssetRef.current !== background.assetId) {
+        updateBackgroundDataUrl(null);
+        backgroundDataUrlAssetRef.current = null;
+      }
+
+      setBackgroundState(background);
+      updateBackgroundStatus('loading');
+
+      if (map === null) {
+        return 'loading';
+      }
+
+      try {
+        const result = await window.worldCraft.maps.readBackground({
+          worldId: idsRef.current.worldId,
+          mapId: idsRef.current.mapId,
+          assetId: background.assetId,
+        });
+
+        if (
+          generation !== backgroundGenerationRef.current ||
+          !mountedRef.current
+        ) {
+          return backgroundStatusRef.current;
+        }
+
+        if (!result.ok || result.data.status !== 'ok') {
+          releaseBackgroundResources();
+          setBackgroundState(background);
+          updateBackgroundDataUrl(null);
+          updateBackgroundStatus(result.ok ? 'missing' : 'error');
+
+          return result.ok ? 'missing' : 'error';
+        }
+
+        const blob = new Blob([result.data.content as unknown as BlobPart], {
+          type: result.data.mime,
+        });
+        const blobUrl = URL.createObjectURL(blob);
+        let canvas: HTMLCanvasElement;
+
+        try {
+          canvas = await loadRasterCanvas(blobUrl);
+        } catch {
+          URL.revokeObjectURL(blobUrl);
+          throw new Error('El fondo del mapa no se pudo dibujar.');
+        }
+
+        if (
+          generation !== backgroundGenerationRef.current ||
+          !mountedRef.current
+        ) {
+          URL.revokeObjectURL(blobUrl);
+
+          return backgroundStatusRef.current;
+        }
+
+        const currentMap = mapRef.current;
+
+        if (currentMap === null) {
+          URL.revokeObjectURL(blobUrl);
+          updateBackgroundStatus('error');
+
+          return 'error';
+        }
+
+        const dataUrl = mapRasterDataUrl(result.data.content, result.data.mime);
+
+        if (backgroundBlobUrlRef.current !== null) {
+          URL.revokeObjectURL(backgroundBlobUrlRef.current);
+        }
+
+        backgroundBlobUrlRef.current = blobUrl;
+        backgroundCanvasRef.current = canvas;
+        backgroundDataUrlAssetRef.current = background.assetId;
+        updateBackgroundDataUrl(dataUrl);
+        setBackgroundState(background);
+        addEditorRaster(currentMap, background, canvas, blobUrl);
+        updateBackgroundStatus('ready');
+
+        return 'ready';
+      } catch {
+        if (
+          generation === backgroundGenerationRef.current &&
+          mountedRef.current
+        ) {
+          releaseBackgroundResources();
+          setBackgroundState(background);
+          updateBackgroundDataUrl(null);
+          updateBackgroundStatus('error');
+        }
+
+        return 'error';
+      }
+    }, [
+      releaseBackgroundResources,
+      updateBackgroundDataUrl,
+      updateBackgroundStatus,
+    ]);
+
+  /** Importa una imagen local y la aplica con los bounds de la vista actual. */
+  const importBackground = useCallback(async (): Promise<void> => {
+    const map = mapRef.current;
+
+    if (map === null) {
+      return;
+    }
+
+    const previousStatus = backgroundStatusRef.current;
+
+    updateBackgroundStatus('loading');
+
+    try {
+      const result = await window.worldCraft.maps.importBackground({
+        worldId: idsRef.current.worldId,
+        mapId: idsRef.current.mapId,
+      });
+
+      if (!mountedRef.current) {
+        return;
+      }
+
+      if (!result.ok) {
+        updateBackgroundStatus('error');
+        announce(messagesRef.current.maps.editor.background.errorImport);
+        notify('error', messagesRef.current.maps.editor.background.errorImport);
+
+        return;
+      }
+
+      if (result.data.status === 'cancelled') {
+        updateBackgroundStatus(previousStatus);
+
+        return;
+      }
+
+      if (result.data.status === 'not-found') {
+        updateBackgroundStatus('missing');
+        announce(messagesRef.current.maps.editor.background.missingShort);
+
+        return;
+      }
+
+      if (result.data.status === 'invalid') {
+        updateBackgroundStatus('error');
+        announce(messagesRef.current.maps.editor.background.errorImport);
+        notify('error', messagesRef.current.maps.editor.background.errorImport);
+
+        return;
+      }
+
+      const current = boundsFromMap(map) ?? boundsRef.current;
+      const bounds: MapBackgroundBounds =
+        current === null
+          ? MAP_BACKGROUND_FALLBACK_BOUNDS
+          : {
+              west: current.west,
+              south: current.south,
+              east: current.east,
+              north: current.north,
+            };
+      const background = createMapBackground(result.data.asset.id, bounds);
+
+      // Cancela cualquier lectura anterior antes de cambiar la referencia.
+      backgroundGenerationRef.current += 1;
+      styleRef.current = withMapBackground(styleRef.current, background);
+      setBackgroundState(background);
+
+      // `maps.readBackground` valida el `assetId` contra el estilo **persistido**
+      // (seguridad del canal): hay que confirmar el guardado antes de leer o el
+      // fondo recién importado responde `not-found` y quedaría en `missing`
+      // hasta reabrir el mapa (B5 de #155). `flush` resuelve el intento, no los
+      // reintentos automáticos: un fallo o un conflicto se muestran como error
+      // y el diálogo ofrece reintentar.
+      scheduleSave();
+
+      const autosave = autosaveRef.current;
+
+      if (autosave !== null) {
+        await autosave.flush();
+
+        if (!mountedRef.current) {
+          return;
+        }
+      }
+
+      const saveState = autosave?.getState().state ?? 'error';
+
+      if (saveState !== 'saved' && saveState !== 'dirty') {
+        updateBackgroundStatus('error');
+        announce(messagesRef.current.maps.editor.background.saveError);
+        notify('error', messagesRef.current.maps.editor.background.saveError);
+
+        return;
+      }
+
+      const status = await syncBackground();
+
+      if (status === 'ready') {
+        announce(messagesRef.current.maps.editor.background.saved);
+
+        return;
+      }
+
+      if (status === 'missing') {
+        announce(messagesRef.current.maps.editor.background.missingShort);
+
+        return;
+      }
+
+      if (status === 'error') {
+        announce(messagesRef.current.maps.editor.background.renderError);
+        notify('error', messagesRef.current.maps.editor.background.renderError);
+      }
+    } catch {
+      if (mountedRef.current) {
+        updateBackgroundStatus('error');
+        announce(messagesRef.current.maps.editor.background.errorImport);
+        notify('error', messagesRef.current.maps.editor.background.errorImport);
+      }
+    }
+  }, [announce, notify, scheduleSave, syncBackground, updateBackgroundStatus]);
+
+  /** Quita la referencia del fondo y programa el autoguardado. */
+  const removeBackground = useCallback((): void => {
+    const style = styleRef.current;
+    const next = withMapBackground(style, null);
+
+    if (next === style) {
+      return;
+    }
+
+    backgroundGenerationRef.current += 1;
+    styleRef.current = next;
+    releaseBackgroundResources();
+    setBackgroundState(null);
+    updateBackgroundDataUrl(null);
+    updateBackgroundStatus('none');
+    scheduleSave();
+    announce(messagesRef.current.maps.editor.background.removed);
+  }, [
+    announce,
+    releaseBackgroundResources,
+    scheduleSave,
+    updateBackgroundDataUrl,
+    updateBackgroundStatus,
+  ]);
+
+  /** Cambia la opacidad del raster y programa el autoguardado. */
+  const setBackgroundOpacity = useCallback(
+    (opacity: number): void => {
+      const style = styleRef.current;
+      const next = withMapBackgroundOpacity(style, opacity);
+
+      if (next === style) {
+        return;
+      }
+
+      styleRef.current = next;
+
+      const background = next.background;
+
+      setBackgroundState(background);
+
+      const map = mapRef.current;
+
+      if (map !== null && background !== null) {
+        try {
+          if (map.getLayer(MAP_EDITOR_RASTER_LAYER_ID) !== undefined) {
+            map.setPaintProperty(
+              MAP_EDITOR_RASTER_LAYER_ID,
+              'raster-opacity',
+              background.opacity,
+            );
+          } else {
+            const canvas = backgroundCanvasRef.current;
+            const blobUrl = backgroundBlobUrlRef.current;
+
+            if (canvas !== null && blobUrl !== null) {
+              addEditorRaster(map, background, canvas, blobUrl);
+            }
+          }
+        } catch {
+          // El estilo se está recargando; `syncBackground` lo repinta.
+        }
+      }
+
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  /** Cambia los bounds del raster y programa el autoguardado. */
+  const setBackgroundBounds = useCallback(
+    (bounds: MapBackgroundBounds): void => {
+      const style = styleRef.current;
+      const next = withMapBackgroundBounds(style, bounds);
+
+      if (next === style) {
+        return;
+      }
+
+      styleRef.current = next;
+
+      const background = next.background;
+
+      setBackgroundState(background);
+
+      const map = mapRef.current;
+
+      if (map !== null && background !== null) {
+        const source = map.getSource(MAP_EDITOR_RASTER_SOURCE_ID) as
+          { setCoordinates?: (coordinates: unknown) => void } | undefined;
+
+        if (source?.setCoordinates !== undefined) {
+          try {
+            source.setCoordinates(mapRasterCoordinates(background.bounds));
+          } catch {
+            // La fuente puede haberse retirado al cambiar de estilo.
+          }
+        } else {
+          const canvas = backgroundCanvasRef.current;
+          const blobUrl = backgroundBlobUrlRef.current;
+
+          if (canvas !== null && blobUrl !== null) {
+            addEditorRaster(map, background, canvas, blobUrl);
+          }
+        }
+      }
+
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  /**
+   * Recalcula las etiquetas proyectadas sin pintarlas en MapLibre.
+   *
+   * Se agrupa en `requestAnimationFrame` para no repetir la proyección varias
+   * veces por frame durante un paneo o un zoom.
+   */
+  const scheduleLabels = useCallback((): void => {
+    if (labelsFrameRef.current !== null) {
+      return;
+    }
+
+    labelsFrameRef.current = requestAnimationFrame(() => {
+      labelsFrameRef.current = null;
+
+      const map = mapRef.current;
+      const document = documentRef.current;
+
+      if (map === null || document === null) {
+        return;
+      }
+
+      const container = containerRef.current;
+      const next = projectLabels(
+        document,
+        mapEditorVisibleLayerIds(document),
+        (position) => {
+          const projected = map.project([position[0], position[1]]);
+
+          return { x: projected.x, y: projected.y };
+        },
+        {
+          width: container?.clientWidth,
+          height: container?.clientHeight,
+        },
+      );
+
+      setLabels(next);
+    });
+  }, []);
+
   useEffect(() => {
     refreshRenderRef.current = refreshRender;
   }, [refreshRender]);
+
+  /** Invalida los candidatos de ajuste al mover la cámara o el documento. */
+  const invalidateSnapCache = useCallback((): void => {
+    snapVersionRef.current += 1;
+    snapCacheRef.current = null;
+  }, []);
+
+  /**
+   * Candidatos de ajuste proyectados con la cámara actual.
+   *
+   * Se cachean por documento, versión de cámara y feature excluida; el dibujo
+   * solo recalcula cuando la cámara o el documento cambian.
+   */
+  const getSnapCandidates = useCallback(
+    (
+      project: (lng: number, lat: number) => MapEditorScreenPoint,
+      exclude: string | null,
+    ): MapSnapCandidates => {
+      const document = documentRef.current;
+
+      if (document === null) {
+        return { vertices: [], segments: [], features: [] };
+      }
+
+      const cached = snapCacheRef.current;
+
+      if (
+        cached !== null &&
+        cached.document === document &&
+        cached.version === snapVersionRef.current &&
+        cached.exclude === exclude
+      ) {
+        return cached.candidates;
+      }
+
+      const candidates = buildSnapCandidates(
+        document,
+        mapEditorVisibleLayerIds(document),
+        exclude,
+        (position) => project(position[0], position[1]),
+      );
+
+      snapCacheRef.current = {
+        document,
+        version: snapVersionRef.current,
+        exclude,
+        candidates,
+      };
+
+      return candidates;
+    },
+    [],
+  );
+
+  /**
+   * Publica el indicador de ajuste y las guías de alineación en rAF.
+   *
+   * No se anuncia cada evento: el movimiento del vértice y la barra de estado ya
+   * reflejan el cambio (§9.3).
+   */
+  const scheduleSnapVisuals = useCallback(
+    (
+      point: MapEditorScreenPoint | null,
+      targets: readonly MapEditorScreenPoint[],
+    ): void => {
+      snapVisualRef.current = { point, targets };
+
+      if (snapFrameRef.current !== null) {
+        return;
+      }
+
+      snapFrameRef.current = requestAnimationFrame(() => {
+        snapFrameRef.current = null;
+
+        const visual = snapVisualRef.current;
+
+        setSnapIndicator(visual.point);
+        setAlignmentGuides(
+          visual.point === null
+            ? []
+            : buildAlignmentGuides(visual.point, visual.targets).map(
+                (guide) => ({
+                  orientation: guide.orientation,
+                  x1: guide.from.x,
+                  y1: guide.from.y,
+                  x2: guide.to.x,
+                  y2: guide.to.y,
+                }),
+              ),
+        );
+      });
+    },
+    [],
+  );
+
+  /** Retira el indicador de ajuste y las guías. */
+  const clearSnapVisuals = useCallback((): void => {
+    snapVisualRef.current = { point: null, targets: [] };
+
+    if (snapFrameRef.current !== null) {
+      cancelAnimationFrame(snapFrameRef.current);
+      snapFrameRef.current = null;
+    }
+
+    setSnapIndicator(null);
+    setAlignmentGuides([]);
+  }, []);
+
+  /** Configuración de ajuste que comparten los modos de dibujo y `select`. */
+  const createSnapping = useCallback((): MapEditorSnapping => {
+    return {
+      toDegree: { degree: 90 },
+      showSnappingPoint: true,
+      toCustom: (event, context) => {
+        if (!snapEnabledRef.current) {
+          return undefined;
+        }
+
+        const exclude =
+          typeof context.currentId === 'string' ? context.currentId : null;
+        const candidates = getSnapCandidates(
+          (lng, lat) => context.project(lng, lat),
+          exclude,
+        );
+        const pointer = { x: event.containerX, y: event.containerY };
+        const result = findSnap(pointer, candidates, MAP_SNAP_TOLERANCE_PX);
+        const targets = candidates.vertices.map((vertex) => vertex.position);
+
+        scheduleSnapVisuals(result === null ? null : result.position, targets);
+
+        if (result === null) {
+          return undefined;
+        }
+
+        const position = context.unproject(
+          result.position.x,
+          result.position.y,
+        );
+
+        return [position.lng, position.lat];
+      },
+    };
+  }, [getSnapCandidates, scheduleSnapVisuals]);
 
   /** Estilos de Terra Draw para la capa activa y el tema actual. */
   const configureDrawStyles = useCallback((): void => {
@@ -925,26 +1896,41 @@ export function useMapEditor({
     };
     const resolved = resolveMapLayerStyle(styleRef.current, layer);
     const palette = paletteRef.current;
+    const snapping = snapEnabledRef.current ? createSnapping() : undefined;
     const update = draw.updateModeOptions as (
       mode: string,
-      options: { styles: Record<string, unknown> },
+      options: {
+        styles: Record<string, unknown>;
+        snapping?: MapEditorSnapping | undefined;
+        flags?: Record<string, unknown> | undefined;
+      },
     ) => void;
 
-    for (const mode of [...MAP_EDITOR_DRAW_MODES, 'select'] as const) {
+    for (const mode of MAP_EDITOR_DRAW_MODES) {
       update.call(draw, mode, {
         styles: mapEditorDrawStyles(
           mode,
           mapEditorDrawStyleInput(palette, resolved),
         ),
+        snapping,
       });
     }
-  }, []);
+
+    update.call(draw, 'select', {
+      styles: mapEditorDrawStyles(
+        'select',
+        mapEditorDrawStyleInput(palette, resolved),
+      ),
+      flags: mapEditorSelectFlags(snapping),
+    });
+  }, [createSnapping]);
 
   // Un cambio de estilo del mapa (por ejemplo, al recargar) repinta sin recrear.
   useEffect(() => {
     refreshRender();
     configureDrawStyles();
-  }, [configureDrawStyles, refreshRender, style]);
+    void syncBackground();
+  }, [configureDrawStyles, refreshRender, style, syncBackground]);
 
   /** Aplica el modo de Terra Draw de una herramienta. */
   const applyToolMode = useCallback(
@@ -958,6 +1944,8 @@ export function useMapEditor({
 
       configureDrawStyles();
 
+      managingSelectionRef.current = true;
+
       try {
         draw.setMode(next);
       } catch {
@@ -966,6 +1954,8 @@ export function useMapEditor({
         } catch {
           // Sin modos disponibles la herramienta no cambia.
         }
+      } finally {
+        managingSelectionRef.current = false;
       }
 
       if (map !== null) {
@@ -1162,7 +2152,7 @@ export function useMapEditor({
     if (
       draw === null ||
       selectionNow === null ||
-      selectionNow.locked ||
+      selectionNow.readOnly ||
       !draw.hasFeature(selectionNow.featureId)
     ) {
       return;
@@ -1205,39 +2195,91 @@ export function useMapEditor({
       return;
     }
 
-    applyDocument(result.value.document);
+    let nextDocument = result.value.document;
+    const secondaryIds = selectionIdsRef.current.filter(
+      (featureId) => featureId !== selectionNow.featureId,
+    );
+    const delta = featureGeometryOffsetDelta(
+      selectionNow.geometry,
+      normalized.geometry,
+    );
 
+    if (secondaryIds.length > 0 && delta !== null) {
+      const moved = offsetFeatures(nextDocument, secondaryIds, delta);
+
+      if (moved.ok) {
+        nextDocument = moved.value.document;
+      }
+    }
+
+    applyDocument(nextDocument);
+
+    const selections = selectionsForFeatures(
+      nextDocument,
+      selectionIdsRef.current,
+    );
     const nextSelection = selectionForFeature(
-      result.value.document,
+      nextDocument,
       selectionNow.featureId,
     );
 
     if (nextSelection !== null) {
       selectionRef.current = nextSelection;
       setSelectionState(nextSelection);
-      refreshRender();
     }
+
+    setSelectionIds(selections.map((entry) => entry.featureId));
+    refreshRender();
   }, [announce, applyDocument, refreshRender]);
 
   /** Sincroniza la selección cuando el documento cambia por otra vía. */
   const syncSelectionWithDocument = useCallback(
     (document: MapDocument): void => {
       const current = selectionRef.current;
+      const ids = selectionIdsRef.current;
 
-      if (current === null) {
+      if (current === null && ids.length === 0) {
         return;
       }
 
-      const next = selectionForFeature(document, current.featureId);
+      const selections = selectionsForFeatures(document, ids);
+
+      if (selections.length !== ids.length) {
+        const primary =
+          selections.find((entry) => entry.featureId === current?.featureId) ??
+          selections[selections.length - 1] ??
+          null;
+
+        applySelectionSet(selections, primary?.featureId ?? null);
+
+        return;
+      }
+
+      const next = current
+        ? (selectionForFeature(document, current.featureId) ?? null)
+        : null;
 
       if (next === null) {
-        applySelection(null);
+        applySelectionSet(
+          selections,
+          selections[selections.length - 1]?.featureId ?? null,
+        );
 
         return;
       }
 
-      if (next.locked !== current.locked || next.visible !== current.visible) {
-        applySelection(next);
+      if (current === null) {
+        applySelectionSet(selections, next.featureId);
+
+        return;
+      }
+
+      if (
+        next.locked !== current.locked ||
+        next.visible !== current.visible ||
+        next.readOnly !== current.readOnly
+      ) {
+        applySelectionSet(selections, next.featureId);
 
         return;
       }
@@ -1251,7 +2293,11 @@ export function useMapEditor({
 
         const draw = drawRef.current;
 
-        if (draw !== null && !next.locked && draw.hasFeature(next.featureId)) {
+        if (
+          draw !== null &&
+          !next.readOnly &&
+          draw.hasFeature(next.featureId)
+        ) {
           try {
             draw.updateFeatureGeometry(
               next.featureId,
@@ -1265,7 +2311,7 @@ export function useMapEditor({
         refreshRender();
       }
     },
-    [applySelection, refreshRender],
+    [applySelectionSet, refreshRender],
   );
 
   useEffect(() => {
@@ -1275,8 +2321,16 @@ export function useMapEditor({
 
     documentRef.current = documentState;
     syncSelectionWithDocument(documentState);
+    invalidateSnapCache();
     refreshRender();
-  }, [documentState, refreshRender, syncSelectionWithDocument]);
+    scheduleLabels();
+  }, [
+    documentState,
+    invalidateSnapCache,
+    refreshRender,
+    scheduleLabels,
+    syncSelectionWithDocument,
+  ]);
 
   // ---------------------------------------------------------------------
   // Autoguardado
@@ -1387,7 +2441,32 @@ export function useMapEditor({
   // Ráfagas de estilo: un único paso por control y ventana
   // ---------------------------------------------------------------------
 
+  /** Agrupa los movimientos con flechas en un paso por ráfaga de 600 ms. */
+  const flushNudgeBurst = useCallback((): void => {
+    const burst = nudgeBurstRef.current;
+
+    if (burst.timer !== null) {
+      clearTimeout(burst.timer);
+      burst.timer = null;
+    }
+
+    if (!burst.dirty) {
+      return;
+    }
+
+    burst.dirty = false;
+
+    const document = documentRef.current;
+
+    if (document !== null) {
+      historyRef.current?.push(document);
+      syncHistoryFlags();
+    }
+  }, [syncHistoryFlags]);
+
   const flushStyleBurst = useCallback((): void => {
+    flushNudgeBurst();
+
     const burst = styleBurstRef.current;
 
     if (burst.timer !== null) {
@@ -1407,7 +2486,7 @@ export function useMapEditor({
       historyRef.current?.push(document);
       syncHistoryFlags();
     }
-  }, [syncHistoryFlags]);
+  }, [flushNudgeBurst, syncHistoryFlags]);
 
   useEffect(() => {
     const burst = styleBurstRef.current;
@@ -1493,6 +2572,108 @@ export function useMapEditor({
   }, []);
 
   // ---------------------------------------------------------------------
+  // Medida efímera
+  // ---------------------------------------------------------------------
+
+  /** Publica la medida y repinta su fuente efímera. */
+  const publishMeasure = useCallback((active: boolean): void => {
+    const points = measurePointsRef.current;
+
+    setMeasure({
+      active,
+      points: [...points],
+      distanceMeters: measureDistanceMeters(points),
+      areaM2: points.length >= 3 ? measureAreaM2([points]) : 0,
+      finished: measureFinishedRef.current,
+    });
+    refreshOverlaysRef.current();
+  }, []);
+
+  /** Borra la medida sin anunciar (cambio de herramienta, capa o diálogo). */
+  const clearMeasureSilently = useCallback(
+    (active: boolean = toolRef.current === 'measure'): void => {
+      measurePointsRef.current = [];
+      measureHoverRef.current = null;
+      measureFinishedRef.current = false;
+      publishMeasure(active);
+      clearSnapVisuals();
+    },
+    [clearSnapVisuals, publishMeasure],
+  );
+
+  /** Borra la medida y lo anuncia. */
+  const clearMeasure = useCallback((): void => {
+    const hadPoints = measurePointsRef.current.length > 0;
+
+    clearMeasureSilently();
+
+    if (hadPoints) {
+      announce(messagesRef.current.maps.editor.measure.cleared);
+    }
+  }, [announce, clearMeasureSilently]);
+
+  /** Añade un vértice a la medida; un clic tras terminar empieza otra. */
+  const addMeasurePoint = useCallback(
+    (position: MapPosition): void => {
+      if (measureFinishedRef.current) {
+        measurePointsRef.current = [];
+      }
+
+      measureFinishedRef.current = false;
+      measureHoverRef.current = null;
+      measurePointsRef.current = [...measurePointsRef.current, position];
+      publishMeasure(true);
+    },
+    [publishMeasure],
+  );
+
+  /** Termina la medida y anuncia la lectura final. */
+  const finishMeasure = useCallback((): void => {
+    const points = measurePointsRef.current;
+
+    if (points.length === 0) {
+      return;
+    }
+
+    if (points.length < 2) {
+      announce(messagesRef.current.maps.editor.measure.areaNeedsThree);
+
+      return;
+    }
+
+    measureFinishedRef.current = true;
+    measureHoverRef.current = null;
+    publishMeasure(true);
+
+    const area = points.length >= 3 ? measureAreaM2([points]) : 0;
+
+    if (area > 0) {
+      announce(
+        messagesRef.current.maps.editor.measure.finishedArea(
+          formatMeasureAreaValue(
+            area,
+            formatsRef.current.formatNumber,
+            messagesRef.current.maps.editor.measure.unit,
+          ),
+        ),
+      );
+
+      return;
+    }
+
+    announce(
+      messagesRef.current.maps.editor.measure.finished(
+        messagesRef.current.maps.editor.measure.distance,
+        formatMeasureDistanceValue(
+          measureDistanceMeters(points),
+          formatsRef.current.formatNumber,
+          messagesRef.current.maps.editor.measure.unit,
+        ),
+      ),
+    );
+  }, [announce, publishMeasure]);
+
+  // ---------------------------------------------------------------------
   // Herramientas, capas y selección
   // ---------------------------------------------------------------------
 
@@ -1504,7 +2685,7 @@ export function useMapEditor({
       return false;
     }
 
-    if (next === 'select') {
+    if (next === 'select' || next === 'measure') {
       return document.layers.some((entry) => entry.visible);
     }
 
@@ -1519,15 +2700,39 @@ export function useMapEditor({
 
       commitOrCancelDraft({ announce: true });
 
-      if (next !== 'select') {
+      if (toolRef.current === 'measure') {
+        clearMeasureSilently(false);
+      }
+
+      if (next === 'measure') {
+        clearMeasureSilently(true);
+      } else if (next !== 'select') {
         applySelection(null);
       }
 
       toolRef.current = next;
       setToolState(next);
       applyToolMode(next);
+
+      if (next === 'select' && selectionIdsRef.current.length > 0) {
+        const document = documentRef.current;
+
+        if (document !== null) {
+          applySelectionSet(
+            selectionsForFeatures(document, selectionIdsRef.current),
+            selectionRef.current?.featureId ?? null,
+          );
+        }
+      }
     },
-    [applySelection, applyToolMode, canUseTool, commitOrCancelDraft],
+    [
+      applySelection,
+      applySelectionSet,
+      applyToolMode,
+      canUseTool,
+      clearMeasureSilently,
+      commitOrCancelDraft,
+    ],
   );
 
   const setActiveLayer = useCallback(
@@ -1546,11 +2751,18 @@ export function useMapEditor({
 
       commitOrCancelDraft({ announce: true });
 
+      if (toolRef.current === 'measure') {
+        clearMeasureSilently();
+      }
+
       if (
-        selectionRef.current !== null &&
-        selectionRef.current.layerId !== layerId
+        selectionIdsRef.current.length > 0 &&
+        selectionRef.current?.layerId !== layerId
       ) {
-        applySelection(null);
+        applySelectionSet([], null);
+        announce(
+          messagesRef.current.maps.editor.properties.announcedDeselected,
+        );
       }
 
       activeLayerIdRef.current = layerId;
@@ -1581,8 +2793,9 @@ export function useMapEditor({
     },
     [
       announce,
-      applySelection,
+      applySelectionSet,
       applyToolMode,
+      clearMeasureSilently,
       commitOrCancelDraft,
       configureDrawStyles,
     ],
@@ -1604,6 +2817,18 @@ export function useMapEditor({
       activeLayerRef.current = nextLayer;
 
       if (
+        toolRef.current === 'measure' &&
+        !nextDocument.layers.some((entry) => entry.visible)
+      ) {
+        clearMeasureSilently(false);
+        toolRef.current = 'select';
+        setToolState('select');
+        applyToolMode('select');
+
+        return;
+      }
+
+      if (
         nextLayer !== null &&
         toolRef.current !== 'select' &&
         !toolAllowedOnLayer(toolRef.current, nextLayer)
@@ -1617,7 +2842,7 @@ export function useMapEditor({
 
       configureDrawStyles();
     },
-    [applyToolMode, configureDrawStyles],
+    [applyToolMode, clearMeasureSilently, configureDrawStyles],
   );
 
   const selectFeatureAt = useCallback(
@@ -1680,19 +2905,381 @@ export function useMapEditor({
   );
 
   const deselect = useCallback((): void => {
-    if (selectionRef.current === null) {
+    if (selectionIdsRef.current.length === 0) {
       return;
     }
 
-    applySelection(null);
+    applySelectionSet([], null);
     announce(messagesRef.current.maps.editor.properties.announcedDeselected);
-  }, [announce, applySelection]);
+  }, [announce, applySelectionSet]);
+
+  /** Anuncio único de la selección, compartido por mapa y teclado. */
+  const announceSelection = useCallback(
+    (selection: MapFeatureSelection): void => {
+      announce(
+        messagesRef.current.maps.editor.properties.announcedSelected(
+          messagesRef.current.maps.editor.properties.type[
+            geometryKindKey(selection.geometryKind)
+          ],
+          selection.layerName,
+          formatsRef.current.plural(
+            countVertices(selection.geometry),
+            messagesRef.current.maps.editor.toolState.vertices,
+          ),
+        ),
+      );
+    },
+    [announce],
+  );
+
+  /** Cambia la capa activa desde el mapa sin limpiar la selección nueva. */
+  const activateLayerForSelection = useCallback(
+    (layer: MapLayer): void => {
+      activeLayerIdRef.current = layer.id;
+      activeLayerRef.current = layer;
+      setActiveLayerIdState(layer.id);
+
+      if (!toolFitsLayer(toolRef.current, layer)) {
+        toolRef.current = 'select';
+        setToolState('select');
+        applyToolMode('select');
+      }
+    },
+    [applyToolMode],
+  );
+
+  /** Selecciona un conjunto de IDs de una sola capa y fija la primaria. */
+  const selectFeatures = useCallback(
+    (ids: readonly string[], primaryId?: string | undefined): void => {
+      const document = documentRef.current;
+
+      if (document === null) {
+        return;
+      }
+
+      const unique = [...new Set(ids)];
+
+      if (unique.length === 0) {
+        applySelectionSet([], null);
+
+        return;
+      }
+
+      const requested = selectionsForFeatures(document, unique);
+
+      if (requested.length === 0) {
+        applySelectionSet([], null);
+
+        return;
+      }
+
+      const primary =
+        requested.find((entry) => entry.featureId === primaryId) ??
+        requested[requested.length - 1];
+
+      if (primary === undefined) {
+        applySelectionSet([], null);
+
+        return;
+      }
+
+      // La multiselección es de una sola capa: la de la primaria.
+      const selections = requested.filter(
+        (entry) => entry.layerId === primary.layerId,
+      );
+      const layer = document.layers.find(
+        (entry) => entry.id === primary.layerId,
+      );
+
+      if (layer !== undefined && activeLayerIdRef.current !== layer.id) {
+        activateLayerForSelection(layer);
+      }
+
+      applySelectionSet(selections, primary.featureId);
+    },
+    [activateLayerForSelection, applySelectionSet],
+  );
+
+  /** Añade o quita un elemento de la multiselección de la capa activa. */
+  const toggleFeatureInSelection = useCallback(
+    (featureId: string): void => {
+      const document = documentRef.current;
+
+      if (document === null) {
+        return;
+      }
+
+      const selection = selectionForFeature(document, featureId);
+
+      if (selection === null) {
+        return;
+      }
+
+      const primary = selectionRef.current;
+
+      // Otra capa reinicia la selección con ese elemento (§5.3).
+      if (primary !== null && primary.layerId !== selection.layerId) {
+        const layer = document.layers.find(
+          (entry) => entry.id === selection.layerId,
+        );
+
+        if (layer !== undefined) {
+          activateLayerForSelection(layer);
+        }
+
+        applySelectionSet([selection], selection.featureId);
+        announce(
+          messagesRef.current.maps.editor.features.selectionReset(
+            selection.layerName,
+          ),
+        );
+
+        return;
+      }
+
+      const nextIds = selectionAfterToggle(selectionIdsRef.current, featureId);
+      const selections = selectionsForFeatures(document, nextIds);
+      const nextPrimaryId =
+        nextIds.length === 0 ? null : (nextIds[nextIds.length - 1] ?? null);
+
+      applySelectionSet(selections, nextPrimaryId);
+
+      if (nextIds.length > 0 && nextIds.includes(featureId)) {
+        announceSelection(selection);
+
+        return;
+      }
+
+      if (nextIds.length === 0) {
+        announce(
+          messagesRef.current.maps.editor.properties.announcedDeselected,
+        );
+
+        return;
+      }
+
+      const remaining = selections[selections.length - 1];
+
+      if (remaining !== undefined) {
+        announceSelection(remaining);
+      }
+    },
+    [announce, announceSelection, applySelectionSet, activateLayerForSelection],
+  );
+
+  /** Cicla la capa activa y selecciona el elemento siguiente o anterior. */
+  const selectNextFeature = useCallback(
+    (direction: 1 | -1): void => {
+      const document = documentRef.current;
+      const layerId = activeLayerIdRef.current;
+
+      if (document === null || layerId === null) {
+        return;
+      }
+
+      const nextId = nextFeatureId(
+        document,
+        layerId,
+        selectionRef.current?.featureId ?? null,
+        direction === 1 ? 'next' : 'previous',
+      );
+
+      if (nextId === null) {
+        return;
+      }
+
+      const next = selectionForFeature(document, nextId);
+
+      if (next === null) {
+        return;
+      }
+
+      applySelectionSet([next], next.featureId);
+      announceSelection(next);
+    },
+    [announceSelection, applySelectionSet],
+  );
+
+  /** Mueve toda la selección un delta de píxeles (nudge de teclado). */
+  const nudgeSelection = useCallback(
+    (dxPx: number, dyPx: number): void => {
+      const map = mapRef.current;
+      const document = documentRef.current;
+      const ids = selectionIdsRef.current;
+      const container = containerRef.current;
+
+      if (
+        map === null ||
+        document === null ||
+        ids.length === 0 ||
+        (dxPx === 0 && dyPx === 0)
+      ) {
+        return;
+      }
+
+      const center = map.getCenter();
+      const result = nudgeSelectionInDocument(
+        document,
+        ids,
+        { x: dxPx, y: dyPx },
+        {
+          center: [center.lng, center.lat],
+          zoom: map.getZoom(),
+          width: Math.max(1, container?.clientWidth ?? 1),
+          height: Math.max(1, container?.clientHeight ?? 1),
+        },
+      );
+
+      if (!result.ok || result.value.document === document) {
+        return;
+      }
+
+      applyDocument(result.value.document, { history: false });
+
+      const burst = nudgeBurstRef.current;
+
+      burst.dirty = true;
+
+      if (burst.timer !== null) {
+        clearTimeout(burst.timer);
+      }
+
+      burst.timer = setTimeout(() => {
+        flushNudgeBurst();
+      }, MAP_EDITOR_NUDGE_BURST_MS);
+    },
+    [applyDocument, flushNudgeBurst],
+  );
+
+  /** Crea, edita o quita la etiqueta de un elemento con historial. */
+  const setFeatureLabel = useCallback(
+    (featureId: string, label: MapLabel | null): void => {
+      const document = documentRef.current;
+
+      if (document === null) {
+        return;
+      }
+
+      const feature = document.features.find((entry) => entry.id === featureId);
+
+      if (feature === undefined) {
+        return;
+      }
+
+      const hadLabel = feature.label !== undefined;
+      const result =
+        label === null
+          ? removeFeatureLabel(document, featureId)
+          : setFeatureLabelOperation(document, featureId, label);
+
+      if (!result.ok) {
+        announce(messagesRef.current.maps.editor.errors.feature);
+
+        return;
+      }
+
+      if (result.value.document === document) {
+        return;
+      }
+
+      flushStyleBurst();
+      applyDocument(result.value.document);
+
+      if (!hadLabel && label !== null) {
+        announce(messagesRef.current.maps.editor.label.announcedAdded);
+
+        return;
+      }
+
+      if (hadLabel && label === null) {
+        announce(messagesRef.current.maps.editor.label.announcedRemoved);
+      }
+    },
+    [announce, applyDocument, flushStyleBurst],
+  );
+
+  /** Sustituye las coordenadas de un punto (editor de F5). */
+  const setFeatureCoordinates = useCallback(
+    (featureId: string, position: MapPosition): void => {
+      const document = documentRef.current;
+
+      if (document === null) {
+        return;
+      }
+
+      const result = editPointCoordinatesInDocument(
+        document,
+        featureId,
+        position,
+      );
+
+      if (!result.ok) {
+        announce(messagesRef.current.maps.editor.errors.feature);
+
+        return;
+      }
+
+      if (result.value.document === document) {
+        return;
+      }
+
+      flushStyleBurst();
+      applyDocument(result.value.document);
+    },
+    [announce, applyDocument, flushStyleBurst],
+  );
+
+  /** Muestra u oculta las etiquetas sin tocar el documento. */
+  const setLabelsVisible = useCallback(
+    (visible: boolean): void => {
+      if (visible === labelsVisible) {
+        return;
+      }
+
+      setLabelsVisibleState(visible);
+      announce(
+        visible
+          ? messagesRef.current.maps.editor.cartography.announcedLabelsOn
+          : messagesRef.current.maps.editor.cartography.announcedLabelsOff,
+      );
+    },
+    [announce, labelsVisible],
+  );
+
+  /** Activa o desactiva el ajuste y su indicador. */
+  const setSnapEnabled = useCallback(
+    (enabled: boolean): void => {
+      if (enabled === snapEnabledRef.current) {
+        return;
+      }
+
+      snapEnabledRef.current = enabled;
+      setSnapEnabledState(enabled);
+      configureDrawStyles();
+
+      if (!enabled) {
+        clearSnapVisuals();
+      }
+
+      announce(
+        enabled
+          ? messagesRef.current.maps.editor.cartography.announcedSnapOn
+          : messagesRef.current.maps.editor.cartography.announcedSnapOff,
+      );
+    },
+    [announce, clearSnapVisuals, configureDrawStyles],
+  );
+
+  const toggleSnap = useCallback((): void => {
+    setSnapEnabled(!snapEnabledRef.current);
+  }, [setSnapEnabled]);
 
   const deleteSelected = useCallback((): void => {
     const current = selectionRef.current;
     const document = documentRef.current;
+    const ids = selectionIdsRef.current;
 
-    if (current === null || document === null) {
+    if (current === null || document === null || ids.length === 0) {
       return;
     }
 
@@ -1708,7 +3295,10 @@ export function useMapEditor({
       return;
     }
 
-    const result = removeFeature(document, current.featureId);
+    const result =
+      ids.length === 1
+        ? removeFeature(document, current.featureId)
+        : removeFeatures(document, ids);
 
     if (!result.ok) {
       announce(messagesRef.current.maps.editor.errors.feature);
@@ -1716,16 +3306,31 @@ export function useMapEditor({
       return;
     }
 
-    applySelection(null);
+    applySelectionSet([], null);
     applyDocument(result.value.document);
-    announce(messagesRef.current.maps.editor.properties.announcedRemoved);
-  }, [announce, applyDocument, applySelection, flushStyleBurst]);
+
+    if (ids.length === 1) {
+      announce(messagesRef.current.maps.editor.properties.announcedRemoved);
+
+      return;
+    }
+
+    announce(
+      messagesRef.current.maps.editor.announcedMultiRemoved(
+        formatsRef.current.plural(
+          ids.length,
+          messagesRef.current.maps.editor.properties.items,
+        ),
+      ),
+    );
+  }, [announce, applyDocument, applySelectionSet, flushStyleBurst]);
 
   const duplicateSelected = useCallback((): void => {
     const current = selectionRef.current;
     const document = documentRef.current;
+    const ids = selectionIdsRef.current;
 
-    if (current === null || document === null) {
+    if (current === null || document === null || ids.length === 0) {
       return;
     }
 
@@ -1741,11 +3346,36 @@ export function useMapEditor({
       return;
     }
 
-    const result = duplicateFeature(
-      document,
-      current.featureId,
-      createEditorId(),
-    );
+    if (ids.length === 1) {
+      const result = duplicateFeature(
+        document,
+        current.featureId,
+        createEditorId(),
+      );
+
+      if (!result.ok) {
+        announce(messagesRef.current.maps.editor.errors.feature);
+
+        return;
+      }
+
+      applyDocument(result.value.document);
+
+      const nextSelection = selectionForFeature(
+        result.value.document,
+        result.value.feature.id,
+      );
+
+      if (nextSelection !== null) {
+        applySelection(nextSelection);
+      }
+
+      announce(messagesRef.current.maps.editor.properties.announcedDuplicated);
+
+      return;
+    }
+
+    const result = duplicateFeatures(document, ids, createEditorId);
 
     if (!result.ok) {
       announce(messagesRef.current.maps.editor.errors.feature);
@@ -1755,17 +3385,30 @@ export function useMapEditor({
 
     applyDocument(result.value.document);
 
-    const nextSelection = selectionForFeature(
-      result.value.document,
-      result.value.feature.id,
-    );
+    const copies = result.value.features;
+    const copyIds = copies.map((feature) => feature.id);
+    const selections = selectionsForFeatures(result.value.document, copyIds);
+    const primary = selections[selections.length - 1] ?? null;
 
-    if (nextSelection !== null) {
-      applySelection(nextSelection);
+    if (primary !== null) {
+      applySelectionSet(selections, primary.featureId);
     }
 
-    announce(messagesRef.current.maps.editor.properties.announcedDuplicated);
-  }, [announce, applyDocument, applySelection, flushStyleBurst]);
+    announce(
+      messagesRef.current.maps.editor.announcedMultiDuplicated(
+        formatsRef.current.plural(
+          copies.length,
+          messagesRef.current.maps.editor.properties.items,
+        ),
+      ),
+    );
+  }, [
+    announce,
+    applyDocument,
+    applySelection,
+    applySelectionSet,
+    flushStyleBurst,
+  ]);
 
   // ---------------------------------------------------------------------
   // Historial
@@ -2166,12 +3809,16 @@ export function useMapEditor({
       applyDocument(result.value.document);
       enforceToolForDocument(result.value.document);
 
-      if (selectionRef.current?.layerId === layerId) {
-        const next = selectionForFeature(
+      if (
+        selectionIdsRef.current.length > 0 &&
+        selectionRef.current?.layerId === layerId
+      ) {
+        const selections = selectionsForFeatures(
           result.value.document,
-          selectionRef.current.featureId,
+          selectionIdsRef.current,
         );
-        applySelection(next);
+
+        applySelectionSet(selections, selectionRef.current.featureId);
       }
 
       announce(
@@ -2185,7 +3832,7 @@ export function useMapEditor({
     [
       announce,
       applyDocument,
-      applySelection,
+      applySelectionSet,
       commitOrCancelDraft,
       enforceToolForDocument,
       flushStyleBurst,
@@ -2268,8 +3915,10 @@ export function useMapEditor({
     async (
       format: MapExportFormat,
       fileName?: string | undefined,
+      options?: MapEditorExportOptions | undefined,
     ): Promise<MapEditorExportOutcome> => {
       commitOrCancelDraft();
+      clearMeasureSilently();
 
       const map = mapRef.current;
       const document = documentRef.current;
@@ -2280,6 +3929,7 @@ export function useMapEditor({
 
       const editorMessages = messagesRef.current.maps.editor;
       const visible = mapEditorVisibleLayerIds(document);
+      const resolved = resolveMapExportOptions(options);
 
       if (visible.length === 0) {
         failExport(editorMessages.export.hiddenNote);
@@ -2292,6 +3942,22 @@ export function useMapEditor({
 
       try {
         const palette = paletteRef.current;
+        const style = styleRef.current;
+        const background = style.background;
+        const backgroundDataUrl = backgroundDataUrlRef.current;
+        const svgBackground =
+          background !== null &&
+          background.opacity > 0 &&
+          backgroundDataUrl !== null
+            ? {
+                dataUrl: backgroundDataUrl,
+                bounds: background.bounds,
+                opacity: background.opacity,
+              }
+            : null;
+        // La extensión completa solo cuenta el fondo si se va a pintar.
+        const exportStyle: MapStyle =
+          svgBackground === null ? { ...style, background: null } : style;
         let content: Uint8Array;
 
         if (format === 'geojson') {
@@ -2316,15 +3982,35 @@ export function useMapEditor({
           const result = buildSvgExport(
             document,
             visible,
-            styleRef.current,
+            exportStyle,
             palette,
             viewport,
+            {
+              extent: resolved.extent,
+              includeLabels: resolved.includeLabels,
+              includeScaleBar: resolved.includeScaleBar,
+              includeLegend: resolved.includeLegend,
+              backgroundDataUrl: svgBackground?.dataUrl ?? null,
+              background:
+                svgBackground === null
+                  ? null
+                  : {
+                      bounds: svgBackground.bounds,
+                      opacity: svgBackground.opacity,
+                    },
+              locale: formatsRef.current.locale,
+              legendRoleLabels: editorMessages.style.roles,
+            },
           );
 
           if (!result.ok) {
             failExport(editorMessages.export.tooLarge);
 
             return 'error';
+          }
+
+          if (result.backgroundOmitted) {
+            notify('info', MAP_BACKGROUND_ANNOUNCEMENTS.svgOmitted);
           }
 
           content = new TextEncoder().encode(result.svg);
@@ -2334,7 +4020,7 @@ export function useMapEditor({
           const plan = buildPngPlan(
             document,
             visible,
-            styleRef.current,
+            exportStyle,
             palette,
             {
               center: [center.lng, center.lat],
@@ -2344,9 +4030,44 @@ export function useMapEditor({
             },
             Math.max(1, container?.clientWidth ?? 960),
             Math.max(1, container?.clientHeight ?? 540),
+            resolved.extent,
+            svgBackground,
+          );
+          const overlay = buildSvgExport(
+            document,
+            visible,
+            exportStyle,
+            palette,
+            {
+              center: plan.camera.center,
+              zoom: plan.camera.zoom,
+              width: plan.width,
+              height: plan.height,
+            },
+            {
+              extent: 'current',
+              includeLabels: resolved.includeLabels,
+              includeScaleBar: resolved.includeScaleBar,
+              includeLegend: resolved.includeLegend,
+              locale: formatsRef.current.locale,
+              legendRoleLabels: editorMessages.style.roles,
+              overlayOnly: true,
+            },
           );
 
-          content = await captureMapThumbnail(plan);
+          if (!overlay.ok) {
+            failExport(editorMessages.export.tooLarge);
+
+            return 'error';
+          }
+
+          content = await captureMapComposite(plan, overlay.svg);
+
+          if (content.byteLength > MAP_EXPORT_MAX_BYTES.png) {
+            failExport(editorMessages.export.tooLarge);
+
+            return 'error';
+          }
         }
 
         const result = await window.worldCraft.maps.export({
@@ -2377,12 +4098,13 @@ export function useMapEditor({
         return 'error';
       }
     },
-    [commitOrCancelDraft, failExport, notify],
+    [clearMeasureSilently, commitOrCancelDraft, failExport, notify],
   );
 
   const importGeoJson = useCallback(
     async (layerId?: string): Promise<void> => {
       commitOrCancelDraft();
+      clearMeasureSilently();
 
       const document = documentRef.current;
 
@@ -2528,11 +4250,31 @@ export function useMapEditor({
             target.name,
           ),
         );
+
+        // §10.4: el parser aplana los `Multi*`; se avisa del recuento aplanado
+        // sin cambiar el mensaje de éxito, que ya usa el total final.
+        if (result.data.flattened > 0) {
+          notify(
+            'success',
+            editorMessages.import.flattened(
+              formatsRef.current.plural(
+                result.data.flattened,
+                editorMessages.import.flattenedItems,
+              ),
+            ),
+          );
+        }
       } catch {
         failImport(editorMessages.import.errors.unknown);
       }
     },
-    [applyDocument, applySelection, commitOrCancelDraft, notify],
+    [
+      applyDocument,
+      applySelection,
+      clearMeasureSilently,
+      commitOrCancelDraft,
+      notify,
+    ],
   );
 
   const captureThumbnail = useCallback((): void => {
@@ -2643,6 +4385,8 @@ export function useMapEditor({
         boundsRef.current = detail.bounds;
         setBoundsState(detail.bounds);
         setDraftVertices(0);
+        clearMeasureSilently(false);
+        void syncBackground();
 
         const nextLayerId = initialActiveLayerId(detail.document);
         const nextLayer = detail.document.layers.find(
@@ -2686,9 +4430,11 @@ export function useMapEditor({
       announce,
       applySelection,
       applyToolMode,
+      clearMeasureSilently,
       configureDrawStyles,
       fitToDocument,
       refreshRender,
+      syncBackground,
     ],
   );
 
@@ -2710,6 +4456,7 @@ export function useMapEditor({
       }
 
       commitOrCancelDraft();
+      clearMeasureSilently();
 
       const fallbackName = editorMessages.conflict.copyDialog.defaultName(
         mapNameRef.current,
@@ -2751,7 +4498,7 @@ export function useMapEditor({
         notify('error', editorMessages.errors.saveCopy);
       }
     },
-    [commitOrCancelDraft, notify],
+    [clearMeasureSilently, commitOrCancelDraft, notify],
   );
 
   const retry = useCallback((): void => {
@@ -2765,16 +4512,359 @@ export function useMapEditor({
   // Motor: MapLibre + Terra Draw
   // ---------------------------------------------------------------------
 
+  /** Selecciona o alterna con `Shift` + clic (multiselección de una capa). */
+  const handleShiftSelect = useCallback(
+    (point: { readonly x: number; readonly y: number }): void => {
+      const map = mapRef.current;
+      const document = documentRef.current;
+
+      if (map === null || document === null) {
+        return;
+      }
+
+      const hit = topmostFeatureAt(document, point, (position) => {
+        const projected = map.project([position[0], position[1]]);
+
+        return { x: projected.x, y: projected.y };
+      });
+
+      if (hit === null) {
+        return;
+      }
+
+      if (activeLayerIdRef.current !== hit.layerId) {
+        const layer = document.layers.find((entry) => entry.id === hit.layerId);
+
+        if (layer !== undefined) {
+          activateLayerForSelection(layer);
+        }
+
+        applySelectionSet([hit], hit.featureId);
+        announce(
+          messagesRef.current.maps.editor.features.selectionReset(
+            hit.layerName,
+          ),
+        );
+
+        return;
+      }
+
+      toggleFeatureInSelection(hit.featureId);
+    },
+    [
+      activateLayerForSelection,
+      announce,
+      applySelectionSet,
+      toggleFeatureInSelection,
+    ],
+  );
+
+  /** Añade un punto en el centro del lienzo (`Intro` con la herramienta Punto). */
+  const addPointAtCenter = useCallback((): void => {
+    const map = mapRef.current;
+    const document = documentRef.current;
+    const layer = activeLayerRef.current;
+
+    if (
+      map === null ||
+      document === null ||
+      layer === null ||
+      layer.locked ||
+      !layer.visible ||
+      layer.kind !== 'point'
+    ) {
+      return;
+    }
+
+    const center = map.getCenter();
+    const result = addFeature(document, {
+      id: createEditorId(),
+      layerId: layer.id,
+      geometry: {
+        type: 'Point',
+        coordinates: [roundCoordinate(center.lng), roundCoordinate(center.lat)],
+      },
+    });
+
+    if (!result.ok) {
+      announce(messagesRef.current.maps.editor.errors.feature);
+
+      return;
+    }
+
+    flushStyleBurst();
+    applyDocument(result.value.document);
+
+    const selection = selectionForFeature(
+      result.value.document,
+      result.value.feature.id,
+    );
+
+    if (selection !== null) {
+      applySelectionSet([selection], selection.featureId);
+      announceSelection(selection);
+    }
+
+    map.getCanvasContainer().focus({ preventScroll: true });
+  }, [
+    announce,
+    announceSelection,
+    applyDocument,
+    applySelectionSet,
+    flushStyleBurst,
+  ]);
+
+  /** Repinta la marquesina en el siguiente frame. */
+  const scheduleMarqueePaint = useCallback((): void => {
+    if (marqueeFrameRef.current !== null) {
+      return;
+    }
+
+    marqueeFrameRef.current = requestAnimationFrame(() => {
+      marqueeFrameRef.current = null;
+      refreshOverlaysRef.current();
+    });
+  }, []);
+
+  /** Coordenadas locales de un ratón respecto al contenedor del lienzo. */
+  const eventPoint = useCallback(
+    (event: MouseEvent): MapEditorScreenPoint | null => {
+      const container = containerRef.current;
+
+      if (container === null) {
+        return null;
+      }
+
+      const rect = container.getBoundingClientRect();
+
+      return {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      };
+    },
+    [],
+  );
+
+  /** Fin común de la marquesina: selecciona lo que intersecta. */
+  const finishMarquee = useCallback(
+    (cancel: boolean): void => {
+      const map = mapRef.current;
+      const marquee = marqueeRef.current;
+
+      if (map === null || !marquee.active) {
+        return;
+      }
+
+      const rect = marquee.rect;
+
+      marqueeRef.current = { active: false, start: null, rect: null };
+      map.dragPan.enable();
+      map.getCanvas().style.cursor = '';
+      refreshOverlaysRef.current();
+
+      if (cancel || rect === null) {
+        return;
+      }
+
+      const start = marquee.start;
+
+      if (Math.abs(rect.x2 - rect.x1) < 2 || Math.abs(rect.y2 - rect.y1) < 2) {
+        // `Shift` sin arrastre: es un clic de multiselección; se resuelve aquí
+        // para que Terra Draw no lo procese antes como una selección simple.
+        if (start !== null) {
+          handleShiftSelect(start);
+        }
+
+        return;
+      }
+
+      const document = documentRef.current;
+      const layerId = activeLayerIdRef.current;
+
+      if (document === null || layerId === null) {
+        return;
+      }
+
+      const ids = featuresInBox(document, layerId, rect, (position) => {
+        const projected = map.project([position[0], position[1]]);
+
+        return { x: projected.x, y: projected.y };
+      });
+      const selections = selectionsForFeatures(document, ids);
+      const primary = selections[selections.length - 1] ?? null;
+
+      applySelectionSet(selections, primary?.featureId ?? null);
+
+      if (primary === null) {
+        announce(
+          messagesRef.current.maps.editor.properties.announcedDeselected,
+        );
+
+        return;
+      }
+
+      announce(
+        formatsRef.current.plural(
+          selections.length,
+          messagesRef.current.maps.editor.toolState.selected,
+        ),
+      );
+    },
+    [announce, applySelectionSet, handleShiftSelect],
+  );
+
+  /**
+   * Inicia la marquesina con `Shift` + arrastrar desde el lienzo.
+   *
+   * Se engancha a `pointerdown` (no a `mousedown`) y corta la propagación para
+   * que Terra Draw no reciba el gesto: su `pointerup` resolvería un
+   * `Shift`+clic como selección simple y borraría la multiselección antes de
+   * que este hook la aplique.
+   */
+  const startMarquee = useCallback(
+    (event: PointerEvent): boolean => {
+      const map = mapRef.current;
+      const target = event.target;
+
+      if (
+        map === null ||
+        event.button !== 0 ||
+        !event.shiftKey ||
+        toolRef.current !== 'select' ||
+        marqueeRef.current.active
+      ) {
+        return false;
+      }
+
+      if (
+        target instanceof Element &&
+        target.closest(
+          'input, textarea, select, [contenteditable="true"], [role="dialog"]',
+        ) !== null
+      ) {
+        return false;
+      }
+
+      const point = eventPoint(event);
+
+      if (point === null) {
+        return false;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      map.getCanvasContainer().focus({ preventScroll: true });
+
+      marqueeRef.current = {
+        active: true,
+        start: point,
+        rect: { x1: point.x, y1: point.y, x2: point.x, y2: point.y },
+      };
+      map.dragPan.disable();
+      map.getCanvas().style.cursor = 'crosshair';
+      scheduleMarqueePaint();
+
+      return true;
+    },
+    [eventPoint, scheduleMarqueePaint],
+  );
+
+  /** Actualiza el rectángulo de la marquesina mientras se arrastra. */
+  const moveMarquee = useCallback(
+    (event: PointerEvent): void => {
+      const marquee = marqueeRef.current;
+      const start = marquee.start;
+
+      if (!marquee.active || start === null) {
+        return;
+      }
+
+      const point = eventPoint(event);
+
+      if (point === null) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      marquee.rect = {
+        x1: start.x,
+        y1: start.y,
+        x2: point.x,
+        y2: point.y,
+      };
+      scheduleMarqueePaint();
+    },
+    [eventPoint, scheduleMarqueePaint],
+  );
+
+  /** Cierra la marquesina y selecciona; `Esc` la cancela sin tocar la selección. */
+  const endMarquee = useCallback(
+    (event: PointerEvent): void => {
+      if (!marqueeRef.current.active) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 100);
+      finishMarquee(false);
+    },
+    [finishMarquee],
+  );
+
   const handleMapClick = useCallback(
     (event: MapMouseEvent): void => {
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false;
+
+        return;
+      }
+
+      if (toolRef.current === 'measure') {
+        addMeasurePoint([event.lngLat.lng, event.lngLat.lat]);
+
+        return;
+      }
+
       if (toolRef.current !== 'select') {
+        return;
+      }
+
+      const original = event.originalEvent as MouseEvent | undefined;
+
+      if (original?.shiftKey === true) {
+        handleShiftSelect(event.point);
+
         return;
       }
 
       selectFeatureAt(event.point);
     },
-    [selectFeatureAt],
+    [addMeasurePoint, handleShiftSelect, selectFeatureAt],
   );
+
+  /** Punto elástico de la medida bajo el puntero, agrupado en rAF. */
+  const handleMapMouseMove = useCallback((event: MapMouseEvent): void => {
+    if (toolRef.current !== 'measure' || measureFinishedRef.current) {
+      return;
+    }
+
+    measureHoverRef.current = [event.lngLat.lng, event.lngLat.lat];
+
+    if (measureFrameRef.current !== null) {
+      return;
+    }
+
+    measureFrameRef.current = requestAnimationFrame(() => {
+      measureFrameRef.current = null;
+      refreshOverlaysRef.current();
+    });
+  }, []);
 
   const handleTerraFinish = useCallback(
     (id: string | number, context: { mode: string; action: string }): void => {
@@ -2783,6 +4873,8 @@ export function useMapEditor({
       if (draw === null) {
         return;
       }
+
+      clearSnapVisuals();
 
       if (context.mode === 'select') {
         flushSelectedGeometry();
@@ -2854,7 +4946,7 @@ export function useMapEditor({
       setDraftVertices(0);
       applyDocument(result.value.document);
     },
-    [announce, applyDocument, flushSelectedGeometry],
+    [announce, applyDocument, clearSnapVisuals, flushSelectedGeometry],
   );
 
   const handleTerraChange = useCallback((): void => {
@@ -2885,8 +4977,9 @@ export function useMapEditor({
     announce(messagesRef.current.maps.editor.properties.announcedDeselected);
   }, [announce, applySelection, flushSelectedGeometry]);
 
-  const handleKeyDown = useCallback(
-    (event: KeyboardEvent): void => {
+  /** Contexto y comando del atajo para un evento real del DOM. */
+  const resolveShortcutForEvent = useCallback(
+    (event: KeyboardEvent): MapEditorCommand | null => {
       const container = containerRef.current;
       const target = event.target;
 
@@ -2896,10 +4989,10 @@ export function useMapEditor({
           'input, textarea, select, [contenteditable="true"], [role="dialog"]',
         ) !== null
       ) {
-        return;
+        return null;
       }
 
-      const command = resolveMapEditorShortcut(
+      return resolveMapEditorShortcut(
         {
           key: event.key,
           ctrlKey: event.ctrlKey,
@@ -2910,6 +5003,9 @@ export function useMapEditor({
         {
           canvasFocused:
             container !== null && container.contains(document.activeElement),
+          hasSelection: selectionIdsRef.current.length > 0,
+          tool: toolRef.current,
+          measureActive: toolRef.current === 'measure',
           target: {
             tagName: target instanceof Element ? target.tagName : undefined,
             isContentEditable:
@@ -2924,6 +5020,13 @@ export function useMapEditor({
           },
         },
       );
+    },
+    [],
+  );
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent): void => {
+      const command = resolveShortcutForEvent(event);
 
       if (command === null) {
         return;
@@ -2932,6 +5035,8 @@ export function useMapEditor({
       event.preventDefault();
 
       const run = (value: MapEditorCommand): void => {
+        const step = event.shiftKey ? 10 : 1;
+
         switch (value) {
           case 'select':
           case 'point':
@@ -2940,6 +5045,42 @@ export function useMapEditor({
           case 'rectangle':
           case 'circle':
             setTool(value);
+            break;
+          case 'measure':
+            if (toolRef.current === 'measure') {
+              announce(messagesRef.current.maps.editor.measure.announcedOff);
+              setTool('select');
+            } else if (canUseTool('measure')) {
+              setTool('measure');
+              announce(messagesRef.current.maps.editor.measure.announcedOn);
+            }
+            break;
+          case 'toggle-snap':
+            toggleSnap();
+            break;
+          case 'previous-feature':
+            selectNextFeature(-1);
+            break;
+          case 'next-feature':
+            selectNextFeature(1);
+            break;
+          case 'nudge-up':
+            nudgeSelection(0, -step);
+            break;
+          case 'nudge-down':
+            nudgeSelection(0, step);
+            break;
+          case 'nudge-left':
+            nudgeSelection(-step, 0);
+            break;
+          case 'nudge-right':
+            nudgeSelection(step, 0);
+            break;
+          case 'add-point':
+            addPointAtCenter();
+            break;
+          case 'finish-measure':
+            finishMeasure();
             break;
           case 'undo':
             undo();
@@ -2956,13 +5097,25 @@ export function useMapEditor({
           case 'escape': {
             const draw = drawRef.current;
 
+            if (toolRef.current === 'measure') {
+              clearMeasure();
+
+              return;
+            }
+
+            if (marqueeRef.current.active) {
+              finishMarquee(true);
+
+              return;
+            }
+
             if (draw !== null && draw.getModeState() === 'drawing') {
               cancelDraft({ announce: true });
 
               return;
             }
 
-            if (selectionRef.current !== null) {
+            if (selectionIdsRef.current.length > 0) {
               deselect();
             }
 
@@ -2986,18 +5139,54 @@ export function useMapEditor({
       run(command);
     },
     [
+      addPointAtCenter,
+      announce,
       cancelDraft,
+      canUseTool,
+      clearMeasure,
       deleteSelected,
       deselect,
       finishDraft,
+      finishMarquee,
+      finishMeasure,
       fit,
+      nudgeSelection,
       redo,
+      resolveShortcutForEvent,
       saveNow,
+      selectNextFeature,
       setTool,
+      toggleSnap,
       undo,
       zoomIn,
       zoomOut,
     ],
+  );
+
+  /**
+   * Intercepta en captura las flechas y `[`/`]`.
+   *
+   * MapLibre escucha las flechas en el contenedor del lienzo y panearía antes
+   * de que llegue el manejador de burbuja. Con captura se decide primero: con
+   * selección mueve el elemento, sin selección deja el evento a MapLibre.
+   */
+  const handleCaptureKeyDown = useCallback(
+    (event: KeyboardEvent): void => {
+      const command = resolveShortcutForEvent(event);
+
+      if (
+        command === null ||
+        (!command.startsWith('nudge-') &&
+          command !== 'previous-feature' &&
+          command !== 'next-feature')
+      ) {
+        return;
+      }
+
+      event.stopImmediatePropagation();
+      handleKeyDown(event);
+    },
+    [handleKeyDown, resolveShortcutForEvent],
   );
 
   useEffect(() => {
@@ -3025,6 +5214,9 @@ export function useMapEditor({
     let canvasContainer: HTMLElement | null = null;
     let canvasFocusHandler: (() => void) | null = null;
     let loaded = false;
+    let marqueeDownHandler: ((event: PointerEvent) => void) | null = null;
+    let marqueeMoveHandler: ((event: PointerEvent) => void) | null = null;
+    let marqueeUpHandler: ((event: PointerEvent) => void) | null = null;
 
     userMovedRef.current = false;
 
@@ -3084,11 +5276,20 @@ export function useMapEditor({
             update.value as never,
           );
         }
+
+        for (const update of mapEditorOverlayPaintUpdates(paletteRef.current)) {
+          map.setPaintProperty(
+            update.layerId,
+            update.property,
+            update.value as never,
+          );
+        }
       } catch {
         // El estilo aún no está listo; se aplica al cargar.
       }
 
       configureDrawStyles();
+      scheduleLabels();
     };
 
     const handleMoveEnd = (): void => {
@@ -3097,6 +5298,8 @@ export function useMapEditor({
       }
 
       setZoom(map.getZoom());
+      invalidateSnapCache();
+      scheduleLabels();
 
       const nextBounds = boundsFromMap(map);
 
@@ -3147,9 +5350,22 @@ export function useMapEditor({
             type: 'geojson',
             data: mapEditorSelectionCollection(null),
           },
+          [MAP_EDITOR_MARQUEE_SOURCE_ID]: {
+            type: 'geojson',
+            data: mapEditorMarqueeCollection(null, (point) => [
+              point.x,
+              point.y,
+            ]),
+          },
+          [MAP_EDITOR_MEASURE_SOURCE_ID]: {
+            type: 'geojson',
+            data: mapEditorMeasureCollection([]),
+          },
         },
         layers: [
           ...spec.layers,
+          ...mapEditorMeasureLayers(paletteRef.current),
+          ...mapEditorMarqueeLayers(paletteRef.current),
           ...mapEditorSelectionLayers(paletteRef.current),
         ],
       } as unknown as StyleSpecification;
@@ -3213,12 +5429,28 @@ export function useMapEditor({
       canvasContainerElement.addEventListener('pointerdown', focusCanvas);
 
       currentMap.on('click', handleMapClick as (event: MapMouseEvent) => void);
+      currentMap.on(
+        'mousemove',
+        handleMapMouseMove as (event: MapMouseEvent) => void,
+      );
+      currentMap.on('dblclick', () => {
+        if (toolRef.current === 'measure') {
+          finishMeasure();
+        }
+      });
       currentMap.on('zoom', () => {
         if (!disposed) {
           setZoom(currentMap.getZoom());
+          scheduleLabels();
+        }
+      });
+      currentMap.on('move', () => {
+        if (!disposed) {
+          scheduleLabels();
         }
       });
       currentMap.on('moveend', handleMoveEnd);
+      currentMap.on('mouseout', clearSnapVisuals);
       currentMap.on('movestart', (event) => {
         if (
           (event as { readonly originalEvent?: unknown }).originalEvent !==
@@ -3233,6 +5465,32 @@ export function useMapEditor({
         }
       });
 
+      // Marquesina: captura de puntero en el contenedor. Terra Draw escucha
+      // `pointerdown`/`pointerup` en el lienzo; cortar la propagación evita que
+      // interprete el `Shift`+clic como una selección simple.
+      const handleMarqueePointerDown = (event: PointerEvent): void => {
+        if (!startMarquee(event)) {
+          return;
+        }
+
+        window.addEventListener('pointermove', moveMarquee, true);
+        window.addEventListener('pointerup', handleMarqueePointerUp, true);
+      };
+      const handleMarqueePointerUp = (event: PointerEvent): void => {
+        window.removeEventListener('pointermove', moveMarquee, true);
+        window.removeEventListener('pointerup', handleMarqueePointerUp, true);
+        endMarquee(event);
+      };
+
+      canvasContainerElement.addEventListener(
+        'pointerdown',
+        handleMarqueePointerDown,
+        true,
+      );
+
+      marqueeDownHandler = handleMarqueePointerDown;
+      marqueeMoveHandler = moveMarquee;
+      marqueeUpHandler = handleMarqueePointerUp;
       currentMap
         .getCanvas()
         .addEventListener('webglcontextlost', handleContextLost);
@@ -3253,6 +5511,7 @@ export function useMapEditor({
       });
 
       document.addEventListener('keydown', handleKeyDown);
+      document.addEventListener('keydown', handleCaptureKeyDown, true);
 
       currentMap.once('load', () => {
         if (disposed) {
@@ -3293,22 +5552,31 @@ export function useMapEditor({
               mode,
               mapEditorDrawStyleInput(palette, resolved),
             );
+          const snapping = snapEnabledRef.current
+            ? createSnapping()
+            : undefined;
 
           draw = new TerraDraw({
             adapter,
             modes: [
               new TerraDrawPointMode({
                 styles: stylesFor('point'),
+                snapping,
+                showSnappingPoint: snapEnabledRef.current,
               } as unknown as ConstructorParameters<
                 typeof TerraDrawPointMode
               >[0]),
               new TerraDrawLineStringMode({
                 styles: stylesFor('linestring'),
+                snapping: snapping as never,
+                showSnappingPoint: snapEnabledRef.current,
               } as unknown as ConstructorParameters<
                 typeof TerraDrawLineStringMode
               >[0]),
               new TerraDrawPolygonMode({
                 styles: stylesFor('polygon'),
+                snapping: snapping as never,
+                showSnappingPoint: snapEnabledRef.current,
               } as unknown as ConstructorParameters<
                 typeof TerraDrawPolygonMode
               >[0]),
@@ -3319,12 +5587,18 @@ export function useMapEditor({
               >[0]),
               new TerraDrawCircleMode({
                 styles: stylesFor('circle'),
+                snapping: snapping as never,
+                showSnappingPoint: snapEnabledRef.current,
               } as unknown as ConstructorParameters<
                 typeof TerraDrawCircleMode
               >[0]),
+              new TerraDrawRenderMode({
+                modeName: 'measure',
+                styles: {},
+              }),
               new TerraDrawSelectMode({
                 styles: stylesFor('select'),
-                flags: MAP_EDITOR_SELECT_FLAGS,
+                flags: mapEditorSelectFlags(snapping),
               } as unknown as ConstructorParameters<
                 typeof TerraDrawSelectMode
               >[0]),
@@ -3340,6 +5614,8 @@ export function useMapEditor({
 
           applyTheme();
           refreshRender();
+          scheduleLabels();
+          void syncBackground();
           setStatus('ready');
         } catch {
           setStatus('tools-error');
@@ -3359,21 +5635,47 @@ export function useMapEditor({
 
     return () => {
       disposed = true;
+      backgroundGenerationRef.current += 1;
+      releaseBackgroundResources();
       resizeObserver?.disconnect();
       themeObserver?.disconnect();
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('keydown', handleCaptureKeyDown, true);
 
       if (map !== null) {
         map
           .getCanvas()
           .removeEventListener('webglcontextlost', handleContextLost);
         map.off('click', handleMapClick as (event: MapMouseEvent) => void);
+        map.off(
+          'mousemove',
+          handleMapMouseMove as (event: MapMouseEvent) => void,
+        );
         map.off('moveend', handleMoveEnd);
+        map.off('mouseout', clearSnapVisuals);
       }
 
       if (canvasContainer !== null && canvasFocusHandler !== null) {
         canvasContainer.removeEventListener('pointerdown', canvasFocusHandler);
       }
+
+      if (canvasContainer !== null && marqueeDownHandler !== null) {
+        canvasContainer.removeEventListener(
+          'pointerdown',
+          marqueeDownHandler,
+          true,
+        );
+      }
+
+      if (marqueeMoveHandler !== null) {
+        window.removeEventListener('pointermove', marqueeMoveHandler, true);
+      }
+
+      if (marqueeUpHandler !== null) {
+        window.removeEventListener('pointerup', marqueeUpHandler, true);
+      }
+
+      finishMarquee(true);
 
       if (draw !== null) {
         draw.off('finish', handleTerraFinish);
@@ -3398,18 +5700,55 @@ export function useMapEditor({
     };
   }, [
     active,
+    clearSnapVisuals,
     configureDrawStyles,
+    createSnapping,
+    endMarquee,
     engineTick,
+    finishMarquee,
+    finishMeasure,
     fitToDocument,
+    handleCaptureKeyDown,
     handleKeyDown,
     handleMapClick,
+    handleMapMouseMove,
     handleTerraChange,
     handleTerraDeselect,
     handleTerraFinish,
+    invalidateSnapCache,
+    moveMarquee,
     refreshRender,
+    releaseBackgroundResources,
     retryToken,
+    scheduleLabels,
     scheduleSave,
+    startMarquee,
+    syncBackground,
   ]);
+
+  // Limpieza de temporizadores y frames fuera del ciclo del motor.
+  useEffect(() => {
+    const burst = nudgeBurstRef.current;
+
+    return () => {
+      if (burst.timer !== null) {
+        clearTimeout(burst.timer);
+        burst.timer = null;
+      }
+
+      for (const frameRef of [
+        labelsFrameRef,
+        measureFrameRef,
+        snapFrameRef,
+        marqueeFrameRef,
+      ]) {
+        if (frameRef.current !== null) {
+          cancelAnimationFrame(frameRef.current);
+          frameRef.current = null;
+        }
+      }
+    };
+  }, []);
 
   // ---------------------------------------------------------------------
   // Salida con cambios
@@ -3451,6 +5790,21 @@ export function useMapEditor({
     duplicateSelected,
     deleteSelected,
     deselect,
+    toggleFeatureInSelection,
+    selectFeatures,
+    selectNextFeature,
+    nudgeSelection,
+    setLabelsVisible,
+    importBackground,
+    removeBackground,
+    setBackgroundOpacity,
+    setBackgroundBounds,
+    setFeatureLabel,
+    setFeatureCoordinates,
+    toggleSnap,
+    setSnapEnabled,
+    clearMeasure,
+    finishMeasure,
     createLayer,
     renameLayer,
     deleteLayer,
@@ -3476,6 +5830,8 @@ export function useMapEditor({
     activeLayerId,
     tool,
     selection,
+    selectionIds,
+    selectionCount: selectionIds.length,
     save,
     canUndo: historyFlags.canUndo,
     canRedo: historyFlags.canRedo,
@@ -3484,6 +5840,16 @@ export function useMapEditor({
     announcement,
     alert,
     draftVertices,
+    labels,
+    labelCount: documentState === null ? 0 : countMapLabels(documentState),
+    labelsVisible,
+    backgroundStatus,
+    background,
+    backgroundDataUrl,
+    snapEnabled,
+    snapIndicator,
+    alignmentGuides,
+    measure,
     exportStatus,
     exportError,
     importStatus,

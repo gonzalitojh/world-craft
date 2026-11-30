@@ -623,13 +623,18 @@ export const es = {
       loading: 'Preparando el editor…',
       fallbackTitle: 'Mapa',
       canvasLabel: (name: string): string => `Editor del mapa «${name}»`,
-      help: 'Flechas: mover. Más y menos: acercar y alejar. Esc cancela el dibujo o la selección. Funciona sin conexión.',
+      help: 'Flechas: mover la selección o el mapa. M: medir. A: ajustar. Esc cancela. El dibujo de líneas y polígonos se hace con el ratón. Funciona sin conexión.',
       shortcuts: {
         open: 'Atajos',
         title: 'Atajos del editor',
         close: 'Cerrar',
         keys: {
           tools: 'V · P · L · G · R · C',
+          measure: 'M',
+          snap: 'A',
+          features: '[ · ]',
+          nudge: 'Flechas · Shift+flechas',
+          addPoint: 'Intro',
           undo: 'Ctrl+Z',
           redo: 'Ctrl+Mayús+Z · Ctrl+Y',
           save: 'Ctrl+S',
@@ -643,6 +648,11 @@ export const es = {
         },
         rows: {
           tools: 'Seleccionar, punto, línea, polígono, rectángulo y círculo',
+          measure: 'Medir distancias y áreas',
+          snap: 'Activar o desactivar el ajuste',
+          features: 'Elemento anterior y siguiente de la capa activa',
+          nudge: 'Mover la selección 1 px (10 con Shift)',
+          addPoint: 'Añadir un punto en el centro (herramienta Punto)',
           undo: 'Deshacer',
           redo: 'Rehacer',
           save: 'Guardar ahora',
@@ -654,12 +664,14 @@ export const es = {
           fit: 'Encuadrar el mapa',
           reorder: 'Subir o bajar la capa con foco',
         },
+        pointerLimit: 'El dibujo de líneas y polígonos se hace con el ratón.',
       },
       toolbar: {
         drawGroup: 'Herramientas de dibujo',
         historyGroup: 'Historial',
         documentGroup: 'Archivo del mapa',
         viewGroup: 'Vista del mapa',
+        cartographyGroup: 'Cartografía',
         panelsGroup: 'Paneles del editor',
         select: 'Seleccionar',
         point: 'Punto',
@@ -667,6 +679,8 @@ export const es = {
         polygon: 'Polígono',
         rectangle: 'Rectángulo',
         circle: 'Círculo',
+        measure: 'Medir',
+        cartographyMenu: 'Cartografía',
         undo: 'Deshacer',
         redo: 'Rehacer',
         save: 'Guardar ahora',
@@ -806,6 +820,11 @@ export const es = {
         emptyDescription:
           'Con la herramienta Seleccionar (V), haz clic en un elemento del mapa para ver sus datos.',
         selected: 'Elemento seleccionado',
+        multiSummary: {
+          one: '{count} elemento seleccionado',
+          other: '{count} elementos seleccionados',
+        },
+        principalLine: (name: string): string => `Elemento principal: ${name}`,
         typeLabel: 'Tipo',
         type: {
           point: 'Punto',
@@ -819,10 +838,21 @@ export const es = {
         latitude: 'Latitud',
         coordinatesHint: 'Longitud y latitud, en grados decimales.',
         duplicate: 'Duplicar',
+        duplicateMany: {
+          one: 'Duplicar {count} elemento',
+          other: 'Duplicar {count} elementos',
+        },
         remove: 'Borrar elemento',
+        removeMany: {
+          one: 'Borrar {count} elemento',
+          other: 'Borrar {count} elementos',
+        },
         deselect: 'Deseleccionar',
+        deselectAll: 'Deseleccionar todo',
         readOnlyNotice:
           'La capa de este elemento está bloqueada. Puedes consultar sus datos, pero no editarlo.',
+        holesNotice:
+          'Este polígono tiene agujeros y se conserva como solo lectura.',
         unlockLayer: 'Desbloquear la capa',
         announcedSelected: (
           type: string,
@@ -835,6 +865,196 @@ export const es = {
         announcedRemoved: 'Elemento borrado.',
         announcedLockedAction: (name: string): string =>
           `La capa «${name}» está bloqueada.`,
+      },
+      label: {
+        title: 'Etiqueta',
+        principalTitle: 'Etiqueta del elemento principal',
+        hasLabel: 'Con etiqueta',
+        textLabel: 'Texto de la etiqueta',
+        textHint:
+          'Hasta 200 caracteres. Se muestra en una sola línea; si es muy larga, puede recortarse en el encuadre.',
+        textRequired: 'Escribe un texto para la etiqueta.',
+        previewLabel: 'Vista previa',
+        sizeLabel: 'Tamaño',
+        sizeValue: (px: string): string => `${px} px`,
+        sizeHint: 'Píxeles de pantalla: no cambia al acercar.',
+        colorLabel: 'Color',
+        colorAuto: 'Automático (tinta)',
+        colorRoles: {
+          ink: 'Tinta',
+          moss: 'Musgo',
+          ochre: 'Ocre',
+          prussian: 'Pizarra',
+          danger: 'Peligro',
+        },
+        colorHint: 'Todos los colores cumplen contraste AA sobre el halo.',
+        haloLabel: 'Halo reforzado',
+        haloHint:
+          'Un halo fino mantiene la legibilidad; el reforzado separa mejor la etiqueta del fondo.',
+        remove: 'Quitar etiqueta',
+        limit: (max: string): string =>
+          `Este mapa ya tiene el máximo de ${max} etiquetas.`,
+        hiddenNotice: 'Las etiquetas están ocultas en el lienzo.',
+        show: 'Mostrar etiquetas',
+        announcedAdded: 'Etiqueta añadida.',
+        announcedRemoved: 'Etiqueta quitada.',
+      },
+      features: {
+        title: 'Elementos de la capa',
+        listLabel: (layer: string): string => `Elementos de «${layer}»`,
+        items: { one: '{count} elemento', other: '{count} elementos' },
+        showing: (from: string, to: string, total: string): string =>
+          `Mostrando ${from}–${to} de ${total}`,
+        none: 'Sin elementos',
+        empty: 'Esta capa no tiene elementos.',
+        emptyHint: 'Dibuja el primero con una herramienta de dibujo.',
+        hidden: (layer: string): string =>
+          `La capa activa «${layer}» está oculta. Hazla visible para seleccionar sus elementos.`,
+        showLayer: 'Mostrar capa',
+        hint: 'Flechas para recorrer. Intro o Espacio para seleccionar.',
+        item: (type: string, index: string): string => `${type} ${index}`,
+        itemWithLabel: (type: string, index: string, label: string): string =>
+          `${type} ${index} · «${label}»`,
+        itemAccessible: (type: string, index: string): string =>
+          `${type} ${index}`,
+        itemAccessibleNoLabel: (type: string, index: string): string =>
+          `${type} ${index}, sin etiqueta`,
+        itemAccessibleWithLabel: (
+          type: string,
+          index: string,
+          label: string,
+        ): string => `${type} ${index}, «${label}», con etiqueta`,
+        withLabel: 'con etiqueta',
+        readOnlyItem: 'Solo lectura',
+        principal: 'Elemento principal',
+        multi: (count: string): string => `${count} seleccionados`,
+        multiHint: 'Los vértices solo se editan con un elemento seleccionado.',
+        selectHint: 'Intro o Espacio para seleccionar.',
+        selectionReset: (name: string): string =>
+          `Selección reiniciada: capa «${name}».`,
+      },
+      coordinates: {
+        title: 'Coordenadas',
+        longitude: 'Longitud',
+        latitude: 'Latitud',
+        hint: 'Grados decimales. Intro o salir del campo para aplicar; Esc descarta.',
+        invalidLongitude: 'Escribe una longitud entre -180 y 180.',
+        invalidLatitude: 'Escribe una latitud entre -90 y 90.',
+        invalidNumber: 'Usa un número con decimales.',
+        readOnly: 'La capa de este elemento está bloqueada.',
+        nonPoint:
+          'Las coordenadas de líneas y polígonos se editan arrastrando sus vértices en el mapa.',
+        moved: (count: string): string => `Movido: ${count}.`,
+        movedPoint: (longitude: string, latitude: string): string =>
+          `Punto movido a ${longitude}, ${latitude}.`,
+      },
+      cartography: {
+        menuLabel: 'Cartografía',
+        labels: 'Mostrar etiquetas',
+        labelsEmpty: 'Este mapa no tiene etiquetas.',
+        scale: 'Escala gráfica',
+        legend: 'Leyenda',
+        snap: 'Ajuste',
+        background: 'Fondo del mapa…',
+        announcedLabelsOn: 'Etiquetas visibles.',
+        announcedLabelsOff: 'Etiquetas ocultas.',
+        announcedScaleOn: 'Escala visible.',
+        announcedScaleOff: 'Escala oculta.',
+        announcedLegendOn: 'Leyenda visible.',
+        announcedLegendOff: 'Leyenda oculta.',
+        announcedSnapOn: 'Ajuste activado.',
+        announcedSnapOff: 'Ajuste desactivado.',
+      },
+      measure: {
+        tool: 'Medir',
+        announcedOn: 'Medir activado.',
+        announcedOff: 'Medir desactivado.',
+        cursorHint:
+          'Haz clic para medir. Intro termina; Esc cancela. La medida no se guarda ni se exporta.',
+        distance: 'Distancia',
+        area: 'Área',
+        readout: (kind: string, value: string): string => `${kind}: ${value}`,
+        points: { one: '{count} punto', other: '{count} puntos' },
+        finished: (_kind: string, value: string): string =>
+          `Medida terminada: ${value}.`,
+        finishedArea: (value: string): string => `Área terminada: ${value}.`,
+        cleared: 'Medida borrada.',
+        areaNeedsThree: 'Un área necesita al menos tres puntos.',
+        unit: {
+          m: 'm',
+          km: 'km',
+          m2: 'm²',
+          ha: 'ha',
+          km2: 'km²',
+        },
+      },
+      scale: {
+        label: 'Escala gráfica',
+        ariaLabel: (value: string): string => `Escala gráfica: ${value}`,
+      },
+      legend: {
+        title: 'Leyenda',
+        row: (layer: string, role: string, count: string): string =>
+          `${layer} · ${role} · ${count}`,
+        more: {
+          one: 'y {count} capa más',
+          other: 'y {count} capas más',
+        },
+        empty: 'No hay capas visibles con elementos.',
+      },
+      background: {
+        title: 'Fondo del mapa',
+        lead: 'Coloca una imagen de este equipo sobre el mapa. Se guarda en el mundo y viaja con él; no se descargan teselas ni se usa Internet.',
+        emptyTitle: 'Sin fondo',
+        emptyDescription:
+          'Elige una imagen y ajusta sus límites para colocarla sobre el mapa.',
+        choose: 'Elegir imagen…',
+        replace: 'Reemplazar imagen…',
+        formatsHint: 'Formatos admitidos: PNG, JPEG y WebP.',
+        previewAlt: 'Vista previa del fondo actual',
+        opacityLabel: 'Opacidad',
+        opacityValue: (percent: string): string => `${percent} %`,
+        opacityHint: 'Al 0 % el fondo se oculta sin quitarlo.',
+        boundsLegend: 'Límites del fondo',
+        boundsHint:
+          'La imagen se estira entre estas coordenadas. Puedes usar la vista que tenías al abrir esta ventana.',
+        bounds: {
+          west: 'Oeste',
+          south: 'Sur',
+          east: 'Este',
+          north: 'Norte',
+        },
+        useView: 'Usar la vista actual',
+        remove: 'Quitar fondo',
+        replaceNotice:
+          'Al reemplazar la imagen, la anterior dejará de usarse en este mapa.',
+        removeDialog: {
+          title: 'Quitar el fondo',
+          body: 'El mapa se mostrará sin fondo. Esta acción no se puede deshacer con Ctrl+Z.',
+          confirm: 'Quitar fondo',
+          cancel: 'Cancelar',
+        },
+        missingTitle: 'El fondo de este mapa ya no está disponible.',
+        missingShort: 'El fondo de este mapa no está disponible.',
+        missingDescription:
+          'El mapa se muestra sin fondo y el resto de capas sigue disponible.',
+        chooseOther: 'Elegir otra imagen…',
+        removeReference: 'Quitar referencia',
+        review: 'Revisar el fondo',
+        renderError:
+          'No se pudo mostrar el fondo en esta ventana. El mapa sigue disponible.',
+        saveError:
+          'No se pudo guardar el fondo. Revisa el guardado del mapa y vuelve a intentarlo.',
+        retry: 'Volver a intentarlo',
+        errorImport:
+          'No se pudo abrir la imagen. Elige otra o inténtalo de nuevo.',
+        tooLarge:
+          'La imagen es demasiado grande para el mapa. Reduce su tamaño e inténtalo de nuevo.',
+        invalidBounds:
+          'Revisa los límites: el oeste debe quedar a la izquierda del este y el sur por debajo del norte.',
+        saved: 'Fondo del mapa actualizado.',
+        removed: 'Fondo del mapa quitado.',
+        loading: 'Cargando el fondo…',
       },
       style: {
         title: 'Estilo de la capa',
@@ -965,28 +1185,55 @@ export const es = {
       },
       export: {
         title: 'Exportar el mapa',
-        lead: 'Se exportan solo las capas visibles y el encuadre actual.',
+        lead: 'Se exportan las capas visibles. Elige el encuadre y qué incluir.',
         formatLegend: 'Formato',
         formats: {
           geojson: {
             label: 'GeoJSON',
             description:
-              'Datos vectoriales para otras herramientas. Incluye capas visibles, geometrías y propiedades; no guarda colores ni grosores.',
+              'Datos vectoriales para otras herramientas. Incluye capas visibles, geometrías y propiedades; no guarda colores, etiquetas, escala ni leyenda.',
           },
           svg: {
             label: 'SVG',
             description:
-              'Dibujo vectorial del encuadre actual. No incluye etiquetas; las etiquetas llegarán en una próxima versión.',
+              'Dibujo vectorial con las capas visibles y, si lo eliges, etiquetas, escala y leyenda.',
           },
           png: {
             label: 'PNG',
             description:
-              'Imagen del encuadre actual con al menos 1.920 px de ancho.',
+              'Imagen de al menos 1.920 px de ancho con las capas visibles y, si lo eliges, etiquetas, escala y leyenda.',
           },
         },
+        extentLegend: 'Extensión',
+        extent: {
+          current: {
+            label: 'Encuadre actual',
+            description: 'Lo que se ve en el lienzo.',
+          },
+          full: {
+            label: 'Extensión completa',
+            description:
+              'Todo el contenido de las capas visibles, con un pequeño margen.',
+          },
+        },
+        contentLegend: 'Contenido',
+        includeLabels: 'Incluir etiquetas',
+        includeLabelsHint: 'Se incluyen aunque estén ocultas en el lienzo.',
+        noLabels: 'Este mapa no tiene etiquetas.',
+        geojsonNoOptions: 'GeoJSON no incluye etiquetas, escala ni leyenda.',
+        geojsonNoExtent: 'GeoJSON no usa el encuadre.',
+        includeScale: 'Incluir escala gráfica',
+        includeLegend: 'Incluir leyenda',
+        overlaysOnlyRaster:
+          'La escala y la leyenda solo se incluyen en SVG y PNG.',
+        backgroundNote:
+          'El fondo se incluye si está visible; en SVG se omite si es demasiado grande.',
+        backgroundMissing:
+          'El fondo no está disponible o está oculto: se exportará sin fondo.',
+        largeBackgroundWarning:
+          'El fondo es grande: si no cabe en el SVG, se omitirá y el resto se exportará igual.',
         hiddenNote:
           'Las capas ocultas no se exportan. Si no hay capas visibles, la exportación no está disponible.',
-        note: 'Solo capas visibles · SVG sin etiquetas.',
         nameLabel: 'Nombre del archivo',
         nameHint: 'La extensión se añade automáticamente.',
         nameRequired: 'Escribe un nombre para el archivo.',
@@ -997,6 +1244,10 @@ export const es = {
         pending: 'Exportando…',
         success: (fileName: string): string =>
           `Mapa exportado como «${fileName}».`,
+        successWithBackgroundOmitted: (fileName: string): string =>
+          `Mapa exportado como «${fileName}». El fondo no cabía y se ha omitido.`,
+        successWithExtentCapped: (fileName: string): string =>
+          `Mapa exportado como «${fileName}». La extensión era muy grande y se ha reducido al límite del archivo.`,
         error: 'No se pudo exportar el mapa. Inténtalo de nuevo.',
         tooLarge: 'El archivo es demasiado grande para el formato elegido.',
         writeError:
@@ -1010,8 +1261,14 @@ export const es = {
         noLayers:
           'No hay capas disponibles. Crea una capa o desbloquea una para importar.',
         items: { one: '{count} elemento', other: '{count} elementos' },
+        flattenedItems: {
+          one: '{count} geometría múltiple',
+          other: '{count} geometrías múltiples',
+        },
         success: (count: string, layer: string): string =>
           `Se han importado ${count} en la capa «${layer}».`,
+        flattened: (count: string): string =>
+          `Se han aplanado ${count} en elementos individuales.`,
         errors: {
           invalidJson:
             'El archivo no es un GeoJSON válido. Comprueba que sea un archivo .geojson.',
@@ -1020,7 +1277,9 @@ export const es = {
           tooManyFeatures:
             'El archivo supera los 2.000 elementos. Divídelo en varios archivos.',
           multiGeometry:
-            'El archivo contiene geometrías múltiples o una colección de geometrías. Esta versión solo admite una geometría simple por elemento; sepáralas en elementos individuales.',
+            'El archivo contiene geometrías múltiples. Esta versión las aplana en elementos individuales al importar.',
+          geometryCollection:
+            'El archivo contiene una colección de geometrías. Sepáralas en elementos individuales.',
           holes:
             'El archivo contiene polígonos con agujeros. Esta versión no los admite.',
           unsupportedGeometry: 'Solo se admiten puntos, líneas y polígonos.',
@@ -1052,6 +1311,11 @@ export const es = {
       announcedUndo: 'Cambio deshecho.',
       announcedRedo: 'Cambio rehecho.',
       announcedFit: 'Vista encuadrada.',
+      announcedMultiSelected: (count: string): string =>
+        `${count} seleccionados.`,
+      announcedMultiDuplicated: (count: string): string =>
+        `${count} duplicados.`,
+      announcedMultiRemoved: (count: string): string => `${count} borrados.`,
     },
     safeMode: {
       title: 'Los mapas no están disponibles en modo seguro',

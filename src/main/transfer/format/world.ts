@@ -71,16 +71,10 @@ import {
 } from '../../../shared/contracts/maps';
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
 import {
-  mapDocumentSchema,
-  mapDocumentV1Schema,
-  migrateMapDocumentV1,
+  parseMapDocument,
   validateMapDocument,
 } from '../../../shared/maps/document';
-import {
-  mapStyleSchema,
-  mapStyleV1Schema,
-  migrateMapStyleV1,
-} from '../../../shared/maps/style';
+import { parseMapStyle } from '../../../shared/maps/style';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
   WORLD_GENRES_MAX,
@@ -252,23 +246,49 @@ const assetSchema = z
   .strict();
 
 /**
- * Documento de mapa aceptado en un paquete v3.
+ * Documento de mapa aceptado en un paquete de transferencia.
  *
- * Las versiones 1 y 2 se leen y se normalizan a v2; un documento v3 o superior
- * no se puede interpretar y el paquete se rechaza.
+ * Las versiones 1, 2 y 3 se leen con `parseMapDocument` y se normalizan a v3;
+ * una versión 4 o superior no se puede interpretar y el paquete se rechaza.
  */
-const mapDocumentTransferSchema = z
-  .union([mapDocumentSchema, mapDocumentV1Schema])
-  .transform((document) =>
-    document.version === 1 ? migrateMapDocumentV1(document) : document,
-  );
+const mapDocumentTransferSchema = z.unknown().transform((value, context) => {
+  const result = parseMapDocument(value);
 
-/** Estilo de mapa aceptado en un paquete v3; se normaliza a v2. */
-const mapStyleTransferSchema = z
-  .union([mapStyleSchema, mapStyleV1Schema])
-  .transform((style) =>
-    style.version === 1 ? migrateMapStyleV1(style) : style,
-  );
+  if (!result.ok) {
+    // Un documento desmedido es un límite de transferencia, no contenido
+    // inválido: se distingue igual que en `assertMapDocuments`.
+    if (result.error.code === 'MAP_DOCUMENT_TOO_LARGE') {
+      throw new TransferError('TRANSFER_LIMIT_EXCEEDED', {
+        cause: result.error,
+      });
+    }
+
+    context.addIssue({
+      code: 'custom',
+      message: 'El documento del mapa no es válido.',
+    });
+
+    return z.NEVER;
+  }
+
+  return result.document;
+});
+
+/** Estilo de mapa aceptado en un paquete; se normaliza a v3. */
+const mapStyleTransferSchema = z.unknown().transform((value, context) => {
+  const result = parseMapStyle(value);
+
+  if (!result.ok) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El estilo del mapa no es válido.',
+    });
+
+    return z.NEVER;
+  }
+
+  return result.style;
+});
 
 const mapSchema = z
   .strictObject({
@@ -657,11 +677,9 @@ function parseWorldValue(value: unknown): WorldTransfer {
 /**
  * Valida el documento completo de cada mapa, incluido el tamaño serializado.
  *
- * `mapDocumentSchema` comprueba la forma, pero no los límites globales del
- * documento (8 MiB, capas, features y vértices). Sin esta comprobación un
- * `world.json` podía insertar un mapa que luego `maps.get` marcaba inválido.
- * Un exceso de tamaño es un límite de transferencia; el resto, contenido
- * inválido.
+ * `parseMapDocument` ya normaliza y mide el documento, pero se repite la
+ * validación v3 aquí para no depender de que el transform no se relaje. Un
+ * exceso de tamaño es un límite de transferencia; el resto, contenido inválido.
  */
 function assertMapDocuments(
   maps: readonly { readonly document: unknown }[],

@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   isMapDetail,
   isMapExportResult,
+  isMapImportBackgroundResult,
   isMapImportGeoJsonResult,
   isMapPage,
+  isMapReadBackgroundResult,
   isMapSummary,
   isMapThumbnailResult,
   type MapDetail,
@@ -95,6 +97,12 @@ describe('guardas de forma del preload para mapas', () => {
     expect(
       isMapDetail({
         ...detail,
+        document: { ...createEmptyMapDocument(), version: 2 },
+      }),
+    ).toBe(false);
+    expect(
+      isMapDetail({
+        ...detail,
         document: {
           ...createEmptyMapDocument(),
           layers: [
@@ -137,6 +145,81 @@ describe('guardas de forma del preload para mapas', () => {
     ).toBe(true);
   });
 
+  it('acepta etiquetas de feature y fondos raster válidos en las guardas', () => {
+    const detail = makeDetail();
+    const labeled = {
+      ...createEmptyMapDocument(),
+      features: [
+        {
+          id: 'f1',
+          layerId: 'places',
+          geometry: { type: 'Point' as const, coordinates: [0, 0] as const },
+          properties: {},
+          label: { text: 'Faro', size: 14, color: 'moss', halo: true },
+        },
+      ],
+    };
+
+    expect(isMapDetail({ ...detail, document: labeled })).toBe(true);
+    expect(
+      isMapDetail({
+        ...detail,
+        document: {
+          ...labeled,
+          features: [
+            {
+              ...labeled.features[0],
+              label: { text: 'Faro', size: 14, color: 'red', halo: true },
+            },
+          ],
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isMapDetail({
+        ...detail,
+        document: {
+          ...labeled,
+          features: [{ ...labeled.features[0], label: null }],
+        },
+      }),
+    ).toBe(false);
+
+    const background = {
+      assetId: '0190a5c4-0000-7000-8000-000000000000',
+      bounds: { west: -10, south: 35, east: 10, north: 44 },
+      opacity: 0.8,
+    };
+
+    expect(
+      isMapDetail({
+        ...detail,
+        style: { ...createDefaultMapStyle(), background },
+      }),
+    ).toBe(true);
+    expect(
+      isMapDetail({
+        ...detail,
+        style: {
+          ...createDefaultMapStyle(),
+          background: { ...background, assetId: 'no-es-uuid' },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isMapDetail({
+        ...detail,
+        style: {
+          ...createDefaultMapStyle(),
+          background: {
+            ...background,
+            bounds: { west: 10, south: 35, east: -10, north: 44 },
+          },
+        },
+      }),
+    ).toBe(false);
+  });
+
   it('rechaza una miniatura sin resumen', () => {
     expect(
       isMapThumbnailResult({
@@ -162,6 +245,65 @@ describe('guardas de forma del preload para mapas', () => {
     expect(isMapExportResult({ status: 'failed' })).toBe(false);
   });
 
+  it('valida los resultados de importación y lectura del fondo raster', () => {
+    expect(
+      isMapImportBackgroundResult({
+        status: 'imported',
+        asset: {
+          id: '0190a5c4-0000-7000-8000-000000000000',
+          worldId: WORLD_ID,
+          width: 1024,
+          height: 768,
+          alt: null,
+          createdAt: 1_760_000_000_000,
+        },
+      }),
+    ).toBe(true);
+    expect(isMapImportBackgroundResult({ status: 'cancelled' })).toBe(true);
+    expect(isMapImportBackgroundResult({ status: 'not-found' })).toBe(true);
+    expect(isMapImportBackgroundResult({ status: 'invalid' })).toBe(true);
+    expect(
+      isMapImportBackgroundResult({
+        status: 'imported',
+        asset: { id: 'no-es-uuid', worldId: WORLD_ID },
+      }),
+    ).toBe(false);
+    expect(isMapImportBackgroundResult({ status: 'saved' })).toBe(false);
+    expect(isMapImportBackgroundResult(null)).toBe(false);
+
+    expect(
+      isMapReadBackgroundResult({
+        status: 'ok',
+        content: new Uint8Array([1, 2, 3]),
+        mime: 'image/webp',
+      }),
+    ).toBe(true);
+    expect(isMapReadBackgroundResult({ status: 'not-found' })).toBe(true);
+    expect(
+      isMapReadBackgroundResult({
+        status: 'ok',
+        content: new Uint8Array(),
+        mime: 'image/webp',
+      }),
+    ).toBe(false);
+    expect(
+      isMapReadBackgroundResult({
+        status: 'ok',
+        content: [1, 2, 3],
+        mime: 'image/webp',
+      }),
+    ).toBe(false);
+    expect(
+      isMapReadBackgroundResult({
+        status: 'ok',
+        content: new Uint8Array([1]),
+        mime: 'image/png',
+      }),
+    ).toBe(false);
+    expect(isMapReadBackgroundResult({ status: 'ok' })).toBe(false);
+    expect(isMapReadBackgroundResult({ status: 'invalid' })).toBe(false);
+  });
+
   it('valida el resultado de importación GeoJSON', () => {
     expect(isMapImportGeoJsonResult({ status: 'cancelled' })).toBe(true);
     expect(
@@ -179,6 +321,12 @@ describe('guardas de forma del preload para mapas', () => {
     expect(
       isMapImportGeoJsonResult({
         status: 'invalid',
+        reason: 'MAP_GEOJSON_GEOMETRY_COLLECTION',
+      }),
+    ).toBe(true);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'invalid',
         reason: 'OTRO_CODIGO',
       }),
     ).toBe(false);
@@ -187,6 +335,7 @@ describe('guardas de forma del preload para mapas', () => {
         status: 'imported',
         fileName: 'costa.geojson',
         layerId: 'places',
+        flattened: 1,
         features: [
           {
             id: 'f1',
@@ -200,8 +349,17 @@ describe('guardas de forma del preload para mapas', () => {
     expect(
       isMapImportGeoJsonResult({
         status: 'imported',
+        fileName: 'costa.geojson',
+        layerId: 'places',
+        features: [],
+      }),
+    ).toBe(false);
+    expect(
+      isMapImportGeoJsonResult({
+        status: 'imported',
         fileName: '../costa.geojson',
         layerId: 'places',
+        flattened: 0,
         features: [],
       }),
     ).toBe(false);

@@ -446,6 +446,20 @@ const CONTRAST_PAIRS = [
     min: 3,
     label: 'marca de capa',
   },
+  // Etiquetas de contenido del editor de mapas (#155): el texto se pinta
+  // sobre un halo opaco `--surface-raised` y debe alcanzar AA en ambos temas.
+  {
+    fg: '--entity-ochre',
+    bg: '--surface-raised',
+    min: 4.5,
+    label: 'etiqueta de mapa',
+  },
+  {
+    fg: '--entity-prussian',
+    bg: '--surface-raised',
+    min: 4.5,
+    label: 'etiqueta de mapa',
+  },
   {
     fg: '--entity-prussian',
     bg: '--surface-sunken',

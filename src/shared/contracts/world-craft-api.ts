@@ -74,8 +74,10 @@ import {
   isMapDetail,
   isMapDuplicateResult,
   isMapExportResult,
+  isMapImportBackgroundResult,
   isMapImportGeoJsonResult,
   isMapPage,
+  isMapReadBackgroundResult,
   isMapRemoveResult,
   isMapSaveResult,
   isMapThumbnailResult,
@@ -85,8 +87,10 @@ import {
   type MapDuplicateInput,
   type MapExportInput,
   type MapGetInput,
+  type MapImportBackgroundInput,
   type MapImportGeoJsonInput,
   type MapListInput,
+  type MapReadBackgroundInput,
   type MapSaveInput,
   type MapThumbnailInput,
   type MapUpdateInput,
@@ -692,6 +696,18 @@ export function createWorldCraftApi(
         IPC_CHANNELS.mapsImportGeoJson,
         input,
         isMapImportGeoJsonResult,
+      ),
+    importBackground: (input: MapImportBackgroundInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapsImportBackground,
+        input,
+        isMapImportBackgroundResult,
+      ),
+    readBackground: (input: MapReadBackgroundInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapsReadBackground,
+        input,
+        isMapReadBackgroundResult,
       ),
   });
 

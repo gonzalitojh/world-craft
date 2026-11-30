@@ -20,7 +20,7 @@ import {
   registerLocalAssetProtocol,
   registerLocalAssetScheme,
 } from './assets/composition';
-import { pickImageFiles } from './assets/dialog';
+import { pickImageFiles, pickMapBackgroundFile } from './assets/dialog';
 import {
   createAssetsLogger,
   createAssetsService,
@@ -43,6 +43,10 @@ import {
 import { createIpcHandlers } from './ipc/handlers';
 import { registerIpcHandlers } from './ipc/registry';
 import { createMapFileDialogPorts } from './maps/dialogs';
+import {
+  createMapBackgroundService,
+  createUnavailableMapBackgroundService,
+} from './maps/background';
 import {
   createMapExportService,
   createUnavailableMapExportService,
@@ -317,6 +321,17 @@ if (!hasSingleInstanceLock) {
                 logger: createAssetsLogger(app.getPath('userData')),
               }),
             });
+      // El fondo raster reutiliza el servicio de assets y el diálogo nativo. En
+      // modo seguro o sin base no hay servicio real: los canales responden
+      // `invalid`/`not-found` sin abrir el selector.
+      const mapBackground =
+        database === null
+          ? createUnavailableMapBackgroundService()
+          : createMapBackgroundService({
+              maps,
+              assets,
+              pickBackgroundFile: pickMapBackgroundFile,
+            });
       const search =
         database === null
           ? createUnavailableSearchService()
@@ -413,6 +428,7 @@ if (!hasSingleInstanceLock) {
           maps,
           mapExport,
           mapImport,
+          mapBackground,
           search,
           assets,
           trash,

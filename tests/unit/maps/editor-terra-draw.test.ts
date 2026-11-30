@@ -6,6 +6,7 @@ import {
   MAP_EDITOR_SELECT_FLAGS,
   mapEditorDrawStyleInput,
   mapEditorDrawStyles,
+  mapEditorSelectFlags,
   mapEditorSelectStyles,
   normalizeEditorDrawGeometry,
 } from '@/renderer/maps/editor/terra-draw';
@@ -74,6 +75,23 @@ describe('Terra Draw del editor de mapas', () => {
     );
     expect(MAP_EDITOR_SELECT_FLAGS.rectangle.feature.draggable).toBe(true);
     expect(MAP_EDITOR_SELECT_FLAGS.circle.feature.draggable).toBe(true);
+  });
+
+  it('añade el ajuste a las coordenadas sin cambiar las banderas de #154', () => {
+    const withoutSnap = mapEditorSelectFlags(undefined);
+    const polygon = withoutSnap.polygon as {
+      feature: { draggable: boolean; coordinates: Record<string, unknown> };
+    };
+    const snapping = { toDegree: { degree: 90 }, showSnappingPoint: true };
+    const withSnap = mapEditorSelectFlags(snapping);
+    const snapped = withSnap.linestring as {
+      feature: { coordinates: { snappable?: unknown } };
+    };
+
+    expect(polygon.feature.draggable).toBe(true);
+    expect(polygon.feature.coordinates.midpoints).toBe(true);
+    expect(polygon.feature.coordinates.snappable).toBeUndefined();
+    expect(snapped.feature.coordinates.snappable).toBe(snapping);
   });
 
   it('normaliza rectángulo y círculo a un Polygon cerrado', () => {
