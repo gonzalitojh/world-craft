@@ -51,9 +51,7 @@ export interface MapLabelControlsProps {
 type ColorValue = MapLabelColorRole | typeof AUTO_COLOR;
 
 function initialColor(label: MapLabel | undefined): ColorValue {
-  return label === undefined || label.color === null
-    ? AUTO_COLOR
-    : label.color;
+  return label === undefined || label.color === null ? AUTO_COLOR : label.color;
 }
 
 export function MapLabelControls({
@@ -102,8 +100,7 @@ export function MapLabelControls({
   }, []);
 
   const hasLabel = label !== undefined;
-  const limitReached =
-    !hasLabel && labelCount >= MAP_DOCUMENT_LIMITS.maxLabels;
+  const limitReached = !hasLabel && labelCount >= MAP_DOCUMENT_LIMITS.maxLabels;
   const disabled = readOnly || limitReached;
   const atLimitHelp = copy.limit(String(MAP_DOCUMENT_LIMITS.maxLabels));
 

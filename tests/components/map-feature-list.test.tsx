@@ -180,7 +180,8 @@ describe('lista de elementos de la capa activa', () => {
     expect(listbox).toHaveFocus();
 
     fireEvent.click(second, { shiftKey: true });
-    expect(onToggle).toHaveBeenCalledWith('p2');  });
+    expect(onToggle).toHaveBeenCalledWith('p2');
+  });
 
   it('usa la etiqueta en el nombre visible y accesible', () => {
     const features: MapFeature[] = makePoints(2);

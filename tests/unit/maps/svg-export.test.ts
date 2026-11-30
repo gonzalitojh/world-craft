@@ -195,11 +195,11 @@ describe('exportación SVG', () => {
     expect(result.svg).toContain('>A &lt; B &amp; &quot;C&quot;</text>');
     expect(result.svg).not.toContain('>A < B');
     expect(result.svg).toContain('font-size="18"');
-    expect(result.svg).toContain(`fill="${MAP_PALETTE_FALLBACK.labelColors.ochre}"`);
-    expect(result.svg).toContain('paint-order="stroke fill"');
     expect(result.svg).toContain(
-      `stroke="${MAP_PALETTE_FALLBACK.raised}"`,
+      `fill="${MAP_PALETTE_FALLBACK.labelColors.ochre}"`,
     );
+    expect(result.svg).toContain('paint-order="stroke fill"');
+    expect(result.svg).toContain(`stroke="${MAP_PALETTE_FALLBACK.raised}"`);
   });
 
   it('no pinta etiquetas de capas ocultas ni si se desactivan', () => {
@@ -219,9 +219,8 @@ describe('exportación SVG', () => {
     };
 
     expect(
-      buildMapSvg(
-        input({ document, visibleLayerIds: ['regions', 'paths'] }),
-      ).ok,
+      buildMapSvg(input({ document, visibleLayerIds: ['regions', 'paths'] }))
+        .ok,
     ).toBe(true);
     expect(
       svgOf({ document, visibleLayerIds: ['regions', 'paths'] }),

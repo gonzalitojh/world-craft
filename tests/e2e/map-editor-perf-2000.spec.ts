@@ -295,7 +295,9 @@ async function importBackgroundStyle(
     await expect(dialog).toHaveCount(0);
 
     if (style === null) {
-      throw new Error('No se pudo leer el estilo con fondo para el E2E de 2.000.');
+      throw new Error(
+        'No se pudo leer el estilo con fondo para el E2E de 2.000.',
+      );
     }
 
     return style;
@@ -351,12 +353,12 @@ test('2.000 elementos y 500 etiquetas: 60 fps, cero long tasks', async ({
 
     const loadMs = Date.now() - started;
 
-    await expect(editorRoot(page)).toHaveAttribute('data-feature-count', '2000');
-    await expect(editorRoot(page)).toHaveAttribute('data-label-count', '500');
     await expect(editorRoot(page)).toHaveAttribute(
-      'data-background',
-      'ready',
+      'data-feature-count',
+      '2000',
     );
+    await expect(editorRoot(page)).toHaveAttribute('data-label-count', '500');
+    await expect(editorRoot(page)).toHaveAttribute('data-background', 'ready');
     await expect(editorRoot(page)).toHaveAttribute(
       'data-background-visible',
       'true',

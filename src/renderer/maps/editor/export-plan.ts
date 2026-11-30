@@ -259,9 +259,7 @@ export function buildSvgExport(
               const stroke =
                 layer === undefined
                   ? palette.strong
-                  : palette.colors[
-                      resolveMapLayerStyle(style, layer).stroke
-                    ];
+                  : palette.colors[resolveMapLayerStyle(style, layer).stroke];
 
               return {
                 label: `${entry.name} · ${legendRoleLabels[entry.role]}`,
@@ -353,13 +351,7 @@ export function buildPngPlan(
   );
   const exportViewport =
     extent === 'full'
-      ? computeExportViewport(
-          document,
-          visibleLayerIds,
-          style,
-          width,
-          height,
-        )
+      ? computeExportViewport(document, visibleLayerIds, style, width, height)
       : null;
   const effectiveCamera: MapCaptureCamera =
     exportViewport === null

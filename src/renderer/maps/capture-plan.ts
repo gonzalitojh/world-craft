@@ -12,10 +12,7 @@ import type {
   MapFeature,
   MapLayer,
 } from '../../shared/maps/document';
-import type {
-  MapBackgroundBounds,
-  MapStyle,
-} from '../../shared/maps/style';
+import type { MapBackgroundBounds, MapStyle } from '../../shared/maps/style';
 import { computeVisibleFeatureBounds } from './camera';
 import type { MapPalette } from './palette';
 

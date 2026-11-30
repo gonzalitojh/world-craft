@@ -261,9 +261,9 @@ describe('normalizeDraftGeometry', () => {
     expect(isReadOnlyGeometry(simple)).toBe(false);
     expect(hasMapGeometryHoles(holed)).toBe(true);
     expect(isReadOnlyGeometry(holed)).toBe(true);
-    expect(
-      isReadOnlyGeometry({ type: 'Point', coordinates: [0, 0] }),
-    ).toBe(false);
+    expect(isReadOnlyGeometry({ type: 'Point', coordinates: [0, 0] })).toBe(
+      false,
+    );
   });
 
   it('rechaza tipos no admitidos y entradas que no son objetos', () => {

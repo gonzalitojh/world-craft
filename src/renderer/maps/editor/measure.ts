@@ -252,9 +252,7 @@ export function formatMeasureAreaValue(
   format: MapMeasureNumberFormat,
   units: MapMeasureUnits,
 ): string {
-  const value = Number.isFinite(squareMeters)
-    ? Math.max(0, squareMeters)
-    : 0;
+  const value = Number.isFinite(squareMeters) ? Math.max(0, squareMeters) : 0;
 
   if (value < 10_000) {
     return withUnit(

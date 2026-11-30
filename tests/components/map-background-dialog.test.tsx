@@ -95,12 +95,8 @@ describe('diálogo de fondo raster', () => {
       screen.getByRole('img', { name: copy.previewAlt }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(copy.opacityLabel)).toHaveValue('60');
-    expect(screen.getByLabelText(copy.bounds.west)).toHaveValue(
-      '-3,7037900',
-    );
-    expect(screen.getByLabelText(copy.bounds.south)).toHaveValue(
-      '40,4167800',
-    );
+    expect(screen.getByLabelText(copy.bounds.west)).toHaveValue('-3,7037900');
+    expect(screen.getByLabelText(copy.bounds.south)).toHaveValue('40,4167800');
   });
 
   it('aplica la opacidad al mover el control', () => {

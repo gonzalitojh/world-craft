@@ -90,8 +90,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
     const first = bytes[index] ?? 0;
     const second = bytes[index + 1];
     const third = bytes[index + 2];
-    const triplet =
-      (first << 16) | ((second ?? 0) << 8) | (third ?? 0);
+    const triplet = (first << 16) | ((second ?? 0) << 8) | (third ?? 0);
 
     result += BASE64_ALPHABET[(triplet >> 18) & 0x3f];
     result += BASE64_ALPHABET[(triplet >> 12) & 0x3f];

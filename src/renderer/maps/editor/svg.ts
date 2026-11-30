@@ -472,8 +472,7 @@ function legendMarkup(
   columnWidth = Math.ceil(columnWidth);
   const plateWidth =
     padding * 2 + columns * columnWidth + (columns - 1) * columnGap;
-  const plateHeight =
-    padding * 2 + titleHeight + rowsPerColumn * rowHeight;
+  const plateHeight = padding * 2 + titleHeight + rowsPerColumn * rowHeight;
   const plateX = Math.max(
     MAP_SVG_SCALE_BAR_MARGIN,
     width - MAP_SVG_SCALE_BAR_MARGIN - plateWidth,
@@ -609,16 +608,17 @@ export function buildMapSvg(input: MapSvgExportInput): MapSvgExportResult {
     }
   }
 
-  const labels = input.includeLabels === false
-    ? { markup: [] as readonly string[], count: 0 }
-    : labelsMarkup(
-        input.document,
-        input.visibleLayerIds,
-        input.palette,
-        projectionViewport,
-        width,
-        height,
-      );
+  const labels =
+    input.includeLabels === false
+      ? { markup: [] as readonly string[], count: 0 }
+      : labelsMarkup(
+          input.document,
+          input.visibleLayerIds,
+          input.palette,
+          projectionViewport,
+          width,
+          height,
+        );
 
   if (labels.markup.length > 0) {
     parts.push('<g data-layer="labels">');

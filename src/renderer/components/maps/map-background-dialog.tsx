@@ -354,7 +354,10 @@ export function MapBackgroundDialog({
 
             <div className="wc-map-editor__range">
               <div className="wc-map-editor__range-heading">
-                <label className="wc-map-editor__control-label" htmlFor={opacityId}>
+                <label
+                  className="wc-map-editor__control-label"
+                  htmlFor={opacityId}
+                >
                   {copy.opacityLabel}
                 </label>
                 <span className="wc-map-editor__range-value" aria-hidden="true">
@@ -371,7 +374,9 @@ export function MapBackgroundDialog({
                 value={opacity}
                 disabled={busy}
                 data-autofocus="true"
-                aria-valuetext={copy.opacityValue(formats.formatNumber(opacity))}
+                aria-valuetext={copy.opacityValue(
+                  formats.formatNumber(opacity),
+                )}
                 onChange={(event) => {
                   const value = Number(event.target.value);
                   setOpacity(value);
@@ -404,11 +409,7 @@ export function MapBackgroundDialog({
             >
               {copy.removeDialog.cancel}
             </Button>
-            <Button
-              variant="danger"
-              onClick={confirmRemoveNow}
-              disabled={busy}
-            >
+            <Button variant="danger" onClick={confirmRemoveNow} disabled={busy}>
               {copy.removeDialog.confirm}
             </Button>
           </>

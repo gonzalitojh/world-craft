@@ -52,9 +52,9 @@ describe('fondo raster del estilo', () => {
       isValidMapBackgroundBounds({ ...bounds, south: 50, north: 40 }),
     ).toBe(false);
     expect(isValidMapBackgroundBounds({ ...bounds, east: 181 })).toBe(false);
-    expect(
-      isValidMapBackgroundBounds({ ...bounds, west: Number.NaN }),
-    ).toBe(false);
+    expect(isValidMapBackgroundBounds({ ...bounds, west: Number.NaN })).toBe(
+      false,
+    );
   });
 
   it('actualiza el fondo de forma inmutable y mantiene el estilo válido', () => {

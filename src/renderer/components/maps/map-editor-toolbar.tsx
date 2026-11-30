@@ -465,9 +465,7 @@ export function MapShortcutsDialog({ open, onClose }: MapShortcutsDialogProps) {
           </div>
         ))}
       </dl>
-      <p className="wc-map-editor__shortcuts-note">
-        {shortcuts.pointerLimit}
-      </p>
+      <p className="wc-map-editor__shortcuts-note">{shortcuts.pointerLimit}</p>
     </Dialog>
   );
 }

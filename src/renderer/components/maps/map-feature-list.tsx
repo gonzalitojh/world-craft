@@ -106,7 +106,9 @@ export function MapFeatureList({
   const selected = useMemo(() => new Set(selectionIds), [selectionIds]);
   const baseId = 'wc-map-feature-list';
 
-  const primaryIndex = features.findIndex((feature) => feature.id === primaryId);
+  const primaryIndex = features.findIndex(
+    (feature) => feature.id === primaryId,
+  );
   const activeId =
     navigation !== null && navigation.baseId === primaryId
       ? navigation.id

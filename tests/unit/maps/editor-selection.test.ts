@@ -114,7 +114,11 @@ describe('reglas de edición y selección', () => {
       'a',
     );
 
-    expect(locked).toMatchObject({ locked: true, readOnly: true, hasHoles: false });
+    expect(locked).toMatchObject({
+      locked: true,
+      readOnly: true,
+      hasHoles: false,
+    });
     expect(locked !== null && isSelectionEditable(locked)).toBe(false);
   });
 
@@ -164,9 +168,9 @@ describe('reglas de edición y selección', () => {
       'place-1',
       'region-1',
     ]);
-    expect(selections.every((selection) => isSelectionEditable(selection))).toBe(
-      true,
-    );
+    expect(
+      selections.every((selection) => isSelectionEditable(selection)),
+    ).toBe(true);
     expect(selectionsForFeatures(sampleDocument(), [])).toEqual([]);
   });
 

@@ -159,9 +159,7 @@ describe('formato de medidas', () => {
 
   it('elimina los ceros sobrantes de las distancias', () => {
     expect(
-      normalizeSpaces(
-        formatMeasureDistanceValue(12_000, formatNumber, UNITS),
-      ),
+      normalizeSpaces(formatMeasureDistanceValue(12_000, formatNumber, UNITS)),
     ).toBe('12 km');
   });
 
@@ -181,9 +179,9 @@ describe('formato de medidas', () => {
     expect(
       normalizeSpaces(formatScaleBarValue(20_000, formatNumber, UNITS)),
     ).toBe('20 km');
-    expect(
-      normalizeSpaces(formatScaleBarValue(500, formatNumber, UNITS)),
-    ).toBe('500 m');
+    expect(normalizeSpaces(formatScaleBarValue(500, formatNumber, UNITS))).toBe(
+      '500 m',
+    );
   });
 
   it('normaliza valores no finitos a 0', () => {

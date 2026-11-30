@@ -38,7 +38,11 @@ describe('extensión de exportación', () => {
     const document = sampleDocument();
 
     expect(
-      computeExportBounds(document, ['regions', 'paths', 'places'], styleWithBackground()),
+      computeExportBounds(
+        document,
+        ['regions', 'paths', 'places'],
+        styleWithBackground(),
+      ),
     ).toEqual({ west: -10, south: -5, east: 8, north: 10, zoom: null });
 
     expect(
@@ -55,12 +59,11 @@ describe('extensión de exportación', () => {
       ),
     ).toBeNull();
 
-    const empty: MapDocument = testDocument(
-      [testLayer('places', 'point')],
-      [],
-    );
+    const empty: MapDocument = testDocument([testLayer('places', 'point')], []);
 
-    expect(computeExportBounds(empty, ['places'], createDefaultMapStyle())).toBeNull();
+    expect(
+      computeExportBounds(empty, ['places'], createDefaultMapStyle()),
+    ).toBeNull();
     expect(
       computeExportViewport(
         empty,
@@ -73,7 +76,9 @@ describe('extensión de exportación', () => {
   });
 
   it('calcula un padding del 8 % del lado menor con mínimo 16 px', () => {
-    expect(exportExtentPadding(400, 200)).toBe(MAP_EXPORT_EXTENT_MIN_PADDING_PX);
+    expect(exportExtentPadding(400, 200)).toBe(
+      MAP_EXPORT_EXTENT_MIN_PADDING_PX,
+    );
     expect(exportExtentPadding(1000, 1000)).toBe(80);
     expect(exportExtentPadding(Number.NaN, 0)).toBe(
       MAP_EXPORT_EXTENT_MIN_PADDING_PX,

@@ -58,12 +58,8 @@ describe('diálogo de exportación: extensión y contenido', () => {
 
     renderDialog({ labelCount: 3, onSubmit });
 
-    expect(
-      screen.getByLabelText(copy.extent.current.label),
-    ).toBeChecked();
-    expect(
-      screen.getByLabelText(copy.extent.full.label),
-    ).not.toBeChecked();
+    expect(screen.getByLabelText(copy.extent.current.label)).toBeChecked();
+    expect(screen.getByLabelText(copy.extent.full.label)).not.toBeChecked();
     expect(screen.getByLabelText(copy.includeLabels)).toBeChecked();
     expect(screen.getByLabelText(copy.includeScale)).toBeChecked();
     expect(screen.getByLabelText(copy.includeLegend)).toBeChecked();
@@ -183,9 +179,9 @@ describe('diálogo de exportación: avisos', () => {
   it('muestra el error de exportación junto al nombre', () => {
     renderDialog({ error: copy.writeError });
 
-    expect(
-      within(dialog()).getByRole('alert'),
-    ).toHaveTextContent(copy.writeError);
+    expect(within(dialog()).getByRole('alert')).toHaveTextContent(
+      copy.writeError,
+    );
   });
 });
 
