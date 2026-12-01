@@ -644,6 +644,7 @@ export const es = {
           pan: 'Flechas · Espacio + arrastrar',
           zoom: '+ · -',
           fit: '0',
+          fullscreen: 'F11',
           reorder: 'Alt+↑ · Alt+↓',
         },
         rows: {
@@ -662,6 +663,7 @@ export const es = {
           pan: 'Mover el mapa',
           zoom: 'Acercar y alejar',
           fit: 'Encuadrar el mapa',
+          fullscreen: 'Pantalla completa del editor (Esc para salir)',
           reorder: 'Subir o bajar la capa con foco',
         },
         pointerLimit: 'El dibujo de líneas y polígonos se hace con el ratón.',
@@ -689,9 +691,18 @@ export const es = {
         zoomIn: 'Acercar',
         zoomOut: 'Alejar',
         fit: 'Encuadrar el mapa',
+        fullscreen: 'Pantalla completa',
+        exitFullscreen: 'Salir de pantalla completa',
         panels: 'Paneles',
         withShortcut: (label: string, keys: string): string =>
           `${label} · ${keys}`,
+      },
+      fullscreen: {
+        activating: 'Activando pantalla completa…',
+        entered: 'Pantalla completa activada. Pulsa Esc para salir.',
+        exited: 'Pantalla completa desactivada.',
+        windowFallback:
+          'Modo ventana completa activado; pulsa Esc o F11 para salir.',
       },
       toolState: {
         current: (tool: string): string => `Herramienta: ${tool}`,

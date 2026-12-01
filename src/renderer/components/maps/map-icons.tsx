@@ -172,6 +172,22 @@ export function FitIcon(props: IconProps) {
   );
 }
 
+export function FullscreenIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M2.5 7.5v-5h5M12.5 2.5h5v5M17.5 12.5v5h-5M7.5 17.5h-5v-5" />
+    </Icon>
+  );
+}
+
+export function ExitFullscreenIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M7.5 2.5v5h-5M12.5 2.5v5h5M17.5 12.5h-5v5M2.5 12.5h5v5" />
+    </Icon>
+  );
+}
+
 export function PanelsIcon(props: IconProps) {
   return (
     <Icon {...props}>

@@ -1251,6 +1251,33 @@ build`, `pnpm typecheck` y `pnpm lint` están en verde. La suite E2E completa qu
 en **131/133** por los dos flakes externos indicados; no queda ningún fallo de
 #155.
 
+### 3.26 Mapas: pantalla completa del editor (implementado, #163)
+
+**Alcance.** Botón y `F11` para que el editor ocupe la ventana, salida con `Esc`
+o el botón, foco al lienzo al entrar y de vuelta al control al salir, `inert` en
+rail, barra superior y enlace de salto, aviso visible si se usa el respaldo de
+ventana y estado pendiente con spinner. Sin datos, documento, IPC ni exportación.
+
+**Componentes.** `tests/components/map-editor-view.test.tsx` añade 6 casos:
+API ausente, rechazo, promesa pendiente con timeout de 300 ms, API nativa,
+coordinación con menú/diálogo/F11 y botón deshabilitado durante la carga;
+comprueba `inert` y su restauración al salir y al desmontar.
+
+**E2E.** `tests/e2e/map-editor-fullscreen.spec.ts` comprueba menú de aplicación
+nulo, ventana del sistema no fullscreen tras F11, pendiente y timeout, aviso
+visible, `inert` y límites de Tab/Shift+Tab, `scrollWidth`, paneles cerrados a
+1024, 1280 y 1600 px, Claro/Oscuro y axe.
+
+**Evidencia.** Typecheck, lint, 1.198 unitarias, 430 de componente, 299 de
+integración (1 omitida) y build en verde; E2E de fullscreen 1/1, teclado 6/6 y
+editor 16/16. **QA: PASS** y **seguridad: PASS con 0 HIGH**.
+
+**Residuales.** La transición nativa real no se observa en este Electron (la
+promesa queda pendiente y cae al respaldo); Esc en fullscreen nativo con un menú
+abierto lo gestiona Chromium; el encuadre/zoom no se compara en E2E; los toasts
+globales quedan fuera del elemento fullscreen nativo. El menú nulo retira
+`Ctrl+R` y `Ctrl+Shift+I` en desarrollo; el flujo es `pnpm dev`.
+
 ## 4. Cobertura
 
 No se persigue un porcentaje global como meta. Se exige cobertura alta en:

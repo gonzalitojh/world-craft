@@ -229,6 +229,21 @@
   color: var(--muted);
 }
 
+/* El modo de ventana completa necesita un aviso visible, no solo el anuncio
+ * para lectores. Ocupa una línea propia bajo la ayuda para no comprimir el
+ * texto ni el botón de atajos; el color usa superficies del tema. */
+.wc-map-editor__fullscreen-notice {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* --- Panel derecho ------------------------------------------------------ */
 
 .wc-map-editor__panel {
@@ -1311,6 +1326,35 @@
   color: var(--muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+
+/* --- Pantalla completa -------------------------------------------------- */
+
+/*
+ * La Fullscreen API nativa saca la raíz a la capa superior del navegador. El
+ * respaldo `data-fullscreen="true"` fija la raíz sobre el shell para ocultar
+ * rail y barra superior cuando la API no está disponible o se deniega. En
+ * ambos casos se anulan el ancho máximo y el alto calculado de `.wc-page` y se
+ * deja el editor a la ventana completa con el fondo del tema.
+ *
+ * `inset: 0` define el ancho sin `100vw` (evita el ancho de la barra de
+ * scroll); `100dvh` conserva el alto real de la ventana de escritorio. El
+ * padding mantiene la banda y el lienzo separados del borde.
+ */
+.wc-map-editor:fullscreen,
+.wc-map-editor[data-fullscreen='true'] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  inline-size: auto;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: 100dvh;
+  min-block-size: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--bg);
+  overflow: auto;
 }
 
 /* --- Ventana ------------------------------------------------------------ */

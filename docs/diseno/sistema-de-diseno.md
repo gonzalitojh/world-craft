@@ -925,15 +925,16 @@ diálogo nuevo: reutiliza `Dialog`, `Button`, `Badge` y `.wc-progress`.
 - Contraste AA en ambos temas; sin elementos nuevos fuera de los tokens
   existentes.
 
-### 10.10 Mapas (#153, #154 y #155)
+### 10.10 Mapas (#153, #154, #155 y #163)
 
 **Estado.** Implementados la lista, los diálogos de datos, el editor de mapas, el
 panel de capas editable, el estilo por capa, el autoguardado con conflicto, la
-exportación/importación GeoJSON, SVG y PNG, la captura explícita de miniatura y
-las herramientas cartográficas de #155: etiquetas, snap y guías, multiselección,
-medida, escala, leyenda, fondo raster y exportación a extensión completa. Los
-marcadores son #82. Los contratos completos están en
-[`mapas-issue-153.md`](mapas-issue-153.md),
+exportación/importación GeoJSON, SVG y PNG, la captura explícita de miniatura,
+las herramientas cartográficas de #155 (etiquetas, snap y guías, multiselección,
+medida, escala, leyenda, fondo raster y exportación a extensión completa) y la
+pantalla completa de #163 (botón, F11/Esc, foco atrapado con `inert` y aviso
+visible del respaldo de ventana). Los marcadores son #82. Los contratos completos
+están en [`mapas-issue-153.md`](mapas-issue-153.md),
 [`mapas-issue-154.md`](mapas-issue-154.md) y
 [`mapas-issue-155.md`](mapas-issue-155.md).
 
@@ -969,7 +970,11 @@ fila; el panel sigue desplazándose (residual LOW aceptado por QA). El **ancho**
 del lienzo no baja de 480 px a 1024 con el rail expandido y el panel se pliega
 sin drawer; con el banner de conflicto a 1024×700, el alto se queda en su mínimo
 duro de **288 px** porque el banner mide **≤ 64 px** (medido **58,7 px**), y sube
-a unos **346 px** sin banner.
+a unos **346 px** sin banner. La banda incluye **Pantalla completa** (`F11`;
+`Esc` sale): oculta rail y barra superior, atrapa el foco con `inert` y, si usa
+el respaldo de ventana, muestra un aviso visible en la fila de ayuda además del
+anuncio para lectores. El estado pendiente usa el spinner de `IconButton` y no
+bloquea la región viva.
 
 **Capas y estilo.** La lista se muestra de frente a fondo (la primera fila queda
 encima) aunque el documento mantenga su orden de fondo a frente. Cada fila tiene
@@ -1204,6 +1209,7 @@ Reglas de migración:
 | Visor de mapas y panel de capas | Implementado; sustituido por el editor | #153 |
 | Editor de mapas, capas editables, estilo y autoguardado | Implementado; QA PASS y seguridad PASS con 0 HIGH | #154 |
 | Etiquetas, snap, escala, medida, leyenda, fondo raster y multiselección | Implementados; QA PASS y seguridad PASS con 0 HIGH | #155 |
+| Pantalla completa del editor | Implementada; QA PASS y seguridad PASS con 0 HIGH | #163 |
 | Marcadores mapa-ficha | Previstos | #82 |
 
 **M1.5 está cerrado.** La composición v2 está aplicada y auditada en tokens y
@@ -1332,7 +1338,7 @@ previstos el grafo completo (#83) y la auditoría final de accesibilidad de M5
   `tests/e2e/transfer.spec.ts` comprueba el diálogo real a 1024/1280/1600 px,
   con contraste y `prefers-reduced-motion` en la barra indeterminada. No hay
   tokens nuevos.
-- Los mapas se cubren desde #153, #154 y #155: `tests/components/maps.test.tsx`,
+- Los mapas se cubren desde #153, #154, #155 y #163: `tests/components/maps.test.tsx`,
   `map-editor-view.test.tsx`, `map-editor-page.test.tsx`,
   `map-label-controls`, `map-background-dialog`, `map-export-dialog`,
   `map-feature-list` y `map-editor-properties` recorren tarjeta, diálogos, lista,
@@ -1344,9 +1350,11 @@ previstos el grafo completo (#83) y la auditoría final de accesibilidad de M5
   cámara, capas, captura y accesibilidad; `tests/integration/maps/` cubre
   migración, preservación, CRUD, revisión, miniatura, fondo, transferencia y modo
   seguro. El E2E de #155 está en verde en mapas, etiquetas, herramientas, fondo,
-  teclado, multi/agujeros, export-extent y rendimiento de 2.000; el detalle está
-  en el plan de pruebas §3.23, §3.24 y §3.25. **QA: PASS** y **seguridad: PASS con
-  0 HIGH**.
+  teclado, multi/agujeros, export-extent y rendimiento de 2.000; #163 añade
+  `map-editor-fullscreen.spec.ts` (menú nulo, pendiente/timeout, `inert`, foco,
+  aviso visible, paneles cerrados, 1024/1280/1600, temas y axe). El detalle está
+  en el plan de pruebas §3.23, §3.24, §3.25 y §3.26. **QA: PASS** y **seguridad:
+  PASS con 0 HIGH**.
 - La auditoría visual se cubre desde #133 con un arnés propio:
   `tests/e2e/visual-audit.spec.ts` recorre 1024, 1280 y 1600 px × Claro/Oscuro
   las seis pantallas, sus estados vacíos o sin resultados, los siete overlays y
