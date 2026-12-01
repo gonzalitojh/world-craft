@@ -1,7 +1,7 @@
 {
   "title": "Editor de mapas: medición explícita de distancia y área",
   "description": "Parte de #160. La herramienta Medir del editor vectorial calcula distancia con 2 puntos y área desde el tercero, pero no declara el modo: al terminar muestra solo un valor y el usuario no puede pedir explícitamente una distancia de varios tramos o un área. Se añade un selector Distancia/Área y se separan las lecturas, anuncios y atajos de cada modo sin tocar el documento ni la exportación.",
-  "status": "review",
+  "status": "published",
   "model_variant": "high",
   "issue": {
     "number": 162,
@@ -38,9 +38,16 @@
   ],
   "plan": "Plan de task-architect (2026-12-01). Variante recomendada y usada: high. Base: #155 fusionada en dev (merge 0b5b828) y rama feat/issue-162-measure-modes desde origin/dev.\n\nDECISIONES: (1) MapEditorMeasureState gana mode: 'distance' | 'area', solo sesión (no documento, historial ni JSON); por defecto distance en cada activación de Medir. (2) Cambiar de modo conserva los puntos y recalcula; anuncia el modo y, si procede, la falta de puntos. (3) Distancia = polilínea + segmento elástico, nunca cierra ni rellena; área = anillo cerrado con relleno desde 3 puntos y polilínea sin cierre con 1-2. (4) Distancia muestra solo distancia; área muestra área y, al terminar, perímetro como «Perímetro», nunca rotulado «Distancia». (5) Vacío: «Medir · Distancia · Haz clic para empezar.» / «Medir · Área · Haz clic para empezar.». (6) Intro y doble clic: distancia con 1 punto → «Una distancia necesita al menos dos puntos.»; área con <3 → areaNeedsThree; con 0 puntos no-op. Tras terminar la lectura queda; un clic nuevo reinicia. (7) Esc borra y permanece en Medir; cambiar herramienta, capa o diálogo borra en silencio; M activa/desactiva. (8) Anuncios: «Medir activado: distancia.»/«Medir activado: área.»; «Modo distancia.»/«Modo área. Un área necesita al menos tres puntos.»; «Distancia terminada: 12,4 km.»; «Área terminada: 3,25 ha; perímetro 2,4 km.»; «Medida borrada.». Una sola región polite; la barra no es live; se anuncia al terminar y al cambiar de modo, no por clic.\n\nARCHIVOS: measure.ts (nueva pura measurePerimeterMeters, anillo cerrado, 0 si <3 o inválido); maps/editor-style.ts (mapEditorMeasureCollection recibe mode y no cierra ni rellena en distance); hooks/use-map-editor.ts (measureModeRef, mode en estado, setMeasureMode, publishMeasure/refreshOverlays/finishMeasure por modo, anuncios y guardas de Intro/doble clic); pages/map-editor-view.tsx (segmentos por modo, perímetro, vacío y data-measure-mode); components/maps/map-measure-mode.tsx nuevo (radiogroup); messages/es.ts (modeGroup, modeDistance, modeArea, announcedOnMode, modeAnnounced, distanceNeedsTwo, perimeter, finishedAreaWithPerimeter, emptyHint y cursorHint por modo); styles/map-editor.css con tokens existentes y revisión en Claro/Oscuro. Pruebas: unit/maps/editor-measure.test.ts, unit/maps/editor-style.test.ts, components/map-editor-view.test.tsx y e2e/map-editor-tools.spec.ts.\n\nSELECTOR (para ui-ux-designer): radiogroup «Modo de medida» con dos role=radio de 32 px («Distancia», «Área»), aria-checked, en la barra de estado a la izquierda de la lectura y visible solo con Medir activo; texto, no solo color; tabindex móvil, flechas/Home/End y Espacio/Intro; cero crecimiento de la banda (D-155-01). Alternativa si 1024 aprieta: dos menuitemradio en Cartografía. Sin tokens nuevos; data-measure-mode estable para E2E.\n\nORDEN: (1) measure.ts + tests puros en rojo→verde. (2) editor-style.ts + tests (distancia con 3 puntos no cierra; área rellena). (3) hook con estado, acción, anuncios y lecturas. (4) vista, selector, mensajes y CSS con revisión ui-ux a 1024/1280/1600 y ambos temas. (5) componente con teclado y aria-checked. (6) E2E: M activa distancia, 2 puntos, tercero no convierte, cambio a área por teclado, área sin distancia, Intro/Esc, 1024/1280/1600, temas, axe y foco. (7) manual §8.4, CHANGELOG y addendum mínimo en docs/diseno/mapas-issue-155.md §3.3/§6.1/§9.3. (8) QA, seguridad no aplica y publisher local.\n\nRIESGOS: saturación de la barra a 1024 (medir, permitir dos líneas, plan B del menú); regresión geométrica (tests puros); doble anuncio (una región viva); E2E existentes que asumen área automática desde el tercer punto. SIN IMPACTO: main, preload, shared, IPC, Zod, SQLite, assets, exportación, actualizaciones y dependencias. Sin ADR. Puertas: task-architect, ui-ux-designer, tdd-ddd-architect y qa-reviewer; security-champion no aplica (renderer puro) y documentation-sync no aplica (manual, changelog y contrato de diseño).",
   "validation": {
-    "result": "review",
+    "result": "published",
     "date": "2026-12-01",
-    "notes": "Commit local listo en feat/issue-162-measure-modes, sin push ni PR: 20 archivos (17 modificados y 3 nuevos), git diff --check limpio y sin archivos ajenos. Evidencia: unit 1.203, componentes 436, E2E focalizados 4/4 y 1/1, typecheck/lint/build verdes. QA PASS sin bloqueantes; seguridad no aplica (renderer puro) y documentación cerrada (manual §8.4, CHANGELOG, plan de pruebas §3.27 y contrato de diseño). Siguiente paso: revisión local del usuario; publicar exige petición explícita. Medición de la tarea: ~1 sesión y 4 subagentes (task-architect, ui-ux-designer, tdd-ddd-architect y qa-reviewer)."
+    "notes": "Commit local listo en feat/issue-162-measure-modes, sin push ni PR: 20 archivos (17 modificados y 3 nuevos), git diff --check limpio y sin archivos ajenos. Evidencia: unit 1.203, componentes 436, E2E focalizados 4/4 y 1/1, typecheck/lint/build verdes. QA PASS sin bloqueantes; seguridad no aplica (renderer puro) y documentación cerrada (manual §8.4, CHANGELOG, plan de pruebas §3.27 y contrato de diseño). Publicado con petición explícita del usuario: push de la rama y PR #167 contra dev, sin keywords de cierre; la issue se cierra al fusionar. Medición de la tarea: ~1 sesión y 4 subagentes (task-architect, ui-ux-designer, tdd-ddd-architect y qa-reviewer)."
+  },
+  "pr": {
+    "number": 167,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/167",
+    "title": "feat(maps): modos de medida distancia y área (#162)",
+    "branch": "feat/issue-162-measure-modes",
+    "commit": "a0112a9"
   },
   "agents": {
     "planning": "task-architect",
@@ -49,7 +56,7 @@
     "qa": "qa-reviewer (PASS)",
     "security": "no aplica (renderer puro)",
     "documentation": "manual, CHANGELOG, plan de pruebas y contrato de diseño (sin documentation-sync)",
-    "publisher": "publisher (preparar, commit local)",
+    "publisher": "publisher (publicar: push + PR #167)",
     "notes": "2026-12-01: task-architect planificó (modo de sesión distance|area, distancia que no cierra, área con perímetro al terminar, selector recomendado en barra de estado). ui-ux-designer cerró el contrato en docs/diseno/mapas-issue-162.md: radiogroup en la barra de estado (no banda ni menú), botones role=radio para no romper M/Esc, contraste AA con tokens existentes y textos exactos. tdd-ddd-architect implementó dominio, hook, selector, vista, mensajes, CSS y pruebas. Sin decisiones abiertas: el contrato deja anotada, no tomada, la variante de ocultar el selector con aviso de capa; se aplica la recomendada (permanece visible). QA PASS en dos pasadas (la segunda verificó las correcciones)."
   },
   "qa": {
