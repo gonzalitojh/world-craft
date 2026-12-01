@@ -534,12 +534,15 @@ describe('marquesina y medida efímeras', () => {
     ).toEqual([]);
   });
 
-  it('compone la medida como línea o polígono sin tocar el documento', () => {
+  it('compone la medida como línea en distancia y polígono en área', () => {
     expect(
-      mapEditorMeasureCollection([
-        [0, 0],
-        [1, 1],
-      ]).features[0]?.geometry,
+      mapEditorMeasureCollection(
+        [
+          [0, 0],
+          [1, 1],
+        ],
+        { mode: 'distance' },
+      ).features[0]?.geometry,
     ).toEqual({
       type: 'LineString',
       coordinates: [
@@ -548,11 +551,14 @@ describe('marquesina y medida efímeras', () => {
       ],
     });
     expect(
-      mapEditorMeasureCollection([
-        [0, 0],
-        [1, 0],
-        [1, 1],
-      ]).features[0]?.geometry,
+      mapEditorMeasureCollection(
+        [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+        ],
+        { mode: 'area' },
+      ).features[0]?.geometry,
     ).toEqual({
       type: 'Polygon',
       coordinates: [
@@ -565,8 +571,10 @@ describe('marquesina y medida efímeras', () => {
       ],
     });
     expect(
-      mapEditorMeasureCollection([[0, 0]], { hover: [1, 1] }).features[0]
-        ?.geometry,
+      mapEditorMeasureCollection([[0, 0]], {
+        hover: [1, 1],
+        mode: 'distance',
+      }).features[0]?.geometry,
     ).toEqual({
       type: 'LineString',
       coordinates: [
@@ -576,6 +584,46 @@ describe('marquesina y medida efímeras', () => {
     });
     expect(mapEditorMeasureCollection([]).features).toEqual([]);
     expect(mapEditorMeasureCollection([[0, 0]]).features).toEqual([]);
+  });
+
+  it('no cierra la distancia con cuatro o más puntos', () => {
+    const collection = mapEditorMeasureCollection(
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ],
+      { mode: 'distance' },
+    );
+
+    expect(collection.features[0]?.geometry).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ],
+    });
+  });
+
+  it('dibuja polilínea sin cierre en área con uno o dos puntos', () => {
+    const collection = mapEditorMeasureCollection(
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      { mode: 'area' },
+    );
+
+    expect(collection.features[0]?.geometry).toEqual({
+      type: 'LineString',
+      coordinates: [
+        [0, 0],
+        [1, 1],
+      ],
+    });
   });
 
   it('declara las capas de marquesina y medida con fuente propia', () => {

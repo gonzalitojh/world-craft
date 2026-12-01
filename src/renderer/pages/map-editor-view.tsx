@@ -36,6 +36,7 @@ import { Menu } from '../components/menu';
 import { MapBackgroundDialog } from '../components/maps/map-background-dialog';
 import { MapConflictBanner } from '../components/maps/map-conflict-banner';
 import { MapExportDialog } from '../components/maps/map-export-dialog';
+import { MapMeasureMode } from '../components/maps/map-measure-mode';
 import {
   MapLayerCreateDialog,
   MapLayerDeleteDialog,
@@ -164,17 +165,35 @@ export function MapEditorView({
   const canFit = hasVisibleFeatures(documentState, visibility);
   const visibleCount = visibleFeatureCount(documentState, visibility);
   const measureActive = state.measure.active || state.measure.points.length > 0;
+  const measureMode = state.measure.mode;
   const measureTool = editorCopy.measure.tool;
+  const measureModeLabel =
+    measureMode === 'area'
+      ? editorCopy.measure.area
+      : editorCopy.measure.distance;
   const measureSegments: string[] = [measureTool];
+  const measurePoints = state.measure.points.length;
 
   if (measureActive) {
-    if (state.measure.finished) {
-      if (state.measure.areaM2 > 0) {
+    const areaMode = measureMode === 'area';
+
+    if (measurePoints === 0) {
+      measureSegments.push(measureModeLabel, editorCopy.measure.emptyHint);
+    } else if (state.measure.finished) {
+      if (areaMode) {
         measureSegments.push(
           editorCopy.measure.readout(
             editorCopy.measure.area,
             formatMeasureAreaValue(
               state.measure.areaM2,
+              formats.formatNumber,
+              editorCopy.measure.unit,
+            ),
+          ),
+          editorCopy.measure.readout(
+            editorCopy.measure.perimeter,
+            formatMeasureDistanceValue(
+              state.measure.perimeterMeters,
               formats.formatNumber,
               editorCopy.measure.unit,
             ),
@@ -192,12 +211,20 @@ export function MapEditorView({
           ),
         );
       }
-    } else if (state.measure.points.length > 0) {
+    } else {
       measureSegments.push(
-        formats.plural(state.measure.points.length, editorCopy.measure.points),
+        formats.plural(measurePoints, editorCopy.measure.points),
       );
 
-      if (state.measure.points.length >= 2) {
+      if (areaMode && measurePoints >= 3) {
+        measureSegments.push(
+          formatMeasureAreaValue(
+            state.measure.areaM2,
+            formats.formatNumber,
+            editorCopy.measure.unit,
+          ),
+        );
+      } else if (!areaMode && measurePoints >= 2) {
         measureSegments.push(
           formatMeasureDistanceValue(
             state.measure.distanceMeters,
@@ -858,7 +885,9 @@ export function MapEditorView({
               ? editorCopy.save.error
               : editorCopy.save.conflict;
   const help = measureActive
-    ? editorCopy.measure.cursorHint
+    ? state.measure.mode === 'area'
+      ? editorCopy.measure.cursorHintArea
+      : editorCopy.measure.cursorHintDistance
     : state.draftVertices > 0
       ? editorCopy.canvas.drawingHint(
           formats.plural(state.draftVertices, editorCopy.toolState.vertices),
@@ -892,6 +921,7 @@ export function MapEditorView({
       data-feature-count={String(featureCount)}
       data-layer-count={String(layerCount)}
       data-active-tool={MAP_EDITOR_TOOL_DATA[state.tool]}
+      data-measure-mode={state.measure.mode}
       data-measure={
         state.measure.finished
           ? 'done'
@@ -1315,6 +1345,13 @@ export function MapEditorView({
                   className="wc-map-editor__statusbar"
                   data-visible-features={String(visibleCount)}
                 >
+                  {measureActive ? (
+                    <MapMeasureMode
+                      mode={state.measure.mode}
+                      onSelect={actions.setMeasureMode}
+                    />
+                  ) : null}
+
                   {layerNoticeId === null ? (
                     <p className="wc-map-editor__tool-state">
                       {(measureActive ? measureSegments : toolSegments).map(

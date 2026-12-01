@@ -631,6 +631,7 @@ export const es = {
         keys: {
           tools: 'V · P · L · G · R · C',
           measure: 'M',
+          mode: '← · →',
           snap: 'A',
           features: '[ · ]',
           nudge: 'Flechas · Shift+flechas',
@@ -650,6 +651,7 @@ export const es = {
         rows: {
           tools: 'Seleccionar, punto, línea, polígono, rectángulo y círculo',
           measure: 'Medir distancias y áreas',
+          mode: 'Cambiar entre distancia y área',
           snap: 'Activar o desactivar el ajuste',
           features: 'Elemento anterior y siguiente de la capa activa',
           nudge: 'Mover la selección 1 px (10 con Shift)',
@@ -978,17 +980,27 @@ export const es = {
       },
       measure: {
         tool: 'Medir',
-        announcedOn: 'Medir activado.',
+        modeGroup: 'Modo de medida',
+        announcedOnDistance: 'Medir activado: distancia.',
         announcedOff: 'Medir desactivado.',
-        cursorHint:
-          'Haz clic para medir. Intro termina; Esc cancela. La medida no se guarda ni se exporta.',
+        modeAnnouncedDistance: 'Modo distancia.',
+        modeAnnouncedArea: 'Modo área.',
+        modeAreaNeedsThree: 'Modo área. Un área necesita al menos tres puntos.',
+        cursorHintDistance:
+          'Haz clic para medir una distancia. Intro termina; Esc cancela. La medida no se guarda ni se exporta.',
+        cursorHintArea:
+          'Haz clic para dibujar el área. Tres puntos como mínimo; Intro termina, Esc cancela. La medida no se guarda ni se exporta.',
         distance: 'Distancia',
         area: 'Área',
         readout: (kind: string, value: string): string => `${kind}: ${value}`,
         points: { one: '{count} punto', other: '{count} puntos' },
-        finished: (_kind: string, value: string): string =>
-          `Medida terminada: ${value}.`,
-        finishedArea: (value: string): string => `Área terminada: ${value}.`,
+        emptyHint: 'Haz clic para empezar.',
+        distanceNeedsTwo: 'Una distancia necesita al menos dos puntos.',
+        perimeter: 'Perímetro',
+        finishedDistance: (value: string): string =>
+          `Distancia terminada: ${value}.`,
+        finishedAreaWithPerimeter: (area: string, perimeter: string): string =>
+          `Área terminada: ${area}; perímetro ${perimeter}.`,
         cleared: 'Medida borrada.',
         areaNeedsThree: 'Un área necesita al menos tres puntos.',
         unit: {

@@ -167,11 +167,47 @@ export function polygonAreaM2(
   return Math.max(0, exteriorArea - holes);
 }
 
+/** Modo explícito de la herramienta Medir. Solo de sesión. */
+export type MapEditorMeasureMode = 'distance' | 'area';
+
 /** Distancia total de una medida de distancia, en metros. */
 export function measureDistanceMeters(
   points: readonly (readonly [number, number])[],
 ): number {
   return lineLengthMeters(points);
+}
+
+/**
+ * Perímetro de una medida de área, en metros.
+ *
+ * Cierra el anillo del último punto al primero. Devuelve 0 si hay menos de tres
+ * posiciones o alguna coordenada no es finita.
+ */
+export function measurePerimeterMeters(
+  points: readonly (readonly [number, number])[],
+): number {
+  if (!Array.isArray(points) || points.length < 3) {
+    return 0;
+  }
+
+  let total = 0;
+
+  for (let index = 0; index < points.length; index += 1) {
+    const start = points[index];
+    const end = points[(index + 1) % points.length];
+
+    if (start === undefined || end === undefined) {
+      return 0;
+    }
+
+    if (!isFinitePosition(start) || !isFinitePosition(end)) {
+      return 0;
+    }
+
+    total += haversineMeters(start, end);
+  }
+
+  return total;
 }
 
 /** Superficie de una medida de área, en metros cuadrados. */

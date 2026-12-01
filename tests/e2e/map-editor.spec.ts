@@ -815,6 +815,14 @@ test('autoguardado: el conflicto no sobrescribe y ofrece recargar o guardar copi
   await expectAxeClean(page, 'editor en conflicto');
   await saveEvidence(page, 'editor-conflict-light');
 
+  // Con Medir activo, la recarga por conflicto debe conservar la herramienta y
+  // el selector montado (contrato §1.7), sin puntos tras la recarga.
+  await page.keyboard.press('m');
+  await expect(root).toHaveAttribute('data-active-tool', 'measure');
+  await expect(
+    page.getByRole('radiogroup', { name: editor.measure.modeGroup }),
+  ).toBeVisible();
+
   // Recargar trae la versión externa.
   await banner.getByRole('button', { name: copy.reload }).click();
 
@@ -829,6 +837,18 @@ test('autoguardado: el conflicto no sobrescribe y ofrece recargar o guardar copi
   await waitForFeatureCount(page, 3);
   await waitForSaveState(page, 'saved');
   await expect(banner).toHaveCount(0);
+  await expect(root).toHaveAttribute('data-active-tool', 'measure');
+  await expect(root).toHaveAttribute('data-measure-mode', 'distance');
+  await expect(
+    page.getByRole('radiogroup', { name: editor.measure.modeGroup }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('radio', { name: editor.measure.distance }),
+  ).toHaveAttribute('aria-checked', 'true');
+
+  // Se vuelve a Seleccionar para que el resto del flujo conserve su contexto.
+  await page.keyboard.press('m');
+  await expect(root).toHaveAttribute('data-active-tool', 'select');
 
   // Segundo conflicto: la copia conserva el documento local.
   const secondScope = await getMapScope(page);

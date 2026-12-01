@@ -17,6 +17,12 @@ primera versión estable.
   salida con `Esc`, foco al lienzo al entrar y de vuelta al control al salir, y
   modo de ventana completa como respaldo si la pantalla completa del sistema no
   está disponible. Sin cambios en el documento, los datos ni la exportación.
+- **Medición explícita del editor de mapas** (#162): la herramienta **Medir**
+  separa **Distancia** y **Área** con un selector en la barra de estado. La
+  distancia se acumula con dos o más puntos y nunca cierra el polígono; el área
+  exige tres puntos, se calcula sin mezclarla con la distancia y añade el
+  perímetro al terminar. Atajos y anuncios por modo, medida efímera sin cambios
+  en el documento, la base de datos ni la exportación.
 - **Herramientas cartográficas del editor de mapas** (#155): **etiquetas** por
   elemento (texto plano de hasta 200 caracteres, tamaño 8–48 px, cinco roles de
   color AA y halo fino o reforzado, máximo 500), **snap** y guías de alineación,

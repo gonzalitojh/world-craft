@@ -1278,6 +1278,47 @@ abierto lo gestiona Chromium; el encuadre/zoom no se compara en E2E; los toasts
 globales quedan fuera del elemento fullscreen nativo. El menú nulo retira
 `Ctrl+R` y `Ctrl+Shift+I` en desarrollo; el flujo es `pnpm dev`.
 
+### 3.27 Mapas: modos de medida Distancia y Área (implementado, #162)
+
+**Alcance.** Selector de modo **Distancia / Área** en la herramienta Medir del
+editor vectorial (#155). Modo de sesión `distance` por defecto en cada
+activación; cambiar de modo conserva los puntos; la distancia acumula con dos o
+más puntos y **nunca cierra ni rellena**; el área exige tres, no mezcla la
+lectura de distancia y añade el **perímetro** al terminar. `Intro` con guardas
+por modo, `Esc` borra sin salir de Medir, selector `radiogroup` accesible en la
+barra de estado y anuncios con la única región viva. Sin documento, historial,
+base de datos, exportación, IPC ni dependencias.
+
+**Unitarias.** `editor-measure`: `measurePerimeterMeters` (triángulo conocido,
+menos de tres puntos y coordenadas no finitas) y cálculo de longitud/área por
+modo. `editor-style`: en `distance` una polilínea de tres o más puntos no cierra
+ni rellena; en `area` el anillo se cierra y rellena desde el tercero.
+
+**Componentes.** `map-editor-view` (78 casos entre los dos archivos del editor):
+selector visible solo con Medir activo, `role=radiogroup`/`radio` y
+`aria-checked`, tabindex móvil, flechas/Inicio/Fin/Espacio, clic en la opción ya
+marcada sin efecto, cambio de modo conservando puntos, lectura vacía/en
+curso/terminada por modo, perímetro y `data-measure-mode`. `map-editor-page` sin
+regresión.
+
+**E2E.** `map-editor-tools.spec.ts` (4/4): `M` activa Distancia, dos puntos dan
+distancia, el tercero sigue en distancia sin área, cambio a Área por teclado
+conservando puntos, área sin distancia contradictoria, `Intro` anuncia área y
+perímetro, `Esc` limpia sin salir de Medir, matriz 1024/1280/1600, Claro/Oscuro,
+axe, foco visible al tabular desde el conmutador y peor caso (área terminada con
+perímetro) a 1024×700 y 1280×800 con `scrollWidth`, sin solapamiento por
+`boundingBox`. `map-editor.spec.ts` (1/1): tras una recarga por conflicto con
+Medir activo el selector sigue visible.
+
+**Evidencia.** Typecheck, lint y build en verde; `pnpm test:unit` 1.203 (5
+omitidas), componentes 436, E2E focalizados de medición 4/4 y conflicto 1/1. La
+suite E2E completa se ejecuta una vez por lote antes de fusionar en `dev`.
+
+**Residuales.** Ninguno bloqueante. El anillo `:focus-visible` no se comprueba en
+E2E porque Chromium no lo expone de forma estable; se verifica el foco con
+`toHaveFocus()`. Con aviso de capa, Medir activo y guardado sucio a 1024×700 la
+página puede ganar scroll vertical (permitido); nunca horizontal.
+
 ## 4. Cobertura
 
 No se persigue un porcentaje global como meta. Se exige cobertura alta en:

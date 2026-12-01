@@ -17,6 +17,9 @@
 > **Antecedente:** [contrato de #154](mapas-issue-154.md). Este documento
 > **extiende** el editor base y **sustituye** las cláusulas que dejan de ser
 > ciertas (§1.2). No cambia las reglas de #154 que no aparecen en esa tabla.
+> **Addendum posterior (2026-12-01):** [selector de distancia/área de
+> #162](mapas-issue-162.md), que añade el modo explícito de medida sobre §3.3,
+> §6.1 y §9.3 sin modificar ninguna decisión de este contrato.
 > **Sistema:** [sistema de diseño v2](sistema-de-diseno.md), tokens de
 > `src/renderer/styles/tokens/*.css`, componentes de `src/renderer/components/*`.
 > Sin dependencias nuevas.

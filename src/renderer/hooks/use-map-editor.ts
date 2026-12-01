@@ -180,6 +180,8 @@ import {
   formatMeasureDistanceValue,
   measureAreaM2,
   measureDistanceMeters,
+  measurePerimeterMeters,
+  type MapEditorMeasureMode,
 } from '../maps/editor/measure';
 import {
   featureGeometryOffsetDelta,
@@ -265,18 +267,22 @@ export interface MapEditorAlignmentGuide {
 /** Estado efímero de la herramienta Medir. */
 export interface MapEditorMeasureState {
   readonly active: boolean;
+  readonly mode: MapEditorMeasureMode;
   readonly points: readonly MapPosition[];
   readonly distanceMeters: number;
   readonly areaM2: number;
+  readonly perimeterMeters: number;
   readonly finished: boolean;
 }
 
 /** Medida vacía. */
 const EMPTY_MEASURE: MapEditorMeasureState = Object.freeze({
   active: false,
+  mode: 'distance',
   points: Object.freeze([]),
   distanceMeters: 0,
   areaM2: 0,
+  perimeterMeters: 0,
   finished: false,
 });
 
@@ -382,6 +388,8 @@ export interface MapEditorActions {
   readonly setSnapEnabled: (enabled: boolean) => void;
   readonly clearMeasure: () => void;
   readonly finishMeasure: () => void;
+  /** Cambia entre distancia y área sin borrar los puntos de la medida. */
+  readonly setMeasureMode: (mode: MapEditorMeasureMode) => void;
   readonly createLayer: (
     name: string,
     kind: MapLayerKind,
@@ -783,6 +791,7 @@ export function useMapEditor({
   }>({ timer: null, dirty: false });
   /** Puntos y fin de la medida efímera (fuera del documento e historial). */
   const measurePointsRef = useRef<readonly MapPosition[]>([]);
+  const measureModeRef = useRef<MapEditorMeasureMode>('distance');
   const measureFinishedRef = useRef(false);
   const measureHoverRef = useRef<MapPosition | null>(null);
   const measureFrameRef = useRef<number | null>(null);
@@ -1250,6 +1259,7 @@ export function useMapEditor({
         {
           hover: measureHoverRef.current,
           finished: measureFinishedRef.current,
+          mode: measureModeRef.current,
         },
       );
       const marqueeCollection = mapEditorMarqueeCollection(
@@ -2578,12 +2588,16 @@ export function useMapEditor({
   /** Publica la medida y repinta su fuente efímera. */
   const publishMeasure = useCallback((active: boolean): void => {
     const points = measurePointsRef.current;
+    const mode = measureModeRef.current;
+    const isArea = mode === 'area';
 
     setMeasure({
       active,
+      mode,
       points: [...points],
-      distanceMeters: measureDistanceMeters(points),
-      areaM2: points.length >= 3 ? measureAreaM2([points]) : 0,
+      distanceMeters: isArea ? 0 : measureDistanceMeters(points),
+      areaM2: isArea && points.length >= 3 ? measureAreaM2([points]) : 0,
+      perimeterMeters: isArea ? measurePerimeterMeters(points) : 0,
       finished: measureFinishedRef.current,
     });
     refreshOverlaysRef.current();
@@ -2612,6 +2626,41 @@ export function useMapEditor({
     }
   }, [announce, clearMeasureSilently]);
 
+  /**
+   * Cambia el modo de medida sin borrar los puntos.
+   *
+   * Recalcula la lectura con la geometría existente y anuncia el modo; en área
+   * recuerda el mínimo de tres puntos solo mientras no se alcanza.
+   */
+  const setMeasureMode = useCallback(
+    (mode: MapEditorMeasureMode): void => {
+      if (mode === measureModeRef.current) {
+        return;
+      }
+
+      measureModeRef.current = mode;
+      measureFinishedRef.current = false;
+      publishMeasure(
+        toolRef.current === 'measure' || measurePointsRef.current.length > 0,
+      );
+
+      const copy = messagesRef.current.maps.editor.measure;
+
+      if (mode === 'area') {
+        announce(
+          measurePointsRef.current.length < 3
+            ? copy.modeAreaNeedsThree
+            : copy.modeAnnouncedArea,
+        );
+
+        return;
+      }
+
+      announce(copy.modeAnnouncedDistance);
+    },
+    [announce, publishMeasure],
+  );
+
   /** Añade un vértice a la medida; un clic tras terminar empieza otra. */
   const addMeasurePoint = useCallback(
     (position: MapPosition): void => {
@@ -2627,33 +2676,33 @@ export function useMapEditor({
     [publishMeasure],
   );
 
-  /** Termina la medida y anuncia la lectura final. */
+  /** Termina la medida y anuncia la lectura final del modo activo. */
   const finishMeasure = useCallback((): void => {
     const points = measurePointsRef.current;
+    const copy = messagesRef.current.maps.editor.measure;
+    const units = copy.unit;
+    const format = formatsRef.current.formatNumber;
 
     if (points.length === 0) {
       return;
     }
 
-    if (points.length < 2) {
-      announce(messagesRef.current.maps.editor.measure.areaNeedsThree);
+    if (measureModeRef.current === 'distance') {
+      if (points.length < 2) {
+        announce(copy.distanceNeedsTwo);
 
-      return;
-    }
+        return;
+      }
 
-    measureFinishedRef.current = true;
-    measureHoverRef.current = null;
-    publishMeasure(true);
-
-    const area = points.length >= 3 ? measureAreaM2([points]) : 0;
-
-    if (area > 0) {
+      measureFinishedRef.current = true;
+      measureHoverRef.current = null;
+      publishMeasure(true);
       announce(
-        messagesRef.current.maps.editor.measure.finishedArea(
-          formatMeasureAreaValue(
-            area,
-            formatsRef.current.formatNumber,
-            messagesRef.current.maps.editor.measure.unit,
+        copy.finishedDistance(
+          formatMeasureDistanceValue(
+            measureDistanceMeters(points),
+            format,
+            units,
           ),
         ),
       );
@@ -2661,13 +2710,22 @@ export function useMapEditor({
       return;
     }
 
+    if (points.length < 3) {
+      announce(copy.areaNeedsThree);
+
+      return;
+    }
+
+    measureFinishedRef.current = true;
+    measureHoverRef.current = null;
+    publishMeasure(true);
     announce(
-      messagesRef.current.maps.editor.measure.finished(
-        messagesRef.current.maps.editor.measure.distance,
+      copy.finishedAreaWithPerimeter(
+        formatMeasureAreaValue(measureAreaM2([points]), format, units),
         formatMeasureDistanceValue(
-          measureDistanceMeters(points),
-          formatsRef.current.formatNumber,
-          messagesRef.current.maps.editor.measure.unit,
+          measurePerimeterMeters(points),
+          format,
+          units,
         ),
       ),
     );
@@ -2705,6 +2763,8 @@ export function useMapEditor({
       }
 
       if (next === 'measure') {
+        // Cada activación de Medir empieza en distancia, con la geometría vacía.
+        measureModeRef.current = 'distance';
         clearMeasureSilently(true);
       } else if (next !== 'select') {
         applySelection(null);
@@ -2713,6 +2773,10 @@ export function useMapEditor({
       toolRef.current = next;
       setToolState(next);
       applyToolMode(next);
+
+      if (next === 'measure') {
+        announce(messagesRef.current.maps.editor.measure.announcedOnDistance);
+      }
 
       if (next === 'select' && selectionIdsRef.current.length > 0) {
         const document = documentRef.current;
@@ -2726,6 +2790,7 @@ export function useMapEditor({
       }
     },
     [
+      announce,
       applySelection,
       applySelectionSet,
       applyToolMode,
@@ -4385,7 +4450,7 @@ export function useMapEditor({
         boundsRef.current = detail.bounds;
         setBoundsState(detail.bounds);
         setDraftVertices(0);
-        clearMeasureSilently(false);
+        clearMeasureSilently();
         void syncBackground();
 
         const nextLayerId = initialActiveLayerId(detail.document);
@@ -4401,6 +4466,9 @@ export function useMapEditor({
           nextLayer === undefined ||
           !toolAllowedOnLayer(toolRef.current, nextLayer)
         ) {
+          // Sin capa válida no queda Medir activo: el selector no debe seguir
+          // montado cuando el flujo termina en Seleccionar.
+          clearMeasureSilently(false);
           toolRef.current = 'select';
           setToolState('select');
           applyToolMode('select');
@@ -5052,7 +5120,6 @@ export function useMapEditor({
               setTool('select');
             } else if (canUseTool('measure')) {
               setTool('measure');
-              announce(messagesRef.current.maps.editor.measure.announcedOn);
             }
             break;
           case 'toggle-snap':
@@ -5805,6 +5872,7 @@ export function useMapEditor({
     setSnapEnabled,
     clearMeasure,
     finishMeasure,
+    setMeasureMode,
     createLayer,
     renameLayer,
     deleteLayer,
