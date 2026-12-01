@@ -1,7 +1,7 @@
 {
   "title": "Seguridad: actualizar cross-spawn por GHSA-ghv9-86vm-4v8m",
   "description": "Corrige la vulnerabilidad crítica de cross-spawn@7.0.6 en dependencias transitivas de desarrollo para que pnpm audit --audit-level=high vuelva a verde, sin cambiar el runtime empaquetado.",
-  "status": "review",
+  "status": "published",
   "model_variant": "high",
   "issue": {
     "number": 165,
@@ -87,5 +87,12 @@
     "manual": "no aplica",
     "changelog": "CHANGELOG.md",
     "agents": "documentation-sync: PASS"
+  },
+  "pr": {
+    "number": 166,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/166",
+    "title": "chore(deps): actualiza cross-spawn a 7.1.2 (#165)",
+    "branch": "chore/issue-165-cross-spawn",
+    "commit": "7f0a8e0"
   }
 }
