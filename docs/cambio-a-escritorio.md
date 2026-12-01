@@ -155,7 +155,7 @@ pivote.
 | `scripts/clean.mjs` | Limpia `out`, `dist`, `release`, `coverage` y artefactos de pruebas. |
 | `.gitignore` | Artefactos de escritorio y bases locales; secretos siguen fuera. |
 | `.prettierignore` | Rutas de escritorio y migraciones SQLite. |
-| `pnpm-workspace.yaml` | Autorización de `esbuild`; sin overrides web. |
+| `pnpm-workspace.yaml` | Autorización de `esbuild`, arquitecturas soportadas y overrides de pnpm para dependencias de desarrollo (#165); sin overrides web. |
 | `src/shared/app-info.ts` y `tests/unit/app-info.test.ts` | Identidad y ventana mínima con una prueba real. |
 | `.github/workflows/ci.yml` | Lint, typecheck, test, build, package, gitleaks y audit; sin build web ni `test:db`. |
 | `.github/pull_request_template.md` | Checklist de ventana, datos y seguridad Electron. |

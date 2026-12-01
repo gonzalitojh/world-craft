@@ -1283,7 +1283,7 @@ descenso injustificado bloquea la puerta de QA.
 | `package` | No, hasta M5 | `windows-latest`: `verify:native`, `dist`, `verify:build`, `package:checksums` y `verify:package --installer`; sin publicar ni subir artefactos. |
 | `e2e` | No en CI | Sin job de PR: el spec afectado se ejecuta en local antes de `review`; la suite completa, una vez por lote antes de fusionar en `dev` (ADR 0037), y en el workflow de release de M5, en Windows. |
 | `gitleaks` | No | Escaneo de secretos. |
-| `audit` | No | `pnpm audit --audit-level=high`. |
+| `audit` | No | `pnpm audit --audit-level=high`; #165 fija `cross-spawn@7.1.2` en `pnpm-workspace.yaml` para cerrar GHSA-ghv9-86vm-4v8m sin afectar al runtime. |
 
 Desde #69, `lint`, `typecheck`, `test` y `build` son required en los rulesets
 `protect-dev` y `protect-main`; el job `build` incluye `db:check`. `package`

@@ -1915,6 +1915,12 @@ El detalle está en el [ADR 0004](adr/0004-electron-security-typed-ipc.md) y en
   de `review` y en el workflow de release de M5. El job `package` no publica, no
   usa `GH_TOKEN` y no sube artefactos. La caché de pnpm se configura en
   `.github/actions/setup` con `cache: pnpm`, sin secretos ni servicios de pago.
+- **Overrides de pnpm.** `pnpm-workspace.yaml` fija `cross-spawn@7.1.2` (#165)
+  para cerrar GHSA-ghv9-86vm-4v8m en dependencias transitivas de desarrollo de
+  electron-builder y eslint. No entra en el runtime empaquetado (`pnpm why
+  --prod` vacío y búsqueda manual en `release/win-unpacked` sin coincidencias;
+  `verify:package` valida el paquete, pero no lista sus dependencias); el
+  override se retira cuando los padres dependan de `>=7.1.0` por sí mismos.
 - **Instalador.** Implementado (#68): electron-builder 26.18.0 con NSIS por
   usuario; `pnpm dist` genera `release/world-craft-0.1.0-setup.exe` y
   `pnpm dist:dir` una carpeta desempaquetada para pruebas. El paquete desempaqueta
