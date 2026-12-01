@@ -831,6 +831,10 @@ primera versión estable.
 
 ### Seguridad
 
+- **Dependencia `cross-spawn` de desarrollo actualizada** (#165): override de
+  pnpm a `7.1.2` para cerrar GHSA-ghv9-86vm-4v8m (command injection en Windows).
+  Solo afecta a electron-builder y eslint, no entra en el runtime empaquetado y
+  deja `pnpm audit --audit-level=high` sin HIGH/CRITICAL.
 - Escaneo de secretos con `gitleaks` y auditoría de dependencias en la CI.
 - Reglas de aislamiento de Electron, allowlist IPC y validación con Zod en la
   documentación y en el proceso de revisión.

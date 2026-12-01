@@ -1,0 +1,98 @@
+{
+  "title": "Seguridad: actualizar cross-spawn por GHSA-ghv9-86vm-4v8m",
+  "description": "Corrige la vulnerabilidad crítica de cross-spawn@7.0.6 en dependencias transitivas de desarrollo para que pnpm audit --audit-level=high vuelva a verde, sin cambiar el runtime empaquetado.",
+  "status": "published",
+  "model_variant": "high",
+  "issue": {
+    "number": 165,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/165",
+    "title": "Seguridad: actualizar cross-spawn por GHSA-ghv9-86vm-4v8m"
+  },
+  "acceptance_criteria": [
+    "pnpm audit --audit-level=high termina sin vulnerabilidades HIGH/CRITICAL.",
+    "cross-spawn queda en >=7.1.0 en el lockfile.",
+    "pnpm build, pnpm lint y pnpm test en verde.",
+    "Sin dependencias de runtime nuevas ni cambios en la app empaquetada.",
+    "Justificación de la alternativa elegida (override o actualización del padre) y del coste/riesgo.",
+    "Seguridad revisa el lockfile y la superficie de suministro."
+  ],
+  "definition_of_done": [
+    "Criterios de aceptación cumplidos con evidencia en este task file.",
+    "Typecheck, lint, tests y build en verde.",
+    "pnpm audit --audit-level=high sin HIGH/CRITICAL.",
+    "Lockfile actualizado y sin dependencias de runtime nuevas.",
+    "Security-champion revisa lockfile, integridad y superficie de suministro.",
+    "Manual no aplica (cambio interno); CHANGELOG actualizado en Seguridad.",
+    "Task file actualizado con estados, agentes, QA, seguridad y documentación.",
+    "Cambio en review para la revisión local del usuario."
+  ],
+  "plan": "Decisión de task-architect: override exacto `cross-spawn: 7.1.2` en `pnpm-workspace.yaml` (pnpm 12 ya no lee la clave `pnpm` de package.json). Todos los consumidores aceptan `^7.0.6`, así que 7.1.2 satisface el rango sin subir electron-builder/eslint; el override deja un suelo reproducible frente a refrescos de lockfile. Archivos: pnpm-workspace.yaml, pnpm-lock.yaml, CHANGELOG (Seguridad), docs/arquitectura.md y docs/cambio-a-escritorio.md. Pasos: baseline audit falla con 7.0.6; añadir override; pnpm install; comprobar que el diff solo cambia cross-spawn y no añade paquetes; `pnpm why cross-spawn` = 7.1.2 y `pnpm why --prod cross-spawn` vacío; audit, typecheck, lint, test y build; smoke de electron-builder si aplica. Riesgos: 7.1.2 es reciente (plan B 7.1.0); un padre futuro podría exigir <7.1 y fallará en install; el override no entra en el runtime. Sin ADR: pin de dependencia transitiva de desarrollo, reversible. Documentación: CHANGELOG Seguridad; manual no aplica; notas en arquitectura y cambio a escritorio.",
+  "validation": {
+    "result": "pass",
+    "date": "2026-12-01",
+    "notes": "pnpm install: lockfile solo cambia cross-spawn 7.0.6->7.1.2 (overrides + 4 referencias), sin paquetes nuevos. why cross-spawn=7.1.2; why --prod vacío. audit --audit-level=high exit 0 (2 moderadas dev: esbuild<=0.24.2 y minimatch<11.0.1, ambas prod=0). frozen-lockfile, typecheck, lint, test (424+299) y build OK. dist:dir + verify:package OK; búsqueda manual en release/win-unpacked sin cross-spawn (verify:package no lista dependencias)."
+  },
+  "agents": {
+    "planning": "task-architect: override cross-spawn 7.1.2 en pnpm-workspace.yaml; verificado contra consumidores y registro.",
+    "implementation": "tdd-ddd-architect: override cross-spawn 7.1.2 en pnpm-workspace.yaml + pnpm install. Sin cambio de código de producto; lockfile y workspace son los únicos archivos tocados.",
+    "ui": "no aplica",
+    "qa": "qa-reviewer: PASS (audit, lockfile, sin runtime, docs y scope).",
+    "security": "security-champion: PASS (0 HIGH, 0 MEDIUM, 5 LOW informativos).",
+    "documentation": "documentation-sync: PASS (CHANGELOG, arquitectura, plan de pruebas y cambio a escritorio).",
+    "publisher": "publisher",
+    "notes": "Dependencia transitiva de desarrollo; sin UI, datos ni IPC. task-architect eligió override; tdd-ddd-architect actualiza pnpm-workspace.yaml y pnpm-lock.yaml (package.json intacto); QA revisó lockfile y audit; documentation-sync validó las notas. Falta security-champion."
+  },
+  "qa": {
+    "result": "PASS",
+    "notes": "QA independiente: lockfile con una sola versión cross-spawn@7.1.2, 0 paquetes nuevos, package.json intacto, frozen-lockfile OK. audit --audit-level=high exit 0; prod sin vulnerabilidades; dev solo esbuild/minimatch moderadas, ninguna HIGH/CRITICAL. why --prod vacío. Docs y scope coherentes. Residual: format:check global preexistente por CRLF, no imputable."
+  },
+  "security": {
+    "result": "PASS",
+    "findings": [
+      {
+        "severity": "LOW",
+        "file": "docs/arquitectura.md, tasks/task-issue-165.json",
+        "pattern": "evidencia sobreafirmada",
+        "detail": "verify:package valida app.asar y nativos, pero no lista dependencias; la ausencia de cross-spawn se confirma con pnpm why --prod vacío, package.json sin dependencies y búsqueda manual en release/win-unpacked. Evidencia corregida."
+      },
+      {
+        "severity": "LOW",
+        "file": "pnpm-lock.yaml",
+        "pattern": "estructura de dos documentos",
+        "detail": "El lockfile de pnpm 12 mantiene el documento del toolchain y el del workspace; es preexistente y coherente con packageManager pnpm@12.18.0. Sin tarballs ni scripts nuevos."
+      },
+      {
+        "severity": "LOW",
+        "file": "pnpm-workspace.yaml",
+        "pattern": "override global",
+        "detail": "Evita la política de antigüedad para 7.1.2; aceptado y documentado con plan B 7.1.0 y condición de retirada. Si un padre futuro exige <7.1, el install fallará de forma visible."
+      },
+      {
+        "severity": "LOW",
+        "file": "pnpm-workspace.yaml",
+        "pattern": "severidad del advisory",
+        "detail": "GHSA-ghv9-86vm-4v8m es crítico; las dos moderadas restantes son esbuild y minimatch, ajenas. El comentario ya no mezcla advisories."
+      },
+      {
+        "severity": "LOW",
+        "file": ".github/workflows/ci.yml",
+        "pattern": "gate no bloqueante",
+        "detail": "audit y gitleaks no son required; una regresión futura de dependencias no bloquearía el merge. Residual aceptado y fuera de #165."
+      }
+    ],
+    "notes": "PASS: 0 HIGH y 0 MEDIUM. Integridad sha512 de cross-spawn@7.1.2, sin paquetes ni scripts nuevos, consumidores y overrides coherentes, runtime empaquetado sin cross-spawn, allowBuilds intacto y sin secretos. git diff --check y git ls-files no ejecutables en la sesión del agente; el maestro los pasó."
+  },
+  "documentation": {
+    "adr": null,
+    "manual": "no aplica",
+    "changelog": "CHANGELOG.md",
+    "agents": "documentation-sync: PASS"
+  },
+  "pr": {
+    "number": 166,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/166",
+    "title": "chore(deps): actualiza cross-spawn a 7.1.2 (#165)",
+    "branch": "chore/issue-165-cross-spawn",
+    "commit": "7f0a8e0"
+  }
+}

@@ -35,3 +35,13 @@ supportedArchitectures:
 # estricta, `file://`). La exclusión de antigüedad de `6.20.0` se retiró.
 minimumReleaseAgeExclude:
   - electron@45.3.4
+
+# `cross-spawn@7.0.6` está afectado por GHSA-ghv9-86vm-4v8m (crítica). Es una
+# dependencia **transitiva de desarrollo** de
+# electron-builder y eslint, nunca entra en el runtime empaquetado. Todos los
+# consumidores declarados (`@malept/cross-spawn-promise`, `builder-util` y
+# `eslint`) aceptan `^7.0.x`, así que se fuerza la última 7.x para no subir los
+# padres. Retirar este override cuando electron-builder y eslint dependan de
+# `cross-spawn >=7.1.0` por sí mismos.
+overrides:
+  cross-spawn: 7.1.2
