@@ -1,0 +1,73 @@
+{
+  "title": "Editor de mapas: pantalla completa",
+  "description": "Añade al editor de mapas un modo de pantalla completa con botón, F11 y salida con Esc, sin perder el estado del mapa. Usa la Fullscreen API sobre el contenedor del editor y un modo de ventana completo como respaldo si el navegador la deniega. No toca datos, documento, IPC ni exportación.",
+  "status": "review",
+  "model_variant": "high",
+  "issue": {
+    "number": 163,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/163",
+    "title": "Editor de mapas: pantalla completa"
+  },
+  "acceptance_criteria": [
+    "El editor ofrece un control visible de Pantalla completa y F11 hace lo mismo.",
+    "En pantalla completa desaparecen el rail y la barra superior, y el lienzo crece sin scroll horizontal de página.",
+    "Esc sale de pantalla completa; el botón y el atajo vuelven al estado normal.",
+    "Al entrar y salir no se pierden cambios, selección, capas ni el encuadre del mapa.",
+    "El foco entra en el lienzo al activar y vuelve al control de origen al salir.",
+    "Funciona a 1024, 1280 y 1600 px y en Claro/Oscuro, sin elementos invisibles ni solapamientos.",
+    "Si la Fullscreen API no está disponible o se deniega, el editor sigue usable con el modo de ventana completo y lo anuncia.",
+    "Pruebas de componente/E2E del botón, F11, Esc, foco y restauración en verde.",
+    "Manual de usuario actualizado con la pantalla completa y sus atajos."
+  ],
+  "definition_of_done": [
+    "Criterios de aceptación cumplidos con evidencia en este task file.",
+    "Typecheck, lint, tests unitarios, de componentes, de integración y build en verde.",
+    "E2E del flujo de pantalla completa ejecutado sobre el build real.",
+    "Ventana comprobada a 1024, 1280 y 1600 px, sin scroll horizontal de página.",
+    "Los dos temas (Claro y Oscuro) comprobados, con contraste AA y sin elementos invisibles.",
+    "Accesibilidad revisada: teclado, foco visible, axe sin errores críticos y prefers-reduced-motion.",
+    "Sin IPC nuevo; security-champion revisa el cambio de menú en src/main y QA escanea secretos.",
+    "Funcionamiento offline comprobado.",
+    "Manual de usuario y CHANGELOG actualizados.",
+    "Task file actualizado con estados, agentes, QA y documentación.",
+    "Cambio en review para la revisión local del usuario."
+  ],
+  "plan": "Alcance: un modo de pantalla completa para el editor actual, sin tocar datos ni IPC. Archivos: map-editor-view.tsx (estado, refs, efecto fullscreenchange, F11/Esc y atributo data-fullscreen), map-editor-toolbar.tsx (botón con etiqueta fija, aria-pressed y tooltip de salida), map-icons.tsx (iconos de entrar/salir), messages/es.ts (textos y anuncios), map-editor.css (reglas :fullscreen y modo de ventana completo) y el spec E2E afectado. Pasos: 1) añadir el estado fullscreen y la referencia a la raíz; 2) implementar toggle nativo con requestFullscreen/exitFullscreen; 3) si la API falta o falla, activar el modo de ventana completo (posición fija, fondo del tema, cubre el shell) y anunciarlo; 4) sincronizar con fullscreenchange, Esc y F11; 5) enfocar el lienzo al entrar y el botón al salir; 6) añadir el botón a la banda y los textos; 7) cubrir con componentes/E2E, ventana, temas y axe; 8) actualizar manual y changelog. Riesgos: la Fullscreen API puede no estar disponible en Electron/headless; el modo de ventana completo lo cubre y se prueba con un stub; el foco y el layout a 1024 se verifican en el E2E. Seguridad: sin IPC ni permisos nuevos, pero se retira el menú por defecto en src/main para que F11 no active el fullscreen nativo; security-champion revisa el diff. Documentación: manual y changelog; documentation-sync no aplica por ser cambio visible acotado.",
+  "validation": {
+    "result": "user-approved",
+    "date": "2026-12-01",
+    "notes": "El usuario eligió «Quick wins primero» y el alcance de #163. Implementación y correcciones QA/UI 2026-12-01: typecheck, lint, 1.198 unitarias y 430 de componente en verde; `pnpm test:integration` deja 299 pasan, 1 omitida y 35 archivos; build OK. E2E fullscreen (1) + keyboard (6) + map-editor (16) en verde, con 1024/1280/1600, Claro/Oscuro, axe, paneles cerrados, inert, menú nulo y pendiente de 300 ms. Tamaño aceptado: la issue se reclasificó a `size: m` (diff de producción ~509 líneas y 9 criterios); se acepta por ser una sola pantalla sin datos, IPC ni esquema y porque trocearla rompería el comportamiento integrado. Residuales: Esc en fullscreen nativo con menú abierto (limitación de Chromium); centro/zoom no se compara en E2E por no exponer el estado interno; toasts globales fuera del elemento fullscreen nativo; transición nativa real no observada en este Electron. Aceptado que `Menu.setApplicationMenu(null)` retira Ctrl+R y Ctrl+Shift+I en desarrollo (flujo por `pnpm dev`). Sin IPC ni dependencias. Puertas finales: UI/UX PASS, QA PASS y security PASS con 0 HIGH. F11 durante la carga bloqueado y probado (6/6 de componente)."
+  },
+  "agents": {
+    "planning": "no aplica",
+    "implementation": "tdd-ddd-architect: pantalla completa nativa con respaldo de ventana, F11/Esc, foco de entrada/salida, data-fullscreen, iconos, botón, textos y CSS. Correcciones QA/UI: menú nulo en main, inert del shell, aviso visible, pendiente de 300 ms, Escape respeta menús/diálogos, etiqueta fija e iconos diferenciados. Ajustes finales UI/UX: una sola región viva, aria-busy en el botón con loading, botón deshabilitado hasta mapReady y guarda de F11 durante la carga.",
+    "ui": "ui-ux-designer: PASS (revisión final).",
+    "qa": "qa-reviewer: PASS.",
+    "security": "security-champion: PASS (0 HIGH, 1 LOW informativo del menú global).",
+    "documentation": "no aplica",
+    "publisher": "publisher",
+    "notes": "Plan de una página del maestro: UI de una sola pantalla, sin módulo nuevo, IPC, esquema, migración, dependencia ni decisión abierta. Security-champion revisó `Menu.setApplicationMenu(null)` y dio PASS. Documentation-sync no aplica: el maestro actualizó manual, CHANGELOG, sistema de diseño y plan de pruebas; no hay ADR, arquitectura ni persistencia afectados."
+  },
+  "qa": {
+    "result": "PASS",
+    "notes": "Re-revisión y confirmación final: PASS. 6 pruebas de componente de pantalla completa, 430 de componente, E2E fullscreen 1/1 y evidencia de menú nulo/ventana no fullscreen. Se corrigieron la doble región viva y el `aria-busy` de la raíz; el botón usa `loading` y queda deshabilitado hasta `mapReady`. Residuales aceptados: transición nativa real no observada en este Electron; centro/zoom no comparado en E2E; toasts fuera del fullscreen nativo; Esc en nativo con menú abierto (Chromium); F11 durante la carga se bloquea con el último ajuste y tiene prueba de componente."
+  },
+  "security": {
+    "result": "PASS",
+    "findings": [
+      {
+        "severity": "LOW",
+        "file": "src/main/index.ts",
+        "pattern": "menú de aplicación global",
+        "detail": "Menu.setApplicationMenu(null) se fija antes de la primera ventana y las recreadas desde activate heredan el menú nulo; no hay IPC, permisos, CSP, datos ni dependencias nuevas. Si en el futuro se crea otra ventana antes de esa línea o se instala un menú nuevo, F11 nativo podría reaparecer. Nota de mantenimiento, no vulnerabilidad."
+      }
+    ],
+    "notes": "PASS: 0 HIGH, 0 MEDIUM y 1 LOW informativo. Diff revisado completo; sin secretos, .env, claves ni datos personales. Sin cambios en preload, shared, IPC, SQLite, assets, CSP, updater ni lockfile. git diff --check sin errores (solo avisos LF/CRLF de Git)."
+  },
+  "documentation": {
+    "adr": null,
+    "manual": "docs/manual-de-usuario.md",
+    "changelog": "CHANGELOG.md",
+    "agents": null
+  }
+}

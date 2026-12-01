@@ -1180,10 +1180,11 @@ mapa y el número de capas y de elementos.
   (**Seleccionar**, **Punto**, **Línea**, **Polígono**, **Rectángulo** y
   **Círculo**), **Deshacer** y **Rehacer**, **Guardar ahora**, **Exportar…** e
   **Importar GeoJSON en la capa activa…**, los controles de vista **Alejar**,
-  **Acercar** y **Encuadrar el mapa**, y el grupo **Cartografía** con el
-  conmutador **Medir** y el menú **Cartografía** (etiquetas visibles, escala,
-  leyenda, ajuste y fondo del mapa). El botón **Paneles** pliega o despliega el
-  panel derecho para dejar más sitio al lienzo.
+  **Acercar**, **Encuadrar el mapa** y **Pantalla completa**, y el grupo
+  **Cartografía** con el conmutador **Medir** y el menú **Cartografía**
+  (etiquetas visibles, escala, leyenda, ajuste y fondo del mapa). El botón
+  **Paneles** pliega o despliega el panel derecho para dejar más sitio al
+  lienzo.
 - **Panel de capas:** a la derecha. Cada fila muestra un ojo para mostrar u
   ocultar, el nombre, un candado para bloquear, un menú `⋯` y una línea con el
   tipo (Regiones, Caminos o Lugares), el recuento y el estado **Activa**,
@@ -1229,8 +1230,10 @@ mapa y el número de capas y de elementos.
   dibujo y, con la herramienta **Punto** y el foco en el lienzo, añadir un punto
   en el centro. Con el foco en el lienzo y algo seleccionado, las flechas
   desplazan la selección 1 px (**10 px** con `Shift`); sin selección, mueven el
-  mapa. `+` y `-` acercan y alejan y `0` encuadra. En una fila de capa, `Alt+↑`
-  y `Alt+↓` la suben o la bajan. El botón **Atajos** muestra la lista completa.
+  mapa. `+` y `-` acercan y alejan, `0` encuadra y `F11` alterna la pantalla
+  completa; en ese modo, `Esc` sale primero de la pantalla completa. En una fila
+  de capa, `Alt+↑` y `Alt+↓` la suben o la bajan. El botón **Atajos** muestra la
+  lista completa.
 - **Temas:** el fondo, las capas y la selección se adaptan a **Claro** y
   **Oscuro**. Al cambiar el tema con el editor abierto, el mapa no se recrea ni
   pierde la posición.
@@ -1242,6 +1245,12 @@ mapa y el número de capas y de elementos.
   puede ganar desplazamiento vertical, nunca horizontal. Con el aviso de conflicto
   visible, el lienzo se reduce a su tamaño mínimo previsto; es normal y se
   recupera al resolver o descartar el conflicto.
+- **Pantalla completa:** el botón de la banda o `F11` hace que el editor ocupe
+  toda la ventana y oculta el rail y la barra superior. `Esc` o el mismo botón
+  vuelven al modo normal y devuelven el foco al botón; el mapa, los paneles, la
+  selección y los cambios sin guardar se conservan. La preferencia no se guarda.
+  Si la pantalla completa del sistema no está disponible, el editor usa el modo
+  de ventana completa y lo avisa; el resto de funciones sigue igual.
 - **Estados:** si el mapa está vacío, si no tiene capas o si todas están ocultas,
   una placa opaca lo explica y ofrece **Empezar a dibujar**, **Crear capa** o
   **Mostrar todas las capas**. Si el equipo no puede mostrar el mapa (WebGL 2),

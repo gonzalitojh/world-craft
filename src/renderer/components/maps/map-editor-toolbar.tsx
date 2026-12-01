@@ -6,7 +6,7 @@
  * añade el atajo; el motivo de un mando deshabilitado vive en el aviso visible
  * de la capa activa, no en el tooltip.
  */
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 
 import type { MapLayer } from '../../../shared/maps/document';
 import type { MapAutosaveState } from '../../maps/editor/autosave';
@@ -18,8 +18,10 @@ import { Menu, type MenuItem } from '../menu';
 import {
   CartographyIcon,
   CircleToolIcon,
+  ExitFullscreenIcon,
   ExportIcon,
   FitIcon,
+  FullscreenIcon,
   ImportIcon,
   LineToolIcon,
   MeasureIcon,
@@ -68,6 +70,10 @@ export interface MapEditorToolbarProps {
   readonly snapEnabled: boolean;
   readonly scaleVisible: boolean;
   readonly legendVisible: boolean;
+  readonly fullscreen: boolean;
+  readonly fullscreenPending: boolean;
+  /** Referencia al botón para devolverle el foco al salir de pantalla completa. */
+  readonly fullscreenButtonRef: Ref<HTMLButtonElement>;
   readonly onSelectTool: (tool: MapEditorTool) => void;
   readonly onUndo: () => void;
   readonly onRedo: () => void;
@@ -83,6 +89,7 @@ export interface MapEditorToolbarProps {
   readonly onToggleScale: () => void;
   readonly onToggleLegend: () => void;
   readonly onOpenBackground: () => void;
+  readonly onToggleFullscreen: () => void;
 }
 
 function GroupDivider() {
@@ -107,6 +114,9 @@ export function MapEditorToolbar({
   snapEnabled,
   scaleVisible,
   legendVisible,
+  fullscreen,
+  fullscreenPending,
+  fullscreenButtonRef,
   onSelectTool,
   onUndo,
   onRedo,
@@ -122,6 +132,7 @@ export function MapEditorToolbar({
   onToggleScale,
   onToggleLegend,
   onOpenBackground,
+  onToggleFullscreen,
 }: MapEditorToolbarProps) {
   const { messages } = useI18n();
   const toolbar = messages.maps.editor.toolbar;
@@ -340,6 +351,25 @@ export function MapEditorToolbar({
           aria-keyshortcuts="0"
           onClick={onFit}
         />
+        <span
+          className="wc-map-editor__toolbar-inner-divider"
+          aria-hidden="true"
+        />
+        <IconButton
+          ref={fullscreenButtonRef}
+          data-fullscreen-toggle="true"
+          label={toolbar.fullscreen}
+          tooltip={toolbar.withShortcut(
+            fullscreen ? toolbar.exitFullscreen : toolbar.fullscreen,
+            'F11',
+          )}
+          icon={fullscreen ? <ExitFullscreenIcon /> : <FullscreenIcon />}
+          pressed={fullscreen}
+          loading={fullscreenPending}
+          disabled={!mapReady}
+          aria-keyshortcuts="F11"
+          onClick={onToggleFullscreen}
+        />
       </div>
 
       <GroupDivider />
@@ -443,6 +473,11 @@ export function MapShortcutsDialog({ open, onClose }: MapShortcutsDialogProps) {
     { key: 'pan', keys: shortcuts.keys.pan, label: shortcuts.rows.pan },
     { key: 'zoom', keys: shortcuts.keys.zoom, label: shortcuts.rows.zoom },
     { key: 'fit', keys: shortcuts.keys.fit, label: shortcuts.rows.fit },
+    {
+      key: 'fullscreen',
+      keys: shortcuts.keys.fullscreen,
+      label: shortcuts.rows.fullscreen,
+    },
     {
       key: 'reorder',
       keys: shortcuts.keys.reorder,

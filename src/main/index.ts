@@ -7,7 +7,7 @@
  * base local, compone el actualizador solo tras la persistencia y fuera del
  * modo seguro, y abre la ventana única. Sin el lock no se inicializa nada.
  */
-import { app, BrowserWindow, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
 
 import { APP_ID, APP_NAME } from '../shared/app-info';
 import {
@@ -449,6 +449,13 @@ if (!hasSingleInstanceLock) {
       } catch {
         // La base no respondió: se mantiene Claro sin bloquear el arranque.
       }
+
+      // El editor gestiona F11 en el renderer para su pantalla completa. El
+      // menú por defecto de Electron incluye `togglefullscreen` con ese
+      // acelerador y lo procesa antes que la página, así que se retira. Sin
+      // menú desaparecen los aceleradores nativos de desarrollo (Ctrl+R y
+      // Ctrl+Shift+I); el flujo de desarrollo sigue siendo `pnpm dev`.
+      Menu.setApplicationMenu(null);
 
       createMainWindow(startupTheme);
 

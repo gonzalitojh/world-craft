@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { MapEditorExitDialog } from '@/renderer/components/maps/map-editor-exit-dialog';
 import { I18nProvider } from '@/renderer/i18n/provider';
@@ -1733,5 +1733,362 @@ describe('editor de mapas: overlays de cartografía', () => {
     );
 
     expect(blocking, JSON.stringify(blocking)).toEqual([]);
+  });
+});
+
+describe('editor de mapas: pantalla completa', () => {
+  const toolbar = messages.maps.editor.toolbar;
+  const fullscreenCopy = messages.maps.editor.fullscreen;
+  const requestDescriptor = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    'requestFullscreen',
+  );
+  const exitDescriptor = Object.getOwnPropertyDescriptor(
+    document,
+    'exitFullscreen',
+  );
+  const elementDescriptor = Object.getOwnPropertyDescriptor(
+    document,
+    'fullscreenElement',
+  );
+  const enabledDescriptor = Object.getOwnPropertyDescriptor(
+    document,
+    'fullscreenEnabled',
+  );
+
+  function restore(
+    target: object,
+    key: string,
+    descriptor: PropertyDescriptor | undefined,
+  ): void {
+    if (descriptor === undefined) {
+      Reflect.deleteProperty(target, key);
+      return;
+    }
+
+    Object.defineProperty(target, key, descriptor);
+  }
+
+  /** Lienzo de MapLibre mínimo: el foco de entrada se comprueba sobre él. */
+  function attachCanvas(container: HTMLElement): HTMLElement {
+    const canvas = document.createElement('div');
+
+    canvas.className = 'maplibregl-canvas-container';
+    canvas.tabIndex = 0;
+
+    const host = container.querySelector('.wc-map-viewer__canvas');
+
+    if (host === null) {
+      throw new Error('No se encontró el contenedor del lienzo.');
+    }
+
+    host.append(canvas);
+
+    return canvas;
+  }
+
+  /** Nodos del shell que el modo de ventana debe aislar con `inert`. */
+  function appendShell(): {
+    readonly skip: HTMLElement;
+    readonly rail: HTMLElement;
+    readonly topbar: HTMLElement;
+  } {
+    const skip = document.createElement('a');
+    const rail = document.createElement('aside');
+    const topbar = document.createElement('header');
+
+    skip.className = 'wc-skip-link';
+    skip.href = '#wc-main';
+    skip.dataset.testid = 'fullscreen-shell';
+    rail.className = 'wc-shell__rail';
+    rail.dataset.testid = 'fullscreen-shell';
+    topbar.className = 'wc-topbar';
+    topbar.dataset.testid = 'fullscreen-shell';
+    document.body.append(skip, rail, topbar);
+
+    return { skip, rail, topbar };
+  }
+
+  function announcer(): HTMLElement {
+    const element = document.getElementById('wc-map-editor-announcer');
+
+    if (element === null) {
+      throw new Error('No se encontró la región de anuncios.');
+    }
+
+    return element;
+  }
+
+  function notice(container: HTMLElement): HTMLElement | null {
+    return container.querySelector<HTMLElement>(
+      '[data-fullscreen-notice="window"]',
+    );
+  }
+
+  afterEach(() => {
+    restore(Element.prototype, 'requestFullscreen', requestDescriptor);
+    restore(document, 'exitFullscreen', exitDescriptor);
+    restore(document, 'fullscreenElement', elementDescriptor);
+    restore(document, 'fullscreenEnabled', enabledDescriptor);
+
+    for (const element of document.querySelectorAll(
+      '[data-testid^="fullscreen-"]',
+    )) {
+      element.remove();
+    }
+  });
+
+  it('sin Fullscreen API usa el modo de ventana, aísla el shell y F11/Esc lo abren y cierran', async () => {
+    Object.defineProperty(Element.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: undefined,
+    });
+
+    const user = userEvent.setup();
+    const view = renderView();
+    const { container } = view;
+    const canvas = attachCanvas(container);
+    const { skip, rail, topbar } = appendShell();
+
+    // Valor previo que debe restaurarse tal cual al salir.
+    topbar.setAttribute('inert', '');
+
+    const button = screen.getByRole('button', { name: toolbar.fullscreen });
+
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'false');
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(button);
+
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'true');
+    expect(root(container)).toHaveAttribute('data-fullscreen-mode', 'window');
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button).toHaveAttribute('aria-label', toolbar.fullscreen);
+    expect(announcer()).toHaveTextContent(fullscreenCopy.windowFallback);
+    expect(notice(container)).toHaveTextContent(fullscreenCopy.windowFallback);
+    expect(skip).toHaveAttribute('inert');
+    expect(rail).toHaveAttribute('inert');
+    expect(topbar).toHaveAttribute('inert');
+    await waitFor(() => {
+      expect(canvas).toHaveFocus();
+    });
+
+    // F11 sale del modo de ventana y devuelve el foco al control.
+    expect(fireEvent.keyDown(document.body, { key: 'F11' })).toBe(false);
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'false');
+    expect(announcer()).toHaveTextContent(fullscreenCopy.exited);
+    expect(button).toHaveFocus();
+    expect(skip).not.toHaveAttribute('inert');
+    expect(rail).not.toHaveAttribute('inert');
+    // El valor previo se conserva: solo se retira lo que añadió el editor.
+    expect(topbar).toHaveAttribute('inert');
+
+    // Al desmontar con el modo activo también se restaura el shell.
+    expect(fireEvent.keyDown(document.body, { key: 'F11' })).toBe(false);
+    expect(skip).toHaveAttribute('inert');
+    view.unmount();
+    expect(skip).not.toHaveAttribute('inert');
+    expect(rail).not.toHaveAttribute('inert');
+    expect(topbar).toHaveAttribute('inert');
+  });
+
+  it('si requestFullscreen rechaza activa el modo de ventana y lo anuncia', async () => {
+    Object.defineProperty(Element.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: () => Promise.reject(new Error('denegado')),
+    });
+    Object.defineProperty(document, 'fullscreenEnabled', {
+      configurable: true,
+      get: () => true,
+    });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => null,
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const button = screen.getByRole('button', { name: toolbar.fullscreen });
+
+    await user.click(button);
+
+    await waitFor(() => {
+      expect(root(container)).toHaveAttribute('data-fullscreen-mode', 'window');
+    });
+    expect(announcer()).toHaveTextContent(fullscreenCopy.windowFallback);
+    expect(notice(container)).toHaveTextContent(fullscreenCopy.windowFallback);
+    expect(root(container)).not.toHaveAttribute('data-fullscreen-pending');
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button).toHaveAttribute('aria-label', toolbar.fullscreen);
+  });
+
+  it('muestra el estado pendiente y cae al modo de ventana si la API no resuelve', async () => {
+    Object.defineProperty(Element.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: () => new Promise<void>(() => {}),
+    });
+    Object.defineProperty(document, 'fullscreenEnabled', {
+      configurable: true,
+      get: () => true,
+    });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => null,
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const button = screen.getByRole('button', { name: toolbar.fullscreen });
+
+    await user.click(button);
+
+    expect(root(container)).toHaveAttribute('data-fullscreen-pending', 'true');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toBeDisabled();
+    // La región viva no queda dentro de un `aria-busy`.
+    expect(root(container)).not.toHaveAttribute('aria-busy');
+    expect(announcer()).toHaveTextContent(fullscreenCopy.activating);
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'false');
+
+    // Un segundo intento mientras se resuelve se ignora.
+    expect(fireEvent.keyDown(document.body, { key: 'F11' })).toBe(false);
+    expect(root(container)).toHaveAttribute('data-fullscreen-pending', 'true');
+
+    await waitFor(
+      () => {
+        expect(root(container)).toHaveAttribute(
+          'data-fullscreen-mode',
+          'window',
+        );
+      },
+      { timeout: 2_000 },
+    );
+
+    expect(root(container)).not.toHaveAttribute('data-fullscreen-pending');
+    expect(button).not.toHaveAttribute('aria-busy');
+    expect(root(container)).not.toHaveAttribute('aria-busy');
+    expect(button).toBeEnabled();
+    expect(announcer()).toHaveTextContent(fullscreenCopy.windowFallback);
+    expect(notice(container)).toHaveTextContent(fullscreenCopy.windowFallback);
+  });
+
+  it('deshabilita la pantalla completa hasta que el mapa está listo', () => {
+    const { container } = renderView({
+      status: 'loading',
+      detail: null,
+      state: makeState({ status: 'loading', document: null }),
+    });
+
+    expect(
+      screen.getByRole('button', { name: toolbar.fullscreen }),
+    ).toBeDisabled();
+
+    // F11 tampoco entra mientras el motor no ha publicado el lienzo.
+    expect(fireEvent.keyDown(document.body, { key: 'F11' })).toBe(false);
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'false');
+    expect(root(container)).not.toHaveAttribute('data-fullscreen-mode');
+    expect(root(container)).not.toHaveAttribute('data-fullscreen-pending');
+  });
+
+  it('sincroniza la API nativa, enfoca el lienzo y vuelve al botón al salir', async () => {
+    let current: Element | null = null;
+    const exit = vi.fn(() => {
+      current = null;
+      document.dispatchEvent(new Event('fullscreenchange'));
+      return Promise.resolve();
+    });
+
+    Object.defineProperty(document, 'fullscreenEnabled', {
+      configurable: true,
+      get: () => true,
+    });
+    Object.defineProperty(document, 'fullscreenElement', {
+      configurable: true,
+      get: () => current,
+    });
+    Object.defineProperty(Element.prototype, 'requestFullscreen', {
+      configurable: true,
+      value(this: Element) {
+        // El stub necesita el elemento con el que se invoca requestFullscreen.
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        current = this;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      },
+    });
+    Object.defineProperty(document, 'exitFullscreen', {
+      configurable: true,
+      value: exit,
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const canvas = attachCanvas(container);
+    const button = screen.getByRole('button', { name: toolbar.fullscreen });
+
+    await user.click(button);
+
+    expect(root(container)).toHaveAttribute('data-fullscreen-mode', 'native');
+    expect(root(container)).not.toHaveAttribute('data-fullscreen-pending');
+    expect(announcer()).toHaveTextContent(fullscreenCopy.entered);
+    await waitFor(() => {
+      expect(canvas).toHaveFocus();
+    });
+
+    // La etiqueta accesible no cambia; el estado lo expresa `aria-pressed`.
+    await user.click(screen.getByRole('button', { name: toolbar.fullscreen }));
+
+    expect(exit).toHaveBeenCalledTimes(1);
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'false');
+    expect(announcer()).toHaveTextContent(fullscreenCopy.exited);
+    await waitFor(() => {
+      expect(button).toHaveFocus();
+    });
+  });
+
+  it('Esc respeta menús abiertos, ignora diálogos y F11 funciona desde un campo', async () => {
+    Object.defineProperty(Element.prototype, 'requestFullscreen', {
+      configurable: true,
+      value: undefined,
+    });
+
+    const user = userEvent.setup();
+    const { container } = renderView();
+
+    await user.click(screen.getByRole('button', { name: toolbar.fullscreen }));
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'true');
+
+    const dialog = document.createElement('dialog');
+    const dialogButton = document.createElement('button');
+
+    dialog.dataset.testid = 'fullscreen-dialog';
+    dialog.append(dialogButton);
+    document.body.append(dialog);
+
+    fireEvent.keyDown(dialogButton, { key: 'Escape' });
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'true');
+    fireEvent.keyDown(dialogButton, { key: 'F11' });
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'true');
+    dialog.remove();
+
+    const menu = document.createElement('div');
+
+    menu.setAttribute('role', 'menu');
+    menu.dataset.testid = 'fullscreen-menu';
+    document.body.append(menu);
+
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'true');
+    menu.remove();
+
+    // F11 no es una tecla de texto: funciona aunque el foco esté en un campo.
+    const input = document.createElement('input');
+
+    input.dataset.testid = 'fullscreen-input';
+    document.body.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, { key: 'F11' })).toBe(false);
+    expect(root(container)).toHaveAttribute('data-fullscreen', 'false');
   });
 });
