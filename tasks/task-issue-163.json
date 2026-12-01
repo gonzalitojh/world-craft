@@ -1,7 +1,7 @@
 {
   "title": "Editor de mapas: pantalla completa",
   "description": "Añade al editor de mapas un modo de pantalla completa con botón, F11 y salida con Esc, sin perder el estado del mapa. Usa la Fullscreen API sobre el contenedor del editor y un modo de ventana completo como respaldo si el navegador la deniega. No toca datos, documento, IPC ni exportación.",
-  "status": "review",
+  "status": "published",
   "model_variant": "high",
   "issue": {
     "number": 163,
@@ -69,5 +69,12 @@
     "manual": "docs/manual-de-usuario.md",
     "changelog": "CHANGELOG.md",
     "agents": null
+  },
+  "pr": {
+    "number": 164,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/164",
+    "title": "feat(maps): pantalla completa del editor (#163)",
+    "branch": "feat/issue-163-map-fullscreen",
+    "commit": "93e3fed"
   }
 }
