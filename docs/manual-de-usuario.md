@@ -1353,20 +1353,34 @@ Cada elemento puede llevar **una etiqueta** de texto plano:
 
 #### Medir, escala y leyenda
 
-- **Medir (`M`):** activa la herramienta de medida. Haz clic para añadir puntos;
-  `Intro` o doble clic termina y `Esc` borra la medida. La lectura aparece en la
-  **barra de estado**, nunca como texto flotante sobre el mapa:
-  **Distancia** en metros o kilómetros (`42,7 m`, `12,4 km`) y **área** en metros
-  cuadrados, hectáreas o kilómetros cuadrados (`8.400 m²`, `3,25 ha`,
-  `1,2 km²`). En polígonos que se cruzan, el área es aproximada.
+- **Medir (`M`):** activa la herramienta de medida, por defecto en modo
+  **Distancia**. En la **barra de estado** aparecen el selector **Distancia /
+  Área** y la lectura; la cifra nunca es texto flotante sobre el mapa. El
+  selector se recorre con `Tab` y se cambia con las flechas, `Inicio`, `Fin`,
+  `Espacio` o `Intro`, sin perder los puntos ya puestos.
+- **Distancia:** haz clic para añadir puntos; la longitud acumulada se actualiza
+  en cada clic (`42,7 m`, `12,4 km`) y puedes seguir añadiendo puntos aunque haya
+  tres o más, sin que se convierta en un área. `Intro` o doble clic termina y
+  deja la lectura visible; `Esc` borra la medida y permanece en Medir. Con un
+  solo punto, `Intro` avisa de que hacen falta dos.
+- **Área:** haz clic para dibujar el contorno; desde el tercer punto se cierra y
+  se rellena, y la lectura muestra el área (`8.400 m²`, `3,25 ha`, `1,2 km²`)
+  sin mezclarla con la distancia. Al terminar se añade el **perímetro** de la
+  forma. Con menos de tres puntos, `Intro` avisa de que el área necesita tres.
+- **Unidades y precisión:** distancia en metros o kilómetros y área en metros
+  cuadrados, hectáreas o kilómetros cuadrados, con el formato del idioma del
+  perfil. En polígonos que se cruzan, el área es aproximada; el perímetro es la
+  suma de sus lados.
 - **Escala y leyenda:** **Cartografía → Escala gráfica** y **Cartografía →
   Leyenda** muestran u ocultan una **placa opaca** en el lienzo. La escala se
   calcula con la latitud y el zoom actuales. La leyenda lista las capas visibles
   con elementos, su color en palabras y el recuento. Ambas son de **sesión**: no
   se guardan en el documento y no se añaden al historial. En la exportación se
   eligen por separado y, para SVG y PNG, vienen marcadas por defecto.
-- **Medida, escala y leyenda no forman parte del documento** ni del historial: al
-  cambiar de herramienta, capa o diálogo, la medida se descarta.
+- **Medida, escala y leyenda no forman parte del documento** ni del historial: la
+  medida es efímera, no se exporta y se descarta al cambiar de herramienta, de
+  capa o al abrir un diálogo. Cambiar solo de modo de medida conserva los puntos;
+  al reactivar Medir se vuelve a **Distancia**.
 
 #### Fondo del mapa
 

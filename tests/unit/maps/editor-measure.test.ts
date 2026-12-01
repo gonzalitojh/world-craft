@@ -9,6 +9,7 @@ import {
   lineLengthMeters,
   measureAreaM2,
   measureDistanceMeters,
+  measurePerimeterMeters,
   polygonAreaM2,
   type MapMeasureNumberFormat,
   type MapMeasureUnits,
@@ -67,6 +68,50 @@ describe('lineLengthMeters', () => {
     expect(lineLengthMeters([])).toBe(0);
     expect(lineLengthMeters([[0, 0]])).toBe(0);
     expect(measureDistanceMeters([])).toBe(0);
+  });
+});
+
+describe('measurePerimeterMeters', () => {
+  it('suma el anillo cerrado de un triángulo', () => {
+    const meters = measurePerimeterMeters([
+      [0, 0],
+      [0, 1],
+      [1, 0],
+    ]);
+
+    // Dos catetos de un grado y la hipotenusa esférica entre (0,1) y (1,0).
+    const degree = EARTH_RADIUS_METERS * DEGREE_IN_RADIANS;
+
+    expect(meters).toBeCloseTo(2 * degree + haversineMeters([0, 1], [1, 0]), 1);
+    expect(meters).toBeGreaterThan(3 * degree * 0.99);
+  });
+
+  it('devuelve 0 con menos de tres puntos', () => {
+    expect(measurePerimeterMeters([])).toBe(0);
+    expect(measurePerimeterMeters([[0, 0]])).toBe(0);
+    expect(
+      measurePerimeterMeters([
+        [0, 0],
+        [1, 1],
+      ]),
+    ).toBe(0);
+  });
+
+  it('devuelve 0 con coordenadas no finitas', () => {
+    expect(
+      measurePerimeterMeters([
+        [0, 0],
+        [Number.NaN, 1],
+        [1, 1],
+      ]),
+    ).toBe(0);
+    expect(
+      measurePerimeterMeters([
+        [0, 0],
+        [1, 1],
+        [Number.POSITIVE_INFINITY, 1],
+      ]),
+    ).toBe(0);
   });
 });
 

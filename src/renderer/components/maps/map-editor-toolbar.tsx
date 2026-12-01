@@ -440,6 +440,7 @@ export function MapShortcutsDialog({ open, onClose }: MapShortcutsDialogProps) {
       keys: shortcuts.keys.measure,
       label: shortcuts.rows.measure,
     },
+    { key: 'mode', keys: shortcuts.keys.mode, label: shortcuts.rows.mode },
     { key: 'snap', keys: shortcuts.keys.snap, label: shortcuts.rows.snap },
     {
       key: 'features',

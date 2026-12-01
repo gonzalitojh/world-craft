@@ -158,9 +158,11 @@ function makeState(overrides: Partial<MapEditorState> = {}): MapEditorState {
     alignmentGuides: [],
     measure: {
       active: false,
+      mode: 'distance',
       points: [],
       distanceMeters: 0,
       areaM2: 0,
+      perimeterMeters: 0,
       finished: false,
     },
     backgroundStatus: 'none',
@@ -202,6 +204,7 @@ function makeActions(
     setSnapEnabled: vi.fn(),
     clearMeasure: vi.fn(),
     finishMeasure: vi.fn(),
+    setMeasureMode: vi.fn(),
     createLayer: vi.fn<MapEditorActions['createLayer']>(() => ({
       ok: true,
       value: layer,
@@ -1450,6 +1453,235 @@ describe('editor de mapas: cartografía de #155', () => {
   });
 });
 
+describe('editor de mapas: modos de medida de #162', () => {
+  const copy = messages.maps.editor.measure;
+  const toolbar = messages.maps.editor.toolbar;
+
+  function measureState(overrides: Partial<MapEditorState['measure']> = {}) {
+    return makeState({
+      tool: 'measure',
+      measure: {
+        active: true,
+        mode: 'distance',
+        points: [],
+        distanceMeters: 0,
+        areaM2: 0,
+        perimeterMeters: 0,
+        finished: false,
+        ...overrides,
+      },
+    });
+  }
+
+  it('oculta el selector sin Medir y lo expone como radiogroup con Medir', () => {
+    const { container, rerender } = renderView();
+
+    expect(
+      screen.queryByRole('radiogroup', { name: copy.modeGroup }),
+    ).not.toBeInTheDocument();
+    expect(root(container)).toHaveAttribute('data-measure-mode', 'distance');
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorView
+          status="ready"
+          detail={makeDetail()}
+          state={measureState()}
+          actions={makeActions()}
+          containerRef={createRef<HTMLDivElement>()}
+          onBack={vi.fn()}
+          onRetryLoad={vi.fn()}
+          onRetryEngine={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const group = screen.getByRole('radiogroup', { name: copy.modeGroup });
+
+    expect(group).toHaveAttribute('data-measure-mode-selector', 'true');
+    expect(
+      within(group).getByRole('radio', { name: copy.distance }),
+    ).toHaveAttribute('aria-checked', 'true');
+    expect(
+      within(group).getByRole('radio', { name: copy.area }),
+    ).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(copy.emptyHint)).toBeInTheDocument();
+  });
+
+  it('recorre las opciones con flechas, Inicio, Fin y Espacio', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+    const view = (mode: 'distance' | 'area') => (
+      <I18nProvider locale="es">
+        <MapEditorView
+          status="ready"
+          detail={makeDetail()}
+          state={measureState({ mode })}
+          actions={actions}
+          containerRef={createRef<HTMLDivElement>()}
+          onBack={vi.fn()}
+          onRetryLoad={vi.fn()}
+          onRetryEngine={vi.fn()}
+        />
+      </I18nProvider>
+    );
+
+    const { rerender } = render(view('distance'));
+
+    const distance = screen.getByRole('radio', { name: copy.distance });
+    const area = screen.getByRole('radio', { name: copy.area });
+
+    distance.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(actions.setMeasureMode).toHaveBeenCalledWith('area');
+    rerender(view('area'));
+    expect(area).toHaveFocus();
+
+    await user.keyboard('{Home}');
+    expect(actions.setMeasureMode).toHaveBeenLastCalledWith('distance');
+    rerender(view('distance'));
+    expect(distance).toHaveFocus();
+
+    await user.keyboard('{End}');
+    expect(actions.setMeasureMode).toHaveBeenLastCalledWith('area');
+    rerender(view('area'));
+    expect(area).toHaveFocus();
+
+    // Espacio selecciona la opción enfocada si no estaba marcada.
+    rerender(view('distance'));
+    screen.getByRole('radio', { name: copy.area }).focus();
+    await user.keyboard(' ');
+    expect(actions.setMeasureMode).toHaveBeenLastCalledWith('area');
+    expect(actions.setMeasureMode).toHaveBeenCalledTimes(4);
+
+    // Clic en la opción ya marcada: no hay cambio ni reanuncio.
+    rerender(view('area'));
+    await user.click(screen.getByRole('radio', { name: copy.area }));
+    expect(actions.setMeasureMode).toHaveBeenCalledTimes(4);
+  });
+
+  it('muestra área en curso sin mezclar la distancia', async () => {
+    const user = userEvent.setup();
+    const actions = makeActions();
+
+    renderView({
+      actions,
+      state: measureState({
+        mode: 'area',
+        points: [
+          [0, 0],
+          [1, 0],
+          [1, 1],
+        ],
+        areaM2: 32_500,
+        perimeterMeters: 240_000,
+      }),
+    });
+
+    expect(screen.getByText('3 puntos')).toBeInTheDocument();
+    expect(screen.getByText('3,25 ha')).toBeInTheDocument();
+    expect(screen.queryByText(/^Distancia:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Perímetro:/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('radio', { name: copy.distance }));
+    expect(actions.setMeasureMode).toHaveBeenCalledWith('distance');
+  });
+
+  it('compone el vacío y la lectura terminada por modo', () => {
+    const { rerender } = renderView({ state: measureState({ mode: 'area' }) });
+
+    expect(screen.getAllByText(copy.area).length).toBeGreaterThan(0);
+    expect(screen.getByText(copy.emptyHint)).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorView
+          status="ready"
+          detail={makeDetail()}
+          state={measureState({
+            points: [
+              [0, 0],
+              [0, 1],
+            ],
+            distanceMeters: 12_400,
+            finished: true,
+          })}
+          actions={makeActions()}
+          containerRef={createRef<HTMLDivElement>()}
+          onBack={vi.fn()}
+          onRetryLoad={vi.fn()}
+          onRetryEngine={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByText('Distancia: 12,4 km')).toBeInTheDocument();
+    expect(screen.queryByText(/^Área:/)).not.toBeInTheDocument();
+  });
+
+  it('mantiene el selector visible con el aviso de capa oculta', () => {
+    const hiddenLayers = DEFAULT_LAYERS.map((layer) =>
+      layer.id === 'regions' ? { ...layer, visible: false } : layer,
+    );
+
+    renderView({
+      state: makeState({
+        tool: 'measure',
+        document: { ...DEFAULT_DOCUMENT, layers: hiddenLayers },
+        measure: {
+          active: true,
+          mode: 'area',
+          points: [],
+          distanceMeters: 0,
+          areaM2: 0,
+          perimeterMeters: 0,
+          finished: false,
+        },
+      }),
+    });
+
+    expect(
+      screen.getByRole('radiogroup', { name: copy.modeGroup }),
+    ).toBeVisible();
+    expect(screen.getByRole('radio', { name: copy.area })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getAllByText(/está oculta/).length).toBeGreaterThan(0);
+  });
+
+  it('devuelve el foco al conmutador Medir al desmontarse el selector', async () => {
+    const { rerender } = renderView({ state: measureState() });
+
+    screen.getByRole('radio', { name: copy.area }).focus();
+    expect(screen.getByRole('radio', { name: copy.area })).toHaveFocus();
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorView
+          status="ready"
+          detail={makeDetail()}
+          state={makeState({ tool: 'select' })}
+          actions={makeActions()}
+          containerRef={createRef<HTMLDivElement>()}
+          onBack={vi.fn()}
+          onRetryLoad={vi.fn()}
+          onRetryEngine={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: toolbar.measure }),
+      ).toHaveFocus();
+    });
+    expect(
+      screen.queryByRole('radiogroup', { name: copy.modeGroup }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('editor de mapas: overlays de cartografía', () => {
   const toolbar = messages.maps.editor.toolbar;
   const cartography = messages.maps.editor.cartography;
@@ -1613,12 +1845,14 @@ describe('editor de mapas: overlays de cartografía', () => {
         tool: 'measure',
         measure: {
           active: true,
+          mode: 'distance',
           points: [
             [0, 0],
             [0, 1],
           ],
           distanceMeters: 12_400,
           areaM2: 0,
+          perimeterMeters: 0,
           finished: false,
         },
       }),
@@ -1631,25 +1865,29 @@ describe('editor de mapas: overlays de cartografía', () => {
     expect(screen.getByText('12,4 km')).toBeInTheDocument();
   });
 
-  it('muestra el área terminada con su unidad', () => {
+  it('muestra el área terminada con su perímetro', () => {
     renderView({
       state: makeState({
         tool: 'measure',
         measure: {
           active: true,
+          mode: 'area',
           points: [
             [0, 0],
             [1, 0],
             [1, 1],
           ],
-          distanceMeters: 222_000,
+          distanceMeters: 0,
           areaM2: 32_500,
+          perimeterMeters: 240_000,
           finished: true,
         },
       }),
     });
 
     expect(screen.getByText(`Área: 3,25 ha`)).toBeInTheDocument();
+    expect(screen.getByText(`Perímetro: 240 km`)).toBeInTheDocument();
+    expect(screen.queryByText(/^Distancia:/)).not.toBeInTheDocument();
   });
 
   it('publica los atributos estables del contrato §13', () => {

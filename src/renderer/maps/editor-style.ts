@@ -24,6 +24,7 @@ import type {
   MapPosition,
 } from '../../shared/maps/document';
 import { resolveMapLayerStyle, type MapStyle } from '../../shared/maps/style';
+import type { MapEditorMeasureMode } from './editor/measure';
 import type { MapScreenPoint } from './editor/geometry';
 import type { MapScreenRect } from './editor/multiselect';
 import type { MapFeatureSelection } from './editor/selection';
@@ -592,17 +593,22 @@ export interface MapEditorMeasureCollectionOptions {
   readonly hover?: MapPosition | null | undefined;
   /** Medida terminada: no se dibuja el segmento elástico. */
   readonly finished?: boolean | undefined;
+  /** Distancia dibuja siempre una polilínea; área cierra desde tres puntos. */
+  readonly mode: MapEditorMeasureMode;
 }
 
 /**
- * Colección de la medida: línea con dos puntos y polígono cerrado desde tres.
+ * Colección de la medida: polilínea en distancia y anillo cerrado en área.
  *
- * Con un único punto no se dibuja nada salvo que haya un punto elástico bajo el
- * puntero. No toca el documento ni el historial: es una fuente efímera.
+ * En modo distancia nunca se cierra ni se rellena, aunque haya cuatro o más
+ * puntos. En modo área se cierra desde el tercer punto; con uno o dos se dibuja
+ * la polilínea sin cierre. Con un único punto no se dibuja nada salvo que haya
+ * un punto elástico bajo el puntero. No toca el documento ni el historial: es
+ * una fuente efímera.
  */
 export function mapEditorMeasureCollection(
   points: readonly MapPosition[],
-  options: MapEditorMeasureCollectionOptions = {},
+  options: MapEditorMeasureCollectionOptions = { mode: 'distance' },
 ): MapEditorFeatureCollection {
   const valid = points.filter((position) => isFinitePosition(position));
   const hover =
@@ -619,13 +625,13 @@ export function mapEditorMeasureCollection(
     return { type: 'FeatureCollection', features: [] };
   }
 
-  const geometry: MapGeometry =
-    coordinates.length >= 3
-      ? {
-          type: 'Polygon',
-          coordinates: [[...coordinates, coordinates[0] as MapPosition]],
-        }
-      : { type: 'LineString', coordinates };
+  const closeRing = options.mode === 'area' && coordinates.length >= 3;
+  const geometry: MapGeometry = closeRing
+    ? {
+        type: 'Polygon',
+        coordinates: [[...coordinates, coordinates[0] as MapPosition]],
+      }
+    : { type: 'LineString', coordinates };
 
   return {
     type: 'FeatureCollection',
