@@ -103,6 +103,11 @@ y dependencias. No inventes labels ni estados.
      cuanto exista el task file (paso 1), registra la decisión en él y retira
      el label con `gh issue edit <N> --remove-label needs-decision`.
    - Si tiene `status: blocked`, pregunta si se reanuda antes de continuar.
+   - Si supera los disparadores de troceo de `AGENTS.md` (más de dos `area:`,
+     más de seis archivos de producción, más de 300 líneas de diff, más de un
+     flujo E2E, más de una migración o canal IPC, más de ocho criterios o más
+     de una sesión estimada), propón el troceo al usuario antes de crear el
+     task file.
 3. **Comprueba la variante:** debe tener exactamente un label
    `variant: default`, `variant: low`, `variant: high` o `variant: max`. Si
    falta, recomienda una según `docs/variantes-modelo.md`, añádelo y registra
@@ -153,51 +158,53 @@ Crea `tasks/task-issue-<N>.json` con el **esquema canónico** de
 
 ## Paso 2 — Orquestación
 
-### 2.0 Routing obligatorio de subagentes
+### 2.0 Routing proporcional al riesgo
 
 Cada subagente arranca con contexto limpio y vuelve a cargar su prompt y las
-instrucciones del proyecto. La proporcionalidad al coste se aplica a las
-revisiones opcionales y a las tareas documentales, **nunca** a las puertas de
-código:
+instrucciones del proyecto. Por eso se invoca según el riesgo real del cambio
+(ADR 0037), no por el hecho de ser código:
 
 | Situación | Subagente | Regla |
 |---|---|---|
 | Cualquier cambio de código de producto | `tdd-ddd-architect` | **Obligatorio.** El maestro no implementa por su cuenta. |
-| Feature, refactor, bugfix no trivial, integración, migración, IPC, seguridad, varios módulos o plan incompleto | `task-architect` | **Obligatorio** antes de implementar. |
-| Tarea mecánica `variant: low` con pasos cerrados y sin decisiones abiertas | `task-architect` | Se puede omitir; el motivo se registra en `agents.planning`. |
-| UI, tokens, temas, layout, accesibilidad o estados visibles | `ui-ux-designer` | **Obligatorio** antes de cerrar el diseño. |
+| Módulo nuevo, IPC, esquema o migración, dependencia, decisión abierta o varios módulos | `task-architect` | **Obligatorio** antes de implementar. |
+| Cambio de un solo módulo con criterios cerrados y sin decisión abierta | — | El maestro escribe un plan de una página y registra el motivo en `agents.planning`. |
+| UI, tokens, temas, layout, accesibilidad o estados visibles | `ui-ux-designer` | **Obligatorio**; contrato completo solo si la pantalla, el componente o los tokens son nuevos. |
+| Diff que toca `src/main`, `src/preload`, `src/shared`, IPC, CSP, dependencias, SQLite/migraciones, archivos, export/import, subidas o actualizaciones | `security-champion` | **Obligatorio.** |
+| Renderer puro sin superficie sensible | QA | Escaneo de secretos en QA; `security: no aplica` con motivo. |
+| ADR, arquitectura, persistencia, proceso o agentes | `documentation-sync` | **Obligatorio.** |
+| Solo manual y changelog de una función existente | Implementador | Edición mínima; `documentation: no aplica` con motivo. |
 | Solo documentación, agentes, configuración o `.json` de `tasks/` | Ninguno | Checklist documental de la skill `repo-map`, sección 8. |
 
-- **Un plan en la issue no sustituye a `task-architect`.** Se usa como contexto
-  de entrada, pero el arquitecto valida arquitectura, riesgos, pruebas e
-  impacto. Solo la tarea mecánica anterior puede omitirlo.
-- **`ui-ux-designer` no se limita a «decidir el diseño».** Si hay UI nueva o
-  modificada, se invoca antes de implementar y se vuelve a él si QA detecta un
-  problema visual. `qa-reviewer` revisa el resultado, no sustituye el diseño.
+- **Un plan en la issue no sustituye al arquitecto** cuando hay una decisión
+  técnica abierta. Se usa como contexto de entrada.
+- **`ui-ux-designer` no se limita a decidir el diseño.** Revisa el resultado y
+  vuelve a intervenir si QA detecta un problema visual.
 - **Pásale al subagente solo lo necesario** (criterios, rutas, hallazgos), no
-  el historial de la conversación.
+  el historial de la conversación ni el task file completo.
 - **No repitas comprobaciones**: si un subagente ya verificó algo, no lo
-  vuelvas a verificar tú.
+  vuelvas a verificar tú. El implementador registra las pruebas; QA revisa la
+  evidencia.
+- **QA y seguridad en paralelo** cuando ambas apliquen.
 - **Registra la invocación** en el bloque `agents` del task file: agente usado
-  por puerta o `no aplica` con el motivo. Una puerta sin registro se considera
-  no superada.
+  por puerta o `no aplica` con el motivo. Una puerta obligatoria sin registro se
+  considera no superada.
 
 ### 2.1 Planificación
 
-Invoca a `task-architect` con el contexto de la issue, el task file y las
-restricciones del proyecto, salvo la excepción mecánica de la sección 2.0. Un
-«Plan de implementación» detallado en la issue es contexto de entrada, no un
-sustituto del arquitecto. El plan debe incluir:
+Invoca a `task-architect` cuando se cumpla un disparador de la tabla anterior.
+El plan debe incluir:
 
 - Alcance y criterios de aceptación.
-- Arquitectura o enfoque técnico.
+- Enfoque técnico y archivos previstos.
 - Pasos ordenados con dependencias.
 - Riesgos y mitigaciones.
 - Estrategia de pruebas.
 - Impacto en ventana/escritorio, temas, accesibilidad, datos, manual y ADR.
 
-Guarda un resumen en el campo `plan`, registra `agents.planning` y pasa el
-estado a `planned`.
+Guarda un **resumen de una página** (máx. ~4.000 caracteres) en el campo
+`plan`, registra `agents.planning` y pasa el estado a `planned`. Si el plan no
+cabe en una página, la issue se trocea antes de seguir.
 
 ### 2.2 Implementación
 
@@ -216,37 +223,36 @@ Al terminar, registra `agents.implementation` y `agents.ui`, y pasa el estado a
 Invoca a `qa-reviewer` con:
 
 - El task file y los criterios de aceptación.
-- Los archivos cambiados.
-- La Definition of Done.
-- Las comprobaciones de ventana 1024/1280/1600, dos temas, accesibilidad,
-  preservación de datos y manual.
+- Los archivos cambiados y la evidencia que dejó el implementador.
+- La Definition of Done y el spec E2E afectado.
 
-Si QA falla, vuelve a implementación con el informe completo. Repite hasta que
-pase. Registra `agents.qa` y pasa el estado a `validated`.
+Pídele una sola pasada: revisa el diff y la evidencia; no repite la suite
+completa salvo duda fundada. Si QA falla, vuelve a implementación con el informe
+completo. Repite hasta que pase. Registra `agents.qa` y pasa el estado a
+`validated`.
 
 ### 2.4 Seguridad
 
-Invoca a `security-champion`. Si encuentra hallazgos **HIGH**, vuelve a
+Invoca a `security-champion` en el mismo turno que QA cuando el diff toque
+`src/main`, `src/preload`, `src/shared`, IPC, CSP, dependencias,
+SQLite/migraciones, archivos, export/import, subidas o actualizaciones. Si no
+hay superficie sensible, el escaneo de secretos de QA basta: registra
+`agents.security: no aplica` con el motivo. Si hay hallazgos **HIGH**, vuelve a
 implementación y repite QA + seguridad. Los hallazgos MEDIUM y LOW se anotan
 pero no bloquean. Registra `agents.security` y, sin HIGH, pasa el estado a
 `security-cleared`.
 
 ### 2.5 Documentación
 
-Invoca a `documentation-sync` para:
+Invoca a `documentation-sync` cuando haya:
 
-- ADR si hay una decisión arquitectónica.
-- Manual de usuario si el cambio es visible.
-- Changelog si existe y el cambio lo merece.
-- `AGENTS.md` si cambian las reglas obligatorias, Definition of Ready/Done o el
-  resumen del flujo.
-- `docs/proceso-sdd.md` si cambian el flujo, las puertas, los estados, las
-  etiquetas, los hitos, el esquema de task files o la publicación.
-- `docs/agentes.md` solo si cambian el equipo, sus responsabilidades o la
-  invocación.
-- `docs/arquitectura.md` si cambian módulos o flujos.
-- `docs/persistencia.md` o `docs/base-de-datos/*` si cambian datos, migraciones,
-  assets o copias.
+- ADR por una decisión arquitectónica.
+- Cambio de arquitectura, persistencia o esquema.
+- Cambio de proceso, agentes o reglas.
+
+Si el cambio visible solo requiere actualizar el manual y el changelog de una
+función existente, hazlo tú o pídeselo al implementador, con la sección
+concreta, y registra `documentation: no aplica` con el motivo y las rutas.
 
 Cuando termine, registra `agents.documentation` y pasa el estado a
 `documented`.
@@ -260,6 +266,10 @@ Invoca a `publisher` en modo `preparar`. Debe:
 - Mostrar el diff, el commit y los comandos de prueba.
 - **No hacer push ni crear PR.**
 - Dejar el task file en `review` con `agents.publisher` registrado.
+
+El E2E local de la issue se limita al spec afectado. La suite completa se
+ejecuta una vez por lote antes de pedir la fusión en `dev`; anota el resultado
+en el task file de la PR que abre el lote.
 
 Después, pide al usuario que pruebe en local. No publiques por iniciativa
 propia.
@@ -359,20 +369,19 @@ Cuando empiece una sesión o el usuario lo pida:
 Antes de dar una tarea por terminada, comprueba:
 
 - [ ] Criterios de aceptación cumplidos.
-- [ ] Typecheck, lint, tests y build en verde (cuando existan).
-- [ ] E2E del flujo crítico si aplica.
-- [ ] Ventana comprobada a 1024, 1280 y 1600 px sin scroll horizontal.
-- [ ] Dos temas comprobados y contraste AA.
+- [ ] Typecheck, lint, formato, tests y build en verde (cuando existan).
+- [ ] Spec E2E del flujo afectado en verde; suite completa del lote antes de
+  fusionar en `dev`.
+- [ ] Ventana y temas cubiertos por el spec E2E de la pantalla tocada.
 - [ ] Accesibilidad sin errores críticos.
 - [ ] Datos preservados: migración, reinicio y actualización no borran nada.
-- [ ] Seguridad Electron revisada (contextIsolation, IPC tipado, CSP).
-- [ ] Agentes obligatorios invocados: `task-architect` (salvo excepción
-  mecánica justificada), `tdd-ddd-architect` y `ui-ux-designer` si hay UI;
-  registrados en `agents` del task file.
+- [ ] Seguridad revisada: `security-champion` si hay superficie sensible, o
+  escaneo de secretos en QA.
+- [ ] Agentes invocados según los disparadores y registrados en `agents` del
+  task file; cada `no aplica` con motivo.
 - [ ] Manual actualizado si el cambio es visible.
 - [ ] ADR si hay decisión arquitectónica.
-- [ ] Seguridad revisada.
-- [ ] Task file actualizado.
+- [ ] Task file actualizado y dentro del presupuesto de artefactos.
 - [ ] Sin secretos ni servicios de pago.
 - [ ] Sin referencias a rutas, scripts o automatizaciones que no existan en
   este repositorio.

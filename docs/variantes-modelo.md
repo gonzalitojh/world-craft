@@ -133,8 +133,9 @@ caché puede ser de decenas de veces. Reglas operativas:
 No hay histórico de tokens por tarea en el repositorio. La tabla es una
 heurística y se revisará con datos reales:
 
-1. Durante las próximas 10 tareas, anotar en el task file la variante usada y,
-   si está disponible, los tokens y la latencia de la sesión.
+1. Durante las próximas 10 tareas, anotar en `validation.notes` la variante
+   usada, la duración aproximada, el número de agentes invocados y, si está
+   disponible, los tokens y la latencia de la sesión (ADR 0037).
 2. Comparar tareas similares con `high` y `max`.
 3. Si `max` no mejora la calidad ni reduce las iteraciones, bajar la
    recomendación.

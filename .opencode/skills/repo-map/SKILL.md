@@ -12,38 +12,47 @@ se usa a diario; si hay discrepancia, mandan los documentos canónicos.
 
 ```text
 Issue (ai + status: todo + variant: *)
-  → adopción y task file → plan aprobado → implementación → QA
-  → seguridad → documentación → publisher local (review, sin PR)
-  → revisión del usuario → publicación explícita → PR a dev → merge → done
+  → adopción (tamaño incluido) y task file
+  → plan (si hay disparador; si no, una página)
+  → implementación (+ UI si hay)
+  → QA
+  → seguridad solo si hay superficie sensible
+  → documentación de lo que aplique
+  → publisher local (review, sin PR)
+  → revisión del usuario
+  → E2E completo del lote
+  → publicación explícita → PR a dev → merge → done
 ```
 
-No se saltan puertas. `review` = commit local sin PR. `published` = PR
-creada. No existe `done` local.
+`review` = commit local sin PR. `published` = PR creada. No existe `done`
+local. Una issue que no cabe en una sesión se trocea antes de adoptarla.
 
 ## 2. Puertas y responsable
 
 | Transición | Responsable |
 |---|---|
-| Issue → adopción | `sdd-master` (labels + task file `created`) |
-| `created` → `planned` | `task-architect` (obligatorio salvo tarea mecánica `variant: low`; un plan en la issue no lo sustituye) |
-| `planned` → `implemented` | `tdd-ddd-architect` (siempre) + `ui-ux-designer` (siempre que haya UI) |
-| `implemented` → `validated` | `qa-reviewer` (o checklist documental) |
-| `validated` → `security-cleared` | `security-champion` (o checklist de secretos) |
-| `security-cleared` → `documented` | `documentation-sync` (o edición directa) |
+| Issue → adopción | `sdd-master` (labels, tamaño y task file `created`) |
+| `created` → `planned` | `task-architect` si hay disparador; si no, plan de una página del maestro |
+| `planned` → `implemented` | `tdd-ddd-architect` (siempre) + `ui-ux-designer` (si hay UI) |
+| `implemented` → `validated` | `qa-reviewer` en una pasada, o checklist documental |
+| `validated` → `security-cleared` | `security-champion` solo si hay superficie sensible; si no, escaneo de QA |
+| `security-cleared` → `documented` | `documentation-sync` si hay ADR, arquitectura o proceso; si no, edición mínima |
 | `documented` → `review` | `publisher` en modo `preparar` |
 | `review` → `published` | `publisher` en modo `publicar`, con confirmación |
 
-Reglas no negociables en tareas de código:
+Disparadores en tareas de código:
 
-- `tdd-ddd-architect` implementa **todo** el código; `sdd-master` no implementa.
-- `task-architect` planifica toda feature, refactor, bugfix no trivial,
-  integración, migración, IPC, seguridad o cambio transversal. Solo se omite en
-  tarea mecánica `variant: low` con pasos cerrados y el motivo queda en
-  `agents.planning`.
-- `ui-ux-designer` se invoca siempre que haya UI nueva o modificada; QA revisa
-  el resultado, no sustituye el diseño.
-- La proporcionalidad al coste solo exime a las tareas documentales y a las
-  revisiones opcionales, nunca a estas tres puertas.
+- `tdd-ddd-architect` implementa **todo** el código; `qa-reviewer` revisa **todo**
+  cambio de código, una vez.
+- `task-architect`: módulo nuevo, IPC, esquema o migración, dependencia,
+  decisión abierta o varios módulos.
+- `security-champion`: diff en `src/main`, `src/preload`, `src/shared`, IPC, CSP,
+  dependencias, SQLite/migraciones, archivos, export/import, subidas o updater.
+- `documentation-sync`: ADR, arquitectura, persistencia, proceso o agentes.
+- `ui-ux-designer`: siempre que haya UI; contrato completo solo para pantallas,
+  componentes o tokens nuevos.
+- Cada `no aplica` lleva su motivo en `agents.notes`. Una puerta obligatoria sin
+  registro se considera no superada.
 
 **Tareas documentales o de proceso** (solo `.md`, `.json` de `tasks/`,
 `opencode.jsonc`, `.opencode/`): sin subagentes; QA, seguridad y documentación
@@ -80,6 +89,10 @@ se eliminan campos desconocidos ni historial. `documentation.manual` = ruta,
 `pendiente` o `no aplica`. En `agents`, cada puerta lleva el agente usado,
 `pendiente` o `no aplica` con el motivo en `notes`.
 
+Presupuesto: `plan` ≤ ~4.000 caracteres (una página); `validation.notes`,
+`qa.notes` y `security.notes` ≤ 1.200 caracteres cada uno; `agents.notes` ≤ 800;
+task file ≤ 15 KB. Los informes largos van al PR, no al task file.
+
 ## 5. Variantes
 
 `variant: default` (simple), `low` (mecánico o totalmente especificado),
@@ -96,6 +109,8 @@ sección 5).
 - **Publicar**: solo con «publica», «sube» o «abre la PR» explícito. Push de la
   rama, `gh pr create --base dev`, sin keywords de cierre, bloque `pr`,
   estado `published`.
+- **E2E**: el spec afectado en cada issue; la suite completa una vez por lote,
+  antes de fusionar en `dev`, con la evidencia en el task file que abre el lote.
 - Prohibido: PR o push a `main`, force push a `dev`/`main`, secretos,
   `git add .`.
 
@@ -117,3 +132,5 @@ sección 5).
 5. Sin secretos ni correos reales en el diff.
 6. Si el cambio es solo documental, `documentation.manual: "no aplica"` con
    justificación en `validation.notes`.
+7. El task file respeta el presupuesto: plan de una página, notas de ocho
+   líneas y archivo por debajo de 15 KB.

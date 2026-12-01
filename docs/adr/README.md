@@ -38,7 +38,7 @@ para cambiar la decisión: se crea otro que lo supersede. La plantilla está en
 | [0021](0021-entities-crud-gallery-tags-editor.md) | Fichas: modelo, galería, etiquetas y editor enriquecido (#74) | Aceptado | D-044 |
 | [0022](0022-relations-backlinks-graph-api.md) | Relaciones tipadas, etiquetas inversas y API del grafo (#75) | Aceptado | D-045 |
 | [0023](0023-global-search-fts5-command-palette.md) | Búsqueda global FTS5 y paleta de comandos (#76) | Aceptado | D-046 |
-| [0024](0024-obligatory-specialized-subagents.md) | Invocación obligatoria de los subagentes especializados | Aceptado | D-047 |
+| [0024](0024-obligatory-specialized-subagents.md) | Invocación obligatoria de los subagentes especializados | Aceptado | D-047; revisado en parte por D-061/0037 |
 | [0025](0025-visual-direction-v2.md) | Dirección visual v2 y sistema «estudio moderno» (#124) | Aceptado | D-048; nota de D-050/0027 |
 | [0026](0026-minimal-editor-mentions.md) | Editor mínimo, menú Formato y menciones `@` / `[[ ]]` (#131) | Aceptado | D-049 |
 | [0027](0027-ui-preferences-persistence.md) | Preferencias de interfaz persistentes: claves `ui.*`, tres canales y arranque sin parpadeo (#132) | Aceptado | D-050; ampliado en D-053/0030 |
@@ -51,6 +51,7 @@ para cambiar la decisión: se crea otro que lo supersede. La plantilla está en
 | [0034](0034-editor-mapas-m2-02.md) | Editor de mapas M2-02: alcance por fases A/B/C, documento v1 y persistencia (#81) | Aceptado | D-058; desarrolla 0008 y 0033 sin supersederlos |
 | [0035](0035-documento-estilo-mapa-v2.md) | Documento y estilo de mapa v2: bloqueo y estilo por capa (#154) | Aceptado | D-059; evoluciona 0034 sin supersederlo |
 | [0036](0036-documento-estilo-mapa-v3-etiquetas-raster.md) | Documento y estilo de mapa v3: etiquetas y fondo raster (#155) | Aceptado | D-060; evoluciona 0034 y 0035 sin supersederlos |
+| [0037](0037-proceso-proporcional-al-riesgo.md) | Proceso proporcional al riesgo y presupuesto de artefactos | Aceptado | D-061; revisa los puntos 2 y 3 del 0024 |
 
 ## 3. Relación con otros documentos
 
@@ -112,3 +113,4 @@ para cambiar la decisión: se crea otro que lo supersede. La plantilla está en
 | 2026-11-29 | Se añade el ADR 0035 (documento y estilo de mapa v2: bloqueo y estilo por capa, #154), con la decisión D-059. **Evoluciona** el documento y el estilo v1 del ADR 0034 sin supersederlo: migración de lectura v1→v2, sin migración SQL y con `0010_maps` intacta. La fase B está implementada en la rama `feat/issue-154-map-editor`; su E2E está en verde, **QA da PASS** y **seguridad da PASS con 0 HIGH**. Solo queda la publicación local. |
 | 2026-11-30 | Se añade el ADR 0036 (documento y estilo de mapa v3: etiquetas y fondo raster, #155), con la decisión D-060. **Evoluciona** el documento y el estilo v2 del ADR 0035 y el alcance por fases del ADR 0034 sin supersederlos: etiqueta opcional por feature, fondo raster local en el estilo, migración de lectura v1/v2→v3 sin migración SQL (`0010_maps` intacta), etiquetas por layout y SVG sin glifos remotos, política `Multi*`/agujeros, medición de 2.000 y exportación a extensión completa. El ADR fija el contrato de F0 y **no declara implementada #155**: se actualizará con evidencia al cerrar la sub-issue. Se anota la nota de seguimiento en los ADR 0034 y 0035. |
 | 2026-11-30 | Se verifica #155 y se añade al ADR 0036 su nota de verificación, sin reescribir la decisión: documento/estilo v3, 12 canales `maps:*`, fondo con `canvas` y fallback `image` sin cambio de CSP, SVG/PNG cartográficos, transferencia v3 con remapeo y 2.000 medidos (p95 16,8–16,9 ms, 60,2–60,6 fps y 0 long tasks). **QA: PASS** y **seguridad: PASS con 0 HIGH**; la garantía se mantiene en 2.000. |
+| 2026-12-01 | Se añade el ADR 0037 (proceso proporcional al riesgo y presupuesto de artefactos), con la decisión D-061. Revisa los puntos 2 y 3 del ADR 0024 y mantiene la implementación delegada, la QA obligatoria y el registro en `agents`; añade puertas por disparador, presupuesto de plan/notas, E2E afectado por issue y completo por lote, y troceo de issues. |

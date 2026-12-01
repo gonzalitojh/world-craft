@@ -9,10 +9,11 @@ y cómo trabajar sin gastar contexto ni dinero de más.
 | Necesitas | Abre | No abras |
 |---|---|---|
 | Reglas obligatorias, Ready y Done | `AGENTS.md` (ya está cargado) | `docs/proceso-sdd.md` completo |
-| Puertas, estados y transiciones | `.opencode/skills/repo-map/SKILL.md`, sección 3 | `docs/proceso-sdd.md` completo |
+| Puertas, estados y transiciones | `.opencode/skills/repo-map/SKILL.md`, secciones 2–3 | `docs/proceso-sdd.md` completo |
 | Qué subagente invocar en cada tarea | `.opencode/skills/repo-map/SKILL.md`, sección 2 | `.opencode/agents/*.md` completos |
 | Esquema de task files y labels | `.opencode/skills/repo-map/SKILL.md`, secciones 4–5 | `docs/proceso-sdd.md` completo |
-| Publicación local-first | `.opencode/skills/repo-map/SKILL.md`, sección 6 | `docs/proceso-sdd.md` completo |
+| Presupuesto de plan, notas y task file | `.opencode/skills/repo-map/SKILL.md`, sección 4 | `docs/proceso-sdd.md` completo |
+| Publicación local-first y E2E | `.opencode/skills/repo-map/SKILL.md`, sección 6 | `docs/proceso-sdd.md` completo |
 | Variante de modelo | `docs/variantes-modelo.md`, sección 3 | No |
 
 `docs/proceso-sdd.md` es la especificación canónica, pero su lectura completa
@@ -23,7 +24,8 @@ resuelve la duda; para el día a día basta la skill `repo-map`.
 
 1. **Lee una vez.** Un archivo ya leído en la sesión no se vuelve a leer ni se
    vuelca con `git diff | cat` si ya está en el contexto. Usa `grep` y `glob`
-   para localizar antes de abrir.
+   para localizar antes de abrir. Si un task file es grande, lee solo los
+   criterios, el plan y la evidencia; no lo pases entero a un subagente.
 2. **No pases a un subagente lo que ya está en tu contexto.** Los subagentes
    arrancan con contexto limpio: dales solo lo necesario para su trabajo
    (criterios, archivos, hallazgos). Un informe completo del agente maestro
@@ -31,16 +33,19 @@ resuelve la duda; para el día a día basta la skill `repo-map`.
 3. **No hagas el mismo trabajo dos veces.** Si una tarea es puramente
    documental, su QA se resuelve con el checklist documental y su informe va al
    task file; no se invocan `qa-reviewer`, `security-champion` ni
-   `documentation-sync` para repetir lo que el propio cambio ya demuestra.
+   `documentation-sync` para repetir lo que el propio cambio ya demuestra. Si el
+   implementador ya dejó la evidencia, QA la revisa en vez de repetir la suite.
 4. **Usa la variante más baja que sirva.** `variant: low` para trabajo mecánico
    y documental, `high` para implementación estándar, `max` solo para
    problemas ambiguos, de seguridad o de datos (ver
    `docs/variantes-modelo.md`).
-5. **No omitas las puertas de código.** `task-architect`, `tdd-ddd-architect`
-   y `ui-ux-designer` son obligatorios según el routing de la sección 2 de la
-   skill; el ahorro de contexto solo exime a las tareas documentales y a las
-   revisiones opcionales.
-6. **Cierra la conversación con lo que el usuario necesita**: rama, commit,
+5. **Respeta el presupuesto de artefactos.** Plan de una página, notas de ocho
+   líneas y task file por debajo de 15 KB (ADR 0037). Si no cabe, la issue se
+   trocea; no se escribe un documento de diseño dentro del task file.
+6. **No omitas las puertas que aplican.** `tdd-ddd-architect` y `qa-reviewer`
+   son obligatorios en todo código; las demás se invocan según los disparadores
+   de la sección 2 de la skill.
+7. **Cierra la conversación con lo que el usuario necesita**: rama, commit,
    diff stat y siguiente paso. Nada que solo repita el task file.
 
 ## 3. Qué cuesta el contexto

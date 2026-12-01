@@ -844,18 +844,23 @@ principales diferencias con la etapa web son:
 
 ```text
 Issue (label ai + status: todo + variant: *)
-  → adopción: task file en tasks/task-issue-N.json
-  → plan (task-architect)
-  → implementación (tdd-ddd-architect)
-  → QA (qa-reviewer): criterios, ventana, temas, a11y, datos
-  → seguridad (security-champion): IPC, sandbox, rutas, secretos
-  → documentación (documentation-sync): ADR + manual + changelog
+  → adopción: comprobar tamaño y crear task file en tasks/task-issue-N.json
+  → plan (task-architect si hay disparador; si no, una página)
+  → implementación (tdd-ddd-architect; ui-ux-designer si hay UI)
+  → QA (qa-reviewer): criterios, spec E2E, ventana, temas, a11y, datos
+  → seguridad (security-champion) solo si hay superficie sensible
+  → documentación de lo que aplique (ADR, manual, changelog)
   → publisher en modo local: rama + commit + diff, SIN push
   → el usuario prueba en local
+  → E2E completo del lote
   → publicación explícita: push + PR a dev (sin keyword de cierre)
   → merge a dev → issue cerrada con status: done
   → el usuario promueve dev a main cuando la versión es estable
 ```
+
+El detalle canónico y los disparadores están en `docs/proceso-sdd.md`, sección
+3.2; el ADR 0037 ajustó este flujo para no aplicar el mismo ceremonial a cada
+issue.
 
 **Task file** (`tasks/task-issue-N.json`): título, descripción, issue, estado,
 criterios de aceptación, Definition of Done, plan, resultados de QA/seguridad,
