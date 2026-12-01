@@ -618,3 +618,32 @@ medición de 2.000 y la exportación a extensión completa. El usuario ratificó
 > **seguridad: PASS con 0 HIGH**; residuales aceptados en el ADR 0036. Manual §8,
 > formato de exportación, persistencia, arquitectura, sistema de diseño, plan de
 > pruebas y `CHANGELOG.md` actualizados.
+
+## 2026-12-01 — Proceso proporcional al riesgo (`process-proporcional`)
+
+**Contexto.** El ADR 0024 hizo obligatorias la planificación, la implementación
+delegada y el diseño de UI en todo cambio de código. Con el tiempo, el flujo se
+uniformó: hasta siete agentes en frío por issue, planes de 30–47 KB dentro del
+task file (#125–#133), un task file de 72,5 KB (#130), la suite E2E completa
+antes de cada `review` (#155 la repitió y arrastró flakes ajenos), seguridad en
+renderer puro y commits de `prettier` posteriores (#114, #153, #154, #155). El
+usuario pidió reducir el tiempo y el coste sin bajar la calidad donde importa.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-061 | Proceso proporcional al riesgo | **Presupuesto de artefactos:** `plan` ≤ ~4.000 caracteres, notas de `validation`/`qa`/`security` ≤ 1.200 y task file ≤ 15 KB. **Puertas por disparador:** `tdd-ddd-architect` y `qa-reviewer` en todo código; `task-architect` con módulo nuevo, IPC, esquema/migración, dependencia, decisión abierta o varios módulos; `ui-ux-designer` con UI (contrato completo solo si es nuevo); `security-champion` con superficie sensible (`src/main`, `src/preload`, `src/shared`, IPC, CSP, dependencias, datos, archivos, export/import, subidas, updater); `documentation-sync` con ADR, arquitectura, persistencia o proceso. **Pruebas:** spec E2E afectado por issue y suite completa por lote antes de fusionar en `dev`. **Troceo:** más de 2 áreas, 1 flujo E2E, 6 archivos de producción, 300 líneas de diff, 1 migración/IPC, 8 criterios o 1 sesión obliga a dividir. **Medición:** duración y agentes invocados durante 10 tareas. | Menos arranques en frío (3–4 por issue), task files legibles y menor coste por tarea. El E2E completo detecta regresiones más tarde, así que se ejecuta antes de cada fusión; el troceo añade trabajo de adopción. Se mantienen la implementación delegada, la QA obligatoria, la preservación de datos, la seguridad de Electron, el manual visible, el local-first y las PR contra `dev`. ADR 0037. |
+
+- **Relación con D-047 y el ADR 0024:** D-061 **revisa** los puntos 2 y 3 del
+  ADR 0024 (planificación y UI obligatorias en todo código) y conserva la
+  implementación delegada y el registro verificable en `agents`. No vuelve
+  opcional la implementación ni la QA.
+- **Relación con D-030 y el ADR 0010:** la pirámide de pruebas se mantiene; el
+  cambio es de cadencia (spec afectado por issue, suite completa por lote) y de
+  alcance (la matriz de UI vive en sus specs).
+- **Relación con D-050 y el ADR 0027:** sin cambios en preferencias ni temas; el
+  ahorro viene de invocar y releer menos, no de cambiar el modelo a mitad de
+  sesión.
+- Referencias: ADR 0037, ADR 0024, ADR 0010,
+  `tasks/task-local-process-proporcional.json`, `AGENTS.md`,
+  `docs/proceso-sdd.md`, `docs/agentes.md`, `docs/variantes-modelo.md` y
+  `docs/calidad/plan-de-pruebas.md`.

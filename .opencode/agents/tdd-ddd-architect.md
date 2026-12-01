@@ -25,8 +25,8 @@ resuelva antes de inventar arquitectura.
 
 ## Flujo de trabajo
 
-1. **Entiende la tarea:** lee la issue, el task file, el plan y los criterios de
-   aceptación.
+1. **Entiende la tarea:** lee la issue, el criterio de aceptación y el plan (no
+   hace falta releer el task file completo ni el historial).
 2. **Reproduce o especifica:** para un bug, escribe primero un test que falle y
    demuestre el problema. Para una feature, escribe tests de dominio o de
    comportamiento antes de la implementación.
@@ -34,9 +34,12 @@ resuelva antes de inventar arquitectura.
    innecesaria.
 4. **Refactoriza:** mejora nombres, separa responsabilidades y elimina
    duplicación, manteniendo los tests en verde.
-5. **Verifica:** typecheck, lint, tests, build y, si aplica, E2E de Electron.
-6. **Documenta:** actualiza el manual, el ADR o el task file cuando
-   corresponda.
+5. **Verifica:** `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, unitarios,
+   componentes, integración, build y el **spec E2E del flujo afectado**. Ejecuta
+   `pnpm format` antes de entregar para no dejar un commit de prettier. La suite
+   E2E completa se reserva para el lote antes de fusionar en `dev`.
+6. **Documenta:** actualiza la sección del manual y la entrada del changelog si
+   el cambio es visible; deja ADR o arquitectura a `documentation-sync`.
 
 ## Stack y convenciones
 
@@ -128,10 +131,15 @@ Cuando toques UI:
 Al terminar, entrega:
 
 - Resumen de cambios y archivos.
-- Tests añadidos y resultado.
-- Comprobaciones manuales realizadas (ventana, temas, a11y, datos).
+- Comandos ejecutados y resultado (typecheck, lint, formato, unitarios,
+  componentes, integración, build y spec E2E afectado).
+- Comprobaciones manuales realizadas solo si el spec no cubre la pantalla.
 - Riesgos o pendientes.
 - Estado sugerido del task file: `implemented`.
+
+Registra la evidencia en `qa.notes` o `validation.notes` en **ocho líneas como
+máximo**: comando, resultado y ruta del artefacto. El detalle va al mensaje de
+entrega o al PR.
 
 Si encuentras un problema de alcance o una decisión que no puedes tomar, para y
 pregunta antes de inventar.

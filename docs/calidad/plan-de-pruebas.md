@@ -13,7 +13,8 @@
 > versiones y copia previa a la purga), y ADR 0029 (exportación e importación
 > de mundos), ADR 0030 (Ajustes y datos), ADR 0031 (formato v2) y ADR 0032
 > (integridad de assets, cuarentena y purga), ADR 0033 (spike de mapas M2-01) y
-> ADR 0034 (mapas de producto por fases y persistencia).
+> ADR 0034 (mapas de producto por fases y persistencia), ADR 0035, ADR 0036 y
+> ADR 0037 (proceso proporcional al riesgo).
 
 ## 1. Principios
 
@@ -28,6 +29,8 @@
 5. **La accesibilidad y los temas son parte de la definición de terminado.**
 6. **La CI no sustituye la revisión local.** El usuario prueba antes de
    publicar.
+7. **Coste proporcional.** Cada issue ejecuta lo que puede romper; la suite E2E
+   completa se reserva al lote antes de fusionar en `dev` (ADR 0037).
 
 ## 2. Niveles
 
@@ -43,6 +46,19 @@
 están en verde desde #70. La base de Vitest llegó con M0-02 a M0-08; Testing
 Library, Playwright Electron y axe se incorporaron con el arranque de pruebas
 (M0-10, #70).
+
+### 2.1 Ejecución por issue y por lote
+
+- **Por issue:** typecheck, lint, formato, unitarios, componentes, integración y
+  el spec E2E del flujo afectado (`pnpm test:e2e -- tests/e2e/<spec>`).
+- **Por lote:** la suite E2E completa (`pnpm test:e2e`) se ejecuta una vez antes
+  de fusionar el lote en `dev`, no en cada issue. El resultado se anota en el
+  task file que abre el lote.
+- **Matriz de UI:** 1024/1280/1600, Claro/Oscuro y axe viven en `design-v2`,
+  `visual-audit`, `accessibility` y el spec de la función; si el spec cubre la
+  pantalla, no se repite a mano.
+- **Specs inestables:** se cuarentenan con una issue y no bloquean tareas
+  ajenas; se confirman en aislamiento antes de declararlos externos.
 
 ## 3. Qué se prueba en cada área
 
@@ -1265,7 +1281,7 @@ descenso injustificado bloquea la puerta de QA.
 | `test` | Sí | `pnpm test`: **1004 unitarias** (5 omitidas), **359 de componentes** y **288 de integración** (1 omitida) con la verificación final de #154. La primera integración en paralelo agotó el tiempo de un test pesado de 8 MiB; la ejecución aislada pasó 288/288. |
 | `build` | Sí desde #69 | `pnpm db:check`, `pnpm build` y `pnpm verify:build`: journal, artefactos, CSP, URLs remotas y externalización. |
 | `package` | No, hasta M5 | `windows-latest`: `verify:native`, `dist`, `verify:build`, `package:checksums` y `verify:package --installer`; sin publicar ni subir artefactos. |
-| `e2e` | No en CI | Sin job de PR: `pnpm test:e2e` se ejecuta en local antes de `review` y en el workflow de release de M5, en Windows. |
+| `e2e` | No en CI | Sin job de PR: el spec afectado se ejecuta en local antes de `review`; la suite completa, una vez por lote antes de fusionar en `dev` (ADR 0037), y en el workflow de release de M5, en Windows. |
 | `gitleaks` | No | Escaneo de secretos. |
 | `audit` | No | `pnpm audit --audit-level=high`. |
 

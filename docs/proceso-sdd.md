@@ -42,8 +42,10 @@ implementación operativa:
    locales. No hay push ni PR sin confirmación explícita del usuario.
 3. **Una issue, un task file.** Cada tarea tiene un único task file que refleja
    su estado real.
-4. **No se saltan puertas.** Planificación, implementación, QA, seguridad,
-   documentación y revisión local son obligatorias.
+4. **No se saltan las puertas que aplican.** Implementación, QA y revisión local
+   son obligatorias en todo código; planificación, seguridad, documentación y
+   diseño se exigen según los disparadores de la sección 3.2 y la Definition of
+   Done.
 5. **Trazabilidad.** La issue, el task file, la rama, el commit y la PR cuentan
    la misma historia.
 6. **La documentación es parte del trabajo.** No es una fase opcional ni un
@@ -62,14 +64,15 @@ implementación operativa:
 
 ```text
 Issue abierta (label ai + status: todo + variant: *)
-  → adopción: comprobar labels y variante, crear tasks/task-issue-<N>.json
-  → planificación (task-architect, obligatorio salvo tarea mecánica)
+  → adopción: comprobar labels, variante y tamaño; crear tasks/task-issue-<N>.json
+  → planificación: task-architect si hay decisión o riesgo; si no, plan de una página
   → implementación (tdd-ddd-architect; ui-ux-designer si hay UI)
   → QA (qa-reviewer); si falla, vuelve a implementación
-  → seguridad (security-champion); si hay HIGH, vuelve a implementación
-  → documentación (documentation-sync): ADR, manual, changelog, agentes
+  → seguridad solo si hay superficie sensible; si hay HIGH, vuelve a implementación
+  → documentación de lo que aplique (ADR, manual, changelog, agentes)
   → publisher en modo preparar: rama + commit + diff, SIN push
   → revisión del usuario en local
+  → E2E completo del lote antes de fusionar en dev
   → publicación explícita: push + PR contra dev, sin keywords de cierre
   → merge en dev → issue cerrada con status: done
   → el usuario promueve dev a main cuando la versión es estable
@@ -80,35 +83,43 @@ en local antes de publicar. En tareas documentales, QA, seguridad y
 documentación se resuelven con el checklist de la sección 9 sin subagentes
 (sección 3.2).
 
-### 3.2 Orquestación proporcional y puertas obligatorias
+### 3.2 Orquestación proporcional al riesgo
 
 Cada subagente arranca con contexto limpio y vuelve a cargar su prompt y las
-instrucciones del proyecto, así que la proporcionalidad evita revisiones
-redundantes. Pero **no autoriza a saltarse las puertas de código** (ADR 0024):
+instrucciones del proyecto; además relee el task file y el diff. Por eso el
+proceso escala las puertas al riesgo real del cambio (ADR 0037), no al hecho de
+que sea «código» en bloque:
 
-- **Cualquier cambio de código de producto** pasa por `tdd-ddd-architect`.
-  `sdd-master` no implementa por su cuenta; las correcciones que pidan QA o
-  seguridad también vuelven a él.
-- **Planificación:** `task-architect` es obligatorio en features, refactors,
-  bugfixes no triviales, integraciones, migraciones, IPC, seguridad, cambios de
-  varios módulos o planes incompletos. Un «Plan de implementación» en la issue
-  es contexto de entrada, no un sustituto. Solo se omite en una tarea mecánica
-  `variant: low` con pasos cerrados y sin decisiones abiertas, y el motivo se
-  registra en `agents.planning`.
-- **UI:** `ui-ux-designer` es obligatorio siempre que la tarea cree o modifique
-  UI, tokens, temas, layout, accesibilidad o estados visibles. La revisión
-  visual de `qa-reviewer` comprueba el resultado, no sustituye el diseño.
-- **Tareas documentales o de proceso** (solo documentación, agentes,
-  configuración o `.json` de `tasks/`): no se invocan `task-architect`,
-  `tdd-ddd-architect`, `ui-ux-designer`, `qa-reviewer`, `security-champion` ni
-  `documentation-sync`. El checklist de la sección 9 y el escaneo de secretos
-  se resuelven en la propia tarea y el informe se registra en el task file.
-- **Revisiones opcionales:** una segunda consulta a `ui-ux-designer` o a
-  `documentation-sync` solo si aporta algo nuevo; no se repiten comprobaciones
-  ya hechas.
-- **Registro:** el task file apunta en `agents` el agente usado por puerta o
-  `no aplica` con su motivo. Una puerta de código sin registro se considera no
-  superada.
+- **Implementación delegada.** Todo cambio de código de producto pasa por
+  `tdd-ddd-architect`. `sdd-master` no implementa por su cuenta; las
+  correcciones que pidan QA o seguridad también vuelven a él.
+- **Planificación por disparador.** `task-architect` es obligatorio cuando hay
+  módulo nuevo, IPC, esquema o migración, dependencia, decisión abierta, varios
+  módulos o un plan incompleto. En el resto, el maestro escribe un plan de una
+  página y registra `no aplica` con el motivo en `agents.planning`.
+- **UI por alcance.** `ui-ux-designer` interviene siempre que haya UI; produce
+  contrato completo solo para pantallas, componentes o tokens nuevos y, en
+  modificaciones de lo existente, revisa el resultado contra el sistema de
+  diseño.
+- **QA única.** `qa-reviewer` revisa todo cambio de código en una sola pasada.
+  Comprueba el diff y la evidencia registrada; no repite la suite completa si el
+  implementador ya la ejecutó, salvo duda fundada.
+- **Seguridad por superficie.** `security-champion` es obligatorio si el diff
+  toca `src/main`, `src/preload`, `src/shared`, IPC, CSP, dependencias,
+  SQLite/migraciones, archivos, export/import, subidas o actualizaciones. En
+  renderer puro, el escaneo de secretos del checklist de QA basta y `security`
+  queda `no aplica` con motivo.
+- **Documentación por efecto.** `documentation-sync` interviene cuando hay ADR,
+  arquitectura, persistencia, proceso o agentes. Si solo cambian manual y
+  changelog, el implementador hace la edición mínima y lo registra.
+- **Sin repeticiones.** Una revisión opcional solo si aporta algo nuevo. El
+  task file registra el agente de cada puerta o `no aplica` con su motivo; una
+  puerta obligatoria sin registro se considera no superada.
+- **Paralelismo.** QA y seguridad se pueden lanzar en el mismo turno cuando
+  ambas aplican; la documentación puede prepararse en cuanto el código está
+  congelado.
+- **Tareas documentales o de proceso.** No invocan subagentes: el checklist de
+  la sección 9 y el escaneo de secretos se resuelven en la propia tarea.
 - El proceso se consulta primero en la skill `repo-map`; `docs/proceso-sdd.md`
   completo se abre solo si cambia el proceso.
 
@@ -116,17 +127,21 @@ redundantes. Pero **no autoriza a saltarse las puertas de código** (ADR 0024):
 
 | Transición | Responsable | Evidencia |
 |---|---|---|
-| Issue → adopción | `sdd-master` | Issue abierta con `ai`; labels corregidos, incluido un `variant: *`; `tasks/task-issue-<N>.json` creado con estado `created` y `model_variant`. |
-| `created` → `planned` | `sdd-master` + `task-architect` (obligatorio salvo tarea mecánica `variant: low`) | Plan escrito en el campo `plan`; alcance, riesgos, pruebas e impacto documental; aprobación del usuario registrada en `validation`; `agents.planning` actualizado. |
+| Issue → adopción | `sdd-master` | Issue abierta con `ai`; labels corregidos, incluido un `variant: *`; comprobación de tamaño y troceo si aplica; `tasks/task-issue-<N>.json` creado con estado `created` y `model_variant`. |
+| `created` → `planned` | `sdd-master` + `task-architect` (disparadores de la sección 3.2) | Plan de una página en el campo `plan`; alcance, archivos, pasos, riesgos, pruebas e impacto documental; aprobación del usuario registrada en `validation`; `agents.planning` actualizado. |
 | `planned` → `implemented` | `tdd-ddd-architect` (siempre) + `ui-ux-designer` (si hay UI) | Diff implementado; pruebas y comprobaciones locales ejecutadas; `agents.implementation` y `agents.ui` actualizados; task file actualizado. |
-| `implemented` → `validated` | `qa-reviewer`, o checklist documental en tareas documentales | Informe de QA con criterios, ventana, temas, accesibilidad, datos y manual; `qa.result` = `PASS`. |
-| `validated` → `security-cleared` | `security-champion`, o escaneo de secretos en tareas documentales | Informe de seguridad; sin hallazgos HIGH; `security.result` = `PASS` y `findings` actualizados. |
-| `security-cleared` → `documented` | `documentation-sync`, o edición directa en tareas documentales | ADR, manual, changelog, `AGENTS.md`, `docs/proceso-sdd.md`, `docs/agentes.md` o `docs/arquitectura.md` actualizados según aplique; campos `documentation.*` completos. |
+| `implemented` → `validated` | `qa-reviewer`, o checklist documental en tareas documentales | Informe breve de QA con criterios, spec E2E afectado, ventana, temas, accesibilidad, datos y manual; `qa.result` = `PASS`. |
+| `validated` → `security-cleared` | `security-champion` si hay superficie sensible; si no, escaneo de secretos en QA | Informe de seguridad; sin hallazgos HIGH; `security.result` = `PASS` o `no aplica` con motivo. |
+| `security-cleared` → `documented` | `documentation-sync` si hay ADR, arquitectura, persistencia o proceso; si no, edición mínima del implementador | ADR, manual, changelog, `AGENTS.md`, `docs/proceso-sdd.md`, `docs/agentes.md` o `docs/arquitectura.md` actualizados según aplique; campos `documentation.*` completos. |
 | `documented` → `review` | `publisher` en modo `preparar` | Rama local, commit y diff; comandos de prueba; sin push ni PR. |
 | `review` → `published` | `publisher` en modo `publicar` | Confirmación explícita del usuario; PR contra `dev`; bloque `pr` añadido; issue en `status: needs-review`. |
-| `published` → issue cerrada | Usuario (merge) + `sdd-master` | PR fusionada en `dev`; issue cerrada con `status: done`; task file conservado en `published`. |
+| `published` → issue cerrada | Usuario (merge) + `sdd-master` | Suite E2E completa del lote ejecutada y registrada; PR fusionada en `dev`; issue cerrada con `status: done`; task file conservado en `published`. |
 | Cualquier estado → `blocked` | `sdd-master` | Motivo escrito en el task file; label `status: blocked`; `needs-decision` si falta una decisión. |
 | `blocked` → estado anterior | `sdd-master` | Decisión del usuario registrada o fallo resuelto; se retira `status: blocked` y se reanuda desde la última puerta superada. |
+
+Antes de fusionar un lote de PRs en `dev` se ejecuta **una vez** la suite E2E
+completa y el resultado se anota en el task file de la PR que abre el lote. Los
+issues siguientes del mismo lote ejecutan solo el spec E2E afectado.
 
 ### 3.4 Camino bloqueado y reanudación
 
@@ -251,16 +266,16 @@ en [`tasks/task-example.json`](../tasks/task-example.json).
 | `issue` | object | Sí en `task-issue-<N>`; omitido en `task-local-<slug>` | `number` (entero), `url` (URL de GitHub), `title` (string). |
 | `acceptance_criteria` | string[] | Sí | Al menos un criterio verificable. |
 | `definition_of_done` | string[] | Sí | Al menos un elemento comprobable. |
-| `plan` | string | Sí | Puede estar vacío solo en `created`. |
+| `plan` | string | Sí | Puede estar vacío solo en `created`; en el resto, resumen de una página (máx. ~4.000 caracteres, sección 4.5). |
 | `validation.result` | string | Sí | `pendiente`, `user-approved`, `user-validated`. Se recomienda `user-approved` en archivos nuevos; `user-validated` se conserva por compatibilidad con tareas anteriores. |
 | `validation.date` | string o null | Sí | `YYYY-MM-DD` o `null` si está pendiente. |
 | `validation.notes` | string | Sí | Decisión o comentario del usuario; vacío si está pendiente. |
-| `agents.planning` | string | Sí en tareas nuevas | `task-architect`, `no aplica` o `pendiente`; `no aplica` solo en tarea mecánica `variant: low` o documental, con motivo en `agents.notes`. |
+| `agents.planning` | string | Sí en tareas nuevas | `task-architect`, `no aplica` o `pendiente`; `no aplica` cuando no se cumple ningún disparador de la sección 3.2 o en tarea documental, con motivo en `agents.notes`. |
 | `agents.implementation` | string | Sí en tareas nuevas | `tdd-ddd-architect`, `no aplica` o `pendiente`; `no aplica` solo en tareas documentales. |
 | `agents.ui` | string | Sí en tareas nuevas | `ui-ux-designer`, `no aplica` o `pendiente`; `no aplica` si no hay cambio visible. |
 | `agents.qa` | string | Sí en tareas nuevas | `qa-reviewer`, `no aplica` (checklist documental) o `pendiente`. |
-| `agents.security` | string | Sí en tareas nuevas | `security-champion`, `no aplica` (escaneo documental) o `pendiente`. |
-| `agents.documentation` | string | Sí en tareas nuevas | `documentation-sync`, `no aplica` (edición directa documental) o `pendiente`. |
+| `agents.security` | string | Sí en tareas nuevas | `security-champion`, `no aplica` (sin superficie sensible o tarea documental) o `pendiente`; el motivo va en `agents.notes`. |
+| `agents.documentation` | string | Sí en tareas nuevas | `documentation-sync`, `no aplica` (solo manual/changelog o edición documental) o `pendiente`. |
 | `agents.publisher` | string | Sí en tareas nuevas | `publisher`, `no aplica` (commit local directo documental) o `pendiente`. |
 | `agents.notes` | string | Sí en tareas nuevas | Motivo de los `no aplica` y cualquier incidencia de invocación. |
 | `qa.result` | string | Sí | `pendiente`, `PASS`, `FAIL`. |
@@ -299,9 +314,26 @@ desconocidos de un task file existente se conservan al actualizarlo.
 8. Al adoptar la issue se copia el label `variant: *` en `model_variant`. Si el
    usuario elige otra variante, se anota en `validation.notes`.
 9. `agents` se completa en cada puerta con el subagente usado. `no aplica` solo
-   vale con el motivo en `agents.notes`; una puerta de código sin registro se
+   vale con el motivo en `agents.notes`; una puerta obligatoria sin registro se
    considera no superada. Los task files anteriores al campo no se reescriben:
    su historial queda en `validation.notes`.
+10. El plan y los informes respetan el presupuesto de la sección 4.5.
+
+### 4.5 Presupuesto de artefactos
+
+Un task file es un registro, no un documento de diseño (ADR 0037):
+
+- `plan`: máximo ~4.000 caracteres (una página). Secciones: alcance, archivos,
+  pasos, riesgos, pruebas y documentos. Sin bloques de código largos ni
+  contratos completos; eso vive en el código, el ADR o el PR.
+- `validation.notes`, `qa.notes` y `security.notes`: máximo 1.200 caracteres
+  cada uno, con el comando, su resultado y la ruta de la evidencia. Los informes
+  largos van al PR o a un documento de `docs/` si aportan valor permanente.
+- `agents.notes`: máximo 800 caracteres, con el motivo de cada `no aplica`.
+- El archivo completo no debería pasar de 15 KB. Si se acerca a 25 KB, la tarea
+  está mal acotada: se trocea (regla 9 de `AGENTS.md`) o se archiva el detalle
+  fuera del task file.
+- Los task files históricos no se reescriben para aplicar este presupuesto.
 
 ## 5. Etiquetas, estados e hitos
 
@@ -344,7 +376,9 @@ retiran los demás `status: *`. `status: done` no se usa hasta el merge.
 
 - Prioridad: `priority: p0` (bloqueante), `priority: p1` (alta),
   `priority: p2` (media), `priority: p3` (baja).
-- Tamaño: `size: s`, `size: m`, `size: l`, `size: xl`.
+- Tamaño: `size: s` y `size: m` caben en una sesión; `size: l` y `size: xl`
+  requieren un plan de troceo antes de adoptar. Un `size: m` que supere los
+  disparadores de la regla 9 de `AGENTS.md` también se divide.
 
 Cada issue tiene **exactamente una** prioridad y **exactamente un** tamaño.
 
@@ -413,6 +447,8 @@ fija la **evidencia** que debe quedar registrada.
 - Issue abierta, con contexto, alcance, criterios de aceptación, dependencias y
   labels completos.
 - Exactamente un label `variant: *`, con la recomendación justificada.
+- Cabe en una sesión: no supera los disparadores de troceo de la regla 9 de
+  `AGENTS.md`.
 - Sin `needs-decision`, o con la decisión ya tomada y registrada.
 - Task file creado con el esquema de este documento.
 - Plan aprobado antes de implementar.
@@ -429,15 +465,24 @@ La evidencia esperada por puerta es:
 
 | Puerta | Evidencia |
 |---|---|
-| Agentes | `agents.*` con el subagente de cada puerta; los `no aplica` justificados en `agents.notes`. |
-| Implementación | Diff revisado; typecheck, lint, tests y build en verde cuando existan. |
-| QA | `qa.result` = `PASS`; informe con criterios, ventana 1024/1280/1600, temas, accesibilidad, preservación de datos y manual. |
-| Seguridad | `security.result` = `PASS`; sin HIGH; `findings` actualizados. |
+| Agentes | `agents.*` con el subagente de cada puerta; `no aplica` justificado en `agents.notes`. |
+| Implementación | Diff revisado; typecheck, lint, formato, tests y build en verde cuando existan. |
+| QA | `qa.result` = `PASS`; spec E2E afectado y evidencia de ventana, temas y axe cuando haya UI. |
+| Seguridad | `security.result` = `PASS` sin HIGH, o `no aplica` con motivo si no hay superficie sensible. |
 | Documentación | `documentation.*` completo; manual actualizado si el cambio es visible. |
 | Variante | `model_variant` coincide con el label `variant: *`; la variante usada está anotada si difiere. |
+| Artefactos | `plan` de una página y notas dentro del presupuesto de la sección 4.5. |
 | Revisión local | Rama, commit y comandos de prueba; sin push ni PR. |
 | Publicación | PR contra `dev`, bloque `pr` y issue en `status: needs-review`. |
-| Merge | Issue cerrada con `status: done`; task file conservado en `published`. |
+| Merge | Suite E2E completa del lote en verde; issue cerrada con `status: done`; task file conservado en `published`. |
+
+**Pruebas.** Cada issue ejecuta typecheck, lint, formato, unitarios, componentes,
+integración y el spec E2E del flujo afectado. La suite E2E completa se ejecuta
+una vez por lote antes de fusionar en `dev`, no por issue. La matriz de ventana,
+temas y axe vive en los specs (`design-v2`, `visual-audit`, `accessibility` y el
+spec de la función) y no se repite a mano si el spec cubre la pantalla tocada.
+Un spec inestable se cuarentena con su issue y no bloquea tareas ajenas; se
+confirma en aislamiento antes de declararlo ajeno.
 
 La estrategia de pruebas del plan §3.2 D11 (Vitest, Testing Library, Playwright
 Electron, axe, gitleaks y auditoría de dependencias) se aplica en las puertas
@@ -466,7 +511,7 @@ Además de la checklist de `AGENTS.md`, una tarea documental debe demostrar:
 
 | Modo | Cuándo | Qué hace |
 |---|---|---|
-| `preparar` | Por defecto, tras QA, seguridad y documentación | Rama + commit + diff locales. Sin push ni PR. |
+| `preparar` | Por defecto, tras las puertas que apliquen | Rama + commit + diff locales. Sin push ni PR. |
 | `publicar` | Solo con confirmación explícita del usuario | Push de la rama, PR contra `dev` y task file en `published`. |
 
 Si no está claro qué modo quiere el usuario, se usa `preparar` y se pregunta
@@ -476,7 +521,8 @@ antes de publicar.
 
 Antes de preparar o publicar:
 
-- QA superado y sin hallazgos HIGH de seguridad.
+- QA superado y, si había superficie sensible, seguridad sin hallazgos HIGH;
+  `security: no aplica` con motivo cuando no aplicaba.
 - Documentación actualizada y registrada en el task file.
 - Task file completo y coherente con la issue.
 - Diff revisado, sin cambios ajenos ni ruido de fin de línea.
@@ -654,7 +700,10 @@ enlaces, hasta que se creen.
   siga coincidiendo con este documento.
 - **Manual de usuario:** en la misma tarea que cambia algo visible para el
   usuario. Mientras una función esté prevista pero no implementada, se marca
-  como **prevista**.
+  como **prevista**. Si el cambio es un ajuste de texto, estilo o estado dentro
+  de una función existente, el implementador actualiza la sección afectada y el
+  changelog; `documentation-sync` solo interviene si hay ADR, arquitectura,
+  persistencia o proceso.
 - **`docs/variantes-modelo.md`:** al cambiar la tabla de decisión, los labels
   `variant: *` o el campo `model_variant`.
 - **`docs/adr/`:** ante una decisión de framework, librería, servicio, modelo de
@@ -774,6 +823,10 @@ comprueba al menos prefijos de claves (`sk-`, `ghp_`, `github_pat_`,
 `AKIA`, `xox[baprs]-`), claves privadas, URLs con credenciales y correos reales
 en el diff.
 
+En toda tarea se comprueba además que el task file respeta el presupuesto de la
+sección 4.5: plan de una página, notas de ocho líneas y archivo por debajo de
+15 KB.
+
 ## 10. Historial de cambios
 
 | Fecha | Origen | Cambio |
@@ -785,6 +838,7 @@ en el diff.
 | 2026-11-14 | #6 (M0-05) | Define los required checks `lint`, `typecheck`, `test` y `build`. |
 | 2026-11-18 | Pivote a escritorio | Reescritura completa: aplicación Windows, SQLite local, sin auth ni servicios cloud; áreas `desktop`, `persistence` y `packaging`; hitos M0–M5 de escritorio; 46 labels; subagentes sin modelo fijo. |
 | 2026-11-21 | `task-local-subagent-routing` | Hace obligatorios `task-architect`, `tdd-ddd-architect` y `ui-ux-designer` en tareas de código, limita la proporcionalidad al coste a tareas documentales y revisiones opcionales, añade el bloque `agents` al task file y documenta la decisión en el ADR 0024. |
+| 2026-12-01 | `task-local-process-proporcional` | Sustituye el ceremonial uniforme por un proceso proporcional al riesgo (ADR 0037): puertas por disparador, presupuesto de artefactos, E2E afectado por issue y completo por lote, regla de troceo de issues y registro de duración e invocaciones. Mantiene la implementación delegada y la QA única. |
 
 Las issues #1–#48 citadas en este historial se eliminaron durante el pivote; se
 conservan aquí como referencia histórica y sus números no se reutilizan.

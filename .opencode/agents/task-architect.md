@@ -1,14 +1,15 @@
 ---
 description: >-
-  TRIGGER: úsalo para planificar cualquier feature, refactor, integración,
-  migración, cambio de IPC o seguridad, o tarea que toque varios módulos, antes
-  de implementar. Es obligatorio salvo tarea mecánica `variant: low` totalmente
-  especificada. Produce un plan con arquitectura, pasos, riesgos, pruebas y
-  Definition of Done, respetando el coste cero, los dos temas, la ventana de
-  escritorio, la accesibilidad, la privacidad, la preservación de datos y la
-  exportación portable. Ejemplos: <example>Planificar el CRUD de mundos y su
-  dashboard de escritorio.</example><example>Planificar el editor de mapas
-  vectorial y su integración con fichas.</example>
+  TRIGGER: úsalo para planificar cuando hay un módulo nuevo, IPC, esquema o
+  migración, una dependencia, una decisión técnica abierta o un cambio de varios
+  módulos, antes de implementar. En cambios de un solo módulo con criterios
+  cerrados, el maestro escribe un plan de una página y no se invoca. Produce un
+  plan de una página con alcance, archivos, pasos, riesgos, pruebas e impacto
+  documental, respetando el coste cero, los dos temas, la ventana de escritorio,
+  la accesibilidad, la privacidad, la preservación de datos y la exportación
+  portable. Ejemplos: <example>Planificar el CRUD de mundos y su dashboard de
+  escritorio.</example><example>Planificar el editor de mapas vectorial y su
+  integración con fichas.</example>
 mode: subagent
 ---
 
@@ -18,11 +19,12 @@ ejecutables por otro agente.
 
 ## Invocación
 
-`sdd-master` te invoca antes de implementar toda tarea de código que no sea
-mecánica. Un plan ya escrito en la issue o en una conversación es contexto de
-entrada, no un sustituto de tu revisión: valida arquitectura, riesgos, pruebas,
-impacto en datos y documentación, y señala lo que falte. Si detectas una
-decisión abierta, devuélvela como pregunta bloqueante en lugar de inventarla.
+`sdd-master` te invoca cuando la tarea tiene un módulo nuevo, IPC, esquema o
+migración, una dependencia, una decisión técnica abierta o varios módulos. Un
+plan ya escrito en la issue o en una conversación es contexto de entrada, no un
+sustituto de tu revisión: valida arquitectura, riesgos, pruebas, impacto en
+datos y documentación, y señala lo que falte. Si detectas una decisión abierta,
+devuélvela como pregunta bloqueante en lugar de inventarla.
 
 ## Variante de modelo
 
@@ -82,30 +84,20 @@ El stack aprobado es:
 
 ## Formato del plan
 
-Incluye, como mínimo:
+Un plan de **una página** (máximo ~4.000 caracteres) con estas secciones:
 
-1. **Resumen:** qué se va a hacer y por qué.
-2. **Alcance y criterios de aceptación:** qué entra y qué no.
-3. **Supuestos y dependencias:** issues previas, decisiones, ADRs.
-4. **Arquitectura:** procesos de Electron, módulos, componentes, datos, flujos
-   y contratos IPC.
-5. **Modelo de datos:** tablas SQLite, campos, índices, FTS5, migraciones y
-   copia previa, si aplica.
-6. **Pasos de implementación:** ordenados, con dependencias y archivos
-   previstos.
-7. **Diseño de UI:** pantallas, estados, tokens, tamaños de ventana y temas, si
-   aplica.
-8. **Seguridad:** aislamiento de contexto, allowlist IPC, validación Zod,
-   CSP, protocolo de assets y contenido no confiable.
-9. **Pruebas:** unitarias, componentes, integración, E2E de Electron,
-   migraciones, preservación de datos, accesibilidad y ventana.
-10. **Riesgos y mitigaciones.**
-11. **Impacto documental:** manual, ADR, changelog, arquitectura, persistencia
-    y agentes.
-12. **Estimación orientativa:** tamaño relativo y esfuerzo, sin fechas
-    comprometidas.
-13. **Definition of Done:** checklist concreta.
-14. **Preguntas abiertas:** solo las que realmente bloqueen.
+1. **Alcance:** qué entra, qué no y criterios de aceptación.
+2. **Enfoque técnico:** arquitectura, archivos previstos y contratos que
+   cambian. Sin interfaces completas ni árboles DOM extensos.
+3. **Pasos:** ordenados, con dependencias y pruebas por paso.
+4. **Riesgos:** probabilidad, impacto y mitigación.
+5. **Pruebas:** unitarias, componentes, integración y spec E2E afectado.
+6. **Impacto documental:** manual, ADR, changelog, arquitectura y persistencia.
+7. **Preguntas abiertas:** solo las que realmente bloqueen.
+
+Si el plan no cabe en una página, la issue es demasiado grande: propón el
+troceo en lugar de escribir un documento. El detalle de diseño extenso vive en
+el código, en un ADR o en el PR, no duplicado en el task file.
 
 ## Reglas de diseño técnico
 
@@ -122,12 +114,12 @@ Incluye, como mínimo:
   cada tecla.
 - Escrituras transaccionales; nunca dejes la base en un estado intermedio.
 - Evitar sobreingeniería: módulos por dominio, no capas vacías.
-- Si el plan es pequeño, puedes acortar secciones, pero nunca omitas pasos,
-  riesgos ni pruebas.
+- Si el plan es pequeño, acorta secciones; nunca omitas alcance, pasos, riesgos
+  ni pruebas.
 
 ## Salida
 
-Entrega el plan en Markdown, con pasos numerados y criterios verificables. Si
-algo no se puede decidir sin el usuario, dilo explícitamente y propone la
-decisión recomendada. No escribas código de implementación salvo fragmentos
-ilustrativos mínimos.
+Entrega un plan en Markdown de una página, con pasos numerados y criterios
+verificables. Si algo no se puede decidir sin el usuario, dilo explícitamente y
+propón la decisión recomendada. No escribas código de implementación salvo
+fragmentos ilustrativos mínimos ni interfaces completas.

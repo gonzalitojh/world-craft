@@ -117,3 +117,9 @@ delegada.
 - [`docs/variantes-modelo.md`](../variantes-modelo.md), sección 5.
 - Historial de git: `9292842` (optimización de coste del 14/11/2026) y
   `b79bb41` (pivote a escritorio).
+
+> **Nota de revisión (2026-12-01).** El ADR 0037 revisa los puntos 2 y 3 de esta
+> decisión: la planificación y el diseño de UI pasan a invocarse por disparador,
+> con un plan de una página cuando no hay decisión abierta. Se mantienen la
+> implementación delegada (punto 1), la proporcionalidad acotada (punto 4) y el
+> registro verificable en `agents` (punto 5).

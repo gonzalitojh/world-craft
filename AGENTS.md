@@ -132,6 +132,12 @@ variable CSS...) **debe cumplir siempre la visualización en ambos modos**:
   (`variant: *`).
 - Una issue, un task file: `tasks/task-issue-<N>.json`. Las tareas internas
   pequeñas pueden usar un task file local sin issue.
+- **Una issue cabe en una sesión de trabajo.** Antes de adoptarla se trocea si
+  cumple algún disparador: más de dos `area:`, más de un flujo E2E, más de seis
+  archivos de producción, más de 300 líneas de diff de producción, más de una
+  migración o canal IPC, más de ocho criterios de aceptación o una estimación
+  superior a una sesión. `size: l` y `size: xl` requieren plan de troceo y se
+  adopta primero la rebanada de menor riesgo.
 - Si falta una decisión, la issue se marca `needs-decision` y el trabajo se
   detiene hasta que el usuario la resuelva.
 
@@ -244,6 +250,31 @@ variable CSS...) **debe cumplir siempre la visualización en ambos modos**:
 - Si un servicio externo desaparece, los datos y la aplicación siguen
   funcionando.
 
+### 20. Proceso proporcional al riesgo
+
+El coste de una tarea depende sobre todo de cuántos agentes arrancan en frío y de
+cuánto pesa lo que releen (ADR 0037). Por eso:
+
+- **Presupuesto de artefactos.** El campo `plan` no pasa de una página
+  (~4.000 caracteres): alcance, archivos, pasos, riesgos, pruebas y documentos.
+  Los detalles de diseño o los contratos largos van al código, al ADR o al PR,
+  no se duplican en el task file. `validation`, `qa` y `security` resumen en
+  ocho líneas cada uno con el comando y su resultado. El task file completo no
+  debería pasar de 15 KB.
+- **Puertas por disparador.** Cada subagente se invoca cuando su riesgo lo
+  justifica, según la tabla de la Definition of Done. Un `no aplica` con motivo
+  es una decisión registrada, no una omisión.
+- **Una issue, una sesión.** Si una issue no cabe en una sesión de trabajo, se
+  trocea antes de adoptarla (regla 9).
+- **Sin repetir comprobaciones.** El implementador ejecuta y registra las
+  pruebas; QA revisa el diff y la evidencia, no repite la misma suite salvo
+  duda fundada.
+- **Paralelismo.** QA y seguridad se lanzan a la vez cuando ambas aplican; la
+  documentación se prepara en cuanto el código está congelado.
+- **Medición.** Durante las próximas diez tareas se anota en `validation.notes`
+  la duración aproximada y el número de agentes invocados, para revisar el
+  modelo en `docs/variantes-modelo.md`, sección 6.
+
 ## Definition of Ready
 
 Una tarea solo puede empezar cuando se cumple esta checklist y la evidencia
@@ -258,6 +289,7 @@ queda registrada en la issue o en el task file:
       `variant: high` o `variant: max`, con la recomendación justificada.
 - [ ] No tiene `needs-decision`, o la decisión ya está tomada y registrada.
 - [ ] La decisión técnica está tomada o existe un ADR cuando corresponde.
+- [ ] Cabe en una sesión: no supera los disparadores de troceo de la regla 9.
 - [ ] Existe `tasks/task-issue-<N>.json` con el esquema canónico y estado
       `created` o `planned`.
 - [ ] El plan está aprobado antes de implementar.
@@ -269,38 +301,53 @@ queda registrada en la issue o en el task file:
 Ninguna tarea se cierra sin cumplir esta checklist. La evidencia se anota en el
 task file y en el informe final:
 
-- [ ] Criterios de aceptación cumplidos.
-- [ ] Typecheck, lint, tests unitarios y build en verde (cuando existan).
-- [ ] E2E del flujo crítico ejecutado (si aplica).
-- [ ] Ventana comprobada a 1024, 1280 y 1600 px, sin scroll horizontal de
-      página y con contenido largo realista.
-- [ ] Los dos temas (Claro y Oscuro) comprobados, con contraste AA y sin
-      elementos invisibles.
-- [ ] Accesibilidad revisada: teclado, foco visible, axe sin errores críticos y
-      `prefers-reduced-motion`.
-- [ ] Seguridad Electron revisada: contexto aislado, IPC validado, CSP, sin
-      contenido remoto y sin acceso del renderer a Node.
-- [ ] Preservación de datos verificada: actualización, reinicio y migración no
-      borran ni corrompen datos; copia y restauración probadas si aplica.
+**Comunes a toda tarea**
+
+- [ ] Criterios de aceptación cumplidos y demostrables.
+- [ ] Typecheck, lint, tests y build en verde (cuando existan).
+- [ ] Sin regresiones en los flujos existentes.
+- [ ] Sin servicios de pago, dependencias injustificadas ni secretos.
 - [ ] Funcionamiento offline comprobado si el cambio toca arranque, datos o
       actualizaciones.
-- [ ] Manual de usuario actualizado si el cambio es visible (o constancia en el
-      task file de cómo se cubrirá mientras el manual no exista).
+- [ ] Manual de usuario actualizado si el cambio es visible.
 - [ ] ADR creado si hay una decisión arquitectónica o de producto relevante.
-- [ ] Seguridad revisada: secretos, dependencias, IPC, rutas de archivos y
-      contenido no confiable.
-- [ ] Datos exportables e importables si se añade o cambia un modelo de datos.
-- [ ] Sin servicios de pago ni dependencias injustificadas.
 - [ ] La variante recomendada y la usada están registradas en el task file.
-- [ ] Agentes obligatorios invocados y registrados en `agents`:
-      `task-architect` (salvo excepción mecánica justificada),
-      `tdd-ddd-architect` en todo cambio de código y `ui-ux-designer` si hay UI.
 - [ ] Task file actualizado con estados, agentes, QA, seguridad y documentación.
-- [ ] Coste de contexto revisado: no se cambió de modelo ni de variante a mitad
-      de sesión ni se editaron `AGENTS.md` o los agentes mientras se usaban
-      (ver `docs/variantes-modelo.md`, sección 5).
+- [ ] Presupuesto de artefactos respetado (regla 20).
+- [ ] Coste de contexto revisado: sin cambio de modelo o variante a mitad de
+      sesión ni edición de `AGENTS.md` o los agentes mientras se usaban (ver
+      `docs/variantes-modelo.md`, sección 5).
 - [ ] Cambio en `review` para la revisión local del usuario, o PR fusionada en
       `dev` si ya se publicó.
+
+**Comprobaciones por tipo de cambio**
+
+| Tipo de cambio | Se exige |
+|---|---|
+| UI, estilos o textos visibles | Spec E2E afectado en verde; dentro de ese spec, 1024/1280/1600, Claro/Oscuro, axe y foco; manual actualizado. |
+| Datos, migraciones, assets, copias o actualizaciones | Copia previa verificable, prueba sobre base temporal, preservación y restauración; export/import si cambia el modelo. |
+| IPC, preload, main, `shared`, CSP, dependencias, archivos, export/import, subidas o updater | `security-champion` con PASS y sin HIGH. |
+| Renderer puro sin superficie sensible | Escaneo de secretos en QA; `security` = `no aplica` con motivo. |
+| Solo documentación o proceso | Variante documental de esta checklist; sin subagentes. |
+
+La matriz de ventana, temas, axe y contenido largo se prueba en el spec E2E que
+cubre la pantalla tocada (`design-v2`, `visual-audit`, `accessibility` o el spec
+de la función), no se repite a mano en cada issue. La suite E2E **completa** se
+ejecuta una vez por lote antes de fusionar a `dev`, no en cada issue.
+
+**Agentes obligatorios según el cambio**
+
+- `tdd-ddd-architect` en todo cambio de código.
+- `task-architect` cuando hay módulo nuevo, IPC, esquema o migración,
+  dependencia, decisión abierta o varios módulos; en el resto, plan de una
+  página del maestro con el motivo en `agents.planning`.
+- `ui-ux-designer` cuando hay UI; contrato completo solo para pantallas o
+  tokens nuevos, revisión del resultado cuando se modifica lo existente.
+- `qa-reviewer` en todo cambio de código, en una sola pasada.
+- `security-champion` solo con superficie sensible (ver tabla).
+- `documentation-sync` con ADR, arquitectura, persistencia o proceso;
+  `no aplica` con motivo cuando solo cambian manual y changelog.
+- Cada `no aplica` lleva su motivo en `agents.notes` o en el campo de la puerta.
 
 ### Variante documental
 
@@ -328,14 +375,15 @@ El flujo completo, las puertas y su evidencia están en
 
 ```text
 Issue (label ai + status: todo + variant: *)
-  → adopción y task file en tasks/task-issue-<N>.json
-  → plan aprobado
-  → implementación
+  → adopción, comprobación de tamaño y task file en tasks/task-issue-<N>.json
+  → plan (obligatorio si hay decisión o riesgo; si no, una página)
+  → implementación (+ diseño si hay UI)
   → QA (si falla, vuelve a implementación)
-  → seguridad (si hay HIGH, vuelve a implementación)
-  → documentación (ADR, manual, changelog, agentes)
+  → seguridad solo si hay superficie sensible
+  → documentación de lo que aplique
   → publisher local: rama + commit + diff, SIN push
   → revisión del usuario en local
+  → E2E completo del lote antes de fusionar en dev
   → publicación explícita: push + PR contra dev, sin keywords de cierre
   → merge en dev → issue cerrada con status: done
   → el usuario promueve dev a main cuando la versión es estable
@@ -346,17 +394,17 @@ commit locales. El estado `review` significa «commit local listo, sin PR»; el
 estado `published` significa «PR creada». No existe un estado local `done`: el
 cierre se refleja en la issue y el task file se conserva en `published`.
 
-No se saltan puertas. Si QA, seguridad o documentación fallan, se vuelve a la
-fase correspondiente. Si falta una decisión, se marca `needs-decision` o
-`status: blocked` y se detiene el trabajo.
+No se saltan las puertas que aplican. Si QA, seguridad o documentación fallan,
+se vuelve a la fase correspondiente. Si falta una decisión, se marca
+`needs-decision` o `status: blocked` y se detiene el trabajo.
 
-La orquestación es **proporcional al coste**, pero las puertas de código no son
-opcionales (ADR 0024): `task-architect` planifica toda tarea de código no
-mecánica, `tdd-ddd-architect` implementa todo cambio de código y
-`ui-ux-designer` interviene siempre que haya UI. La proporcionalidad se aplica
-a las tareas documentales o de proceso, que resuelven QA, seguridad y
-documentación con el checklist documental sin invocar subagentes. El detalle
-está en la sección 3.2 de [`docs/proceso-sdd.md`](docs/proceso-sdd.md).
+La orquestación es **proporcional al riesgo** (ADR 0037): `tdd-ddd-architect`
+implementa todo cambio de código y `qa-reviewer` revisa todo cambio de código,
+pero `task-architect`, `ui-ux-designer`, `security-champion` y
+`documentation-sync` se invocan según los disparadores de la Definition of Done.
+Las tareas documentales o de proceso resuelven QA, seguridad y documentación con
+el checklist documental sin invocar subagentes. El detalle está en la sección 3.2
+de [`docs/proceso-sdd.md`](docs/proceso-sdd.md).
 
 ## Documentos de referencia
 

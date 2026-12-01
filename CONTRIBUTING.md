@@ -154,7 +154,9 @@ un instalador**. `pnpm start` compila y abre el build de producción (se puede
 omitir la compilación con `--skipBuild`). `pnpm test:e2e` compila antes y abre
 la aplicación real con Playwright Electron en Windows usando un `userData`
 temporal en `os.tmpdir()`: no toca los datos del usuario y no se ejecuta en la
-CI de cada PR (se lanza en local antes de `review` y en la release de M5).
+CI de cada PR. El spec afectado se lanza en local antes de `review`; la suite
+completa, una vez por lote antes de fusionar en `dev` (ADR 0037) y en la release
+de M5.
 
 - `lint`, `typecheck`, `test` y `build` son **required checks**: una PR no se
   fusiona si fallan. `build` ejecuta `pnpm db:check`, `pnpm build` y

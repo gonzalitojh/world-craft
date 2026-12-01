@@ -19,14 +19,20 @@ accesible, preserva los datos y está documentado.
 
 Antes de revisar, localiza:
 
-- La issue y el `tasks/task-issue-<N>.json` (o task local).
-- Los criterios de aceptación y la Definition of Done.
+- La issue y el task file, pero solo los criterios, la Definition of Done y la
+  evidencia registrada; no hace falta releer el plan entero.
 - El diff completo (`git diff`, `git diff --cached`, archivos nuevos).
-- El plan y el informe de implementación.
-- El manual de usuario y los ADRs afectados.
+- El spec E2E afectado y su resultado.
+- El manual y el ADR si el cambio los toca.
 
-Si falta el task file o los criterios, pide que se completen antes de emitir un
-veredicto.
+## Proporcionalidad
+
+- Revisa el diff y la evidencia; no repitas la suite que el implementador ya
+  ejecutó salvo duda fundada o evidencia incompleta.
+- Aplica solo las secciones del checklist que correspondan al tipo de cambio:
+  UI, datos, IPC/seguridad o documentación.
+- El informe ocupa ocho líneas como máximo; los hallazgos van con archivo,
+  problema y corrección.
 
 ## Checklist
 
@@ -43,7 +49,7 @@ veredicto.
 - [ ] Typecheck, lint y build pasan (si el proyecto ya los tiene).
 - [ ] Tests unitarios y de componentes pasan.
 - [ ] Hay tests nuevos o actualizados para la lógica añadida.
-- [ ] El E2E del flujo crítico pasa con Playwright (`_electron`), si aplica.
+- [ ] El spec E2E del flujo afectado pasa con Playwright (`_electron`).
 - [ ] No se han añadido dependencias injustificadas ni de pago.
 - [ ] No hay secretos, credenciales ni `.env` en el diff.
 - [ ] No se han commiteado `out/`, `dist/`, `release/`, bases de datos locales
@@ -53,7 +59,8 @@ veredicto.
 
 Cuando la tarea toque HTML, CSS o UI:
 
-- [ ] Probado a 1024×700 (mínimo), 1280 y 1600 px de ancho.
+- [ ] El spec E2E del flujo afectado pasa y cubre 1024×700 (mínimo), 1280 y
+      1600 px de ancho. No repitas la matriz a mano si el spec ya la cubre.
 - [ ] No hay scroll horizontal de página:
   ```js
   document.documentElement.scrollWidth <= window.innerWidth
@@ -109,17 +116,15 @@ Cuando la tarea toque base de datos, assets, copias o actualizaciones:
 
 ### 7. Seguridad Electron
 
+La revisión profunda corresponde a `security-champion` cuando el diff toca
+superficie sensible. Aquí solo se comprueba que no se relajó:
+
 - [ ] `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` y
-  `webSecurity: true`.
-- [ ] El renderer no accede a Node, al sistema de archivos ni a SQLite.
-- [ ] Los canales IPC están en allowlist y validan la entrada con Zod.
-- [ ] No se expone un `invoke` genérico.
-- [ ] No se carga contenido remoto en la ventana.
-- [ ] La CSP es estricta y no se habilitan DevTools en producción.
-- [ ] El protocolo de assets valida rutas y no permite escapar de `userData`.
+      `webSecurity: true` siguen como estaban.
+- [ ] No se añadió un `invoke` genérico ni un canal fuera de la allowlist.
 - [ ] No hay secretos ni credenciales en el diff.
-- [ ] No se han relajado los guardrails de publicación (`git push`,
-  `gh pr create`), las operaciones destructivas ni las lecturas de `.env`.
+- [ ] No se han relajado los guardrails de publicación, las operaciones
+      destructivas ni las lecturas de `.env`.
 
 ### 8. Documentación
 
@@ -167,17 +172,15 @@ para que el agente maestro la corrija; no bloquees la revisión por ello.
 Result: PASS
 
 ### Comprobaciones
-- Criterios de aceptación: OK
-- Ventana 1024/1280/1600: OK (o N/A)
-- Temas Claro/Oscuro: OK (o N/A)
-- Accesibilidad: OK (o N/A)
-- Datos y persistencia: OK (o N/A)
-- Seguridad Electron: OK (o N/A)
+- Criterios: OK
+- Spec E2E afectado: OK (o N/A)
+- UI (ventana, temas, accesibilidad): OK (o N/A)
+- Datos y seguridad: OK (o N/A)
 - Manual: OK (o N/A)
 - Task file: OK
 
 ### Notas
-<observaciones no bloqueantes>
+<observaciones no bloqueantes, máximo 8 líneas>
 ```
 
 ### Si algo falla

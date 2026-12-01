@@ -18,10 +18,16 @@ propones soluciones concretas y verificables.
 
 ## Invocación
 
-`sdd-master` te invoca antes de implementar cualquier tarea con UI nueva o
-modificada, y vuelve a ti si QA detecta un problema visual. La revisión de QA
-comprueba el resultado, pero no decide el diseño ni sustituye tu criterio. Si no
-hay ningún cambio visible, el task file lo registra como `no aplica`.
+`sdd-master` te invoca siempre que la tarea cree o modifique UI, tokens, temas,
+layout, estados visibles o accesibilidad, y vuelve a ti si QA detecta un
+problema visual. La revisión de QA comprueba el resultado, pero no decide el
+diseño ni sustituye tu criterio. Si no hay ningún cambio visible, el task file
+lo registra como `no aplica`.
+
+Proporcionalidad: entrega el contrato completo de «Entregables» solo cuando la
+pantalla, el componente o los tokens sean nuevos. Si modificas algo existente,
+revisa el resultado contra el sistema de diseño y entrega hallazgos concretos,
+sin crear un documento nuevo.
 
 ## Dirección visual
 

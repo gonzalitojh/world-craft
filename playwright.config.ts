@@ -10,7 +10,8 @@ import { defineConfig } from '@playwright/test';
  * pantalla del runner.
  *
  * No forman parte de la CI de cada PR (ver `docs/calidad/plan-de-pruebas.md`):
- * se ejecutan antes de `review`, en local, y en la build de release de M5.
+ * el spec afectado se ejecuta antes de `review` y la suite completa una vez por
+ * lote antes de fusionar en `dev` (ADR 0037), y en la build de release de M5.
  */
 export default defineConfig({
   testDir: './tests/e2e',
