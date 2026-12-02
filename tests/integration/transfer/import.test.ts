@@ -23,6 +23,10 @@ import {
   serializeMapDocument,
   type MapDocument,
 } from '@/shared/maps/document';
+import {
+  createEmptyMapDocumentV4,
+  serializeMapDocumentV4Compact,
+} from '@/shared/maps/document-v4';
 import { assets } from '@/main/db/schema/assets';
 import {
   entities,
@@ -103,6 +107,30 @@ function createService(
 
 async function importArchive(service = createService()) {
   return service.importWorld(archive);
+}
+
+/** Convierte el mapa del fixture a v4 y exporta un paquete v4. */
+async function exportV4WorldArchive(file: string): Promise<void> {
+  fixture.database
+    .update(maps)
+    .set({
+      document: serializeMapDocumentV4Compact(createEmptyMapDocumentV4()),
+      featureCount: 0,
+      bounds: null,
+    })
+    .where(eq(maps.id, FIXTURE_MAP_ID))
+    .run();
+
+  await exportWorld({
+    database: fixture.database,
+    sqlite: fixture.sqlite,
+    assetsDir: fixture.assetsDir,
+    worldId: FIXTURE_WORLD_ID,
+    destinationFile: file,
+    appVersion: '0.1.0',
+    schemaVersion: fixture.schemaVersion,
+    now: () => 1_800_000_000_000,
+  });
 }
 
 async function countWorlds(): Promise<number> {
@@ -785,6 +813,130 @@ describe('importación de un mundo', () => {
     }
   });
 
+  it('rechaza un paquete v4 sin escribir mundo, staging ni assets', async () => {
+    const v4Archive = join(fixture.rootDir, 'cronica-v4.zip');
+
+    await exportV4WorldArchive(v4Archive);
+
+    const manifest = parseManifestJson(
+      (
+        await readArchiveEntry(v4Archive, 'manifest.json', 16 * 1024 ** 2)
+      ).toString('utf8'),
+    );
+
+    expect(manifest.formatVersion).toBe(4);
+
+    const worldsBefore = await countWorlds();
+    const mapsBefore = await countMaps();
+
+    await expect(createService().importWorld(v4Archive)).rejects.toMatchObject({
+      code: 'TRANSFER_FORMAT_UNSUPPORTED',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    expect(await countMaps()).toBe(mapsBefore);
+    await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
+    expect(await readdir(fixture.assetsTempDir)).toEqual([]);
+    expect(await readdir(fixture.assetsWorldsDir)).toEqual([FIXTURE_WORLD_ID]);
+  });
+
+  it('rechaza un world.json v4 declarado en un manifiesto v3', async () => {
+    const v4Archive = join(fixture.rootDir, 'cronica-v4.zip');
+
+    await exportV4WorldArchive(v4Archive);
+
+    const mixed = join(fixture.rootDir, 'mundo-v4-manifiesto-v3.zip');
+
+    await rebuildWithWorldReplacement(
+      mixed,
+      (worldBuffer) => worldBuffer,
+      false,
+      (manifest) => ({ ...manifest, formatVersion: 3 }),
+      v4Archive,
+    );
+
+    const manifest = parseManifestJson(
+      (await readArchiveEntry(mixed, 'manifest.json', 16 * 1024 ** 2)).toString(
+        'utf8',
+      ),
+    );
+    const world = parseWorldTransferJson(
+      (await readArchiveEntry(mixed, 'world.json', 256 * 1024 ** 2)).toString(
+        'utf8',
+      ),
+    );
+
+    expect(manifest.formatVersion).toBe(3);
+    expect(world.formatVersion).toBe(4);
+
+    const worldsBefore = await countWorlds();
+
+    await expect(createService().importWorld(mixed)).rejects.toMatchObject({
+      code: 'TRANSFER_FORMAT_UNSUPPORTED',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
+  });
+
+  it('verifica el checksum de un paquete v4 antes de rechazar la versión', async () => {
+    const v4Archive = join(fixture.rootDir, 'cronica-v4.zip');
+
+    await exportV4WorldArchive(v4Archive);
+
+    const corrupt = join(fixture.rootDir, 'v4-checksum.zip');
+
+    await rebuildWithWorldReplacement(
+      corrupt,
+      (worldBuffer) => {
+        const original = worldBuffer.toString('utf8');
+        const altered = original.replace(
+          'Crónica de las Mareas',
+          'Xrónica de las Mareas',
+        );
+
+        expect(altered).not.toBe(original);
+        expect(Buffer.byteLength(altered, 'utf8')).toBe(worldBuffer.byteLength);
+
+        return Buffer.from(altered, 'utf8');
+      },
+      true,
+      undefined,
+      v4Archive,
+    );
+
+    const worldsBefore = await countWorlds();
+
+    await expect(createService().importWorld(corrupt)).rejects.toMatchObject({
+      code: 'TRANSFER_CHECKSUM_MISMATCH',
+    });
+
+    expect(await countWorlds()).toBe(worldsBefore);
+    await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
+  });
+
+  it('sigue leyendo paquetes v1 y v2 sin mapas', async () => {
+    for (const formatVersion of [1, 2] as const) {
+      const file = join(fixture.rootDir, `legado-v${formatVersion}.zip`);
+
+      await buildLegacyWorldArchive(file, formatVersion);
+
+      const result = await createService().importWorld(file);
+
+      expect(result.worldName).toBe('Mundo legado');
+      expect(result.counts).toEqual({
+        entities: 0,
+        entityTypes: 0,
+        relationTypes: 0,
+        tags: 0,
+        relations: 0,
+        versions: 0,
+        assets: 0,
+        maps: 0,
+      });
+    }
+  });
+
   it('resuelve conflictos de slug con sufijos', async () => {
     const first = await importArchive();
     const second = await importArchive();
@@ -1454,6 +1606,83 @@ describe('importación de un mundo', () => {
   });
 });
 
+/** Construye un paquete mínimo legado (v1 o v2) sin mapas ni assets. */
+async function buildLegacyWorldArchive(
+  file: string,
+  formatVersion: 1 | 2,
+): Promise<void> {
+  const world = {
+    format: 'world-craft-world',
+    formatVersion,
+    world: {
+      name: 'Mundo legado',
+      slug: 'mundo-legado',
+      summary: null,
+      description: formatVersion === 1 ? 'Mundo legado' : null,
+      genres: [],
+      language: 'es',
+      createdAt: 1,
+      updatedAt: 2,
+    },
+    entityTypes: { version: 1, types: [] },
+    relationTypes: { version: 1, types: [] },
+    tags: [],
+    assets: [],
+    entities: [],
+    relations: [],
+    coverAssetId: null,
+  };
+  const worldBuffer = Buffer.from(`${JSON.stringify(world, null, 2)}\n`);
+  const manifest = {
+    format: 'world-craft-world',
+    formatVersion,
+    schemaVersion: fixture.schemaVersion,
+    appVersion: '0.1.0',
+    exportedAt: '2026-11-25T10:00:00.000Z',
+    assetsIncluded: true,
+    world: {
+      sourceId: '018f1000-0000-7000-8000-000000000701',
+      name: 'Mundo legado',
+      slug: 'mundo-legado',
+    },
+    counts: {
+      entities: 0,
+      entityTypes: 0,
+      relationTypes: 0,
+      tags: 0,
+      relations: 0,
+      versions: 0,
+      assets: 0,
+    },
+    files: [
+      {
+        path: 'world.json',
+        size: worldBuffer.byteLength,
+        sha256: createHash('sha256').update(worldBuffer).digest('hex'),
+      },
+    ],
+    warnings: [],
+  };
+  const zip = new yazl.ZipFile();
+
+  zip.addBuffer(
+    Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`),
+    'manifest.json',
+    {
+      mtime: new Date('1980-01-01T00:00:00.000Z'),
+      mode: 0o644,
+      compress: true,
+    },
+  );
+  zip.addBuffer(worldBuffer, 'world.json', {
+    mtime: new Date('1980-01-01T00:00:00.000Z'),
+    mode: 0o644,
+    compress: true,
+  });
+  zip.end();
+  await pipeline(zip.outputStream, createWriteStream(file));
+}
+
 /**
  * Reconstruye el ZIP exportado cambiando un asset. Con `keepManifest` se deja
  * el manifiesto original para aislar la comprobación de checksum; sin él se
@@ -1550,16 +1779,17 @@ async function rebuildWithWorldReplacement(
   updateManifest?: (
     manifest: ReturnType<typeof parseManifestJson>,
   ) => ReturnType<typeof parseManifestJson>,
+  source = archive,
 ): Promise<void> {
-  const index = await readArchiveIndex(archive);
+  const index = await readArchiveIndex(source);
   const manifestBuffer = await readArchiveEntry(
-    archive,
+    source,
     'manifest.json',
     16 * 1024 ** 2,
   );
   const manifest = parseManifestJson(manifestBuffer.toString('utf8'));
   const worldBuffer = await readArchiveEntry(
-    archive,
+    source,
     'world.json',
     256 * 1024 ** 2,
   );
@@ -1601,7 +1831,7 @@ async function rebuildWithWorldReplacement(
     }
 
     zip.addBuffer(
-      await readArchiveEntry(archive, entry.path, 25 * 1024 * 1024),
+      await readArchiveEntry(source, entry.path, 25 * 1024 * 1024),
       entry.path,
       {
         mtime: new Date('1980-01-01T00:00:00.000Z'),

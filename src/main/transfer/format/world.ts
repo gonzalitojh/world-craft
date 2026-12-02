@@ -1,12 +1,13 @@
 /**
- * Contenido del mundo (`world.json`) del formato v3.
+ * Contenido del mundo (`world.json`) del formato v3 y v4.
  *
  * La lectura acepta v1 (descripción en texto plano) y v2 (ProseMirror sin
- * mapas) y las normaliza a v3. Solo viaja contenido vivo e implementado: mundo,
- * tipos personalizados, etiquetas, fichas vivas con sus versiones y galería,
- * relaciones entre fichas vivas, mapas vivos con su miniatura y assets
- * referenciados. La papelera, `activity_log`, la búsqueda FTS y las preferencias
- * no se exportan.
+ * mapas) y las normaliza a v3. Un mundo v3 solo admite documentos de mapa v3;
+ * un mundo v4 admite documentos v3 y v4, y conserva el v4 sin migrarlo. Solo
+ * viaja contenido vivo e implementado: mundo, tipos personalizados, etiquetas,
+ * fichas vivas con sus versiones y galería, relaciones entre fichas vivas,
+ * mapas vivos con su miniatura y assets referenciados. La papelera,
+ * `activity_log`, la búsqueda FTS y las preferencias no se exportan.
  *
  * Zod valida la forma y los límites globales. Las referencias que pueden estar
  * rotas en un paquete manipulado (enlaces internos, campos `reference`,
@@ -53,6 +54,8 @@ import {
 } from '../../../shared/contracts/relations';
 import {
   TRANSFER_FORMAT,
+  TRANSFER_FORMAT_VERSION_V3,
+  TRANSFER_FORMAT_VERSION_V4,
   TRANSFER_MAX_ASSETS,
   TRANSFER_MAX_ENTITIES,
   TRANSFER_MAX_ENTITY_TYPES,
@@ -74,6 +77,10 @@ import {
   parseMapDocument,
   validateMapDocument,
 } from '../../../shared/maps/document';
+import {
+  parseAnyMapDocument,
+  validateAnyMapDocument,
+} from '../../../shared/maps/document-dispatch';
 import { parseMapStyle } from '../../../shared/maps/style';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
@@ -245,8 +252,14 @@ const assetSchema = z
   })
   .strict();
 
+function isMapDocumentSizeError(code: string): boolean {
+  return (
+    code === 'MAP_DOCUMENT_TOO_LARGE' || code === 'MAP_DOCUMENT_V4_TOO_LARGE'
+  );
+}
+
 /**
- * Documento de mapa aceptado en un paquete de transferencia.
+ * Documento de mapa v3 de un paquete v3.
  *
  * Las versiones 1, 2 y 3 se leen con `parseMapDocument` y se normalizan a v3;
  * una versión 4 o superior no se puede interpretar y el paquete se rechaza.
@@ -257,7 +270,35 @@ const mapDocumentTransferSchema = z.unknown().transform((value, context) => {
   if (!result.ok) {
     // Un documento desmedido es un límite de transferencia, no contenido
     // inválido: se distingue igual que en `assertMapDocuments`.
-    if (result.error.code === 'MAP_DOCUMENT_TOO_LARGE') {
+    if (isMapDocumentSizeError(result.error.code)) {
+      throw new TransferError('TRANSFER_LIMIT_EXCEEDED', {
+        cause: result.error,
+      });
+    }
+
+    context.addIssue({
+      code: 'custom',
+      message: 'El documento del mapa no es válido.',
+    });
+
+    return z.NEVER;
+  }
+
+  return result.document;
+});
+
+/**
+ * Documento de mapa v3 o v4 de un paquete v4.
+ *
+ * `parseAnyMapDocument` acepta v1, v2 y v3 con el validador v3 (migra los dos
+ * primeros) y v4 con el validador v4, sin migrarlo. Una versión futura invalida
+ * el paquete y un documento desmedido es un límite de transferencia.
+ */
+const mapDocumentAnyTransferSchema = z.unknown().transform((value, context) => {
+  const result = parseAnyMapDocument(value);
+
+  if (!result.ok) {
+    if (isMapDocumentSizeError(result.error.code)) {
       throw new TransferError('TRANSFER_LIMIT_EXCEEDED', {
         cause: result.error,
       });
@@ -290,21 +331,49 @@ const mapStyleTransferSchema = z.unknown().transform((value, context) => {
   return result.style;
 });
 
-const mapSchema = z
+const mapFieldsShape = {
+  id: uuidSchema,
+  name: z.string().trim().min(1).max(MAP_NAME_MAX_LENGTH),
+  description: z.string().max(MAP_DESCRIPTION_MAX_LENGTH).nullable(),
+  style: mapStyleTransferSchema,
+  bounds: mapBoundsSchema.nullable(),
+  revision: z.number().int().min(1),
+  featureCount: z.number().int().min(0),
+  thumbnailAssetId: uuidSchema.nullable(),
+  createdAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
+  updatedAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
+};
+
+/** Mapa de un paquete v3: solo admite documentos v3. */
+const mapV3Schema = z
   .strictObject({
-    id: uuidSchema,
-    name: z.string().trim().min(1).max(MAP_NAME_MAX_LENGTH),
-    description: z.string().max(MAP_DESCRIPTION_MAX_LENGTH).nullable(),
+    ...mapFieldsShape,
     document: mapDocumentTransferSchema,
-    style: mapStyleTransferSchema,
-    bounds: mapBoundsSchema.nullable(),
-    revision: z.number().int().min(1),
-    featureCount: z.number().int().min(0),
-    thumbnailAssetId: uuidSchema.nullable(),
-    createdAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
-    updatedAt: z.number().int().min(0).max(MAP_TIMESTAMP_MAX),
   })
   .strict();
+
+/**
+ * Mapa de un paquete v4: admite documentos v3 y v4.
+ *
+ * Un documento v4 es raster y no tiene encuadre geográfico: sus bounds deben
+ * ser `null`, igual que impone el servicio de mapas. Un documento v3 dentro de
+ * un paquete v4 conserva sus bounds como hasta ahora.
+ */
+const mapV4Schema = z
+  .strictObject({
+    ...mapFieldsShape,
+    document: mapDocumentAnyTransferSchema,
+  })
+  .strict()
+  .superRefine((map, context) => {
+    if (map.document.version === 4 && map.bounds !== null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Un mapa v4 no admite bounds geográficos.',
+        path: ['bounds'],
+      });
+    }
+  });
 
 const relationTypeEntrySchema = z
   .strictObject({
@@ -418,11 +487,11 @@ const worldV2TransferSchema = z
   .strict()
   .superRefine(refineWorldPayload);
 
-/** Formato 3: mapas con documento, estilo, bounds y miniatura. */
+/** Formato 3: mapas con documento v3, estilo, bounds y miniatura. */
 const worldV3TransferSchema = z
   .strictObject({
     ...worldTransferShape,
-    formatVersion: z.literal(3),
+    formatVersion: z.literal(TRANSFER_FORMAT_VERSION_V3),
     world: z
       .strictObject({
         ...worldFieldsShape,
@@ -430,16 +499,9 @@ const worldV3TransferSchema = z
       })
       .strict(),
     maps: z
-      .array(mapSchema)
+      .array(mapV3Schema)
       .max(TRANSFER_MAX_MAPS)
-      .refine(
-        (maps) => new Set(maps.map((map) => map.id)).size === maps.length,
-        'El mundo repite el identificador de un mapa.',
-      )
-      .refine(
-        (maps) => new Set(maps.map((map) => map.name)).size === maps.length,
-        'El mundo repite el nombre de un mapa.',
-      ),
+      .superRefine((maps, context) => refineMapCollection(maps, context)),
   })
   .strict()
   .superRefine((payload, context) => {
@@ -447,9 +509,33 @@ const worldV3TransferSchema = z
     refineMapThumbnails(payload, context);
   });
 
-export type WorldTransfer = z.infer<typeof worldV3TransferSchema>;
+/** Formato 4: como v3, pero los mapas pueden ser documentos v3 o v4. */
+const worldV4TransferSchema = z
+  .strictObject({
+    ...worldTransferShape,
+    formatVersion: z.literal(TRANSFER_FORMAT_VERSION_V4),
+    world: z
+      .strictObject({
+        ...worldFieldsShape,
+        description: entityDescriptionDocumentSchema.nullable(),
+      })
+      .strict(),
+    maps: z
+      .array(mapV4Schema)
+      .max(TRANSFER_MAX_MAPS)
+      .superRefine((maps, context) => refineMapCollection(maps, context)),
+  })
+  .strict()
+  .superRefine((payload, context) => {
+    refineWorldPayload(payload, context);
+    refineMapThumbnails(payload, context);
+  });
+
 export type WorldTransferV1 = z.infer<typeof worldV1TransferSchema>;
 export type WorldTransferV2 = z.infer<typeof worldV2TransferSchema>;
+export type WorldTransferV3 = z.infer<typeof worldV3TransferSchema>;
+export type WorldTransferV4 = z.infer<typeof worldV4TransferSchema>;
+export type WorldTransfer = WorldTransferV3 | WorldTransferV4;
 
 interface WorldPayloadShape {
   readonly entities: readonly {
@@ -547,6 +633,31 @@ function refineWorldPayload(
       code: 'custom',
       message: 'El mundo supera el número máximo de versiones.',
       path: ['entities'],
+    });
+  }
+}
+
+/** Exige identificadores y nombres de mapa únicos dentro del mundo. */
+function refineMapCollection(
+  maps: readonly {
+    readonly id: string;
+    readonly name: string;
+  }[],
+  context: RefinementContext,
+): void {
+  if (new Set(maps.map((map) => map.id)).size !== maps.length) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El mundo repite el identificador de un mapa.',
+      path: ['maps'],
+    });
+  }
+
+  if (new Set(maps.map((map) => map.name)).size !== maps.length) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El mundo repite el nombre de un mapa.',
+      path: ['maps'],
     });
   }
 }
@@ -663,13 +774,27 @@ function parseWorldValue(value: unknown): WorldTransfer {
     return normalizeWorldV2(parsedV2.data);
   }
 
+  if (isRecord(value) && value.formatVersion === TRANSFER_FORMAT_VERSION_V4) {
+    const parsedV4 = worldV4TransferSchema.safeParse(value);
+
+    if (!parsedV4.success) {
+      throw new TransferError('TRANSFER_WORLD_INVALID', {
+        cause: parsedV4.error,
+      });
+    }
+
+    assertMapDocuments(parsedV4.data.maps, TRANSFER_FORMAT_VERSION_V4);
+
+    return parsedV4.data;
+  }
+
   const parsed = worldV3TransferSchema.safeParse(value);
 
   if (!parsed.success) {
     throw new TransferError('TRANSFER_WORLD_INVALID', { cause: parsed.error });
   }
 
-  assertMapDocuments(parsed.data.maps);
+  assertMapDocuments(parsed.data.maps, TRANSFER_FORMAT_VERSION_V3);
 
   return parsed.data;
 }
@@ -677,19 +802,24 @@ function parseWorldValue(value: unknown): WorldTransfer {
 /**
  * Valida el documento completo de cada mapa, incluido el tamaño serializado.
  *
- * `parseMapDocument` ya normaliza y mide el documento, pero se repite la
- * validación v3 aquí para no depender de que el transform no se relaje. Un
+ * El transform ya normaliza y mide el documento, pero se repite la validación
+ * con el validador de la versión para no depender de que no se relaje. Un
  * exceso de tamaño es un límite de transferencia; el resto, contenido inválido.
  */
 function assertMapDocuments(
   maps: readonly { readonly document: unknown }[],
+  formatVersion:
+    typeof TRANSFER_FORMAT_VERSION_V3 | typeof TRANSFER_FORMAT_VERSION_V4,
 ): void {
   for (const map of maps) {
-    const result = validateMapDocument(map.document);
+    const result =
+      formatVersion === TRANSFER_FORMAT_VERSION_V4
+        ? validateAnyMapDocument(map.document)
+        : validateMapDocument(map.document);
 
     if (!result.ok) {
       throw new TransferError(
-        result.error.code === 'MAP_DOCUMENT_TOO_LARGE'
+        isMapDocumentSizeError(result.error.code)
           ? 'TRANSFER_LIMIT_EXCEEDED'
           : 'TRANSFER_WORLD_INVALID',
         { cause: result.error },
@@ -722,9 +852,16 @@ export function parseWorldTransfer(value: unknown): WorldTransfer {
   return parseWorldValue(value);
 }
 
-/** Serializa `world.json` con formato legible e inspeccionable. */
+/**
+ * Serializa `world.json` según la versión del paquete.
+ *
+ * v3 conserva el formato legible histórico. v4 se escribe compacto para que el
+ * límite de 8 MiB por documento y el tamaño del paquete midan la misma forma.
+ */
 export function serializeWorldTransfer(world: WorldTransfer): string {
-  return `${JSON.stringify(world, null, 2)}\n`;
+  return world.formatVersion === TRANSFER_FORMAT_VERSION_V4
+    ? JSON.stringify(world)
+    : `${JSON.stringify(world, null, 2)}\n`;
 }
 
 /** Cuenta el contenido de un `world.json` ya validado. */
@@ -750,8 +887,14 @@ export function verifyWorldAgainstManifest(
   manifest: TransferManifest,
 ): void {
   const counts = countWorldTransfer(world);
+  // Un manifiesto 1 o 2 se normaliza a la forma v3; 3 y 4 exigen su versión.
+  const expectedWorldVersion =
+    manifest.formatVersion === TRANSFER_FORMAT_VERSION_V4
+      ? TRANSFER_FORMAT_VERSION_V4
+      : TRANSFER_FORMAT_VERSION_V3;
 
   if (
+    world.formatVersion !== expectedWorldVersion ||
     world.world.name !== manifest.world.name ||
     world.world.slug !== manifest.world.slug ||
     counts.entities !== manifest.counts.entities ||

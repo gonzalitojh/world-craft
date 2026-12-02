@@ -1,0 +1,72 @@
+{
+  "title": "Mapas v4: exportación y formato de paquete (rebanada 2C-a)",
+  "description": "Rebanada 2C-a de la rebanada 2 de #171 (épica #160). Lleva la versión del paquete de mundo a v4 cuando hay mapas v4, acepta v4 en el manifiesto, el mundo y la exportación, y conserva v3/v2/v1. Depende de #182 (2B) y del ADR 0040. Sin importación v4 (2C-b), SQL, UI ni conversión.",
+  "status": "review",
+  "model_variant": "max",
+  "issue": {
+    "number": 185,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/185",
+    "title": "Mapas v4: exportación y formato de paquete (rebanada 2C-a)"
+  },
+  "acceptance_criteria": [
+    "Un mundo solo v3 exporta `formatVersion: 3`, `world.json` y documentos v3 sin cambios; la verificación y los paquetes v1/v2/v3 siguen funcionando.",
+    "Un mundo con al menos un mapa v4 exporta `formatVersion: 4`, conserva el documento v4 (canvas, capas, operaciones, semillas y anotaciones) y el manifiesto verifica checksums y recuentos.",
+    "`formatVersion: 5` se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`; `formatVersion: 4` se acepta en manifiesto y mundo.",
+    "`assertMapDocuments` valida v3 y v4 con su validador y mapea los límites de ambos a `TRANSFER_LIMIT_EXCEEDED`.",
+    "`featureCount` cuenta operaciones en v4 y features en v3; assets, miniaturas, estilo v3 inerte y `bounds: null` se conservan.",
+    "Un mapa v4 que supera 8 MiB compactos se rechaza con error legible y no se escribe un paquete parcial.",
+    "Pruebas unitarias de formato/manifiesto/mundo y de integración de exportación en verde; typecheck, lint y build OK.",
+    "Documentación de formato de exportación, persistencia y ADR actualizados; manual/CHANGELOG `no aplica` (sin cambio visible).",
+    "No hay migración SQL; `0010_maps` y `user_version` 11 intactas."
+  ],
+  "definition_of_done": [
+    "Los 9 criterios de aceptación se demuestran con evidencia en este task file.",
+    "Typecheck, lint, pruebas unitarias, de integración y build en verde; sin regresiones v1/v2/v3.",
+    "Sin cambios en SQL, migraciones, CSP, dependencias, renderer ni UI visible; `0010_maps` y `user_version` 11 intactas.",
+    "Preservación de datos probada: un mundo v3 sigue exportándose igual; un v4 conserva documento, assets, miniatura y recuentos; un fallo no deja paquete parcial.",
+    "Funcionamiento offline comprobado: exportación local sin red ni servicios.",
+    "Seguridad revisada por `security-champion` por el diff en transferencia/manifiesto, sin HIGH.",
+    "Manual y CHANGELOG `no aplica`; formato de exportación, persistencia y ADR actualizados.",
+    "Task file actualizado con estados, agentes, QA, seguridad y documentación; variante registrada y presupuesto ≤15 KB.",
+    "Cambio en `review` con rama y commit locales, sin push ni PR."
+  ],
+  "plan": "[Alcance] Paquete `4` si hay algún mapa v4 y `3` si todos son v3; leer 1–4 y rechazar 5+ con `TRANSFER_FORMAT_UNSUPPORTED`; `schemaVersion` 11. Conservar el documento v4, `featureCount` por operaciones, assets/miniatura/estilo/bounds y verificar checksums. Sin importación v4 (2C-b), SQL, UI ni conversión. [Decisiones] 1) `TRANSFER_FORMAT_VERSION = 4` (máxima admitida) + `_V3 = 3`/`_V4 = 4`; `assertSupportedTransferFormat` sigue con `>`; `createManifest` recibe `formatVersion: 3 | 4` obligatorio. Se descarta 3 + `_V4`. 2) Solo `dataset.ts` decide: un recorrido de `snapshot.maps` con `parseAnyMapDocumentJson` da documento y `countMapDocumentElements`; `formatVersion = hayV4 ? 4 : 3`. `service.ts` consume `dataset.world.formatVersion`; no se añade un parse nuevo. 3) v3 conserva `parseMapDocument` (un v4 en mundo v3 falla); v4 usa `transform` con `parseAnyMapDocument` (acepta v3/v4 y normaliza v1/v2). No usar `anyMapDocumentSchema`: rechaza v1/v2. Invariante: v3 ⇒ docs v3; v4 ⇒ v3/v4. 4) Esquema separado `worldV4TransferSchema` (`literal(4)`, `maps` con documento unión), reutilizando shapes y extrayendo el refinement de mapas. `WorldTransfer = V3 | V4`; `parseWorldValue` despacha 1/2/3/4. Preserva el invariante y no toca v3. 5) v3 sigue legible; v4 compacto (`JSON.stringify`). `featureCount = operations.length` en v4. Documento >8 MiB compactos → `TRANSFER_LIMIT_EXCEEDED` antes de crear el writer; añadir guard de `world.json` >256 MiB. El `.partial` lo borra el `catch`. 6) `createManifest` escribe la versión de `dataset`; `verifyArchive` relee manifiesto y mundo. `verifyWorldAgainstManifest` añade coherencia: manifiesto 1/2 ⇒ mundo 3; 3↔3 y 4↔4. 7) `staging.ts` rechaza `formatVersion === 4` con `TRANSFER_FORMAT_UNSUPPORTED` tras verificar checksums y antes de extraer assets; `StagedImport.world` se tipa `WorldTransferV3` por narrowing; `plan.ts` no cambia. Test: paquete v4 → import falla sin mundo ni staging; v3 igual. 8) Actualizar `contracts.test.ts`, `world.test.ts:240` y `manifest.test.ts:89-94` (4→5), los `createManifest` de tests y el narrowing de `export.test.ts`. Fixtures: mapa v4 y documento >8 MiB insertado directo. 9) Docs: `formato-de-exportacion.md`, `persistencia.md`, ADR 0041 + índice + D-065. Manual/CHANGELOG no aplica: la UI aún no crea v4. 10) Cabe si el diff ≤300 líneas; si no, 2C-a1 (contracts/version/manifest/world + unitarios, sin escritura) y 2C-a2 (dataset/service/export + integración + guard); adoptar 2C-a1. [Archivos] `src/shared/contracts/transfer.ts`; `src/main/transfer/format/{version,manifest,world}.ts`; `src/main/transfer/export/{dataset,service}.ts`; `src/main/transfer/import/staging.ts`. Sin producción nueva. Tests: unit `transfer/{contracts,manifest,world}.test.ts`; integración `transfer/{export,import}.test.ts`. Docs: formato, persistencia, ADR 0041, registro. [Pasos TDD] 1) Constantes, guard y manifiesto. 2) Mundo v4 y `assertMapDocuments` version-aware. 3) `dataset` (parse único, versión, `featureCount`, límites) y serialización. 4) `service` (manifiesto, verificación, tamaño). 5) Guard de import. 6) Docs. Cada paso: test rojo → implementación → suite. [Riesgos] (a) v4 en mundo v3: invariante + test. (b) Import a medias: guard temprano + test de no escritura. (c) `world.json` inflado: compacto + límite. (d) v1/v2 rotos: mapear 1/2→3 + test. (e) Doble parse: se acepta; no añadir otro. [Pruebas] `pnpm test:unit tests/unit/transfer`; `pnpm test:integration tests/integration/transfer`; `pnpm typecheck`; `pnpm lint`; `pnpm build`. Casos: v3→3 intacto; mixto→4 con canvas/capas/operaciones/semillas/anotaciones; `featureCount` operaciones; 5 rechazado; 1/2/3 leídos; >8 MiB → `TRANSFER_LIMIT_EXCEEDED` sin `.zip`/`.partial`; import v4 rechazado sin escritura; v3 import igual. [Pregunta resuelta] `world.json` v4 compacto (coherente con el límite y la base).",
+  "validation": {
+    "result": "review",
+    "date": "2026-12-02",
+    "notes": "Adopción de #185 (2C-a), rama `feat/issue-185-map-v4-export` apilada sobre 2B. 2C se trocea en 2C-a (exportación/formato) y 2C-b (importación/plan). Plan `task-architect`: formato 4 condicional, mundo v4 separado, v4 compacto, guard de importación v4, ADR 0041/D-065. Implementación `tdd-ddd-architect`: manifiesto 1-4, mundo v4 con docs v3/v4, exportación compacta, featureCount por operaciones, límites 8 MiB/256 MiB, rechazo temprano de importación y coherencia manifiesto↔mundo. 122 pruebas unitarias de transferencia y 70 de integración; typecheck/lint/build OK. QA PASS; seguridad PASS (0 HIGH, 0 MEDIUM, 1 LOW). Duración aproximada: una sesión; agentes: `task-architect`, `tdd-ddd-architect`, `qa-reviewer`, `security-champion` y `documentation-sync`; sin cambio de variante. Documentación cerrada (ADR 0041, D-065, formato, persistencia, arquitectura); manual/CHANGELOG no aplica. Excepción de troceo: 315 líneas de producción, 15 sobre el umbral orientativo, dentro de los archivos previstos. Commit local preparado en `review`; sin push ni PR, pendiente de la revisión del usuario en su máquina."
+  },
+  "agents": {
+    "planning": "task-architect",
+    "implementation": "tdd-ddd-architect",
+    "ui": "no aplica",
+    "qa": "qa-reviewer: PASS",
+    "security": "security-champion: PASS (0 HIGH)",
+    "documentation": "documentation-sync",
+    "publisher": "publisher: review local",
+    "notes": "`task-architect` planificó 2C-a (manifiesto, formato de mundo, exportación y varios módulos). `tdd-ddd-architect` implementó el formato 4 condicional, mundo v4, exportación compacta, guard de importación y tests. `ui-ux-designer` no aplica: sin UI visible. `security-champion` dio PASS (0 HIGH, 0 MEDIUM y 1 LOW aceptado). `documentation-sync` creó el ADR 0041, D-065, el índice, la nota en el ADR 0040 y actualizó formato/persistencia/arquitectura; manual/CHANGELOG no aplica. `publisher` dejó el commit local en `review`, sin push ni PR."
+  },
+  "qa": {
+    "result": "PASS",
+    "notes": "QA (2026-12-02) PASS. 120 pruebas unitarias de transferencia y 68 de integración; typecheck, lint, test:unit (1.473/5) y build OK. Formato 1-4, v3→3 y v4→4, mundo v4 con docs v3/v4, v4 en mundo v3 rechazado, exportación compacta con featureCount por operaciones, límites 8 MiB/256 MiB sin paquete parcial, importación v4 rechazada tras checksums sin escribir y coherencia manifiesto↔mundo demostrados. Sin SQL/UI/dependencias. Recomendaciones no bloqueantes: exigir bounds null en mapas v4 y probar el guard manifiesto v3 + mundo v4 y el orden de checksum; se cierran antes de seguridad. Excepción de troceo: 315 líneas de producción, 15 sobre el umbral orientativo, dentro de los archivos previstos y sin módulos nuevos."
+  },
+  "security": {
+    "result": "PASS",
+    "findings": [
+      {
+        "severity": "low",
+        "file": "tests/integration/transfer/import.test.ts",
+        "status": "accepted",
+        "detail": "Fixtures sintéticos de traversal/UNC/symlink para probar el lector de ZIP; no son rutas reales ni secretos."
+      }
+    ],
+    "notes": "security-champion (2026-12-02): PASS, 0 HIGH, 0 MEDIUM y 1 LOW aceptado. Sin secretos, .env, credenciales, correos ni rutas personales. Formato máximo 4 con rechazo de 5+; manifiesto 1-4; escritura 3/4 coherente con el dataset y verificación manifiesto↔mundo. ZIP con allowlist, checksums SHA-256, límites de manifiesto/world.json/assets, sin symlinks/entradas duplicadas; paquete v4 rechazado tras checksums y antes de extraer, sin mundo/staging/assets. Mundo v3 rechaza docs v4; v4 acepta v3/v4 y exige bounds null; `assertMapDocuments` version-aware. Exportación v4 compacta, featureCount por operaciones, límite 256 MiB antes del writer y `.partial` limpiado. Sin SQL, CSP, dependencias, renderer ni UI. La limitación de shell del subagente se compensó con lectura completa y el maestro verificó el diff (solo transferencia/tests/task file)."
+  },
+  "documentation": {
+    "adr": "docs/adr/0041-exportacion-paquete-mundo-v4.md",
+    "manual": "no aplica",
+    "changelog": "no aplica",
+    "agents": "no aplica",
+    "notes": "Manual y CHANGELOG no aplica: 2C-a es formato/exportación interna sin cambio visible (la UI todavía no crea mapas v4). Creado el ADR 0041 (aceptado, D-065) y añadida la fila al índice con entrada de historial; nota de verificación 2C-a en el ADR 0040. Actualizados `docs/formato-de-exportacion.md` (formatVersion 3/4 condicional, manifiesto 1-4, world.json v4 con documentos v3/v4, compacto, límites 8 MiB/256 MiB, rechazo de 5+ e importación v4 pendiente de 2C-b), `docs/persistencia.md` (§3.5, §8 y §11) y `docs/arquitectura.md` (§2.17, §2.19 y §2.23), sin presentar la importación v4 como disponible. Sin cambios en SQL, UI, CSP ni dependencias."
+  }
+}

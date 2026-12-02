@@ -4,6 +4,8 @@ import {
   TRANSFER_ERROR_CODES,
   TRANSFER_FORMAT,
   TRANSFER_FORMAT_VERSION,
+  TRANSFER_FORMAT_VERSION_V3,
+  TRANSFER_FORMAT_VERSION_V4,
   TRANSFER_MAX_ENTITIES,
   TRANSFER_EVENT_CHANNEL,
   TRANSFER_MAX_ZIP_BYTES,
@@ -40,7 +42,9 @@ import {
 describe('contrato de transferencia', () => {
   it('fija el formato, las fases y los límites aprobados', () => {
     expect(TRANSFER_FORMAT).toBe('world-craft-world');
-    expect(TRANSFER_FORMAT_VERSION).toBe(3);
+    expect(TRANSFER_FORMAT_VERSION).toBe(4);
+    expect(TRANSFER_FORMAT_VERSION_V3).toBe(3);
+    expect(TRANSFER_FORMAT_VERSION_V4).toBe(4);
     expect(TRANSFER_PHASES).toContain('importing');
     expect(TRANSFER_PHASES).toContain('saving');
     expect(TRANSFER_MAX_ZIP_BYTES).toBe(8 * 1024 ** 3);

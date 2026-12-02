@@ -8,9 +8,28 @@ import {
 } from '@/main/transfer/format/world';
 import { createManifest } from '@/main/transfer/format/manifest';
 import { TransferError } from '@/main/transfer/errors';
+import { createEmptyMapDocument } from '@/shared/maps/document';
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  createEmptyMapDocumentV4,
+  type MapV4Operation,
+} from '@/shared/maps/document-v4';
+import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const ENTITY_ID = '018f1000-0000-7000-8000-000000000401';
 const OTHER_ID = '018f1000-0000-7000-8000-000000000402';
+const MAP_ID = '018f1000-0000-7000-8000-000000000501';
+const OTHER_MAP_ID = '018f1000-0000-7000-8000-000000000502';
+
+function errorCode(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return (error as { readonly code?: unknown }).code;
+  }
+
+  return undefined;
+}
 
 interface TestWorld {
   format: string;
@@ -75,6 +94,79 @@ function world(overrides: Partial<TestWorld> = {}): TestWorld {
     coverAssetId: null,
     ...overrides,
   };
+}
+
+function mapEntry(
+  overrides: {
+    readonly id?: string;
+    readonly name?: string;
+    readonly document?: unknown;
+    readonly featureCount?: number;
+    readonly bounds?: unknown;
+  } = {},
+) {
+  return {
+    id: overrides.id ?? MAP_ID,
+    name: overrides.name ?? 'Costa',
+    description: null,
+    document: overrides.document ?? createEmptyMapDocument(),
+    style: createDefaultMapStyle(),
+    bounds: overrides.bounds ?? null,
+    revision: 1,
+    featureCount: overrides.featureCount ?? 0,
+    thumbnailAssetId: null,
+    createdAt: 1,
+    updatedAt: 2,
+  };
+}
+
+/** Documento v3 válido cuyo JSON legible supera 8 MiB. */
+function oversizedV3Document() {
+  const value = 'x'.repeat(2_000);
+
+  return {
+    format: 'world-craft-map',
+    version: 3,
+    layers: [
+      {
+        id: 'places',
+        name: 'Lugares',
+        kind: 'point',
+        visible: true,
+        locked: false,
+        style: { fill: null, stroke: null, width: null, opacity: null },
+      },
+    ],
+    features: Array.from({ length: 65 }, (_, index) => ({
+      id: `place-${index}`,
+      layerId: 'places',
+      geometry: { type: 'Point', coordinates: [0, 0] },
+      properties: Object.fromEntries(
+        Array.from({ length: 64 }, (_, property) => [`p${property}`, value]),
+      ),
+    })),
+  };
+}
+
+/** Documento v4 válido cuyo JSON compacto supera 8 MiB. */
+function oversizedV4Document() {
+  const text = 'á'.repeat(MAP_DOCUMENT_V4_LIMITS.maxTextLength);
+
+  return createEmptyMapDocumentV4({
+    operations: Array.from({ length: 15_000 }, (_, index): MapV4Operation => ({
+      kind: 'label',
+      id: `label-${index}`,
+      layerId: 'annotations',
+      seed: 13,
+      text,
+      x: 400,
+      y: 300,
+      size: 20,
+      color: '#222723',
+      role: 'label',
+      halo: '#fbfaf7',
+    })),
+  });
 }
 
 describe('world.json', () => {
@@ -226,29 +318,128 @@ describe('world.json', () => {
 
   it('distingue una versión futura del formato', () => {
     const payload = world();
-    const code = (run: () => unknown): unknown => {
-      try {
-        run();
-      } catch (error) {
-        return (error as { readonly code?: unknown }).code;
-      }
-
-      return undefined;
-    };
 
     expect(
-      code(() => parseWorldTransfer({ ...payload, formatVersion: 4 })),
+      errorCode(() => parseWorldTransfer({ ...payload, formatVersion: 5 })),
     ).toBe('TRANSFER_FORMAT_UNSUPPORTED');
     expect(
-      code(() =>
+      errorCode(() =>
         parseWorldTransferJson(
-          JSON.stringify({ ...payload, formatVersion: 4 }),
+          JSON.stringify({ ...payload, formatVersion: 5 }),
         ),
       ),
     ).toBe('TRANSFER_FORMAT_UNSUPPORTED');
-    expect(code(() => parseWorldTransfer({ ...payload, format: 'otro' }))).toBe(
-      'TRANSFER_WORLD_INVALID',
-    );
+    expect(
+      errorCode(() => parseWorldTransfer({ ...payload, format: 'otro' })),
+    ).toBe('TRANSFER_WORLD_INVALID');
+  });
+
+  it('acepta un mundo v3 con documentos v3', () => {
+    const parsed = parseWorldTransfer({
+      ...world({ formatVersion: 3 }),
+      maps: [mapEntry()],
+    });
+
+    expect(parsed.formatVersion).toBe(3);
+
+    if (parsed.formatVersion !== 3) {
+      throw new Error('La prueba esperaba un mundo v3.');
+    }
+
+    expect(parsed.maps[0]?.document.version).toBe(3);
+  });
+
+  it('acepta un mundo v4 con documentos v3 y v4 y conserva el v4', () => {
+    const document = createEmptyMapDocumentV4();
+    const parsed = parseWorldTransfer({
+      ...world({ formatVersion: 4 }),
+      maps: [
+        mapEntry(),
+        mapEntry({
+          id: OTHER_MAP_ID,
+          name: 'Bosque',
+          document,
+          featureCount: 3,
+        }),
+      ],
+    });
+
+    expect(parsed.formatVersion).toBe(4);
+
+    if (parsed.formatVersion !== 4) {
+      throw new Error('La prueba esperaba un mundo v4.');
+    }
+
+    expect(parsed.maps.map((map) => map.document.version)).toEqual([3, 4]);
+
+    const v4Document = parsed.maps[1]?.document;
+
+    expect(v4Document).toEqual(document);
+    expect(v4Document?.version).toBe(4);
+
+    if (v4Document?.version !== 4) {
+      throw new Error('La prueba esperaba un documento v4.');
+    }
+
+    expect(v4Document.canvas).toEqual({
+      width: 2_048,
+      height: 1_152,
+      background: '#fbfaf7',
+      metersPerPixel: 1,
+    });
+    expect(countWorldTransfer(parsed).maps).toBe(2);
+  });
+
+  it('rechaza un documento v4 dentro de un mundo v3', () => {
+    expect(
+      errorCode(() =>
+        parseWorldTransfer({
+          ...world({ formatVersion: 3 }),
+          maps: [mapEntry({ document: createEmptyMapDocumentV4() })],
+        }),
+      ),
+    ).toBe('TRANSFER_WORLD_INVALID');
+  });
+
+  it('exige bounds nulos en documentos v4 y los conserva en v3', () => {
+    const bounds = { west: -1, south: -1, east: 1, north: 1 };
+
+    expect(
+      errorCode(() =>
+        parseWorldTransfer({
+          ...world({ formatVersion: 4 }),
+          maps: [mapEntry({ document: createEmptyMapDocumentV4(), bounds })],
+        }),
+      ),
+    ).toBe('TRANSFER_WORLD_INVALID');
+
+    // Un documento v3 dentro de un paquete v4 conserva sus bounds.
+    expect(() =>
+      parseWorldTransfer({
+        ...world({ formatVersion: 4 }),
+        maps: [mapEntry({ bounds })],
+      }),
+    ).not.toThrow();
+  });
+
+  it('mapea los límites de tamaño de v3 y v4 a TRANSFER_LIMIT_EXCEEDED', () => {
+    expect(
+      errorCode(() =>
+        parseWorldTransfer({
+          ...world({ formatVersion: 3 }),
+          maps: [mapEntry({ document: oversizedV3Document() })],
+        }),
+      ),
+    ).toBe('TRANSFER_LIMIT_EXCEEDED');
+
+    expect(
+      errorCode(() =>
+        parseWorldTransfer({
+          ...world({ formatVersion: 4 }),
+          maps: [mapEntry({ document: oversizedV4Document() })],
+        }),
+      ),
+    ).toBe('TRANSFER_LIMIT_EXCEEDED');
   });
 
   it('acepta un origen de versión futuro para sanearlo en el plan', () => {
@@ -272,6 +463,7 @@ describe('world.json', () => {
     const parsed = parseWorldTransfer(world());
     const manifest = createManifest({
       schemaVersion: 8,
+      formatVersion: parsed.formatVersion,
       appVersion: '0.1.0',
       exportedAt: '2026-11-25T10:00:00.000Z',
       world: {
@@ -297,6 +489,43 @@ describe('world.json', () => {
         world: { ...manifest.world, name: 'Otro' },
       }),
     ).toThrow(TransferError);
+  });
+
+  it('exige que el manifiesto y el mundo declaren la misma versión', () => {
+    const v3 = parseWorldTransfer(world());
+    const v4 = parseWorldTransfer({
+      ...world({ formatVersion: 4 }),
+      maps: [],
+    });
+    const files = [{ path: 'world.json', size: 10, sha256: 'a'.repeat(64) }];
+    const manifestV3 = createManifest({
+      schemaVersion: 8,
+      formatVersion: 3,
+      appVersion: '0.1.0',
+      exportedAt: '2026-11-25T10:00:00.000Z',
+      world: { sourceId: ENTITY_ID, name: 'Mundo', slug: 'mundo' },
+      counts: countWorldTransfer(v3),
+      files,
+      warnings: [],
+    });
+    const manifestV4 = createManifest({
+      ...manifestV3,
+      formatVersion: 4,
+      counts: countWorldTransfer(v4),
+    });
+
+    expect(() => verifyWorldAgainstManifest(v3, manifestV3)).not.toThrow();
+    expect(() => verifyWorldAgainstManifest(v4, manifestV4)).not.toThrow();
+    // Un manifiesto antiguo (1 o 2) se normaliza al mundo v3.
+    expect(() =>
+      verifyWorldAgainstManifest(v3, { ...manifestV3, formatVersion: 2 }),
+    ).not.toThrow();
+    expect(() => verifyWorldAgainstManifest(v3, manifestV4)).toThrow(
+      TransferError,
+    );
+    expect(() => verifyWorldAgainstManifest(v4, manifestV3)).toThrow(
+      TransferError,
+    );
   });
 
   it('normaliza el estilo v2 de un mapa de un paquete v3 a v3 sin fondo', () => {

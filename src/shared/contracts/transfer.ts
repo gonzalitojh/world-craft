@@ -9,7 +9,8 @@
  * `assets/<uuidv7>.webp`. El manifiesto es la única fuente de verdad sobre los
  * archivos y sus checksums; `world.json` contiene el contenido del mundo sin
  * filas de papelera, actividad, búsqueda ni preferencias. La versión 3 añade
- * mapas y miniaturas; la lectura sigue aceptando v1 y v2.
+ * mapas y miniaturas; la versión 4 admite mapas v4. La lectura sigue aceptando
+ * v1 y v2.
  *
  * Los eventos y resultados que llegan al renderer no incluyen rutas, IDs
  * internos ni contenido del usuario: solo fase, progreso y recuentos.
@@ -30,13 +31,21 @@ export const TRANSFER_FORMAT = 'world-craft-world';
 export const TRANSFER_EVENT_CHANNEL = 'transfer:event';
 
 /**
- * Versión del formato que escribe esta versión de la aplicación.
+ * Versión máxima del formato que entiende esta versión de la aplicación.
  *
- * La lectura acepta también la versión 1 (descripción en texto plano) y la 2
- * (descripción en ProseMirror sin mapas); ambas se normalizan a la 3. Una
- * versión superior se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`.
+ * La lectura acepta las versiones 1 (descripción en texto plano), 2
+ * (descripción en ProseMirror sin mapas), 3 (mapas v3) y 4 (con algún mapa v4);
+ * las dos primeras se normalizan a la 3. La escritura usa 3 si todos los mapas
+ * son v3 y 4 si alguno es v4. Una versión superior se rechaza con
+ * `TRANSFER_FORMAT_UNSUPPORTED`.
  */
-export const TRANSFER_FORMAT_VERSION = 3;
+export const TRANSFER_FORMAT_VERSION = 4;
+
+/** Versión de paquete con mapas v3. */
+export const TRANSFER_FORMAT_VERSION_V3 = 3;
+
+/** Versión de paquete con mapas v4. */
+export const TRANSFER_FORMAT_VERSION_V4 = 4;
 
 /** Operaciones de transferencia. */
 export const TRANSFER_OPERATIONS = ['export', 'import'] as const;

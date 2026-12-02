@@ -18,9 +18,11 @@ import {
   type EntityFieldDefinition,
 } from '../../../shared/contracts/entity-types';
 import { isRelationMetadata } from '../../../shared/contracts/relations';
-import type {
-  TransferCounts,
-  TransferWarning,
+import {
+  TRANSFER_FORMAT_VERSION_V3,
+  TRANSFER_FORMAT_VERSION_V4,
+  type TransferCounts,
+  type TransferWarning,
 } from '../../../shared/contracts/transfer';
 import { entityFieldTemplateSchema } from '../../../shared/entity-types/fields';
 import { validateEntityDescription } from '../../../shared/entities/description';
@@ -35,7 +37,10 @@ import {
 } from '../../../shared/entity-types/fields';
 import { TransferError } from '../errors';
 import { parseMapBoundsJson } from '../../../shared/maps/bounds';
-import { parseMapDocumentJson } from '../../../shared/maps/document';
+import {
+  countMapDocumentElements,
+  parseAnyMapDocumentJson,
+} from '../../../shared/maps/document-dispatch';
 import { parseMapStyleJson, type MapStyle } from '../../../shared/maps/style';
 import {
   countWorldTransfer,
@@ -269,9 +274,23 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
 
   const mapEntries = snapshot.maps
     .map((map) => {
-      const document = parseMapDocumentJson(map.document);
+      // Se recorre una sola vez y se conserva la versión del documento: v3 se
+      // migra a v3 y v4 viaja tal cual.
+      const document = parseAnyMapDocumentJson(map.document);
 
       if (!document.ok) {
+        // Ambos códigos son límites: el compacto de v4 y el texto crudo
+        // desmedido. El segundo solo aparece con una entrada >64 MiB y no se
+        // cubre con un fixture real para no generar ese volumen en pruebas.
+        if (
+          document.error.code === 'MAP_DOCUMENT_TOO_LARGE' ||
+          document.error.code === 'MAP_DOCUMENT_V4_TOO_LARGE'
+        ) {
+          throw new TransferError('TRANSFER_LIMIT_EXCEEDED', {
+            cause: document.error,
+          });
+        }
+
         throw new TransferError('TRANSFER_WORLD_INVALID');
       }
 
@@ -301,8 +320,9 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
         style: remapMapStyleBackground(style.style, assetIdMap),
         bounds,
         revision: map.revision,
-        // El recuento denormalizado se recalcula: el documento manda.
-        featureCount: document.document.features.length,
+        // El recuento denormalizado se recalcula: el documento manda. En v4
+        // cuenta operaciones; en v3, features.
+        featureCount: countMapDocumentElements(document.document),
         thumbnailAssetId: remapOptionalAssetId(
           map.thumbnailAssetId,
           assetIdMap,
@@ -318,9 +338,15 @@ export function buildWorldDataset(snapshot: WorldSnapshot): WorldDataset {
         left.createdAt - right.createdAt || left.id.localeCompare(right.id),
     );
 
+  // El paquete sube a 4 solo si algún mapa viaja como documento v4.
+  const formatVersion = mapEntries.some(
+    (map) => map.document.version === TRANSFER_FORMAT_VERSION_V4,
+  )
+    ? TRANSFER_FORMAT_VERSION_V4
+    : TRANSFER_FORMAT_VERSION_V3;
   const payload = parseWorldTransfer({
     format: 'world-craft-world',
-    formatVersion: 3,
+    formatVersion,
     world: {
       name: snapshot.world.name,
       slug: snapshot.world.slug,

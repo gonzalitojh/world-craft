@@ -21,6 +21,7 @@ import { resolveAssetFile } from '../../assets/paths';
 import { ASSET_MAX_FILE_BYTES } from '../../assets/constants';
 import {
   TRANSFER_MANIFEST_MAX_BYTES,
+  TRANSFER_WORLD_JSON_MAX_BYTES,
   type TransferEvent,
   type TransferExportResult,
   type TransferWarning,
@@ -162,6 +163,15 @@ export async function exportWorld(
 
     const worldText = serializeWorldTransfer(dataset.world);
     const worldBuffer = Buffer.from(worldText, 'utf8');
+    const worldByteLimit =
+      options.limits?.maxWorldBytes ?? TRANSFER_WORLD_JSON_MAX_BYTES;
+
+    // Se comprueba antes de crear el writer para no publicar un paquete
+    // parcial. Las pruebas pueden reducir el límite con `limits`.
+    if (worldBuffer.byteLength > worldByteLimit) {
+      throw new TransferError('TRANSFER_LIMIT_EXCEEDED');
+    }
+
     const worldSha256 = sha256(worldBuffer);
     const files = [
       {
@@ -178,6 +188,7 @@ export async function exportWorld(
 
     const manifest = createManifest({
       schemaVersion: options.schemaVersion,
+      formatVersion: dataset.world.formatVersion,
       appVersion: options.appVersion,
       exportedAt: new Date(now()).toISOString(),
       world: {

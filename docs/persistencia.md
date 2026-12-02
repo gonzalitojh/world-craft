@@ -2,7 +2,8 @@
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
 > 30/11/2026 con el documento y el estilo v3 (#155) y el 02/12/2026 con la
-> persistencia del documento v4 (#182). La base local, las migraciones, el modo
+> persistencia del documento v4 (#182) y la exportación y el paquete de mundo v4
+> condicional (2C-a de #171, #185). La base local, las migraciones, el modo
 > seguro, el servicio de assets con `wc-asset://`, las copias automáticas, la
 > rotación, la restauración desde el diálogo de modo seguro, el instalador por
 > usuario y la actualización manual están implementados en M0-04 (#64), M0-06
@@ -23,10 +24,11 @@
 > guardado y duplicado del documento v4, en la rebanada 2B de #171 (#182). El
 > documento v3 se migra al leer desde v1/v2 y el v4 se lee, crea, guarda y
 > duplica con la versión fijada al crear; **no hay migración SQL nueva**:
-> `0010_maps` queda intacta y `user_version` sigue en 11. La transferencia v4, el
-> editor raster y la conversión v3→v4 siguen pendientes. La release pública con
-> actualización real llega en M5. Las secciones distinguen lo implementado de lo
-> previsto.
+> `0010_maps` queda intacta y `user_version` sigue en 11. Desde 2C-a la
+> exportación de mundo escribe `formatVersion` 3 o 4 según haya mapas v4, pero
+> **la importación v4 sigue pendiente** (2C-b), igual que el editor raster y la
+> conversión v3→v4. La release pública con actualización real llega en M5. Las
+> secciones distinguen lo implementado de lo previsto.
 > **Ámbito:** ubicación de datos, SQLite, assets, migraciones, copias,
 > exportación/importación y recuperación.
 > **Decisiones:** ADR 0002 (SQLite), ADR 0005 y ADR 0017 (assets locales),
@@ -36,8 +38,9 @@
 > versiones y copia previa a la purga), ADR 0029 (exportación e importación de
 > mundos), ADR 0032 (FK de assets, cuarentena y purga), ADR 0034 (mapas por
 > fases, documento v1 y persistencia), ADR 0035 (documento y estilo v2),
-> ADR 0036 (documento y estilo v3), ADR 0039 (documento v4) y ADR 0040
-> (persistencia del documento v4).
+> ADR 0036 (documento y estilo v3), ADR 0039 (documento v4), ADR 0040
+> (persistencia del documento v4) y ADR 0041 (exportación y paquete de mundo
+> v4).
 
 ## 1. Principio
 
@@ -352,9 +355,14 @@ compatible; la exportación del mundo sirve de salida.
 - **Límites v4 (distintos de los de v3).** 8 MiB **compactos**, 20.000
   operaciones, 5.000 trazos, 10.000 sellos, 4.096 puntos por operación, 6 capas y
   64 MiB de texto JSON de entrada.
-- **Pendiente.** La transferencia v4, la exportación v4, el autoguardado v4, el
-  editor raster y la conversión v3→v4 no existen: los paquetes y la exportación
-  de mapa siguen en v3 hasta 2C, y el editor no ofrece crear ni editar v4.
+- **Transferencia y exportación.** Desde 2C-a (ADR 0041), la exportación de un
+  mundo escribe **`formatVersion: 4`** si algún mapa lleva documento v4 y **3**
+  si todos son v3; el paquete v4 usa `world.json` **compacto**, cuenta
+  operaciones y respeta 8 MiB por documento y 256 MiB para `world.json`. La
+  **importación v4 no está implementada**: se rechaza con
+  `TRANSFER_FORMAT_UNSUPPORTED` tras los checksums y antes de extraer; v1/v2/v3
+  se siguen importando. El autoguardado v4, el editor raster y la conversión
+  v3→v4 tampoco existen, y el editor no ofrece crear ni editar v4.
 
 **Límites v3.** Documento de **8 MiB**, **64 capas**, **2.000 elementos**, **500
 etiquetas** y **10.000 vértices por elemento**; nombre de 1 a 120 caracteres y
@@ -974,17 +982,21 @@ ni sin confirmación.
 ## 8. Exportación e importación
 
 **Implementado en M1-07 (#78), ampliado en M1-08 (#79) y evolucionado en #114,
-#116 y #153; documento y estilo v3 con etiquetas y fondo raster en #155.** El
-formato está versionado y documentado en
-[`docs/formato-de-exportacion.md`](formato-de-exportacion.md); las decisiones
-están en el [ADR 0029](adr/0029-world-export-import.md), el
+#116, #153, #155 y 2C-a de #171 (#185).** El formato está versionado y
+documentado en [`docs/formato-de-exportacion.md`](formato-de-exportacion.md); las
+decisiones están en el [ADR 0029](adr/0029-world-export-import.md), el
 [ADR 0030](adr/0030-settings-data-and-full-deletion.md), el
 [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), el
 [ADR 0032](adr/0032-assets-world-fk-quarantine.md), el
-[ADR 0034](adr/0034-editor-mapas-m2-02.md) y el
-[ADR 0036](adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md). La migración
-`0010_maps` deja `user_version` en **11**, el formato de mundo pasa a **v3** con
-mapas y mantiene la lectura de v1 y v2.
+[ADR 0034](adr/0034-editor-mapas-m2-02.md), el
+[ADR 0036](adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md), el
+[ADR 0039](adr/0039-documento-mapa-v4.md), el
+[ADR 0040](adr/0040-persistencia-documento-mapa-v4.md) y el
+[ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md). La migración `0010_maps`
+deja `user_version` en **11**; el formato de mundo es **v3** y desde 2C-a pasa a
+**v4** de forma condicional si el mundo tiene mapas v4, manteniendo la lectura de
+v1, v2, v3 y v4. **2C-a no añade migración SQL**: `0010_maps` y `user_version` 11
+siguen intactas.
 
 ### 8.1 Exportación de un mundo
 
@@ -995,17 +1007,20 @@ Windows y termina en `.zip`. La exportación no se guarda en una carpeta
 
 El archivo es un ZIP con:
 
-- `manifest.json`: `format: "world-craft-world"`, `formatVersion: 3`,
-  `schemaVersion` igual a `user_version` (11), `appVersion`, `exportedAt`,
-  `assetsIncluded: true`, mundo de origen, recuentos (incluido `maps`), avisos y
-  `files` con `path`, `size` y `sha256`. El manifiesto no se lista a sí mismo.
+- `manifest.json`: `format: "world-craft-world"`, `formatVersion` **3** si todos
+  los mapas son v3 y **4** si alguno lleva documento v4, `schemaVersion` igual a
+  `user_version` (11), `appVersion`, `exportedAt`, `assetsIncluded: true`, mundo
+  de origen, recuentos (incluido `maps`), avisos y `files` con `path`, `size` y
+  `sha256`. El manifiesto no se lista a sí mismo.
 - `world.json`: mundo con su **descripción como documento de ProseMirror o
   `null`**, tipos personalizados (`entity-types.v1`), tipos de relación
   personalizados (`relation-types.v1`), etiquetas, metadatos de assets (con
   `kind: 'image'` o `'map'`), fichas vivas con sus versiones, galería, imagen
-  principal, atributos y etiquetas, relaciones, **mapas vivos** con documento
-  v3, estilo v3, bounds, revisión, recuento y miniatura, y portada. `description_text`
-  no viaja: se recalcula al importar.
+  principal, atributos y etiquetas, relaciones, **mapas vivos** con documento v3
+  o v4, estilo v3, bounds, revisión, recuento y miniatura, y portada.
+  `description_text` no viaja: se recalcula al importar. En un paquete v4 el
+  `world.json` se escribe **compacto** y el recuento de un mapa v4 cuenta
+  operaciones; en v3 se conserva el JSON legible y el recuento de features.
 - `assets/<uuidv7>.webp`: las imágenes referenciadas, incluidas las miniaturas de
   mapas y los **fondos raster**, ya en WebP canónico.
 
@@ -1028,8 +1043,11 @@ lectura. El orden del contenido es determinista; cada asset se verifica contra
 su tamaño y SHA-256 en la base; el ZIP se escribe en un `.partial` único junto al
 destino, se vuelve a leer para comprobar manifiesto, `world.json` y checksums de
 los assets, y solo entonces se publica con `rename`. Si algo falla, el `.partial`
-se elimina y el archivo de destino anterior queda intacto. El progreso y la
-cancelación llegan por eventos; la fase `saving` no se puede cancelar.
+se elimina y el archivo de destino anterior queda intacto. Antes de crear el ZIP
+se comprueba que `world.json` no supere **256 MiB**; un documento v4 que supere
+**8 MiB compactos** aborta con `TRANSFER_LIMIT_EXCEEDED` y no deja `.zip` ni
+`.partial`. El progreso y la cancelación llegan por eventos; la fase `saving` no
+se puede cancelar.
 
 ### 8.2 Importación de un mundo
 
@@ -1044,9 +1062,12 @@ sobrescribe un mundo existente.
    antes de parsearlo y se valida el contenido con Zod estricto. Un paquete
    `formatVersion: 1` se acepta: su descripción plana se convierte a documento
    párrafo a párrafo antes de validarse con el esquema del mundo. Un
-   `formatVersion` mayor que 3 se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` antes
-   del parse estricto; v2 (sin mapas) y v1 (descripción plana) se normalizan a
-   v3. Solo se admiten
+   `formatVersion` **mayor que 4** se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`
+   antes del parse estricto; v2 (sin mapas) y v1 (descripción plana) se
+   normalizan a v3. Un paquete **v4** se reconoce, pero su **importación aún no
+   está implementada**: se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` después de
+   validar el manifiesto y los checksums de `world.json` y antes de extraer
+   assets (2C-b la completará). Solo se admiten
    `manifest.json`, `world.json` y `assets/<uuidv7>.webp`; se rechazan rutas
    absolutas, `..`, UNC, separadores `\`, ADS (`:`), nombres reservados de
    Windows, mayúsculas, directorios, enlaces, cifrado, duplicados y entradas de
@@ -1100,9 +1121,12 @@ indexan el contenido importado sin una reconstrucción aparte.
 - **Checksums:** cada `sha256` es el SHA-256 de los bytes descomprimidos. El
   lector comprueba tamaño y hash de `world.json` y de cada asset. El CRC del
   contenedor no se usa como garantía; la comprobación fuerte es el SHA-256.
-- **Formato y esquema futuros:** `formatVersion` superior a 3 se rechaza con
+- **Formato y esquema futuros:** `formatVersion` superior a **4** se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED`; v1 se acepta y su descripción plana se convierte
-  a párrafos, y v2 se normaliza sin mapas. Un `schemaVersion` superior al `user_version`
+  a párrafos, v2 se normaliza sin mapas y v3/v4 se leen con su contrato. Un
+  paquete v4 se rechaza en la importación de 2C-a con `TRANSFER_FORMAT_UNSUPPORTED`
+  **después** de los checksums y **antes** de extraer, porque la importación v4
+  llega en 2C-b. Un `schemaVersion` superior al `user_version`
   instalado también se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`, después de leer
   el manifiesto y antes de leer `world.json` o extraer assets; los esquemas
   iguales o anteriores se aceptan y el contenido se valida con Zod. La versión
@@ -1176,9 +1200,11 @@ database/world-craft.sqlite
 worlds/<slug>.zip
 ```
 
-- Cada `worlds/<slug>.zip` es un paquete `world-craft-world` v3 desde #153
-  (lectura de v1 y v2), con el contenido vivo del mundo, sus imágenes, sus mapas
-  y sus miniaturas.
+- Cada `worlds/<slug>.zip` es un paquete `world-craft-world` **v3** desde #153 y
+  **v4** desde 2C-a si el mundo tiene mapas v4 (lectura de v1–v4), con el
+  contenido vivo del mundo, sus imágenes, sus mapas y sus miniaturas. La
+  importación de esos paquetes internos sigue siendo mundo a mundo y un paquete
+  v4 no se puede importar hasta 2C-b.
 - `settings.json` guarda tema, densidad, tamaño de texto, rail y memoria de la
   vista de ficha; **no** guarda `lastView` ni `recentLocation`.
 - `database/world-craft.sqlite` es una **copia completa** de la base obtenida con

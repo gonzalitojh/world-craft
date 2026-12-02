@@ -82,7 +82,7 @@ Las secciones distinguen lo implementado de lo previsto.
 | Relaciones tipadas y backlinks | Implementado (M1-04, #75): tipos del sistema y personalizados, etiquetas directa e inversa, CRUD con notas y fuerza, backlinks navegables y API de aristas para el grafo de M2 | [ADR 0022](adr/0022-relations-backlinks-graph-api.md) |
 | Búsqueda global y paleta de comandos | Implementado (M1-05, #76): FTS5 con prefijos, tolerancia tipográfica, filtros, resaltado, recientes y favoritos, reconstrucción del índice y paleta `Ctrl+K` | [ADR 0023](adr/0023-global-search-fts5-command-palette.md) |
 | Papelera y versiones de contenido | Implementado (M1-06, #77): vista global de papelera, restauración, purga con copia `pre-purge`, vaciado y historial de la descripción de las fichas | [ADR 0028](adr/0028-trash-versions-and-pre-purge-backup.md) |
-| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114 y v3 desde #153: ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; importación transaccional siempre como mundo nuevo y lectura de paquetes v1/v2/v3 | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md) |
+| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114, v3 desde #153 y v4 condicional desde 2C-a (#185): ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; exportación v4 compacta con documentos v3/v4; importación transaccional siempre como mundo nuevo, lectura de paquetes v1–v4 y rechazo de la importación v4 hasta 2C-b | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md) |
 | Ajustes y gestión de datos | Implementado (M1-08, #79): apariencia con densidad y tamaño, navegación `#/settings`, apertura de carpetas, uso de disco, biblioteca total `world-craft-library` v1 y borrado con copia `pre-delete` | [ADR 0030](adr/0030-settings-data-and-full-deletion.md) |
 | Pruebas y calidad | Implementado: 909 unitarias (5 omitidas), 335 de componentes y 291 de integración (1 omitida), más los E2E de producto (incluidos mapas 7/7, papelera 2/2, transferencia 1/1, búsqueda 2/2 y accesibilidad 7/7) y 6 del laboratorio de mapas (#62-#80, #114-#116, #125-#133 y #153); E2E de shell, ventana, temas, axe, mundos, fichas, relaciones, búsqueda, sistema v2, Inicio, editor, preferencias, papelera y mapas, transferencia, ajustes, cuarentena y laboratorio de mapas | [ADR 0010](adr/0010-testing-strategy.md), [ADR 0018](adr/0018-nsis-packaging-and-update-service.md) |
 | Modelo local de un solo usuario | Vigente | [ADR 0011](adr/0011-single-user-local-model.md) |
@@ -114,7 +114,7 @@ Electron separa tres procesos con permisos distintos:
 | `src/main/trash/` | Papelera pura: listado por cursor de los cuatro grupos (mundos, fichas, mapas y tipos), restauración con motivos de dominio, purga física ordenada con copia previa obligatoria y vaciado serializado. No borra assets. No importa Electron. | Drizzle, `src/shared/` |
 | `src/main/versions/` | Historial de la descripción: repositorio Drizzle sobre `entity_versions`, servicio de listar, guardar manual y restaurar, y política pura de agrupación, retención y poda. Se engancha a la transacción de `entities.update`. No importa Electron. | Drizzle, `src/shared/` |
 | `src/main/maps/` | Dominio de mapas puro: repositorio con cursor y filtro de mundos vivos, servicio transaccional con revisión optimista, duplicado con remapeo, borrado lógico y miniatura, validación de entrada y errores estables. La miniatura se re-codifica y publica como asset `kind: 'map'` con el pipeline de assets. No importa Electron. | Drizzle, Zod, sharp, `src/shared/maps/` |
-| `src/main/transfer/` | Dominio de exportación e importación: contratos y límites, formato ZIP `world-craft-world` v3 con lectura de v1 y v2 (`format/`), lectura y escritura con `yauzl`/`yazl` (`archive/`), instantánea y dataset de exportación (`export/`), staging, plan, repositorio transaccional y servicio de importación (`import/`), protocolo del worker, coordinador, diálogos nativos, limpieza, log y contención de rutas. Es puro respecto a Electron salvo `composition.ts` y `dialogs.ts`; `worker-entry.ts` no importa Electron y se compila a `out/main/transfer-worker.cjs`. | Node, Drizzle, Zod, yauzl, yazl |
+| `src/main/transfer/` | Dominio de exportación e importación: contratos y límites, formato ZIP `world-craft-world` v3/v4 condicional con lectura de v1 a v4 (`format/`), lectura y escritura con `yauzl`/`yazl` (`archive/`), instantánea y dataset de exportación (`export/`), staging, plan, repositorio transaccional y servicio de importación (`import/`), protocolo del worker, coordinador, diálogos nativos, limpieza, log y contención de rutas. Es puro respecto a Electron salvo `composition.ts` y `dialogs.ts`; `worker-entry.ts` no importa Electron y se compila a `out/main/transfer-worker.cjs`. | Node, Drizzle, Zod, yauzl, yazl |
 | `src/main/data/` | Dominio de Ajustes → Datos: resumen, uso acotado, apertura de carpetas por enum, huérfanas, biblioteca `world-craft-library` v1 (`library/`), copia verificada de assets, borrado total con `pre-delete`, errores estables, diálogo nativo, composición y sustitución en modo seguro. Solo `composition.ts` y `dialogs.ts` conocen Electron. | Node, Drizzle, Zod, `src/shared/` |
 | `src/main/ipc/` | Router único, esquemas Zod de entrada, handlers por canal y errores estables. | `src/shared/`, Electron, Zod |
 | `src/main/security/` | CSP, guards de sesión y navegación, y política de enlaces externos. | Electron |
@@ -821,34 +821,45 @@ Reglas de dependencia:
   `transfer:event` fuera de la allowlist; API `transfer` en el preload; hook,
   reducer, diálogo y estilos en el renderer; pruebas; y
   `out/main/transfer-worker.cjs` en el build. Las migraciones de #114, #116 y
-  #153 suben `user_version` a 9, 10 y 11; el formato de mundo pasa a v3 en #153
-  y se mantienen las dos dependencias MIT (`yauzl` y `yazl`).
-- **Formato.** ZIP abierto `world-craft-world` v3 desde #153, con
-  `manifest.json`, `world.json` y `assets/<uuidv7>.webp`; `formatVersion: 3`
-  (lectura de 1 y 2), `schemaVersion` = `user_version` (11), `assetsIncluded:
-  true`, recuentos (incluido `maps`), avisos y `files` con `path`, `size` y
-  `sha256`; `world.json` con mundo y su descripción como documento ProseMirror,
-  tipos personalizados, tipos de relación personalizados, etiquetas, assets
-  (`kind: 'image'` o `'map'`), fichas con versiones, galería, imagen principal,
-  atributos y etiquetas, relaciones, mapas con documento/estilo/bounds/miniatura
-  y portada. Solo contenido vivo de mundos vivos y siempre con assets; fuera
-  papelera, filas en cuarentena, `activity_log`, FTS5, preferencias,
-  `description_text`, miniaturas derivadas de imágenes y bloques futuros. La
-  miniatura de un mapa sí viaja. Los paquetes v1 y v2 se convierten al leerlos.
-  El detalle está en [`formato-de-exportacion.md`](formato-de-exportacion.md), el
-  ADR 0029, el ADR 0031, el ADR 0032 y el ADR 0034.
+  #153 suben `user_version` a 9, 10 y 11; el formato de mundo pasa a v3 en #153 y
+  a v4 condicional en 2C-a (#185), y se mantienen las dos dependencias MIT
+  (`yauzl` y `yazl`).
+- **Formato.** ZIP abierto `world-craft-world` v3 desde #153 y **v4 condicional
+  desde 2C-a (#185)**, con `manifest.json`, `world.json` y
+  `assets/<uuidv7>.webp`. `formatVersion` es **3** si todos los mapas son v3 y
+  **4** si alguno lleva documento v4 (lectura de 1 a 4); `schemaVersion` =
+  `user_version` (11), `assetsIncluded: true`, recuentos (incluido `maps`),
+  avisos y `files` con `path`, `size` y `sha256`. `world.json` lleva mundo y su
+  descripción como documento ProseMirror, tipos personalizados, tipos de
+  relación personalizados, etiquetas, assets (`kind: 'image'` o `'map'`), fichas
+  con versiones, galería, imagen principal, atributos y etiquetas, relaciones,
+  mapas con documento/estilo/bounds/miniatura y portada. Un paquete v3 solo
+  admite documentos v3; uno v4 admite v3 y v4, exige `bounds: null` en v4 y
+  escribe `world.json` compacto. Solo contenido vivo de mundos vivos y siempre
+  con assets; fuera papelera, filas en cuarentena, `activity_log`, FTS5,
+  preferencias, `description_text`, miniaturas derivadas de imágenes y bloques
+  futuros. La miniatura de un mapa sí viaja. Los paquetes v1 y v2 se convierten
+  al leerlos. El detalle está en [`formato-de-exportacion.md`](formato-de-exportacion.md),
+  el ADR 0029, el ADR 0031, el ADR 0032, el ADR 0034 y el
+  [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md).
 - **Exportación.** `transfer:exportWorld` valida el UUID, resuelve el mundo vivo
   y abre el diálogo nativo de guardado. El worker abre SQLite en solo lectura,
-  lee una instantánea diferida, construye un `world.json` determinista, verifica
-  tamaño y SHA-256 de cada asset contra la base, escribe el ZIP en
-  `<destino>.<uuidv7>.partial`, lo vuelve a leer para comprobar manifiesto,
-  `world.json` y checksums, y publica con `rename`. Un fallo limpia el
-  `.partial` y conserva el destino anterior. El nombre propuesto se sanea para
-  Windows y termina en `.zip`.
+  lee una instantánea diferida y construye el dataset con un único recorrido de
+  los mapas: de ahí salen la versión condicional 3/4, el `featureCount` por
+  operaciones en v4 y los límites de 8 MiB por documento. Serializa un
+  `world.json` determinista (legible en v3 y compacto en v4), comprueba que no
+  supere 256 MiB antes del writer, verifica tamaño y SHA-256 de cada asset
+  contra la base, escribe el ZIP en `<destino>.<uuidv7>.partial`, lo vuelve a
+  leer para comprobar manifiesto, `world.json` y checksums, y publica con
+  `rename`. Un fallo limpia el `.partial` y conserva el destino anterior; nunca
+  deja `.zip` ni `.partial`. El nombre propuesto se sanea para Windows y termina
+  en `.zip`.
 - **Importación.** `transfer:importWorld` abre el selector nativo. El worker
   valida el índice del ZIP, el manifiesto —incluido que `schemaVersion` no supere
   el `user_version` instalado, que se propaga del proceso principal— y
-  `world.json`, comprueba checksums,
+  `world.json`, comprueba checksums y **rechaza `formatVersion: 4` con
+  `TRANSFER_FORMAT_UNSUPPORTED` antes de extraer** porque la importación v4 llega
+  en 2C-b; v1/v2/v3 se siguen importando. Después
   extrae y re-codifica los assets con los límites del servicio, genera un plan
   con UUIDv7 nuevos y remapea referencias, incluidas las capas y elementos de
   los mapas. El proceso principal revalida rutas,
@@ -1000,13 +1011,17 @@ Reglas de dependencia:
 - **Búsqueda.** La búsqueda global no cambia de canal: `search:query` sigue
   leyendo `search_documents`, que ahora recibe el texto visible del mundo desde
   `description_text`. El JSON nunca se indexa.
-- **Transferencia.** `TRANSFER_FORMAT_VERSION` pasó a 2 en #114 y a 3 en #153;
-  el manifiesto acepta `formatVersion` 1, 2 y 3 y escribe 3. `world.json` guarda
-  el documento o `null` y, desde #153, el bloque `maps`; un paquete v1 convierte
-  su texto a párrafos antes de validarse, uno v2 se normaliza sin mapas y un
-  `formatVersion` mayor que 3 se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`. El
-  remapeo de enlaces usa el mismo mapa de IDs y cuenta `broken-entity-link` si no
-  puede resolver un destino. `description_text` se recalcula al importar.
+- **Transferencia.** `TRANSFER_FORMAT_VERSION` pasó a 2 en #114, a 3 en #153 y
+  a **4 (máximo)** en 2C-a (#185); el manifiesto acepta `formatVersion` 1, 2, 3 y
+  4 y escribe **3** si todos los mapas son v3 y **4** si alguno lleva documento
+  v4. `world.json` guarda el documento o `null` y, desde #153, el bloque `maps`;
+  desde 2C-a un paquete v4 admite documentos v3/v4 y exige `bounds: null` en v4.
+  Un paquete v1 convierte su texto a párrafos antes de validarse, uno v2 se
+  normaliza sin mapas y un `formatVersion` mayor que 4 se rechaza con
+  `TRANSFER_FORMAT_UNSUPPORTED`. La importación v4 se rechaza de forma temprana
+  hasta 2C-b. El remapeo de enlaces usa el mismo mapa de IDs y cuenta
+  `broken-entity-link` si no puede resolver un destino. `description_text` se
+  recalcula al importar.
 - **UI.** `WorldDescriptionField` (crear/editar) y `WorldDescriptionView`
   (lectura) son envoltorios finos del editor compartido: barra de 3 controles en
   creación y 5 en edición, estados de candidatas con reintento, roles
@@ -1173,11 +1188,13 @@ medida, escala, leyenda, fondo raster local, teclado AA y exportación a extensi
 completa con rótulos. Los marcadores mapa-ficha y `map_entity_links` son #82. El
 laboratorio del spike (§2.22) se retiró en #154 y el producto no importa sus
 módulos. El puente de versiones v3/v4 de la rebanada 2A de #171 está en
-contratos, preload e IPC de validación, y la **persistencia v4 de la rebanada 2B
+contratos, preload e IPC de validación; la **persistencia v4 de la rebanada 2B
 (#182)** conecta lectura v1–v4, creación v3/v4, guardado con bloqueo de versión,
-recuento por elementos, duplicado con remapeo y preflight IPC. **v4 todavía no se
-edita, exporta ni transfiere**: el editor v3 solo monta v3, la transferencia sigue
-en v3 hasta 2C y la conversión v3→v4 no existe.
+recuento por elementos, duplicado con remapeo y preflight IPC; y la **exportación
+de la rebanada 2C-a (#185)** escribe el paquete de mundo en `formatVersion` 3 o 4
+con documentos v3/v4. **v4 todavía no se edita, importa ni convierte**: el editor
+v3 solo monta v3, la importación v4 se rechaza hasta 2C-b y la conversión v3→v4
+no existe.
 
 **Dominio compartido (`src/shared/maps/`).**
 
