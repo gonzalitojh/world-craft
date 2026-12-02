@@ -391,3 +391,27 @@ La rebanada 2A de #171 (issue #181) se verificó en la rama
   y la exportación (2C), la conversión v3→v4 y el editor raster.
   `MapsService.save` sigue rechazando v4 con `INVALID_INPUT` y no declara
   `saved`; `0010_maps`, `user_version` 11, la CSP y las dependencias no cambian.
+
+## Nota de verificación 2B (2026-12-02)
+
+La rebanada 2B de #171 (issue #182) se verificó en la rama
+`feat/issue-182-map-v4-persistence` y **no cambia la decisión**. La persistencia
+v4 y sus reglas se documentan en el
+[ADR 0040](0040-persistencia-documento-mapa-v4.md) (D-064):
+
+- `MapsService.readDocument` despacha v1–v4 con `parseAnyMapDocumentJson`
+  (v1/v2→v3, v4 sin migrar) y `create` acepta `documentVersion: 4` con **3 por
+  defecto**. Un v4 nace con las seis capas, estilo v3 inerte y `bounds: null`.
+- `save` bloquea el cambio de versión (versión efectiva 3 para v1/v2/v3 y 4 para
+  v4) con `MAP_DOCUMENT_VERSION_MISMATCH` → `INVALID_INPUT`, **sin consumir
+  revisión**; guarda v4 en JSON compacto (8 MiB) y v3 legible; `featureCount`
+  cuenta operaciones en v4 y features en v3.
+- El duplicado v4 usa `remapMapDocumentV4` (solo IDs de operaciones, origen
+  inmutable) y revalida el resultado antes de insertar; el preflight IPC v4
+  acota operaciones, trazos, sellos y puntos antes de Zod y mitiga el MEDIUM de
+  2A.
+- **QA: PASS** (2026-12-02); **seguridad: PASS con 0 HIGH**, 1 MEDIUM y 1 LOW
+  corregidos y 4 LOW aceptados.
+- **Siguen pendientes** la transferencia y la exportación v4 (2C), el
+  autoguardado y el editor raster, y la conversión v3→v4. `0010_maps` y
+  `user_version` 11 siguen intactas; manual y `CHANGELOG.md` son `no aplica`.

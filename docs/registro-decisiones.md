@@ -744,3 +744,48 @@ mapas v3 no se tocan. El usuario aprobó el plan de `task-architect`
 > cambian porque todavía no hay datos ni archivos v4 que guardar o exportar. La
 > persistencia, la compatibilidad, la conversión v3→v4 y el editor raster de
 > producto quedan pendientes de la rebanada 2 y de sus ADR.
+
+## 2026-12-02 — Persistencia del documento de mapa v4 (#182)
+
+**Contexto.** El ADR 0039 (D-063) cerró el dominio puro del documento v4 y la
+rebanada 2A (#181) conectó contratos, preload y validación IPC, pero el servicio
+seguía escribiendo solo v3 y rechazaba v4 con `INVALID_INPUT`. La rebanada 2B
+conecta persistencia y compatibilidad sin migración SQL, transferencia, UI
+visible, editor raster ni conversión v3→v4. El producto v3 sigue siendo el
+editor de la aplicación y sus mapas no se reescriben. El usuario aprobó el plan
+de `task-architect` (`tasks/task-issue-182.json`) antes de implementar.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-064 | Persistencia del documento de mapa v4 (2B) | **Lectura v1–v4** con `parseAnyMapDocumentJson`: v1/v2/v3 con el validador v3 (migran a v3) y v4 sin migrar; la lectura no reescribe la fila. **Creación:** `documentVersion` 3 o 4 con **3 por defecto**; v4 nace con `createEmptyMapDocumentV4()` (2048×1152, seis capas, `layerCount` 6), estilo v3 por defecto inerte y `bounds: null`; `duplicate` conserva la versión. **Guardado con bloqueo:** orden conflicto → versión → validación → bounds → escritura; versión efectiva **3 para v1/v2/v3 y 4 para v4**; si la entrante 3/4 difiere, `MAP_DOCUMENT_VERSION_MISMATCH` → `INVALID_INPUT` **sin consumir revisión ni tocar la fila**; un v1/v2 se puede guardar como v3 y un JSON ilegible no se sobrescribe. **Formato:** v4 en **JSON compacto** (8 MiB medidos así) y v3 legible; la lectura acepta ambas formas. **Recuento:** `feature_count` cuenta operaciones en v4 y features en v3. **Estilo y bounds:** el estilo v3 se persiste inerte en v4; `bounds` debe ser `null` y uno no nulo se rechaza con `MAP_BOUNDS_INVALID`. **Duplicado v4:** `remapMapDocumentV4` reasigna solo IDs de operaciones (conserva canvas, capas, orden, seed, colores, texto, halo y puntos), no muta el origen y se revalida con `validateAnyMapDocument` antes de insertar, incluido el compacto de 8 MiB; un fallo no crea fila. **Preflight IPC v4 antes de Zod:** 20.000 operaciones, 5.000 trazos, 10.000 sellos, 4.096 puntos por operación y 599.186 puntos totales (`floor(8 MiB / 14)`), en O(operaciones); mitiga el MEDIUM de 2A. **Sin migración SQL:** `0010_maps` y `user_version` 11 intactas; la transferencia sigue en v3 hasta 2C; sin exportación, editor raster ni conversión v3→v4. | v4 se persiste en `maps` sin cambiar el esquema ni los mapas v3; el bloqueo de versión evita sobrescrituras cruzadas y el rechazo no consume revisión. El duplicado no puede insertar una fila ilegible por tamaño y el preflight cierra el MEDIUM de 2A. v4 **no es una función de producto**: no se edita, exporta, transfiere ni convierte, y el estilo v3 queda inerte hasta que exista un estilo v4. Quedan 4 LOW aceptados (doble `JSON.parse`, lectura de hasta 64 MiB crudos y límites del preflight) y la creación v4 por IPC no se ofrece en la UI. Sin dependencias nuevas y coste 0 €/mes. ADR 0040. |
+
+- **Relación con D-063 y el ADR 0039:** D-064 **aplica** el dominio y los
+  límites de v4 sin cambiar su forma; añade la persistencia, el bloqueo de
+  versión, el duplicado con remapeo y el preflight, y no supersede la decisión
+  del documento.
+- **Relación con D-060 y el ADR 0036:** el documento y el estilo v3 no cambian;
+  los mapas v3 no se reescriben, `0010_maps` y `user_version` 11 siguen intactas
+  y la transferencia v3 conserva sus límites. El estilo v3 se guarda inerte en
+  v4 a la espera de un contrato propio.
+- **Relación con D-062 y el ADR 0038:** se mantienen el motor raster y el
+  documento determinista; 2B no abre el editor, no mide de nuevo y no cambia
+  4096 ni 3072. El `bbox` sigue derivado y no se serializa.
+- **Relación con D-024 y el ADR 0004:** el canal `maps:save` gana un preflight
+  antes de Zod, pero mantiene la allowlist, el remitente comprobado y el
+  resultado tipado; el renderer no recibe rutas ni SQL y el preload no importa
+  Zod.
+- Referencias: ADR 0040, ADR 0039, ADR 0038, ADR 0036, ADR 0004, #171, #181,
+  #182, #160, `tasks/task-issue-182.json`,
+  `docs/adr/0040-persistencia-documento-mapa-v4.md`,
+  `src/main/maps/service.ts`, `src/main/maps/validation.ts`,
+  `src/shared/maps/remap-v4.ts`, `tests/integration/maps/service.test.ts` y
+  `docs/persistencia.md`.
+
+> **Nota de alcance (2026-12-02).** La rebanada 2B está implementada y
+> verificada; D-064 no cambia. Lectura v1–v4, creación v4 con seis capas,
+> guardado compacto con `featureCount` por operaciones, mismatch sin consumir
+> revisión, duplicado v4 con IDs nuevos y preflight IPC demostrados. **QA:
+> PASS**; **seguridad: PASS con 0 HIGH**, 1 MEDIUM y 1 LOW corregidos y 4 LOW
+> aceptados. El manual y `CHANGELOG.md` son `no aplica` porque la persistencia
+> v4 no es visible. Siguen pendientes la transferencia y la exportación v4
+> (2C), el autoguardado y el editor raster, y la conversión v3→v4.

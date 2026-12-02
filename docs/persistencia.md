@@ -1,7 +1,8 @@
 # Persistencia local de World Craft
 
 > **Estado:** vigente desde el 18/11/2026 (pivote a escritorio); actualizado el
-> 30/11/2026 con el documento y el estilo v3 (#155). La base local, las migraciones, el modo
+> 30/11/2026 con el documento y el estilo v3 (#155) y el 02/12/2026 con la
+> persistencia del documento v4 (#182). La base local, las migraciones, el modo
 > seguro, el servicio de assets con `wc-asset://`, las copias automáticas, la
 > rotación, la restauración desde el diálogo de modo seguro, el instalador por
 > usuario y la actualización manual están implementados en M0-04 (#64), M0-06
@@ -17,11 +18,15 @@
 > migración `0009`, en #116; los mapas de producto, con la migración `0010`,
 > el CRUD, la miniatura, la papelera, la búsqueda y la transferencia v3, en #153;
 > el editor base, el documento y el estilo v2 y la exportación/importación de
-> un mapa suelto, en #154; y las etiquetas, el fondo raster y las herramientas
-> cartográficas del documento y el estilo v3, en #155. El documento v3 se migra
-> al leer desde v1/v2 y **no hay migración SQL nueva**: `0010_maps` queda
-> intacta. La release pública con actualización real llega en M5. Las secciones
-> distinguen lo implementado de lo previsto.
+> un mapa suelto, en #154; las etiquetas, el fondo raster y las herramientas
+> cartográficas del documento y el estilo v3, en #155; y la lectura, creación,
+> guardado y duplicado del documento v4, en la rebanada 2B de #171 (#182). El
+> documento v3 se migra al leer desde v1/v2 y el v4 se lee, crea, guarda y
+> duplica con la versión fijada al crear; **no hay migración SQL nueva**:
+> `0010_maps` queda intacta y `user_version` sigue en 11. La transferencia v4, el
+> editor raster y la conversión v3→v4 siguen pendientes. La release pública con
+> actualización real llega en M5. Las secciones distinguen lo implementado de lo
+> previsto.
 > **Ámbito:** ubicación de datos, SQLite, assets, migraciones, copias,
 > exportación/importación y recuperación.
 > **Decisiones:** ADR 0002 (SQLite), ADR 0005 y ADR 0017 (assets locales),
@@ -30,8 +35,9 @@
 > personalizados), ADR 0023 (búsqueda global FTS5), ADR 0028 (papelera,
 > versiones y copia previa a la purga), ADR 0029 (exportación e importación de
 > mundos), ADR 0032 (FK de assets, cuarentena y purga), ADR 0034 (mapas por
-> fases, documento v1 y persistencia), ADR 0035 (documento y estilo v2) y
-> ADR 0036 (documento y estilo v3).
+> fases, documento v1 y persistencia), ADR 0035 (documento y estilo v2),
+> ADR 0036 (documento y estilo v3), ADR 0039 (documento v4) y ADR 0040
+> (persistencia del documento v4).
 
 ## 1. Principio
 
@@ -268,23 +274,25 @@ consume y añade densidad y tamaño de texto sin almacenamiento paralelo
   incluyen las preferencias y una restauración las recupera. La exportación de un
   mundo **no** las incluye: son preferencias de aplicación, no del mundo.
 
-### 3.5 Mapas (implementado, #153, #154 y #155)
+### 3.5 Mapas (implementado, #153, #154, #155 y #182)
 
 **Modelo.** Un mapa vive en la tabla `maps`, siempre dentro de un mundo y con
-borrado lógico. El **documento v3 `world-craft-map`** es la fuente de verdad:
-capas ordenadas (el orden del array es el orden Z) con `visible`, `locked` y un
-`style` propio, y features planas con `layerId`, IDs estables y solo `Point`,
-`LineString` y `Polygon`. Cada feature puede llevar una **`label` opcional**
-`{ text 1..200, size 8..48, color rol cerrado o null, halo }`; el documento
-admite **500 etiquetas** y no usa `properties` para presentación. Los tipos de
-capa son `region`, `path` y `point`; el `place` de v1 se migra a `point`. El
-**estilo v3 `world-craft-map-style`** guarda `{ fill, stroke, width, opacity }`
-por familia con roles cerrados (`moss`, `ochre`, `prussian` y `danger`) que se
-resuelven con los tokens `--entity-*` del tema, y un **`background`** `null` o
-`{ assetId, bounds, opacity }` que referencia un asset local `kind: 'map'`. No
-guarda hex libres. `bounds` guarda el encuadre del mapa. Los tres JSON se validan
-con Zod al leer y al escribir, y la base comprueba con `CHECK` que `document` y
-`style` son objetos JSON válidos y que `bounds` es un objeto o `NULL`.
+borrado lógico. El **documento v3 `world-craft-map`** es la fuente de verdad del
+producto vectorial vigente: capas ordenadas (el orden del array es el orden Z)
+con `visible`, `locked` y un `style` propio, y features planas con `layerId`,
+IDs estables y solo `Point`, `LineString` y `Polygon`. Cada feature puede llevar
+una **`label` opcional** `{ text 1..200, size 8..48, color rol cerrado o null,
+halo }`; el documento admite **500 etiquetas** y no usa `properties` para
+presentación. Los tipos de capa son `region`, `path` y `point`; el `place` de v1
+se migra a `point`. El **estilo v3 `world-craft-map-style`** guarda `{ fill,
+stroke, width, opacity }` por familia con roles cerrados (`moss`, `ochre`,
+`prussian` y `danger`) que se resuelven con los tokens `--entity-*` del tema, y
+un **`background`** `null` o `{ assetId, bounds, opacity }` que referencia un
+asset local `kind: 'map'`. No guarda hex libres. `bounds` guarda el encuadre del
+mapa. Los tres JSON se validan con Zod al leer y al escribir, y la base comprueba
+con `CHECK` que `document` y `style` son objetos JSON válidos y que `bounds` es
+un objeto o `NULL`. Desde la rebanada 2B de #171 (#182) la misma tabla también
+guarda **documentos v4** (ver «Documento v4»).
 
 **Migración de lectura v1/v2→v3.** `parseMapDocument` y
 `parseMapDocumentJson`, igual que `parseMapStyle` y `parseMapStyleJson`, aceptan
@@ -293,14 +301,62 @@ capa a `null`, añaden `label` ausente y `background: null`, y devuelven v3.
 `validateMapDocument` y `validateMapStyle` solo aceptan v3 al escribir. La
 migración **no reescribe la fila**: el documento se guarda v3 cuando el usuario
 lo edita. **No hay migración SQL**, `0010_maps` no cambia y `user_version` sigue
-en **11**. Una versión 4 o superior devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION` y
-la pantalla cae en el estado **`invalid`** (`data-editor-mode="invalid"`): el
-editor no se monta, no hay vista de consulta y los datos **no se tocan**. Un
-build anterior a #155 no puede abrir un mapa v3: los datos no se borran, pero el
-mapa no se ve hasta volver a una versión compatible; la exportación del mundo
-sirve de salida.
+en **11**. El validador v3 devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION` para v4 o
+superior; el servicio elige el validador por versión desde la rebanada 2B (un v4
+se lee, no se migra). El **editor v3** solo monta `version === 3`: si
+`maps:get` devuelve un v4, la pantalla cae en el estado **`invalid`**
+(`data-editor-mode="invalid"`), no se monta el editor, no hay vista de consulta
+y los datos **no se tocan**. Un build anterior a #155 no puede abrir un mapa v3:
+los datos no se borran, pero el mapa no se ve hasta volver a una versión
+compatible; la exportación del mundo sirve de salida.
 
-**Límites.** Documento de **8 MiB**, **64 capas**, **2.000 elementos**, **500
+**Documento v4: lectura, creación, guardado y duplicado (rebanada 2B de #171,
+#182).** `MapsService` lee con `parseAnyMapDocumentJson` y escribe con
+`validateAnyMapDocument`. v1/v2 se normalizan a v3 en memoria y v4 no se migra.
+**No hay migración SQL**: `0010_maps` y `user_version` 11 siguen intactas.
+
+- **Lectura.** v1/v2/v3 con el validador v3 y v4 con el suyo; `readDocument` no
+  reescribe la fila.
+- **Creación.** `maps:create` acepta `documentVersion: 3 | 4`, con **3 por
+  defecto** para no cambiar el CRUD actual. Un v4 nace vacío con el canvas
+  **2048×1152**, las **seis capas canónicas** (`layerCount` **6**), el estilo v3
+  por defecto (inerte) y `bounds: null`. Duplicar no elige versión: copia la del
+  origen.
+- **Guardado y bloqueo de versión.** Orden: conflicto de revisión → versión →
+  validación → bounds → escritura. La versión efectiva de lo almacenado es **3
+  para v1/v2/v3 y 4 para v4**; si la entrante es 3 o 4 y no coincide, el servicio
+  lanza `MAP_DOCUMENT_VERSION_MISMATCH` (el handler lo traduce a `INVALID_INPUT`)
+  **sin consumir revisión ni tocar la fila**. Un v1/v2 guardado se escribe como
+  v3, que es su normalización. Un JSON ilegible lanza `MAP_DOCUMENT_INVALID` y
+  tampoco se sobrescribe.
+- **Formato en la base.** v4 se guarda en **JSON compacto**, porque su límite de
+  **8 MiB** se mide sobre esa forma; v3 conserva el JSON **legible**. La lectura
+  acepta ambas formas.
+- **Recuento.** `feature_count` cuenta **operaciones** en v4 y **features** en
+  v3, y se recalcula al crear, guardar y duplicar; la lista no abre el JSON.
+- **Estilo y bounds.** v4 no tiene estilo propio todavía: el estilo v3 se valida
+  y persiste **inerte**, sin efecto en el render. `bounds` debe ser `null`; un
+  encuadre no nulo en v4 se rechaza con `MAP_BOUNDS_INVALID` en vez de
+  descartarlo en silencio, y el duplicado v4 nace sin bounds. El `CHECK` de la
+  tabla no cambia.
+- **Duplicado.** v4 reasigna solo los **IDs de operaciones**
+  (`remapMapDocumentV4`) y conserva canvas, capas, orden, `seed`, colores, texto,
+  halo y puntos sin mutar el origen. El resultado se **revalida antes de
+  insertar**, incluido el tamaño compacto de 8 MiB, porque los UUIDv7 nuevos
+  pueden engordar el documento; un fallo no crea fila. v3 sigue con
+  `remapMapDocument`.
+- **Preflight IPC.** El payload de `maps:save` cuenta antes de Zod operaciones
+  (**20.000**), trazos (**5.000**), sellos (**10.000**), puntos por operación
+  (**4.096**) y puntos totales (**599.186** = `floor(8 MiB / 14)`), en
+  O(operaciones), y después aplica el esquema completo. Cierra el MEDIUM de 2A.
+- **Límites v4 (distintos de los de v3).** 8 MiB **compactos**, 20.000
+  operaciones, 5.000 trazos, 10.000 sellos, 4.096 puntos por operación, 6 capas y
+  64 MiB de texto JSON de entrada.
+- **Pendiente.** La transferencia v4, la exportación v4, el autoguardado v4, el
+  editor raster y la conversión v3→v4 no existen: los paquetes y la exportación
+  de mapa siguen en v3 hasta 2C, y el editor no ofrece crear ni editar v4.
+
+**Límites v3.** Documento de **8 MiB**, **64 capas**, **2.000 elementos**, **500
 etiquetas** y **10.000 vértices por elemento**; nombre de 1 a 120 caracteres y
 descripción de hasta 1.000. La importación GeoJSON admite **5 MiB** y **2.000
 elementos** por lote: aplana `MultiPoint`, `MultiLineString` y `MultiPolygon` con
@@ -317,9 +373,10 @@ sobrescribir**. El editor de #154 usa ese contrato con autoguardado: debounce de
 **1.200 ms**, `maxWait` de **5.000 ms**, una escritura en vuelo, reintentos de
 2/5/10 s y conflicto que detiene las escrituras y ofrece recargar o guardar una
 copia. El historial del editor conserva **50 pasos** y **32 MiB** en memoria; no
-se persiste. Duplicar remapea los IDs de capas y elementos, conserva `locked`,
-`style`, `label` y `background`, y exige un nombre nuevo: dos mapas vivos del
-mismo mundo no pueden repetirlo.
+se persiste. Duplicar un **v3** remapea los IDs de capas y elementos, conserva
+`locked`, `style`, `label` y `background`, y exige un nombre nuevo: dos mapas
+vivos del mismo mundo no pueden repetirlo. El duplicado v4 se describe en la
+sección anterior.
 
 **Miniatura y fondo raster.** La miniatura se captura con una acción explícita
 del editor y se envía como bytes PNG por `maps:setThumbnail`; el renderer no

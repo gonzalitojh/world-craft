@@ -11,6 +11,7 @@ import {
   MAPS_PAGE_LIMIT_DEFAULT,
   MAPS_PAGE_LIMIT_MAX,
 } from '../../shared/contracts/maps';
+import { readMapDocumentVersion } from '../../shared/maps/document-v4';
 import { MapInputError } from './errors';
 
 /** Cursor ya normalizado del listado. */
@@ -135,4 +136,41 @@ export function normalizeBaseRevision(value: unknown): number {
   }
 
   return value;
+}
+
+/** Versión con la que se puede escribir un documento ya almacenado. */
+export type PersistedMapDocumentVersion = 3 | 4;
+
+/**
+ * Lee la versión de un documento ya persistido sin validar el resto.
+ *
+ * v1 y v2 se normalizan a 3 porque el servicio solo escribe v3 o v4. Un JSON
+ * ilegible o una versión desconocida lanzan `MAP_DOCUMENT_INVALID`: el guardado
+ * nunca debe sobrescribir un documento que no puede interpretar.
+ *
+ * Hace un único `JSON.parse`; el resto de la validación se delega al validador
+ * de la versión correspondiente.
+ */
+export function readPersistedMapDocumentVersion(
+  text: string,
+): PersistedMapDocumentVersion {
+  let value: unknown;
+
+  try {
+    value = JSON.parse(text) as unknown;
+  } catch {
+    throw new MapInputError('MAP_DOCUMENT_INVALID');
+  }
+
+  const version = readMapDocumentVersion(value);
+
+  if (version === 3 || version === 4) {
+    return version;
+  }
+
+  if (version === 1 || version === 2) {
+    return 3;
+  }
+
+  throw new MapInputError('MAP_DOCUMENT_INVALID');
 }

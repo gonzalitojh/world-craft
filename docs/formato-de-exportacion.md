@@ -204,7 +204,7 @@ este archivo y el nombre y el slug del mundo deben ser los mismos.
 | `relationTypes` | `{ "version": 1, "types": [...] }` con los tipos de relación **personalizados** (`relation-types.v1`). Los 18 del sistema son implícitos. |
 | `tags` | Etiquetas del mundo: `name`, `color`, `createdAt`. |
 | `assets` | Metadatos de los assets referenciados: `id`, `kind` (`image` o `map` desde v3), `alt` (hasta 500 caracteres o `null`), `width` y `height` (enteros ≥ 1 o `null`) y `createdAt`. El archivo está en `assets/<id>.webp`. |
-| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v2; se acepta v1 y se normaliza), `style` (`world-craft-map-style` v2; se acepta v1 y se normaliza), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. |
+| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v3; se aceptan v1 y v2 y se normalizan), `style` (`world-craft-map-style` v3; se aceptan v1 y v2 y se normalizan), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. |
 | `entities` | Fichas vivas con `id`, `typeKey`, `name`, `slug`, `aliases`, `summary`, `description`, `attributes`, `status`, `isFavorite`, `imageAssetId`, `gallery`, `tagNames`, `createdAt`, `updatedAt` y `versions`. |
 | `relations` | Relaciones entre fichas vivas: `sourceId`, `targetId`, `typeKey`, `label`, `inverseLabel`, `notes`, `strength` (1–5), `metadata`, `createdAt`, `updatedAt`. |
 | `coverAssetId` | Asset de portada o `null`. |
@@ -453,7 +453,9 @@ referenciado falta o su asset no es `kind: "map"`, el paquete se rechaza con un
 código propio en lugar de importar un mapa roto. Los nombres de los mapas
 importados son únicos dentro del mundo; la validación v3 rechaza duplicados. Los
 mapas v3 de un paquete **no se pueden importar en builds anteriores a #155**;
-los paquetes v1/v2/v3 siguen leyéndose.
+los paquetes v1/v2/v3 siguen leyéndose. Los paquetes siguen llevando documentos
+y estilos **v3**: la transferencia v4 llegará con la rebanada **2C** de #171 y
+todavía no forma parte de este formato.
 
 ### 4.6 Exportación de un mapa suelto (#154 y #155)
 

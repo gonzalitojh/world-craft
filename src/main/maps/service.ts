@@ -30,19 +30,23 @@ import type {
   MapUpdateInput,
   MapUpdateResult,
 } from '../../shared/contracts/maps';
+import { MAPS_PAGE_LIMIT_DEFAULT } from '../../shared/contracts/maps';
 import {
-  MAPS_PAGE_LIMIT_DEFAULT,
-  type MapDocumentErrorCode,
-} from '../../shared/contracts/maps';
-import {
-  countMapFeatures,
   createEmptyMapDocument,
-  parseMapDocumentJson,
-  serializeMapDocument,
-  validateMapDocument,
   type MapDocument,
   type MapLayer,
 } from '../../shared/maps/document';
+import {
+  countMapDocumentElements,
+  parseAnyMapDocumentJson,
+  readMapDocumentVersion,
+  serializeAnyMapDocument,
+  serializeAnyMapDocumentCompact,
+  validateAnyMapDocument,
+  type AnyMapDocument,
+  type AnyMapDocumentErrorCode,
+} from '../../shared/maps/document-dispatch';
+import { createEmptyMapDocumentV4 } from '../../shared/maps/document-v4';
 import {
   createDefaultMapStyle,
   parseMapStyleJson,
@@ -57,6 +61,7 @@ import {
   type MapBounds,
 } from '../../shared/maps/bounds';
 import { remapMapDocument } from '../../shared/maps/remap';
+import { remapMapDocumentV4 } from '../../shared/maps/remap-v4';
 import type { WorldCraftDatabase } from '../db/client';
 import type { SqliteDatabase } from '../db/connection';
 import { generateUuidv7 } from '../db/ids';
@@ -75,6 +80,7 @@ import {
   normalizeMapLimit,
   normalizeMapName,
   parseMapCursor,
+  readPersistedMapDocumentVersion,
 } from './validation';
 
 /** Servicio público de mapas. */
@@ -134,10 +140,10 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
   const readDocument = (
     record: MapRecord,
   ): {
-    readonly document: MapDocument | null;
-    readonly documentError: MapDocumentErrorCode | null;
+    readonly document: AnyMapDocument | null;
+    readonly documentError: AnyMapDocumentErrorCode | null;
   } => {
-    const result = parseMapDocumentJson(record.document);
+    const result = parseAnyMapDocumentJson(record.document);
 
     return result.ok
       ? { document: result.document, documentError: null }
@@ -183,11 +189,24 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
     };
   };
 
+  /**
+   * Serializa el documento para la fila.
+   *
+   * v4 se guarda en JSON compacto porque su límite de 8 MiB se mide sobre esa
+   * forma; la serialización legible podría superarlo sin aportar nada al
+   * usuario. v3 conserva el formato legible histórico. La lectura acepta ambas
+   * formas en las dos versiones.
+   */
+  const serializeStoredDocument = (document: AnyMapDocument): string =>
+    document.version === 4
+      ? serializeAnyMapDocumentCompact(document)
+      : serializeAnyMapDocument(document);
+
   const buildNewRecord = (input: {
     readonly worldId: string;
     readonly name: string;
     readonly description: string | null;
-    readonly document: MapDocument;
+    readonly document: AnyMapDocument;
     readonly style: MapStyle;
     readonly bounds: MapBounds | null;
     readonly at: number;
@@ -196,11 +215,11 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
     worldId: input.worldId,
     name: input.name,
     description: input.description,
-    document: serializeMapDocument(input.document),
+    document: serializeStoredDocument(input.document),
     style: serializeMapStyle(input.style),
     bounds: input.bounds === null ? null : serializeMapBounds(input.bounds),
     revision: 1,
-    featureCount: countMapFeatures(input.document),
+    featureCount: countMapDocumentElements(input.document),
     createdAt: input.at,
     updatedAt: input.at,
   });
@@ -250,7 +269,10 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
         worldId: input.worldId,
         name,
         description,
-        document: createEmptyMapDocument(),
+        document:
+          input.documentVersion === 4
+            ? createEmptyMapDocumentV4()
+            : createEmptyMapDocument(),
         style: createDefaultMapStyle(),
         bounds: null,
         at,
@@ -317,21 +339,44 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
         return { status: 'name-taken' };
       }
 
-      const parsed = parseMapDocumentJson(source.document);
+      const parsed = parseAnyMapDocumentJson(source.document);
 
       if (!parsed.ok) {
         throw new MapInputError('MAP_DOCUMENT_INVALID');
       }
 
-      const remapped = remapMapDocument(parsed.document, generateId);
+      let remapped: AnyMapDocument;
+
+      try {
+        remapped =
+          parsed.document.version === 4
+            ? remapMapDocumentV4(parsed.document, generateId).document
+            : remapMapDocument(parsed.document, generateId).document;
+      } catch {
+        // Un generador que repite o produce IDs inválidos no debe salir como
+        // INTERNAL_ERROR; es una entrada que no se puede duplicar.
+        throw new MapInputError('MAP_DOCUMENT_INVALID');
+      }
+
+      // Los IDs nuevos son más largos (UUIDv7): el duplicado puede superar el
+      // límite de tamaño aunque el origen cupiera. Se valida antes de insertar
+      // (v4 mide el compacto; v3, su formato legible) para no persistir una
+      // fila que luego no se podría releer.
+      const validated = validateAnyMapDocument(remapped);
+
+      if (!validated.ok) {
+        throw new MapInputError('MAP_DOCUMENT_INVALID');
+      }
+
       const style = readStyle(source);
-      const bounds = readBounds(source);
+      // v4 no admite bounds: el duplicado nace sin encuadre geográfico.
+      const bounds = parsed.document.version === 4 ? null : readBounds(source);
       const at = now();
       const record = buildNewRecord({
         worldId: input.worldId,
         name,
         description: source.description,
-        document: remapped.document,
+        document: validated.document,
         style,
         bounds,
         at,
@@ -366,7 +411,19 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
         return { status: 'conflict', revision: existing.revision };
       }
 
-      const document = validateMapDocument(input.document);
+      // El bloqueo de versión va antes de validar: un v4 no sobrescribe un v3
+      // (ni al revés) y el rechazo no consume revisión ni toca la fila. Solo se
+      // comparan versiones escribibles (3 o 4); el resto lo rechaza el validador.
+      const incomingVersion = readMapDocumentVersion(input.document);
+
+      if (
+        (incomingVersion === 3 || incomingVersion === 4) &&
+        incomingVersion !== readPersistedMapDocumentVersion(existing.document)
+      ) {
+        throw new MapInputError('MAP_DOCUMENT_VERSION_MISMATCH');
+      }
+
+      const document = validateAnyMapDocument(input.document);
 
       if (!document.ok) {
         throw new MapInputError('MAP_DOCUMENT_INVALID');
@@ -380,7 +437,13 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
 
       let bounds: MapBounds | null = null;
 
-      if (input.bounds !== null) {
+      if (document.document.version === 4) {
+        // v4 no usa bounds geográficos; se rechaza explícitamente en vez de
+        // descartarlo en silencio. El estilo v3 se sigue validando (inerte).
+        if (input.bounds !== null) {
+          throw new MapInputError('MAP_BOUNDS_INVALID');
+        }
+      } else if (input.bounds !== null) {
         const validated = validateMapBounds(input.bounds);
 
         if (!validated.ok) {
@@ -393,11 +456,11 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
       const at = now();
       const saved = write(() => {
         const applied = repository.saveDocument(input.worldId, input.id, {
-          document: serializeMapDocument(document.document),
+          document: serializeStoredDocument(document.document),
           style: serializeMapStyle(style.style),
           bounds: bounds === null ? null : serializeMapBounds(bounds),
           baseRevision,
-          featureCount: countMapFeatures(document.document),
+          featureCount: countMapDocumentElements(document.document),
           updatedAt: at,
         });
 

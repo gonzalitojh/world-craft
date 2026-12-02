@@ -1173,8 +1173,11 @@ medida, escala, leyenda, fondo raster local, teclado AA y exportación a extensi
 completa con rótulos. Los marcadores mapa-ficha y `map_entity_links` son #82. El
 laboratorio del spike (§2.22) se retiró en #154 y el producto no importa sus
 módulos. El puente de versiones v3/v4 de la rebanada 2A de #171 está en
-contratos, preload e IPC de validación; **v4 aún no se persiste, exporta ni
-edita**.
+contratos, preload e IPC de validación, y la **persistencia v4 de la rebanada 2B
+(#182)** conecta lectura v1–v4, creación v3/v4, guardado con bloqueo de versión,
+recuento por elementos, duplicado con remapeo y preflight IPC. **v4 todavía no se
+edita, exporta ni transfiere**: el editor v3 solo monta v3, la transferencia sigue
+en v3 hasta 2C y la conversión v3→v4 no existe.
 
 **Dominio compartido (`src/shared/maps/`).**
 
@@ -1202,6 +1205,9 @@ edita**.
   admitidas, sanea propiedades y añade `worldCraftLayerId` al exportar.
   `remap.ts`: IDs deterministas que conservan `kind`, `visible`, `locked`,
   `style`, `label`, geometrías y propiedades al duplicar o importar.
+  `remap-v4.ts`: remapeo puro de **IDs de operaciones** para duplicar v4; conserva
+  canvas, seis capas, orden, `seed`, colores, texto, halo y puntos, no muta el
+  origen y valida el resultado con el esquema v4.
 - `src/shared/contracts/maps.ts`: tipos, constantes, guardas de forma y API
   `worldCraft.maps`; el preload no importa Zod dentro del sandbox y el proceso
   principal conserva la validación estricta. `MapDetail.document` y
@@ -1218,8 +1224,13 @@ edita**.
   considera vivos mapas de mundos vivos.
 - `service.ts` orquesta validación, transacción, revisión optimista, duplicado,
   borrado lógico y miniatura. Devuelve resultados de dominio (`name-taken`,
-  `conflict`, `not-found`) sin lanzar por reglas de negocio. Lee documentos v1 y
-  v2 y los normaliza a v3; guarda siempre v3.
+  `conflict`, `not-found`) sin lanzar por reglas de negocio. `readDocument` usa
+  `parseAnyMapDocumentJson` (v1–v4; v1/v2→v3), `create` acepta
+  `documentVersion` 3 o 4 (defecto 3) y `save` bloquea el cambio de versión
+  (`MAP_DOCUMENT_VERSION_MISMATCH` → `INVALID_INPUT`, sin consumir revisión),
+  guarda v4 en JSON compacto y v3 legible y cuenta operaciones en v4. El
+  duplicado v4 remapea los IDs de operaciones y revalida el resultado antes de
+  insertar.
 - `thumbnail.ts` recibe los bytes PNG de `maps:setThumbnail`, valida firma,
   tamaño (**2 MiB**) y dimensiones (**1.024×1.024**), re-codifica con `sharp` y
   publica un asset `kind: 'map'` por el pipeline existente. No acepta rutas,
@@ -1256,9 +1267,10 @@ edita**.
 `importGeoJson`, `importBackground` y `readBackground`. Validan con Zod en el
 proceso principal, comprueban el remitente y devuelven `IpcResult` tipado; el
 renderer nunca recibe rutas ni SQL. En modo seguro el servicio es inerte.
-`maps:save` valida el documento con la unión discriminada v3/v4
-(`anyMapDocumentSchema`); un v4 válido llega al servicio, que lo rechaza con
-`INVALID_INPUT` hasta la rebanada 2B.
+`maps:save` valida el documento con un preflight v4 (operaciones, trazos,
+sellos y puntos) y después con la unión discriminada v3/v4
+(`anyMapDocumentSchema`); desde 2B un v4 válido se persiste. `maps:create`
+acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
 
 **Renderer.**
 
@@ -1366,10 +1378,36 @@ v4:
   (`map-editor-page.tsx` y `use-map-editor.ts`); si `maps:get` devuelve un v4,
   la vista muestra el estado `invalid` y no monta el editor ni ofrece edición.
 
-La persistencia v4 y el autoguardado quedan para **2B**; la transferencia y la
-exportación, para **2C**; la conversión v3→v4 y el editor raster siguen sin
-implementar. Mientras tanto, **v4 no se puede crear, guardar, abrir, exportar ni
-convertir** desde la aplicación y no aparece en el manual.
+**Persistencia v4 (rebanada 2B de #171, issue #182).** El
+[ADR 0040](adr/0040-persistencia-documento-mapa-v4.md) (D-064) conecta el
+dominio v4 con `maps` sin migración SQL: `0010_maps` y `user_version` 11 siguen
+intactas.
+
+- **Lectura.** `readDocument` usa `parseAnyMapDocumentJson` y despacha v1–v4;
+  v1/v2 se normalizan a v3 en memoria y la fila no se reescribe.
+- **Creación.** `create` acepta `documentVersion` 3 o 4 (defecto 3); un v4 nace
+  con `createEmptyMapDocumentV4()` (canvas 2048×1152, seis capas,
+  `layerCount` 6), estilo v3 por defecto inerte y `bounds: null`.
+- **Guardado.** El orden es conflicto de revisión → versión → validación →
+  bounds → escritura. La versión efectiva es 3 para v1/v2/v3 y 4 para v4; un
+  mismatch devuelve `MAP_DOCUMENT_VERSION_MISMATCH` (traducido a
+  `INVALID_INPUT`) sin consumir revisión ni tocar la fila. Un JSON ilegible no se
+  sobrescribe.
+- **Formato y recuento.** v4 se guarda en JSON compacto (el límite de 8 MiB se
+  mide ahí) y v3 legible; la lectura acepta ambas formas. `feature_count` cuenta
+  operaciones en v4 y features en v3.
+- **Estilo y bounds.** El estilo v3 se persiste inerte en v4; `bounds` debe ser
+  `null` y uno no nulo se rechaza con `MAP_BOUNDS_INVALID`.
+- **Duplicado.** `duplicate` v4 usa `remapMapDocumentV4` (solo IDs de
+  operaciones, origen inmutable) y revalida el documento, incluido el compacto de
+  8 MiB, antes de insertar; un fallo no crea fila.
+- **Preflight.** `maps:save` cuenta operaciones (20.000), trazos (5.000), sellos
+  (10.000), puntos por operación (4.096) y puntos totales (599.186) antes de Zod,
+  en O(operaciones); mitiga el MEDIUM de 2A y el esquema sigue validando después.
+
+El autoguardado v4 y el editor raster siguen sin implementar; la transferencia y
+la exportación v4 son **2C**; la conversión v3→v4 no existe. Mientras tanto, v4
+no se edita, exporta ni transfiere desde la aplicación y no aparece en el manual.
 
 ## 3. Flujo de una operación
 
