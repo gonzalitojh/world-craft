@@ -13,6 +13,17 @@ primera versión estable.
 
 ### Añadido
 
+- **Importación de paquetes de mundo v4** (#187): un mundo exportado con mapas
+  v4 se importa como mundo nuevo y conserva documento, canvas, seis capas,
+  operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets;
+  los IDs de operaciones se remapean sin mutar el origen. v1/v2/v3 se siguen
+  importando igual y v3 no se convierte. Sin migración SQL: `0010_maps` y
+  `user_version` 11 intactas.
+- **Mapas v4 visibles y no editables** (#187): los mapas v4 de un paquete
+  importado aparecen en la lista con su miniatura y recuento, pero el editor v3
+  no los monta y muestran el estado no editable hasta que llegue el editor
+  raster. El contenido se conserva y el mundo se puede volver a exportar sin
+  pérdida.
 - **Pantalla completa del editor de mapas** (#163): botón en la banda y `F11`,
   salida con `Esc`, foco al lienzo al entrar y de vuelta al control al salir, y
   modo de ventana completa como respaldo si la pantalla completa del sistema no

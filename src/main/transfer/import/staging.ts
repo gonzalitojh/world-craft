@@ -15,7 +15,6 @@ import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import {
-  TRANSFER_FORMAT_VERSION_V4,
   TRANSFER_MANIFEST_MAX_BYTES,
   TRANSFER_MAX_UNCOMPRESSED_BYTES,
   TRANSFER_WORLD_JSON_MAX_BYTES,
@@ -49,7 +48,7 @@ import {
 import {
   parseWorldTransferJson,
   verifyWorldAgainstManifest,
-  type WorldTransferV3,
+  type WorldTransfer,
 } from '../format/world';
 import { buildTransferAssetPath } from '../format/paths';
 import {
@@ -81,7 +80,7 @@ export interface StagedImport {
   readonly stagingDir: string;
   readonly assetsDir: string;
   readonly manifest: TransferManifest;
-  readonly world: WorldTransferV3;
+  readonly world: WorldTransfer;
   readonly assets: readonly StagedAsset[];
   readonly totalAssetBytes: number;
 }
@@ -202,20 +201,7 @@ export async function stageImport(
       throw new TransferError('TRANSFER_CHECKSUM_MISMATCH');
     }
 
-    // La importación de mapas v4 llega en una rebanada posterior. Se rechaza
-    // justo después de los checksums y antes de extraer o copiar nada.
-    if (manifest.formatVersion === TRANSFER_FORMAT_VERSION_V4) {
-      throw new TransferError('TRANSFER_FORMAT_UNSUPPORTED');
-    }
-
-    const parsedWorld = parseWorldTransferJson(worldBuffer.toString('utf8'));
-
-    // Defensa para un paquete incoherente con manifiesto v3 y mundo v4.
-    if (parsedWorld.formatVersion === TRANSFER_FORMAT_VERSION_V4) {
-      throw new TransferError('TRANSFER_FORMAT_UNSUPPORTED');
-    }
-
-    const world: WorldTransferV3 = parsedWorld;
+    const world = parseWorldTransferJson(worldBuffer.toString('utf8'));
 
     emit(options, 'validating', 1, 2);
     verifyWorldAgainstManifest(world, manifest);

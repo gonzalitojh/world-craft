@@ -82,7 +82,7 @@ Las secciones distinguen lo implementado de lo previsto.
 | Relaciones tipadas y backlinks | Implementado (M1-04, #75): tipos del sistema y personalizados, etiquetas directa e inversa, CRUD con notas y fuerza, backlinks navegables y API de aristas para el grafo de M2 | [ADR 0022](adr/0022-relations-backlinks-graph-api.md) |
 | Búsqueda global y paleta de comandos | Implementado (M1-05, #76): FTS5 con prefijos, tolerancia tipográfica, filtros, resaltado, recientes y favoritos, reconstrucción del índice y paleta `Ctrl+K` | [ADR 0023](adr/0023-global-search-fts5-command-palette.md) |
 | Papelera y versiones de contenido | Implementado (M1-06, #77): vista global de papelera, restauración, purga con copia `pre-purge`, vaciado y historial de la descripción de las fichas | [ADR 0028](adr/0028-trash-versions-and-pre-purge-backup.md) |
-| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114, v3 desde #153 y v4 condicional desde 2C-a (#185): ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; exportación v4 compacta con documentos v3/v4; importación transaccional siempre como mundo nuevo, lectura de paquetes v1–v4 y rechazo de la importación v4 hasta 2C-b | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md) |
+| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114, v3 desde #153 y v4 condicional desde 2C-a (#185): ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; exportación v4 compacta con documentos v3/v4; importación transaccional siempre como mundo nuevo, lectura e importación de paquetes v1–v4 desde 2C-b (#187) y mapa v4 importado visible pero no editable hasta el editor raster | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md), [ADR 0042](adr/0042-importacion-paquete-mundo-v4.md) |
 | Ajustes y gestión de datos | Implementado (M1-08, #79): apariencia con densidad y tamaño, navegación `#/settings`, apertura de carpetas, uso de disco, biblioteca total `world-craft-library` v1 y borrado con copia `pre-delete` | [ADR 0030](adr/0030-settings-data-and-full-deletion.md) |
 | Pruebas y calidad | Implementado: 909 unitarias (5 omitidas), 335 de componentes y 291 de integración (1 omitida), más los E2E de producto (incluidos mapas 7/7, papelera 2/2, transferencia 1/1, búsqueda 2/2 y accesibilidad 7/7) y 6 del laboratorio de mapas (#62-#80, #114-#116, #125-#133 y #153); E2E de shell, ventana, temas, axe, mundos, fichas, relaciones, búsqueda, sistema v2, Inicio, editor, preferencias, papelera y mapas, transferencia, ajustes, cuarentena y laboratorio de mapas | [ADR 0010](adr/0010-testing-strategy.md), [ADR 0018](adr/0018-nsis-packaging-and-update-service.md) |
 | Modelo local de un solo usuario | Vigente | [ADR 0011](adr/0011-single-user-local-model.md) |
@@ -857,18 +857,23 @@ Reglas de dependencia:
 - **Importación.** `transfer:importWorld` abre el selector nativo. El worker
   valida el índice del ZIP, el manifiesto —incluido que `schemaVersion` no supere
   el `user_version` instalado, que se propaga del proceso principal— y
-  `world.json`, comprueba checksums y **rechaza `formatVersion: 4` con
-  `TRANSFER_FORMAT_UNSUPPORTED` antes de extraer** porque la importación v4 llega
-  en 2C-b; v1/v2/v3 se siguen importando. Después
+  `world.json`, comprueba checksums y **acepta v1–v4** desde 2C-b: el staging
+  usa la unión `WorldTransfer`, un manifiesto 3 con mundo 4 se rechaza con
+  `TRANSFER_MANIFEST_INVALID` y v1/v2/v3 se siguen importando. El plan
+  (`createImportPlan`) acepta documentos v1–v4 con `AnyMapDocument`, exige
+  `bounds: null` en v4, cuenta operaciones en v4 y features en v3 y remapea los
+  IDs de operaciones con `remapMapDocumentV4` sin mutar el origen; si hay algún
+  v4, `plan.json` se escribe compacto con un límite de **512 MiB**. Después
   extrae y re-codifica los assets con los límites del servicio, genera un plan
   con UUIDv7 nuevos y remapea referencias, incluidas las capas y elementos de
-  los mapas. El proceso principal revalida rutas,
+  los mapas v3. El proceso principal revalida rutas,
   plan y assets, abre una única transacción, inserta en orden de claves
   foráneas (los mapas después de sus miniaturas), renombra
   `assets/.tmp/<operationId>/<worldId>` a
   `assets/worlds/<worldId>` antes del commit y registra `world.imported`. Nunca
   fusiona ni sobrescribe: el mundo importado es nuevo, activo y con el slug
-  global resuelto con sufijo si hacía falta.
+  global resuelto con sufijo si hacía falta. Un mapa v4 importado queda visible
+  en la lista pero **no editable** hasta el editor raster.
 - **Progreso y cancelación.** El coordinador añade `operationId`, `unit` y
   `cancelable` a los eventos del worker y los publica por `transfer:event`
   (`webContents.send`). `cancel` devuelve `{ cancelled: false }` si la fase es
@@ -882,10 +887,11 @@ Reglas de dependencia:
   `logs/transfer.log`; `before-quit` llama a `dispose()` del coordinador y mata
   el worker si sigue vivo. La limpieza no toca `assets/worlds`.
 - **Pruebas.** Unitarias de contrato, formato, rutas, manifiesto, `world.json`,
-  remapeo, plan, ZIP, protocolo, coordinador, diálogos, IPC, preload y reducer;
-  integración de exportación e importación con SQLite real (round-trip,
-  determinismo, checksums, corrupción, traversal, enlaces, nombres reservados,
-  límites, ratio, espacio, cancelación, rollback, slugs y limpieza);
+  remapeo, plan v1–v4, ZIP, protocolo, coordinador, diálogos, IPC, preload y
+  reducer; integración de exportación e importación con SQLite real (round-trip,
+  round-trip v4 con mapa no editable, determinismo, checksums, corrupción,
+  traversal, enlaces, nombres reservados, límites, ratio, espacio, cancelación,
+  rollback, slugs y limpieza);
   componentes del diálogo y del hook; y E2E de transferencia 1/1. La suite queda
   en 671 unitarias (4 omitidas), 213 de componentes y 204 de integración
   (1 omitida).
@@ -1018,8 +1024,10 @@ Reglas de dependencia:
   desde 2C-a un paquete v4 admite documentos v3/v4 y exige `bounds: null` en v4.
   Un paquete v1 convierte su texto a párrafos antes de validarse, uno v2 se
   normaliza sin mapas y un `formatVersion` mayor que 4 se rechaza con
-  `TRANSFER_FORMAT_UNSUPPORTED`. La importación v4 se rechaza de forma temprana
-  hasta 2C-b. El remapeo de enlaces usa el mismo mapa de IDs y cuenta
+  `TRANSFER_FORMAT_UNSUPPORTED`. Desde 2C-b la importación v4 está implementada
+  (ADR 0042): el paquete v4 se importa como mundo nuevo y su mapa v4 queda
+  visible pero no editable. El remapeo de enlaces usa el mismo mapa de IDs y
+  cuenta
   `broken-entity-link` si no puede resolver un destino. `description_text` se
   recalcula al importar.
 - **UI.** `WorldDescriptionField` (crear/editar) y `WorldDescriptionView`
@@ -1192,9 +1200,9 @@ contratos, preload e IPC de validación; la **persistencia v4 de la rebanada 2B
 (#182)** conecta lectura v1–v4, creación v3/v4, guardado con bloqueo de versión,
 recuento por elementos, duplicado con remapeo y preflight IPC; y la **exportación
 de la rebanada 2C-a (#185)** escribe el paquete de mundo en `formatVersion` 3 o 4
-con documentos v3/v4. **v4 todavía no se edita, importa ni convierte**: el editor
-v3 solo monta v3, la importación v4 se rechaza hasta 2C-b y la conversión v3→v4
-no existe.
+con documentos v3/v4. **v4 ya se importa desde 2C-b, pero todavía no se edita ni
+se convierte**: el editor v3 solo monta v3, un mapa v4 importado cae en el
+estado `invalid` hasta el editor raster y la conversión v3→v4 no existe.
 
 **Dominio compartido (`src/shared/maps/`).**
 
@@ -1342,10 +1350,11 @@ implementación; este ADR no los declara implementados.
 **Dominio del documento v4 y puente de versiones (rebanadas 1/2 y 2A de #171).**
 El [ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
 `src/shared/maps/`. No sustituye al producto v3: los mapas v3 no se reescriben y
-`0010_maps` y `user_version` 11 siguen intactas. La rebanada 2A conecta
-contratos, preload e IPC de validación, pero **v4 todavía no se persiste,
-exporta ni edita**: `MapsService.save` lo rechaza hasta 2B y la transferencia
-sigue siendo v3 hasta 2C.
+`0010_maps` y `user_version` 11 siguen intactas. La rebanada 2A conectó
+contratos, preload e IPC de validación; la 2B añadió la persistencia y la 2C la
+exportación y la importación. **v4 no se edita ni se convierte** todavía: el
+editor v3 solo monta v3 y un mapa v4 importado queda no editable hasta el editor
+raster.
 
 - `document-v4.ts`: esquema Zod estricto de `world-craft-map` v4 con canvas
   único **2048×1152** (`background` `#rrggbb` y `metersPerPixel` finito > 0),
@@ -1422,9 +1431,32 @@ intactas.
   (10.000), puntos por operación (4.096) y puntos totales (599.186) antes de Zod,
   en O(operaciones); mitiga el MEDIUM de 2A y el esquema sigue validando después.
 
-El autoguardado v4 y el editor raster siguen sin implementar; la transferencia y
-la exportación v4 son **2C**; la conversión v3→v4 no existe. Mientras tanto, v4
-no se edita, exporta ni transfiere desde la aplicación y no aparece en el manual.
+**Importación v4 (rebanada 2C-b de #171, issue #187).** El
+[ADR 0042](adr/0042-importacion-paquete-mundo-v4.md) (D-066) cierra el circuito
+de 2C sin migración SQL ni UI nueva:
+
+- **Staging.** `stageImport` acepta manifiesto y mundo v4 y `StagedImport.world`
+  es la unión `WorldTransfer`; se conservan checksums, `schemaVersion`, límites,
+  allowlist y coherencia manifiesto↔mundo. Un manifiesto 3 con mundo 4 se
+  rechaza con `TRANSFER_MANIFEST_INVALID`; v1/v2/v3 se importan igual.
+- **Plan.** `planMapDocumentSchema` usa `parseAnyMapDocument`, el documento del
+  plan es `AnyMapDocument` y `planMapSchema` exige `bounds: null` en v4 y
+  `featureCount === countMapDocumentElements` (operaciones en v4). Se retira el
+  segundo parseo del documento.
+- **Remapeo.** v4 usa `remapMapDocumentV4` (solo IDs de operaciones, sin mutar el
+  origen) y v3 `remapMapDocument`; `validateAnyMapDocument` valida el resultado
+  antes de insertar. Si hay v4, `plan.json` se escribe compacto y se limita a
+  **512 MiB**.
+- **Resultado.** El paquete v4 se importa como mundo nuevo con canvas, capas,
+  operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets;
+  un fallo no deja mundo, staging ni assets parciales. El mapa v4 se persiste en
+  `maps` y queda **visible pero no editable** hasta el editor raster; v3 no se
+  convierte.
+
+El autoguardado v4 y el editor raster siguen sin implementar; la exportación e
+importación v4 están implementadas en **2C** y la conversión v3→v4 no existe. Un
+mapa v4 importado se persiste y se muestra, pero no se edita hasta el editor
+raster; v4 no se crea desde la UI y el manual lo marca como no editable.
 
 ## 3. Flujo de una operación
 
@@ -1666,10 +1698,11 @@ Importar mundo
     → preload → transfer:importWorld → allowlist + strictObject({})
     → coordinador: dialog.showOpenDialog → operationId UUIDv7
     → utilityProcess.fork('out/main/transfer-worker.cjs')
-    → worker: índice ZIP cerrado → manifest + world.json + checksums
+    → worker: índice ZIP cerrado → manifest + world.json (v1–v4) + checksums
       → extracción a imports/.tmp/<operationId>/assets
       → WebP por magic bytes → re-codificación + miniatura
-      → plan.json con IDs nuevos y remapeo
+      → plan.json con IDs nuevos y remapeo (v3 capas/elementos, v4 operaciones)
+        → bounds null v4, featureCount por elementos, plan compacto si hay v4
       → assets/.tmp/<operationId>/<worldId>
     → main: valida rutas, plan, assets y espacio
     → transacción: worlds → entity_types → relation_types → tags → assets →
@@ -1859,7 +1892,8 @@ guiada desde Ajustes siguen previstas.
   las copias automáticas las incluyen, la exportación de un mundo no y la
   biblioteca total sí, dentro de su copia completa de SQLite.
 - **Exportación e importación** de mundo implementadas (#78), en formato v2
-  desde #114 y v3 desde #153: ZIP abierto `world-craft-world` con
+  desde #114, v3 desde #153 y v4 condicional desde 2C-a (#185): ZIP abierto
+  `world-craft-world` con
   `manifest.json`, `world.json` (incluye la descripción del mundo como documento,
   los bloques `entity-types.v1` y `relation-types.v1` con los tipos
   personalizados y el bloque `maps` con documentos, estilos, bounds y
@@ -1867,8 +1901,9 @@ guiada desde Ajustes siguen previstas.
   `counts.maps`; las filas en cuarentena no se exportan. La exportación se
   publica en el destino elegido por el usuario; el staging vive en
   `imports/.tmp` y `assets/.tmp` y se limpia al arrancar. La importación siempre
-  crea un mundo nuevo con IDs regenerados y acepta paquetes v1, v2 y v3. El
-  detalle está en
+  crea un mundo nuevo con IDs regenerados y acepta paquetes v1–v4 desde 2C-b
+  (#187); un mapa v4 importado queda visible pero no editable hasta el editor
+  raster. El detalle está en
   [`persistencia.md`](persistencia.md) §8 y
   [`formato-de-exportacion.md`](formato-de-exportacion.md).
 - **Biblioteca total y borrado** implementados en #79: `world-craft-library` v1
@@ -1987,7 +2022,9 @@ El detalle está en [`docs/persistencia.md`](persistencia.md),
   junctions; la transacción única y el rollback no dejan filas parciales. Los
   canales están en la allowlist, el preload valida la forma del resultado,
   `fileName` es solo un nombre sin separadores y los logs no incluyen rutas, IDs,
-  nombres ni contenido. Sin copia previa: la operación solo añade.
+  nombres ni contenido. Sin copia previa: la operación solo añade. Desde 2C-b la
+  importación v4 mantiene la misma política, comprueba la coherencia
+  manifiesto↔mundo y valida el plan y el documento v4 antes de insertar.
 - **Contenido rico.** Previsto (M3): JSON de ProseMirror; HTML saneado solo al
   exportar.
 - **Secretos.** No hay claves de servicios en la app. Los certificados de firma,

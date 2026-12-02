@@ -248,3 +248,27 @@ La rebanada 2C-a se verificó en la rama
   intactas; sin dependencias nuevas. Manual y `CHANGELOG.md` quedan como **no
   aplica** porque la UI todavía no crea mapas v4. La importación v4 y el editor
   raster siguen pendientes (2C-b y editor).
+
+## Nota de verificación 2C-b (2026-12-02)
+
+La rebanada 2C-b de #171 (issue #187) se verificó en la rama
+`feat/issue-187-map-v4-import` y **no cambia esta decisión**. La importación v4
+se documenta en el [ADR 0042](0042-importacion-paquete-mundo-v4.md) (D-066):
+
+- **Se elimina el rechazo de importación** que fijó el punto 6: `staging.ts` ya
+  acepta manifiesto y mundo v4, `StagedImport.world` es la unión
+  `WorldTransfer` y se conservan checksums, límites, allowlist y coherencia
+  manifiesto↔mundo. La **importación v4 pasa de pendiente a implementada**.
+- El plan acepta v1–v4 con `AnyMapDocument`, exige `bounds: null` en v4, cuenta
+  operaciones y remapea los IDs de operaciones sin mutar el origen; el plan se
+  escribe compacto si hay v4. Un paquete v4 se importa como mundo nuevo y
+  conserva documento, canvas, capas, operaciones, semillas, anotaciones, estilo,
+  miniatura y assets.
+- Un **manifiesto 3 con mundo 4** se rechaza con `TRANSFER_MANIFEST_INVALID`.
+  v1/v2/v3 se siguen importando igual y v3 no se convierte.
+- El **mapa v4 importado es visible pero no editable** hasta el editor raster;
+  aparece en la lista con el estado `invalid` y no hay pérdida de datos.
+- **QA: PASS** y **seguridad: PASS con 0 HIGH y 0 MEDIUM** (3 LOW aceptados).
+  Sin SQL, UI nueva, editor raster ni conversión; `0010_maps` y `user_version` 11
+  siguen intactas. Manual §4.6 y `CHANGELOG.md` se actualizan porque la
+  importación v4 es visible.

@@ -71,12 +71,15 @@ import {
   MAP_TIMESTAMP_MAX,
 } from '../../../shared/contracts/maps';
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
-import {
-  parseMapDocument,
-  validateMapDocument,
-} from '../../../shared/maps/document';
 import { parseMapStyle, type MapStyle } from '../../../shared/maps/style';
+import {
+  countMapDocumentElements,
+  parseAnyMapDocument,
+  validateAnyMapDocument,
+  type AnyMapDocument,
+} from '../../../shared/maps/document-dispatch';
 import { remapMapDocument } from '../../../shared/maps/remap';
+import { remapMapDocumentV4 } from '../../../shared/maps/remap-v4';
 import {
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
   WORLD_GENRES_MAX,
@@ -117,6 +120,12 @@ import { TransferWarningCollector } from '../format/warnings';
 import type { StagedImport } from './staging';
 
 const uuidSchema = z.string().regex(UUID_V7_PATTERN);
+
+function isMapDocumentSizeError(code: string): boolean {
+  return (
+    code === 'MAP_DOCUMENT_TOO_LARGE' || code === 'MAP_DOCUMENT_V4_TOO_LARGE'
+  );
+}
 
 const attributeValueSchema = z.union([
   z.string().max(4_000),
@@ -196,15 +205,22 @@ const planAssetSchema = z
   .strict();
 
 /**
- * Documento de mapa de un paquete v1, v2 o v3.
+ * Documento de mapa de un paquete v1, v2, v3 o v4.
  *
- * La lectura usa `parseMapDocument` para aceptar las tres versiones y
- * normalizar siempre a v3; la escritura del plan también es v3.
+ * `parseAnyMapDocument` migra v1 y v2 a v3, normaliza v3 y conserva v4 sin
+ * migrarlo. Un documento desmedido es un límite de transferencia, no contenido
+ * inválido, igual que en `world.ts`.
  */
 const planMapDocumentSchema = z.unknown().transform((value, context) => {
-  const result = parseMapDocument(value);
+  const result = parseAnyMapDocument(value);
 
   if (!result.ok) {
+    if (isMapDocumentSizeError(result.error.code)) {
+      throw new TransferError('TRANSFER_LIMIT_EXCEEDED', {
+        cause: result.error,
+      });
+    }
+
     context.addIssue({
       code: 'custom',
       message: 'El documento del mapa no es válido.',
@@ -216,7 +232,7 @@ const planMapDocumentSchema = z.unknown().transform((value, context) => {
   return result.document;
 });
 
-/** Estilo de mapa de un paquete v1, v2 o v3, normalizado a v3. */
+/** Estilo de mapa de un paquete v1, v2, v3 o v4, normalizado a v3. */
 const planMapStyleSchema = z.unknown().transform((value, context) => {
   const result = parseMapStyle(value);
 
@@ -248,13 +264,21 @@ const planMapSchema = z
   })
   .strict()
   .superRefine((map, context) => {
-    const result = validateMapDocument(map.document);
-
-    if (!result.ok) {
+    // Un mapa v4 es raster y no tiene encuadre geográfico; el documento ya
+    // validó al transform, así que solo quedan las coherencias del plan.
+    if (map.document.version === 4 && map.bounds !== null) {
       context.addIssue({
         code: 'custom',
-        message: 'El documento del mapa no es válido o supera el límite.',
-        path: ['document'],
+        message: 'Un mapa v4 no admite bounds geográficos.',
+        path: ['bounds'],
+      });
+    }
+
+    if (map.featureCount !== countMapDocumentElements(map.document)) {
+      context.addIssue({
+        code: 'custom',
+        message: 'El recuento de elementos del mapa no coincide.',
+        path: ['featureCount'],
       });
     }
   });
@@ -1016,29 +1040,48 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
 
   const maps: ImportPlan['maps'] = staged.world.maps.map((map) => {
     const metadata = normalizeImportedMapMetadata(map);
-    const remapped = remapMapDocument(map.document, generateId);
-    const validatedDocument = validateMapDocument(remapped.document);
+    const sourceDocument: AnyMapDocument = map.document;
+    let remappedDocument: AnyMapDocument;
+
+    if (sourceDocument.version === 4) {
+      try {
+        remappedDocument = remapMapDocumentV4(
+          sourceDocument,
+          generateId,
+        ).document;
+      } catch (error) {
+        throw new TransferError('TRANSFER_WORLD_INVALID', { cause: error });
+      }
+    } else {
+      remappedDocument = remapMapDocument(sourceDocument, generateId).document;
+    }
+
+    const validatedDocument = validateAnyMapDocument(remappedDocument);
 
     if (!validatedDocument.ok) {
       throw new TransferError(
-        validatedDocument.error.code === 'MAP_DOCUMENT_TOO_LARGE'
+        isMapDocumentSizeError(validatedDocument.error.code)
           ? 'TRANSFER_LIMIT_EXCEEDED'
           : 'TRANSFER_WORLD_INVALID',
         { cause: validatedDocument.error },
       );
     }
 
+    const document = validatedDocument.document;
+
     return {
       id: generateId(),
       name: metadata.name,
       description: metadata.description,
-      document:
-        validatedDocument.document as unknown as ImportPlan['maps'][number]['document'],
+      document,
       style: remapImportedMapStyle(map.style, assetIdMap),
-      bounds: map.bounds,
+      // Un documento v4 no tiene encuadre geográfico; un v3 dentro de un
+      // paquete v4 conserva el suyo.
+      bounds: document.version === 4 ? null : map.bounds,
       revision: 1,
-      // El recuento denormalizado se recalcula y no se confía en el paquete.
-      featureCount: validatedDocument.document.features.length,
+      // El recuento denormalizado se recalcula y no se confía en el paquete:
+      // cuenta operaciones en v4 y features en v3.
+      featureCount: countMapDocumentElements(document),
       thumbnailAssetId: remapOptionalAssetId(
         map.thumbnailAssetId,
         assetIdMap,
@@ -1117,14 +1160,25 @@ export function createImportPlan(options: CreateImportPlanOptions): ImportPlan {
   return parsed.data;
 }
 
-/** Serializa el plan en `plan.json` dentro del staging. */
+/**
+ * Serializa el plan en `plan.json` dentro del staging.
+ *
+ * Como `world.json` v4, un plan con algún documento v4 se escribe compacto para
+ * que el límite de 512 MiB y el tamaño del documento midan la misma forma; sin
+ * v4 se conserva el formato legible histórico.
+ */
 export async function writeImportPlan(
   stagingDir: string,
   plan: ImportPlan,
   maxBytes = TRANSFER_PLAN_MAX_BYTES,
 ): Promise<string> {
   const file = join(stagingDir, TRANSFER_PLAN_FILE);
-  const text = `${JSON.stringify(plan, null, 2)}\n`;
+  const hasV4Document =
+    Array.isArray(plan.maps) &&
+    plan.maps.some((map) => map.document.version === 4);
+  const text = hasV4Document
+    ? JSON.stringify(plan)
+    : `${JSON.stringify(plan, null, 2)}\n`;
 
   if (Buffer.byteLength(text, 'utf8') > maxBytes) {
     throw new TransferError('TRANSFER_LIMIT_EXCEEDED');
