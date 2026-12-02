@@ -6,18 +6,25 @@
 > **versión 2**, que mantiene la lectura de paquetes v1; actualizado en #116
 > con `schemaVersion` 10 y la exclusión de las filas en cuarentena; y en #153
 > con el formato de mundo **versión 3** (`maps`, miniaturas `kind: 'map'` y
-> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3; en #154 con
+> `counts.maps`) y `schemaVersion` 11, con lectura de v1, v2 y v3 (hoy también
+> v4); en #154 con
 > el **documento y estilo de mapa v2** (lectura de v1) y la **exportación de un
 > mapa suelto** a GeoJSON, SVG y PNG; y en #155 con el **documento y estilo de
 > mapa v3** (etiquetas y fondo raster, lectura de v1/v2) y la exportación
-> cartográfica. La
+> cartográfica; y en #185 (rebanada 2C-a de #171) con el **paquete de mundo v4
+> condicional**: `formatVersion` 3 o 4 según haya mapas v4, documentos v3/v4 en
+> `world.json` y rechazo de la importación v4 hasta 2C-b. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
 > [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) (D-054),
-> el [ADR 0032](adr/0032-assets-world-fk-quarantine.md) (D-056) y el
-> [ADR 0034](adr/0034-editor-mapas-m2-02.md) (D-058) y el
-> [ADR 0035](adr/0035-documento-estilo-mapa-v2.md) (D-059) del
+> el [ADR 0032](adr/0032-assets-world-fk-quarantine.md) (D-056), el
+> [ADR 0034](adr/0034-editor-mapas-m2-02.md) (D-058), el
+> [ADR 0035](adr/0035-documento-estilo-mapa-v2.md) (D-059), el
+> [ADR 0036](adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md) (D-060), el
+> [ADR 0039](adr/0039-documento-mapa-v4.md) (D-063), el
+> [ADR 0040](adr/0040-persistencia-documento-mapa-v4.md) (D-064) y el
+> [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md) (D-065) del
 > [registro](registro-decisiones.md).
 > **Ámbito:** estructura del ZIP de mundo y de la biblioteca total, campos de
 > `manifest.json`, `world.json` y `settings.json`, checksums, compatibilidad,
@@ -89,7 +96,7 @@ la política o un recuento incoherente invalidan el paquete entero.
 | Campo | Tipo | Regla |
 |---|---|---|
 | `format` | string | Literal `world-craft-world`. |
-| `formatVersion` | number | `1`, `2` o `3`; la escritura usa siempre `3`. El lector acepta `1` (descripción del mundo en texto plano) y `2` (ProseMirror sin mapas). |
+| `formatVersion` | number | `1`, `2`, `3` o `4`. La escritura usa **3** si todos los mapas son v3 y **4** si al menos uno lleva documento v4. El lector acepta `1` (descripción del mundo en texto plano), `2` (ProseMirror sin mapas), `3` y `4`; `5` o superior se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`. |
 | `schemaVersion` | number | `PRAGMA user_version` de la base de origen (hoy **11**); entero ≥ 1. Si supera el `user_version` instalado, la importación lo rechaza con `TRANSFER_FORMAT_UNSUPPORTED` antes de leer `world.json` o extraer assets. |
 | `appVersion` | string | Versión de World Craft que exportó, de 1 a 40 caracteres. |
 | `exportedAt` | string | Fecha ISO 8601 en UTC, de 20 a 40 caracteres y parseable. |
@@ -188,6 +195,10 @@ real debe contener el SHA-256 verdadero de sus bytes descomprimidos.
 }
 ```
 
+Un mundo con al menos un mapa v4 usa el mismo manifiesto con
+`formatVersion: 4`; no cambia ningún otro campo. En ese caso `world.json` se
+escribe compacto (sección 4.5).
+
 ## 4. `world.json`
 
 Contiene únicamente contenido vivo e implementado. El esquema es estricto y
@@ -198,13 +209,13 @@ este archivo y el nombre y el slug del mundo deben ser los mismos.
 
 | Bloque | Contenido |
 |---|---|
-| `format` / `formatVersion` | Literales `world-craft-world` y `3` al escribir; el lector acepta `1` y `2`. |
+| `format` / `formatVersion` | Literal `world-craft-world`; la escritura usa `3` si todos los mapas son v3 y `4` si alguno lleva documento v4. El lector acepta `1`, `2`, `3` y `4`. |
 | `world` | `name`, `slug`, `summary`, `description`, `genres` (máx. 8), `language` (`es`, `en` o `it`), `createdAt`, `updatedAt`. **No** incluye estado de archivo. En v2, `description` es un documento de ProseMirror o `null`; en v1 era texto plano. |
 | `entityTypes` | `{ "version": 1, "types": [...] }` con los tipos **personalizados** (`entity-types.v1`). Los 18 del sistema son implícitos. |
 | `relationTypes` | `{ "version": 1, "types": [...] }` con los tipos de relación **personalizados** (`relation-types.v1`). Los 18 del sistema son implícitos. |
 | `tags` | Etiquetas del mundo: `name`, `color`, `createdAt`. |
 | `assets` | Metadatos de los assets referenciados: `id`, `kind` (`image` o `map` desde v3), `alt` (hasta 500 caracteres o `null`), `width` y `height` (enteros ≥ 1 o `null`) y `createdAt`. El archivo está en `assets/<id>.webp`. |
-| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v3; se aceptan v1 y v2 y se normalizan), `style` (`world-craft-map-style` v3; se aceptan v1 y v2 y se normalizan), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. |
+| `maps` | Mapas vivos: `id`, `name`, `description`, `document` (`world-craft-map` v3 o, en un paquete v4, también v4), `style` (`world-craft-map-style` v3; se aceptan v1 y v2 y se normalizan), `bounds`, `revision`, `featureCount`, `thumbnailAssetId`, `createdAt` y `updatedAt`. En v1/v2 se normaliza a `[]`. Un paquete v3 solo admite documentos v3; uno v4 admite v3 y v4. |
 | `entities` | Fichas vivas con `id`, `typeKey`, `name`, `slug`, `aliases`, `summary`, `description`, `attributes`, `status`, `isFavorite`, `imageAssetId`, `gallery`, `tagNames`, `createdAt`, `updatedAt` y `versions`. |
 | `relations` | Relaciones entre fichas vivas: `sourceId`, `targetId`, `typeKey`, `label`, `inverseLabel`, `notes`, `strength` (1–5), `metadata`, `createdAt`, `updatedAt`. |
 | `coverAssetId` | Asset de portada o `null`. |
@@ -419,12 +430,14 @@ tipo de relación, una etiqueta, un asset, una versión y una relación.
 }
 ```
 
-### 4.5 Mapas y miniaturas (v3)
+### 4.5 Mapas, documentos y miniaturas (v3 y v4)
 
 Un mapa del paquete conserva el documento y el estilo con la misma forma que la
-base, pero con los IDs de sus capas y elementos ya remapeados al importar:
+base; al importar un paquete v3 se remapean los IDs de sus capas y elementos. El
+paquete es **v3** si todos los mapas llevan documento v3 y **v4** si al menos
+uno lleva documento v4; un paquete v4 puede mezclar documentos v3 y v4.
 
-- `document`: `format: "world-craft-map"`, `version: 3`, capas ordenadas con
+- `document` v3: `format: "world-craft-map"`, `version: 3`, capas ordenadas con
   `visible`, `locked` y `style`, y features planas con `layerId`. Los tipos son
   `region`, `path` y `point`. Cada feature puede llevar una **`label` opcional**
   `{ text 1..200, size 8..48, color rol cerrado o null, halo }`; el documento
@@ -433,16 +446,27 @@ base, pero con los IDs de sus capas y elementos ya remapeados al importar:
   y `GeometryCollection` se rechaza con un código propio. El lector acepta
   `version: 1` y `version: 2` y los normaliza a v3 (`place`→`point`,
   `locked: false`, estilo de capa `null`, `label` ausente y `background: null`).
+- `document` v4: `format: "world-craft-map"`, `version: 4`, un canvas único
+  **2048×1152**, las **seis capas canónicas** (`terrain`, `water`, `relief`,
+  `vegetation`, `routes`, `annotations`) y operaciones `brush`, `stamp`, `path`
+  y `label` con `id`, `layerId` y `seed`. Se conservan canvas, capas, orden,
+  operaciones, semillas y anotaciones; el documento viaja **compacto** y no
+  puede superar **8 MiB** en esa forma. Un documento v4 **no admite `bounds`**:
+  debe ser `null`. No se normaliza a v3 ni se convierte.
 - `style`: `format: "world-craft-map-style"`, `version: 3`, con `fill`, `stroke`,
   `width` y `opacity` por familia, roles de color cerrados o `null`, y un
   **`background`** `null` o `{ assetId, bounds { west, south, east, north },
   opacity 0..1 }` que referencia un asset local del mismo mundo con
   `kind: "map"`. No hay hex libres. El lector acepta v1 (`color`→`fill`/`stroke`,
   `strokeWidth`→`width`, `place`→`point`) y v2, y los normaliza a v3.
-- `bounds`: objeto con el encuadre o `null`.
-- `revision` y `featureCount`: se conservan y se validan; el documento no puede
-  superar **8 MiB** ni superar **64 capas**, **2.000 elementos**, **500
-  etiquetas** o **10.000 vértices por elemento**.
+- `bounds`: objeto con el encuadre o `null`. En un documento v4 debe ser
+  `null`; en un documento v3 dentro de un paquete v4 se conserva como hasta
+  ahora.
+- `revision` y `featureCount`: se conservan y se validan. En v4 el recuento
+  cuenta **operaciones** y el documento se limita a **8 MiB compactos**,
+  **20.000 operaciones**, **5.000 trazos**, **10.000 sellos** y **4.096 puntos
+  por operación**. Un documento v3 no puede superar **8 MiB** ni **64 capas**,
+  **2.000 elementos**, **500 etiquetas** o **10.000 vértices por elemento**.
 - `thumbnailAssetId`: apunta a un asset del bloque `assets` con
   `kind: "map"`. Si falta o no es válido, el mapa se importa **sin miniatura** y
   se cuenta `missing-map-thumbnail`; no se rechaza el mundo entero.
@@ -453,9 +477,12 @@ referenciado falta o su asset no es `kind: "map"`, el paquete se rechaza con un
 código propio en lugar de importar un mapa roto. Los nombres de los mapas
 importados son únicos dentro del mundo; la validación v3 rechaza duplicados. Los
 mapas v3 de un paquete **no se pueden importar en builds anteriores a #155**;
-los paquetes v1/v2/v3 siguen leyéndose. Los paquetes siguen llevando documentos
-y estilos **v3**: la transferencia v4 llegará con la rebanada **2C** de #171 y
-todavía no forma parte de este formato.
+los paquetes v1/v2/v3 siguen leyéndose. Un paquete **v4** solo lo lee una build
+con la rebanada 2C-a o posterior, y su **importación todavía no está
+disponible**: se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` tras validar el
+manifiesto y los checksums y antes de extraer assets. La importación v4 llegará
+con **2C-b**; la exportación v4 de esta rebanada no se debe presentar como
+importable.
 
 ### 4.6 Exportación de un mapa suelto (#154 y #155)
 
@@ -537,17 +564,24 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 
 ## 7. Compatibilidad y evolución
 
-- **`formatVersion` superior a 3:** se rechaza con
+- **`formatVersion` superior a 4:** se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED` antes del parse estricto, para invitar a
   actualizar World Craft.
+- **`formatVersion` 4:** se acepta en el manifiesto y en `world.json`; el mundo
+  puede contener documentos v3 y v4, y un documento v4 exige `bounds: null`. La
+  exportación lo usa solo si hay al menos un mapa v4. **La importación v4 no está
+  implementada todavía** (2C-b): el paquete se rechaza con
+  `TRANSFER_FORMAT_UNSUPPORTED` después de los checksums y antes de extraer.
 - **`formatVersion` 1:** se acepta y se convierte. Su `world.description` de
   texto plano se transforma en documento párrafo a párrafo antes de validarse; el
   resto del paquete se lee con la misma política que v2 y los mapas quedan vacíos.
-  La escritura siempre usa `3`.
 - **`formatVersion` 2:** se acepta y se normaliza a v3 con `maps: []` y assets
   sin `kind` explícito tratados como `image`.
-- **`formatVersion` distinto de 1, 2 o 3** (por ejemplo `0`): el Zod estricto lo
-  rechaza como manifiesto o mundo inválido.
+- **`formatVersion` distinto de 1, 2, 3 o 4** (por ejemplo `0`): el Zod estricto
+  lo rechaza como manifiesto o mundo inválido.
+- **La escritura:** usa `3` si todos los mapas son v3 y `4` si alguno es v4; el
+  manifiesto escribe la misma versión que `world.json` y la verificación exige
+  coherencia (manifiesto 1/2 → mundo 3, 3↔3 y 4↔4).
 - **`schemaVersion` superior al de la aplicación:** se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED` después de validar el manifiesto y antes de leer
   `world.json` o extraer assets. La versión instalada se compara con la del
@@ -556,12 +590,15 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
   además un `formatVersion` nuevo. **`schemaVersion` 11** corresponde a `maps` y
   a la migración `0010_maps`; los paquetes v2 con `schemaVersion` 10 se siguen
   aceptando porque no traen mapas.
-- **Mapas v1, v2 y v3:** el lector de v3 acepta documentos y estilos v1 y v2 y
-  los normaliza a v3 (etiqueta ausente y `background: null`); la escritura usa
-  v3. Un build anterior a #155 no puede leer mapas v3: los datos no se convierten
-  ni se borran, y el mapa no se muestra hasta volver a una versión compatible.
-  La exportación del mundo (JSON v3) sirve de salida desde una versión
-  compatible.
+- **Mapas v1, v2, v3 y v4:** el lector de v3 acepta documentos y estilos v1 y v2
+  y los normaliza a v3 (etiqueta ausente y `background: null`); la escritura usa
+  v3. Un paquete v3 solo admite documentos v3. Un paquete v4 admite documentos
+  v3 y v4; el documento v4 no se migra, se conserva compacto y su `bounds` debe
+  ser `null`. Un build anterior a #155 no puede leer mapas v3 y uno anterior a
+  2C-a no puede leer un paquete v4: los datos no se convierten ni se borran, y el
+  mapa no se muestra hasta volver a una versión compatible. La exportación del
+  mundo sirve de salida desde una versión compatible, pero un paquete v4
+  exportado **no se puede importar todavía** hasta 2C-b.
 - **Campos desconocidos:** se rechazan. No hay campos opcionales fuera de los
   documentados.
 - **Bloques futuros:** manuscritos, escenas y juego no existen en v3 y no se
@@ -590,6 +627,11 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 | Preferencias de ventana, tema o idioma | Son de la aplicación y viven en `app_settings`. |
 
 ## 9. Política de importación
+
+> **Alcance (2C-a).** Esta política se aplica a paquetes **v1, v2 y v3**. Un
+> paquete **v4** se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` tras los checksums
+> y antes de extraer; su importación llegará con **2C-b**. La exportación v4 no
+> se debe presentar como importable.
 
 1. **Siempre un mundo nuevo.** No se fusiona ni se sobrescribe nada. Los IDs
    internos se regeneran: mundo, tipos personalizados, tipos de relación,
@@ -690,7 +732,7 @@ worlds/<slug>.zip
 | `manifest.json` | Sí, exactamente una | Identidad de la biblioteca, versiones, fecha, metadatos de la base y de `settings.json`, lista de mundos con tamaño y SHA-256, recuentos y avisos agregados. No se lista a sí mismo. |
 | `settings.json` | Sí, exactamente una | Preferencias de apariencia y vista de ficha (sección 11.3). |
 | `database/world-craft.sqlite` | Sí, exactamente una | Copia completa y verificada de la base SQLite de la aplicación (sección 11.4). |
-| `worlds/<slug>.zip` | Una por mundo vivo | Paquete `world-craft-world` de #78, en v3 desde #153, con el contenido vivo del mundo, sus imágenes y sus mapas. |
+| `worlds/<slug>.zip` | Una por mundo vivo | Paquete `world-craft-world` de #78, en v3 desde #153 y en v4 desde 2C-a si el mundo tiene mapas v4, con el contenido vivo del mundo, sus imágenes y sus mapas. |
 
 No hay entradas de directorio, archivos sueltos, miniaturas ni rutas fuera de
 esas cuatro formas. La lista blanca es cerrada: se rechazan rutas absolutas, `\`,
@@ -756,8 +798,9 @@ mundo**, el manifiesto no puede superar **16 MiB** y `settings.json`, **64 KiB**
 - **`schemaVersion`** es el `user_version` de la base en el momento de exportar.
   Debe coincidir con `database.schemaVersion`; hoy es 11.
 - **La biblioteca sigue en `formatVersion: 1`.** No cambia su manifiesto, pero
-  cada `worlds/<slug>.zip` se escribe con `world-craft-world` v3; la validación
-  del manifiesto interno de cada paquete acepta v1, v2 y v3.
+  cada `worlds/<slug>.zip` se escribe con `world-craft-world` v3 si todos sus
+  mapas son v3 y v4 si alguno es v4; la validación del manifiesto interno de cada
+  paquete acepta v1, v2, v3 y v4.
 - **`database.integrity`** es siempre `"ok"`: la copia se verificó antes de
   publicar.
 - **`counts` y `warnings`** de la biblioteca son la suma y la fusión por código

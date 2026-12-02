@@ -1,8 +1,9 @@
 /**
- * Manifiesto del formato `world-craft-world` versión 3.
+ * Manifiesto del formato `world-craft-world` versiones 3 y 4.
  *
  * La lectura acepta también las versiones 1 y 2 (paquetes anteriores sin mapas
- * o con la descripción del mundo en texto plano). La escritura siempre usa la 3.
+ * o con la descripción del mundo en texto plano). La escritura usa 3 si todos
+ * los mapas son v3 y 4 si alguno es v4; la decisión llega ya calculada.
  *
  * Es la única fuente de verdad del paquete: identifica el formato, la versión
  * de esquema de la base de origen, el mundo, los recuentos y cada archivo con
@@ -15,7 +16,8 @@ import { z } from 'zod';
 
 import {
   TRANSFER_FORMAT,
-  TRANSFER_FORMAT_VERSION,
+  TRANSFER_FORMAT_VERSION_V3,
+  TRANSFER_FORMAT_VERSION_V4,
   TRANSFER_MAX_ASSETS,
   TRANSFER_MAX_PATH_LENGTH,
   TRANSFER_MANIFEST_MAX_BYTES,
@@ -47,7 +49,12 @@ const warningSchema = z
 export const transferManifestSchema = z
   .strictObject({
     format: z.literal(TRANSFER_FORMAT),
-    formatVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    formatVersion: z.union([
+      z.literal(1),
+      z.literal(2),
+      z.literal(TRANSFER_FORMAT_VERSION_V3),
+      z.literal(TRANSFER_FORMAT_VERSION_V4),
+    ]),
     schemaVersion: z.number().int().min(1),
     appVersion: z.string().min(1).max(40),
     exportedAt: z
@@ -194,9 +201,15 @@ export interface TransferManifestFile {
   readonly sha256: string;
 }
 
+/** Versión de paquete que puede escribir la aplicación. */
+export type WritableTransferFormatVersion =
+  typeof TRANSFER_FORMAT_VERSION_V3 | typeof TRANSFER_FORMAT_VERSION_V4;
+
 /** Datos para construir un manifiesto. */
 export interface CreateManifestInput {
   readonly schemaVersion: number;
+  /** Versión calculada por la exportación: 3 o 4. */
+  readonly formatVersion: WritableTransferFormatVersion;
   readonly appVersion: string;
   readonly exportedAt: string;
   readonly world: {
@@ -213,7 +226,7 @@ export interface CreateManifestInput {
 export function createManifest(input: CreateManifestInput): TransferManifest {
   const parsed = transferManifestSchema.safeParse({
     format: TRANSFER_FORMAT,
-    formatVersion: TRANSFER_FORMAT_VERSION,
+    formatVersion: input.formatVersion,
     schemaVersion: input.schemaVersion,
     appVersion: input.appVersion,
     exportedAt: input.exportedAt,

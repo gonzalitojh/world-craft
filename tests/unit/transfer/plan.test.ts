@@ -47,8 +47,13 @@ function staged(overrides: {
     relations: overrides.relations ?? [],
     coverAssetId: null,
   });
+  if (world.formatVersion !== 3) {
+    throw new Error('La prueba esperaba un mundo v3 normalizado.');
+  }
+
   const manifest = createManifest({
     schemaVersion: 8,
+    formatVersion: world.formatVersion,
     appVersion: '0.1.0',
     exportedAt: '2026-11-25T10:00:00.000Z',
     world: { sourceId: WORLD_ID, name: 'Mundo', slug: world.world.slug },

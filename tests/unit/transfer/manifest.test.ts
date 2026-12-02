@@ -29,6 +29,7 @@ function input(
 ): CreateManifestInput {
   return {
     schemaVersion: 8,
+    formatVersion: 3,
     appVersion: '0.1.0',
     exportedAt: '2026-11-25T10:00:00.000Z',
     world: {
@@ -60,6 +61,9 @@ describe('manifiesto del mundo', () => {
     expect(parseManifest({ ...manifest, formatVersion: 1 }).formatVersion).toBe(
       1,
     );
+    expect(parseManifest({ ...manifest, formatVersion: 4 }).formatVersion).toBe(
+      4,
+    );
 
     const legacyCounts = {
       entities: manifest.counts.entities,
@@ -80,18 +84,32 @@ describe('manifiesto del mundo', () => {
     expect(legacy.counts.maps).toBe(0);
   });
 
+  it('acepta las versiones 1 a 4 y escribe la versión solicitada', () => {
+    const v3 = createManifest(input());
+    const v4 = createManifest(input({ formatVersion: 4 }));
+
+    expect(v3.formatVersion).toBe(3);
+    expect(v4.formatVersion).toBe(4);
+
+    for (const formatVersion of [1, 2, 3, 4] as const) {
+      expect(parseManifest({ ...v3, formatVersion }).formatVersion).toBe(
+        formatVersion,
+      );
+    }
+  });
+
   it('rechaza campos desconocidos y versiones no soportadas', () => {
     const valid = createManifest(input());
 
     expect(() => parseManifest({ ...valid, extra: true })).toThrow(
       TransferError,
     );
-    expect(errorCode(() => parseManifest({ ...valid, formatVersion: 4 }))).toBe(
+    expect(errorCode(() => parseManifest({ ...valid, formatVersion: 5 }))).toBe(
       'TRANSFER_FORMAT_UNSUPPORTED',
     );
     expect(
       errorCode(() =>
-        parseManifestJson(JSON.stringify({ ...valid, formatVersion: 4 })),
+        parseManifestJson(JSON.stringify({ ...valid, formatVersion: 5 })),
       ),
     ).toBe('TRANSFER_FORMAT_UNSUPPORTED');
     expect(() => parseManifest({ ...valid, format: 'otro' })).toThrow(

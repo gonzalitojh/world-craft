@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -7,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   readArchiveEntry,
   readArchiveIndex,
+  type ArchiveLimits,
 } from '@/main/transfer/archive/reader';
 import { TransferError } from '@/main/transfer/errors';
 import { parseManifestJson } from '@/main/transfer/format/manifest';
@@ -32,6 +34,12 @@ import {
   createEmptyMapDocument,
   serializeMapDocument,
 } from '@/shared/maps/document';
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  createEmptyMapDocumentV4,
+  serializeMapDocumentV4Compact,
+  type MapV4Operation,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 import {
   createTransferFixture,
@@ -64,6 +72,7 @@ function exportOptions(
     readonly file?: string;
     readonly signal?: AbortSignal;
     readonly readFreeSpace?: FreeSpaceProbe;
+    readonly limits?: ArchiveLimits;
   } = {},
 ) {
   return {
@@ -79,6 +88,7 @@ function exportOptions(
     ...(overrides.readFreeSpace === undefined
       ? {}
       : { readFreeSpace: overrides.readFreeSpace }),
+    ...(overrides.limits === undefined ? {} : { limits: overrides.limits }),
   };
 }
 
@@ -86,6 +96,78 @@ async function readWorldFromZip(file: string): Promise<WorldTransfer> {
   const buffer = await readArchiveEntry(file, 'world.json', 256 * 1024 ** 2);
 
   return parseWorldTransferJson(buffer.toString('utf8'));
+}
+
+const V4_OPERATIONS: readonly MapV4Operation[] = [
+  {
+    kind: 'brush',
+    id: 'brush-1',
+    layerId: 'terrain',
+    seed: 42,
+    points: [{ x: 100, y: 100 }],
+    size: 24,
+    opacity: 0.8,
+    roughness: 0.3,
+    density: 0.5,
+    color: '#aabbcc',
+    variant: 2,
+  },
+  {
+    kind: 'stamp',
+    id: 'stamp-1',
+    layerId: 'vegetation',
+    seed: 7,
+    stamp: 'forest',
+    x: 300,
+    y: 200,
+    size: 120,
+    rotation: 0,
+    variant: 3,
+  },
+  {
+    kind: 'path',
+    id: 'path-1',
+    layerId: 'routes',
+    seed: 11,
+    points: [{ x: 100, y: 100 }],
+    width: 6,
+    color: '#8c6d2f',
+    rank: 'primary',
+  },
+  {
+    kind: 'label',
+    id: 'label-1',
+    layerId: 'annotations',
+    seed: 13,
+    text: 'Puerto Viejo',
+    x: 400,
+    y: 300,
+    size: 20,
+    color: '#222723',
+    role: 'label',
+    halo: '#fbfaf7',
+  },
+];
+
+/** Documento v4 válido cuyo JSON compacto supera 8 MiB. */
+function oversizedV4Document() {
+  const text = 'á'.repeat(MAP_DOCUMENT_V4_LIMITS.maxTextLength);
+
+  return createEmptyMapDocumentV4({
+    operations: Array.from({ length: 15_000 }, (_, index): MapV4Operation => ({
+      kind: 'label',
+      id: `label-${index}`,
+      layerId: 'annotations',
+      seed: 13,
+      text,
+      x: 400,
+      y: 300,
+      size: 20,
+      color: '#222723',
+      role: 'label',
+      halo: '#fbfaf7',
+    })),
+  });
 }
 
 describe('exportación de un mundo', () => {
@@ -238,6 +320,7 @@ describe('exportación de un mundo', () => {
 
     const world = await readWorldFromZip(destination);
 
+    expect(world.formatVersion).toBe(3);
     expect(world.entities.map((entity) => entity.name)).toEqual([
       'Aria',
       'Orden del Faro',
@@ -257,7 +340,12 @@ describe('exportación de un mundo', () => {
     expect(map?.description).toBe('Mapa de la costa y el faro.');
     expect(map?.document.layers).toHaveLength(3);
     expect(map?.document.version).toBe(3);
-    expect(map?.document.features).toHaveLength(2);
+
+    if (map?.document.version !== 3) {
+      throw new Error('La prueba esperaba un documento v3.');
+    }
+
+    expect(map.document.features).toHaveLength(2);
     expect(map?.featureCount).toBe(2);
     expect(map?.revision).toBe(3);
     expect(map?.style.format).toBe('world-craft-map-style');
@@ -296,6 +384,130 @@ describe('exportación de un mundo', () => {
     expect(JSON.stringify(world)).not.toContain('"world.updated"');
 
     expect(readUserVersion(fixture.sqlite)).toBe(11);
+  });
+
+  it('exporta un mundo v4 con el documento compacto y checksums coherentes', async () => {
+    const document = createEmptyMapDocumentV4({ operations: V4_OPERATIONS });
+
+    fixture.database
+      .update(maps)
+      .set({
+        document: serializeMapDocumentV4Compact(document),
+        featureCount: document.operations.length,
+        bounds: null,
+        revision: 4,
+      })
+      .where(eq(maps.id, FIXTURE_MAP_ID))
+      .run();
+
+    const result = await exportWorld(exportOptions());
+
+    expect(result.counts).toEqual({
+      entities: 2,
+      entityTypes: 1,
+      relationTypes: 1,
+      tags: 2,
+      relations: 3,
+      versions: 2,
+      assets: 6,
+      maps: 1,
+    });
+    expect(result.warnings).toEqual([]);
+
+    const manifest = parseManifestJson(
+      (
+        await readArchiveEntry(destination, 'manifest.json', 16 * 1024 ** 2)
+      ).toString('utf8'),
+    );
+
+    expect(manifest.formatVersion).toBe(4);
+
+    const worldBuffer = await readArchiveEntry(
+      destination,
+      'world.json',
+      256 * 1024 ** 2,
+    );
+    const worldText = worldBuffer.toString('utf8');
+    const world = parseWorldTransferJson(worldText);
+
+    expect(world.formatVersion).toBe(4);
+    // v4 se escribe compacto: el JSON reparado es idéntico al archivo.
+    expect(worldText).toBe(JSON.stringify(world));
+
+    const worldFile = manifest.files.find((file) => file.path === 'world.json');
+
+    expect(worldFile?.size).toBe(worldBuffer.byteLength);
+    expect(createHash('sha256').update(worldBuffer).digest('hex')).toBe(
+      worldFile?.sha256,
+    );
+
+    const map = world.maps[0];
+
+    expect(map?.document.version).toBe(4);
+
+    if (map?.document.version !== 4) {
+      throw new Error('La prueba esperaba un documento v4.');
+    }
+
+    expect(map.document.canvas).toEqual({
+      width: 2_048,
+      height: 1_152,
+      background: '#fbfaf7',
+      metersPerPixel: 1,
+    });
+    expect(map.document.layers).toHaveLength(6);
+    expect(map.document.operations).toHaveLength(4);
+    expect(map.document.operations.map((operation) => operation.seed)).toEqual([
+      42, 7, 11, 13,
+    ]);
+    expect(
+      map.document.operations.find((operation) => operation.kind === 'label'),
+    ).toMatchObject({ text: 'Puerto Viejo', halo: '#fbfaf7' });
+    expect(map.featureCount).toBe(4);
+    expect(map.thumbnailAssetId).toBe(FIXTURE_ASSET_MAP_THUMB_ID);
+    expect(map.style.version).toBe(3);
+    expect(map.bounds).toBeNull();
+    expect(
+      world.assets.find((asset) => asset.id === FIXTURE_ASSET_MAP_THUMB_ID)
+        ?.kind,
+    ).toBe('map');
+  });
+
+  it('rechaza un mapa v4 de más de 8 MiB sin dejar paquete ni .partial', async () => {
+    const document = oversizedV4Document();
+
+    expect(Buffer.byteLength(JSON.stringify(document), 'utf8')).toBeGreaterThan(
+      MAP_DOCUMENT_V4_LIMITS.maxBytes,
+    );
+
+    fixture.database
+      .update(maps)
+      .set({ document: serializeMapDocumentV4Compact(document) })
+      .where(eq(maps.id, FIXTURE_MAP_ID))
+      .run();
+
+    await expect(exportWorld(exportOptions())).rejects.toMatchObject({
+      code: 'TRANSFER_LIMIT_EXCEEDED',
+    });
+    await expect(stat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(
+      (await readdir(fixture.rootDir)).filter((file) =>
+        file.endsWith('.partial'),
+      ),
+    ).toEqual([]);
+  });
+
+  it('rechaza un world.json que supera el límite antes de escribir', async () => {
+    await expect(
+      exportWorld({ ...exportOptions(), limits: { maxWorldBytes: 64 } }),
+    ).rejects.toMatchObject({ code: 'TRANSFER_LIMIT_EXCEEDED' });
+
+    await expect(stat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(
+      (await readdir(fixture.rootDir)).filter((file) =>
+        file.endsWith('.partial'),
+      ),
+    ).toEqual([]);
   });
 
   it('exporta el fondo raster y remapea su referencia sin perder bounds ni opacidad', async () => {

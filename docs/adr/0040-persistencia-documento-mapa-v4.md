@@ -273,3 +273,26 @@ cambia la decisión**:
 - La transferencia y la exportación v4 son **2C**; el autoguardado y el editor
   raster siguen pendientes y la conversión v3→v4 no existe. Manual y
   `CHANGELOG.md` quedan como **no aplica** porque no hay cambio visible.
+
+## Nota de verificación 2C-a (2026-12-02)
+
+La rebanada 2C-a de #171 (issue #185) se verificó en la rama
+`feat/issue-185-map-v4-export` y **no cambia esta decisión**. El formato de
+paquete y la exportación condicional se documentan en el
+[ADR 0041](0041-exportacion-paquete-mundo-v4.md) (D-065):
+
+- La persistencia v4 sigue intacta: `MapsService` lee v1–v4, crea v4 con seis
+  capas, estilo v3 inerte y `bounds: null`, bloquea el cambio de versión y
+  duplica con remapeo. `0010_maps` y `user_version` 11 no cambian.
+- El paquete de mundo sube a **`formatVersion: 4`** solo si algún mapa lleva
+  documento v4; un mundo v3 sigue exportando **3** con el mismo `world.json`.
+  El manifiesto acepta 1–4 y `world.json` v4 admite documentos v3/v4 con
+  `bounds: null` para v4.
+- La exportación v4 es compacta, cuenta operaciones y respeta 8 MiB por documento
+  y 256 MiB para `world.json`; un fallo no deja paquete parcial.
+- La **importación v4 no está implementada**: se rechaza con
+  `TRANSFER_FORMAT_UNSUPPORTED` tras los checksums y antes de extraer. La
+  completará 2C-b. v1/v2/v3 se importan igual.
+- **QA: PASS** y **seguridad: PASS con 0 HIGH y 0 MEDIUM** (1 LOW aceptado).
+  Sin SQL, UI, editor raster ni conversión; manual y `CHANGELOG.md` siguen como
+  **no aplica**.

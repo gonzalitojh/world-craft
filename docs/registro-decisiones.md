@@ -789,3 +789,49 @@ de `task-architect` (`tasks/task-issue-182.json`) antes de implementar.
 > aceptados. El manual y `CHANGELOG.md` son `no aplica` porque la persistencia
 > v4 no es visible. Siguen pendientes la transferencia y la exportación v4
 > (2C), el autoguardado y el editor raster, y la conversión v3→v4.
+
+## 2026-12-02 — Exportación y paquete de mundo v4 (2C-a, #185)
+
+**Contexto.** El ADR 0040 (D-064) conectó la persistencia v4, pero la
+transferencia y la exportación seguían escribiendo solo v3: un mapa v4 creado
+por IPC o servicio no podía viajar en el paquete de mundo. La rebanada 2C de
+#171 se trocea en 2C-a (formato y exportación) y 2C-b (importación y plan). El
+producto vigente sigue siendo el editor vectorial v3, no hay UI que cree mapas
+v4 y los paquetes v1/v2/v3 deben seguir funcionando. El usuario aprobó el plan
+de `task-architect` (`tasks/task-issue-185.json`) antes de implementar.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-065 | Exportación y paquete de mundo v4 (2C-a) | **Formato máximo 4 y lectura 1–4:** `TRANSFER_FORMAT_VERSION = 4`, con `_V3 = 3` y `_V4 = 4`; `assertSupportedTransferFormat` rechaza **5 o más** con `TRANSFER_FORMAT_UNSUPPORTED`. **Versión condicional decidida por el dataset:** un solo recorrido de los mapas con `parseAnyMapDocumentJson` y `countMapDocumentElements`; el paquete es **4 si al menos un mapa lleva documento v4** y **3 si todos son v3**; el servicio consume esa versión. **Manifiesto 1–4** y `createManifest` escribe la versión calculada; `verifyWorldAgainstManifest` exige manifiesto 1/2 → mundo 3, 3↔3 y 4↔4; `schemaVersion` sigue **11**. **`world.json` v4 con documentos v3/v4** mediante `worldV4TransferSchema` separado; `worldV3TransferSchema` sigue admitiendo solo v3 (invariante v3 ⇒ documentos v3; v4 ⇒ v3/v4); `mapV4Schema` exige `bounds: null` cuando el documento es v4 y conserva los de un v3. **Exportación:** v3 legible y v4 **compacto**, `featureCount` por **operaciones** en v4 y features en v3, cada documento ≤ **8 MiB** compactos, `world.json` ≤ **256 MiB** comprobado antes del writer y sin `.zip`/`.partial` si falla; se conservan documento, assets, miniatura, estilo v3 inerte y bounds. **Importación v4 rechazada** en 2C-a con `TRANSFER_FORMAT_UNSUPPORTED` tras validar manifiesto y checksums y antes de extraer; v1/v2/v3 se siguen importando. **Sin migración SQL**, UI, editor raster, conversión v3→v4 ni dependencias nuevas. | Los mapas v4 ya se exportan sin perder canvas, capas, operaciones, semillas ni anotaciones, y los mundos v3 se exportan exactamente como antes. La versión condicional mantiene la compatibilidad con paquetes v1/v2/v3 y no rompe a lectores anteriores con paquetes sin v4. La coherencia manifiesto↔mundo y los checksums evitan paquetes incoherentes y el rechazo temprano de importación no escribe staging ni assets. **La importación v4 no está disponible hasta 2C-b**: un paquete v4 exportado no se puede importar todavía y un build anterior no lo lee. v4 sigue sin ser una función de producto (no se edita ni se convierte) y no hay migración SQL: `0010_maps` y `user_version` 11 intactas. Sin dependencias nuevas y coste 0 €/mes. ADR 0041. |
+
+- **Relación con D-064 y el ADR 0040:** D-065 **aplica** la persistencia v4 y
+  exporta los documentos que D-064 lee, crea, guarda y duplica; mantiene el
+  estilo v3 inerte y `bounds: null` que fijó 2B y no cambia el contrato del
+  documento. La importación v4 queda para 2C-b.
+- **Relación con D-063 y el ADR 0039:** el formato de paquete reutiliza el
+  documento v4, sus límites de 8 MiB y sus errores sin redefinir la forma ni la
+  normalización. Los documentos v3 que viajan en un paquete v4 conservan su
+  validador y sus límites.
+- **Relación con D-058 y el ADR 0034:** el formato de mundo v3 y sus garantías
+  no se relajan; v1/v2 se normalizan a v3 y solo un paquete v4 puede contener
+  documentos v4. La exportación y la importación de v1/v2/v3 siguen igual.
+- **Relación con D-024 y el ADR 0004:** no hay canales IPC, CSP ni renderer
+  nuevos; el ZIP conserva la allowlist, los checksums SHA-256 y los límites. El
+  rechazo de importación v4 ocurre después de verificar y antes de escribir.
+- Referencias: ADR 0041, ADR 0040, ADR 0039, ADR 0034, #171, #182, #185, #160,
+  `tasks/task-issue-185.json`,
+  `docs/adr/0041-exportacion-paquete-mundo-v4.md`,
+  `src/shared/contracts/transfer.ts`, `src/main/transfer/format/`,
+  `src/main/transfer/export/`, `src/main/transfer/import/staging.ts`,
+  `tests/unit/transfer/` y `tests/integration/transfer/`.
+
+> **Nota de alcance (2026-12-02).** La rebanada 2C-a está implementada y
+> verificada; D-065 no cambia. Formato 1–4 con escritura condicional 3/4,
+> mundo v4 con documentos v3/v4, exportación compacta con `featureCount` por
+> operaciones, límites 8 MiB/256 MiB sin paquete parcial, rechazo temprano de
+> importación v4 y coherencia manifiesto↔mundo demostrados. **QA: PASS** (122
+> unitarias de transferencia y 70 de integración; typecheck, lint y build OK);
+> **seguridad: PASS con 0 HIGH y 0 MEDIUM**, 1 LOW aceptado. El manual y
+> `CHANGELOG.md` son `no aplica` porque la UI todavía no crea mapas v4. Siguen
+> pendientes la importación v4 (2C-b), el autoguardado y el editor raster, y la
+> conversión v3→v4.
