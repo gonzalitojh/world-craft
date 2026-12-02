@@ -1,7 +1,7 @@
 {
   "title": "Spike: motor de lienzo raster, pinceles y documento v4",
   "description": "Spike de laboratorio de la épica #160 para decidir con medidas el motor del editor raster: Canvas 2D con capas offscreen frente a WebGL, almacenamiento determinista de trazos, deshacer, exportación PNG/SVG, memoria, tamaño de documento y límites del MVP. Sin cambios visibles de producto, sin SQL, sin IPC y sin dependencias de pago. Produce el ADR 0038 y la evidencia reproducible.",
-  "status": "review",
+  "status": "published",
   "model_variant": "max",
   "issue": {
     "number": 161,
@@ -37,7 +37,7 @@
   "validation": {
     "result": "review",
     "date": "2026-12-02",
-    "notes": "Plan de `task-architect` aprobado; el laboratorio queda oculto por hash con retirada en #168. Excepción de troceo: supera 8 criterios y 300 líneas, pero es un único artefacto de medida (dos motores y un ADR); trocearla dejaría el ADR sin comparación. Implementación F0–F6 por `tdd-ddd-architect`; `ui-ux-designer` exigió corregir la superficie de medición que tapaba Detener, `aria-busy`, veredicto, memoria, renderer, grid y evidencia, y dio PASS final. QA PASS (2026-12-02): typecheck/lint/build OK; 1.316 unitarias, 450 componentes, 299 integración y E2E raster 7/7; layout 11 filas, controles 3/2/2, axe 0/0, 31/31 foco y reduced-motion. Benchmark 4×3 sin checks missing; decisión WebGL2, 2048 MVP, 4096 fuera y 3072 sin medir. Publisher: commit local preparado en `feat/issue-161-raster-spike`, sin push ni PR; pendiente revisión local del usuario."
+    "notes": "Plan de `task-architect` aprobado; el laboratorio queda oculto por hash con retirada en #168. Excepción de troceo: supera 8 criterios y 300 líneas, pero es un único artefacto de medida (dos motores y un ADR); trocearla dejaría el ADR sin comparación. Implementación F0–F6 por `tdd-ddd-architect`; `ui-ux-designer` exigió corregir la superficie de medición que tapaba Detener, `aria-busy`, veredicto, memoria, renderer, grid y evidencia, y dio PASS final. QA PASS (2026-12-02): typecheck/lint/build OK; 1.316 unitarias, 450 componentes, 299 integración y E2E raster 7/7; layout 11 filas, controles 3/2/2, axe 0/0, 31/31 foco y reduced-motion. Benchmark 4×3 sin checks missing; decisión WebGL2, 2048 MVP, 4096 fuera y 3072 sin medir. Publisher: PR #169 creada contra `dev` desde `feat/issue-161-raster-spike` (2026-12-02); la issue #161 sigue abierta y se cierra al fusionar, no antes."
   },
   "agents": {
     "planning": "task-architect",
@@ -46,8 +46,8 @@
     "qa": "qa-reviewer: PASS",
     "security": "no aplica",
     "documentation": "documentation-sync",
-    "publisher": "publisher: commit local preparado, sin push ni PR",
-    "notes": "`task-architect` planificó (módulo nuevo, decisión abierta y varios módulos). `tdd-ddd-architect` implementó núcleo, motores, UI, benchmark y E2E. `ui-ux-designer` entregó contrato, revisó el resultado y devolvió un bloqueante de solapamiento de la superficie de medición, `aria-busy`, veredicto, memoria, renderer y grid; el implementador lo corrigió y la re-revisión dio PASS. `qa-reviewer` revisó diff, evidencia y comandos y dio PASS (0 bloqueantes). Seguridad `no aplica` con motivo: renderer puro, sin `src/main`, `src/preload`, `src/shared`, IPC, CSP, assets, red ni dependencias; QA escaneó secretos. Retirada: #168."
+    "publisher": "publisher: PR #169 creada contra dev (2026-12-02)",
+    "notes": "`task-architect` planificó (módulo nuevo, decisión abierta y varios módulos). `tdd-ddd-architect` implementó núcleo, motores, UI, benchmark y E2E. `ui-ux-designer` entregó contrato, revisó el resultado y devolvió un bloqueante de solapamiento de la superficie de medición, `aria-busy`, veredicto, memoria, renderer y grid; el implementador lo corrigió y la re-revisión dio PASS. `qa-reviewer` revisó diff, evidencia y comandos y dio PASS (0 bloqueantes). Seguridad `no aplica` con motivo: renderer puro, sin `src/main`, `src/preload`, `src/shared`, IPC, CSP, assets, red ni dependencias; QA escaneó secretos. Retirada: #168. Publisher: rama `feat/issue-161-raster-spike` publicada y PR #169 abierta contra `dev` sin keywords de cierre; la issue #161 permanece abierta hasta el merge."
   },
   "qa": {
     "result": "PASS",
@@ -64,5 +64,12 @@
     "changelog": "no aplica",
     "agents": "no aplica",
     "notes": "2026-12-02: ADR 0038, D-062, índice de ADR, nota en `docs/arquitectura.md` §2.23, `docs/mapas/spike-raster.md` y contrato UI actualizados con la evidencia final; cifras alineadas con la corrida QA final. Manual y CHANGELOG no aplica (laboratorio interno); `docs/agentes.md` no aplica; issue de retirada #168."
+  },
+  "pr": {
+    "number": 169,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/169",
+    "title": "feat(maps): spike de lienzo raster y ADR 0038 (#161)",
+    "branch": "feat/issue-161-raster-spike",
+    "commit": "4ca0075"
   }
 }
