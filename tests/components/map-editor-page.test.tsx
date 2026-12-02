@@ -13,6 +13,7 @@ import type {
 } from '@/renderer/hooks/use-map-editor';
 import type { MapDetail, WorldCraftMapsApi } from '@/shared/contracts/maps';
 import { createEmptyMapDocument } from '@/shared/maps/document';
+import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
@@ -352,4 +353,38 @@ describe('página del editor de mapas', () => {
       );
     },
   );
+
+  it('un documento v4 cae en invalid y no monta el motor v3', async () => {
+    window.worldCraft.maps.get = async () => ({
+      ok: true,
+      data: makeDetail({
+        document: createEmptyMapDocumentV4(),
+        layerCount: 6,
+      }),
+    });
+
+    const { container } = renderPage();
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(messages.maps.editor.canvas.invalidTitle);
+    expect(alert.textContent).not.toMatch(/solo lectura/i);
+
+    const root = container.querySelector('.wc-map-editor');
+
+    expect(root).toHaveAttribute('data-editor-status', 'invalid');
+    expect(root).toHaveAttribute('data-editor-mode', 'invalid');
+    expect(container.querySelector('.wc-map-editor__stage')).toBeNull();
+    expect(
+      screen.queryByRole('group', {
+        name: messages.maps.editor.toolbar.drawGroup,
+      }),
+    ).not.toBeInTheDocument();
+    // El hook v3 recibe el documento vacío, nunca el v4.
+    expect(mockedUseMapEditor).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        active: false,
+        initialDocument: createEmptyMapDocument(),
+      }),
+    );
+  });
 });

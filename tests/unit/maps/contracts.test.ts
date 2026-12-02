@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isMapDetail,
+  isMapDocument,
   isMapExportResult,
   isMapImportBackgroundResult,
   isMapImportGeoJsonResult,
@@ -12,6 +13,11 @@ import {
   type MapDetail,
 } from '@/shared/contracts/maps';
 import { createEmptyMapDocument } from '@/shared/maps/document';
+import {
+  createEmptyMapDocumentV4,
+  MAP_DOCUMENT_V4_LAYER_IDS,
+  type MapV4Operation,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
@@ -74,6 +80,136 @@ describe('guardas de forma del preload para mapas', () => {
         },
       }),
     ).toBe(true);
+  });
+
+  it('acepta un detalle con documento v4 y rechaza v1, v2 y v5', () => {
+    const detail = makeDetail();
+    const brush = {
+      kind: 'brush' as const,
+      id: 'brush-1',
+      layerId: 'terrain' as const,
+      seed: 42,
+      points: [{ x: 100, y: 100 }],
+      size: 24,
+      opacity: 0.8,
+      roughness: 0.3,
+      density: 0.5,
+      color: '#aabbcc',
+      variant: 2,
+    };
+    const v4 = createEmptyMapDocumentV4({ operations: [brush] });
+
+    expect(isMapDocument(createEmptyMapDocument())).toBe(true);
+    expect(isMapDocument(v4)).toBe(true);
+    expect(isMapDetail({ ...detail, document: v4 })).toBe(true);
+
+    expect(isMapDocument({ ...v4, version: 5 })).toBe(false);
+    expect(
+      isMapDocument({ ...v4, canvas: { ...v4.canvas, width: 4_096 } }),
+    ).toBe(false);
+    expect(
+      isMapDocument({
+        ...v4,
+        operations: [{ ...brush, kind: 'unknown' }],
+      }),
+    ).toBe(false);
+    expect(isMapDocument({ ...createEmptyMapDocument(), version: 2 })).toBe(
+      false,
+    );
+    expect(isMapDetail({ ...detail, document: { ...v4, version: 5 } })).toBe(
+      false,
+    );
+    expect(
+      isMapDetail({
+        ...detail,
+        document: { ...v4, canvas: { ...v4.canvas, width: 4_096 } },
+      }),
+    ).toBe(false);
+  });
+
+  it('acepta una operación v4 de cada tipo y rechaza capas desordenadas o duplicadas', () => {
+    const operations: readonly MapV4Operation[] = [
+      {
+        kind: 'brush',
+        id: 'brush-1',
+        layerId: 'terrain',
+        seed: 1,
+        points: [{ x: 1, y: 1 }],
+        size: 24,
+        opacity: 0.8,
+        roughness: 0.3,
+        density: 0.5,
+        color: '#aabbcc',
+        variant: 2,
+      },
+      {
+        kind: 'stamp',
+        id: 'stamp-1',
+        layerId: 'vegetation',
+        seed: 2,
+        stamp: 'forest',
+        x: 300,
+        y: 200,
+        size: 120,
+        rotation: 0,
+        variant: 3,
+      },
+      {
+        kind: 'path',
+        id: 'path-1',
+        layerId: 'routes',
+        seed: 3,
+        points: [{ x: 1, y: 1 }],
+        width: 6,
+        color: '#8c6d2f',
+        rank: 'primary',
+      },
+      {
+        kind: 'label',
+        id: 'label-1',
+        layerId: 'annotations',
+        seed: 4,
+        text: 'Puerto',
+        x: 400,
+        y: 300,
+        size: 20,
+        color: '#222723',
+        role: 'label',
+        halo: '#fbfaf7',
+      },
+    ];
+    const layers = MAP_DOCUMENT_V4_LAYER_IDS.map((id) => ({
+      id,
+      visible: true,
+      locked: false,
+      opacity: 1,
+    }));
+    const document = createEmptyMapDocumentV4({ layers, operations });
+
+    // Las capas se construyen con las constantes reales de `document-v4`: si la
+    // lista duplicada del preload divergiera, esta guarda rechazaría el
+    // documento y el test fallaría.
+    expect(isMapDocument(document)).toBe(true);
+    expect(isMapDetail({ ...makeDetail(), document })).toBe(true);
+
+    const [firstId, secondId, ...restIds] = MAP_DOCUMENT_V4_LAYER_IDS;
+    const swapped = [secondId, firstId, ...restIds].map((id) => ({
+      id,
+      visible: true,
+      locked: false,
+      opacity: 1,
+    }));
+
+    expect(isMapDocument({ ...document, layers: swapped })).toBe(false);
+
+    const duplicated = [firstId, firstId, ...restIds].map((id) => ({
+      id,
+      visible: true,
+      locked: false,
+      opacity: 1,
+    }));
+
+    expect(isMapDocument({ ...document, layers: duplicated })).toBe(false);
   });
 
   it('rechaza documentos, estilos y bounds con forma inválida', () => {

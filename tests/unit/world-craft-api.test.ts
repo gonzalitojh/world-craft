@@ -17,6 +17,8 @@ import type {
   WorldDetail,
 } from '@/shared/contracts/worlds';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
+import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const snapshot = createIdleUpdateSnapshot(APP_VERSION);
 
@@ -278,6 +280,49 @@ describe('world-craft-api', () => {
     });
     await expect(
       api.maps.get({ worldId: world.id, id: page.items[0]?.id ?? '' }),
+    ).resolves.toEqual({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR' },
+    });
+  });
+
+  it('acepta un detalle de mapa v4 y rechaza una versión futura', async () => {
+    const detail = {
+      id: '01900000-0000-7000-8000-000000000010',
+      worldId: world.id,
+      name: 'Costa v4',
+      description: null,
+      layerCount: 6,
+      featureCount: 0,
+      thumbnailAssetId: null,
+      revision: 1,
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_000_001,
+      document: createEmptyMapDocumentV4(),
+      documentError: null,
+      style: createDefaultMapStyle(),
+      bounds: null,
+    };
+    const api = createWorldCraftApi({
+      invoke: async () => ({ ok: true, data: detail }),
+    });
+
+    await expect(
+      api.maps.get({ worldId: world.id, id: detail.id }),
+    ).resolves.toEqual({ ok: true, data: detail });
+
+    const future = createWorldCraftApi({
+      invoke: async () => ({
+        ok: true,
+        data: {
+          ...detail,
+          document: { ...createEmptyMapDocumentV4(), version: 5 },
+        },
+      }),
+    });
+
+    await expect(
+      future.maps.get({ worldId: world.id, id: detail.id }),
     ).resolves.toEqual({
       ok: false,
       error: { code: 'INTERNAL_ERROR' },

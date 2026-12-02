@@ -13,13 +13,28 @@ import { createMapThumbnailImporter } from '@/main/maps/thumbnail';
 import {
   createEmptyMapDocument,
   serializeMapDocument,
+  type MapDocument,
 } from '@/shared/maps/document';
+import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
 import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 import { serializeMapBounds } from '@/shared/maps/bounds';
+import type { MapDetail } from '@/shared/contracts/maps';
 import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const DELETED_WORLD_ID = '01900000-0000-7000-8000-000000000002';
+
+/**
+ * Recorta el detalle al documento v3.
+ *
+ * El contrato admite v3 y v4; esta suite de servicio sigue verificando el flujo
+ * v3, que es el único que `MapsService.save` acepta hasta la rebanada 2B.
+ */
+function v3Document(detail: MapDetail | null): MapDocument | null {
+  const document = detail?.document ?? null;
+
+  return document !== null && document.version === 3 ? document : null;
+}
 
 async function createFixture(): Promise<{
   test: TempDatabase;
@@ -283,7 +298,7 @@ describe('servicio de mapas', () => {
       });
 
       expect(after?.featureCount).toBe(1);
-      expect(after?.document?.features[0]?.id).toBe('feature-1');
+      expect(v3Document(after)?.features[0]?.id).toBe('feature-1');
 
       const duplicated = fixture.service.duplicate({
         worldId: WORLD_ID,
@@ -300,9 +315,9 @@ describe('servicio de mapas', () => {
       expect(duplicated.map.revision).toBe(1);
       expect(duplicated.map.featureCount).toBe(1);
       expect(duplicated.map.thumbnailAssetId).toBeNull();
-      expect(duplicated.map.document?.features[0]?.id).not.toBe('feature-1');
       expect(duplicated.map.document?.layers[0]?.id).not.toBe('regions');
-      expect(duplicated.map.document?.features[0]?.geometry).toEqual(
+      expect(v3Document(duplicated.map)?.features[0]?.id).not.toBe('feature-1');
+      expect(v3Document(duplicated.map)?.features[0]?.geometry).toEqual(
         document.features[0]?.geometry,
       );
 
@@ -414,13 +429,14 @@ describe('servicio de mapas', () => {
         worldId: WORLD_ID,
         id: created.map.id,
       });
+      const readV3 = v3Document(read);
 
-      expect(read?.document?.version).toBe(3);
-      expect(read?.document?.layers.map((layer) => layer.kind)).toEqual([
+      expect(readV3?.version).toBe(3);
+      expect(readV3?.layers.map((layer) => layer.kind)).toEqual([
         'region',
         'point',
       ]);
-      expect(read?.document?.layers.every((layer) => !layer.locked)).toBe(true);
+      expect(readV3?.layers.every((layer) => !layer.locked)).toBe(true);
       expect(read?.style.version).toBe(3);
       expect(read?.style.point).toEqual({
         fill: 'ochre',
@@ -436,8 +452,8 @@ describe('servicio de mapas', () => {
       expect(JSON.parse(stored?.document ?? '{}').version).toBe(1);
 
       const document = {
-        ...(read?.document ?? createEmptyMapDocument()),
-        layers: (read?.document?.layers ?? []).map((layer, index) =>
+        ...(readV3 ?? createEmptyMapDocument()),
+        layers: (readV3?.layers ?? []).map((layer, index) =>
           index === 0
             ? {
                 ...layer,
@@ -482,8 +498,8 @@ describe('servicio de mapas', () => {
         return;
       }
 
-      const sourceLayer = (read?.document?.layers ?? [])[0];
-      const duplicateLayer = duplicated.map.document?.layers[0];
+      const sourceLayer = (readV3?.layers ?? [])[0];
+      const duplicateLayer = v3Document(duplicated.map)?.layers[0];
 
       expect(duplicateLayer?.locked).toBe(true);
       expect(duplicateLayer?.style).toEqual({
@@ -545,6 +561,45 @@ describe('servicio de mapas', () => {
           baseRevision: 1,
         }),
       ).toThrow(MapInputError);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza guardar un documento v4 hasta la rebanada 2B', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      expect(() =>
+        fixture.service.save({
+          worldId: WORLD_ID,
+          id: created.map.id,
+          document: createEmptyMapDocumentV4(),
+          style: createDefaultMapStyle(),
+          bounds: null,
+          baseRevision: 1,
+        }),
+      ).toThrow(MapInputError);
+
+      const after = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      // El rechazo no consume revisión ni reemplaza el documento v3 guardado.
+      expect(after?.revision).toBe(1);
+      expect(v3Document(after)?.version).toBe(3);
     } finally {
       await fixture.close();
     }

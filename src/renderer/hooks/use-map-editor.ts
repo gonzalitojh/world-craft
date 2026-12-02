@@ -4426,7 +4426,7 @@ export function useMapEditor({
 
         const detail: MapDetail = result.data;
 
-        if (detail.document === null) {
+        if (detail.document === null || detail.document.version !== 3) {
           announce(editorMessages.save.announceError);
 
           return;

@@ -12,7 +12,6 @@ import { UUID_V7_PATTERN } from '../entities/uuid';
 import { isAssetSummary, type AssetSummary } from './assets';
 import type { MapBounds } from '../maps/bounds';
 import type {
-  MapDocument,
   MapDocumentErrorCode,
   MapFeature,
   MapGeometry,
@@ -21,6 +20,10 @@ import type {
   MapLayerKind,
   MapPropertyValue,
 } from '../maps/document';
+import type {
+  AnyMapDocument,
+  AnyMapDocumentErrorCode,
+} from '../maps/document-dispatch';
 import {
   MAP_LABEL_COLOR_ROLES,
   MAP_LABEL_SIZE_MAX,
@@ -67,11 +70,11 @@ export interface MapSummary {
   readonly updatedAt: number;
 }
 
-/** Detalle de un mapa con su documento ya validado. */
+/** Detalle de un mapa con su documento ya validado (v3 o v4). */
 export interface MapDetail extends MapSummary {
-  readonly document: MapDocument | null;
+  readonly document: AnyMapDocument | null;
   /** Código estable si el documento guardado no se pudo validar. */
-  readonly documentError: MapDocumentErrorCode | null;
+  readonly documentError: AnyMapDocumentErrorCode | null;
   readonly style: MapStyle;
   readonly bounds: MapBounds | null;
 }
@@ -123,7 +126,7 @@ export interface MapDuplicateInput {
 export interface MapSaveInput {
   readonly worldId: string;
   readonly id: string;
-  readonly document: MapDocument;
+  readonly document: AnyMapDocument;
   readonly style: MapStyle;
   readonly bounds: MapBounds | null;
   readonly baseRevision: number;
@@ -321,6 +324,28 @@ const CONTRACT_MAP_COLOR_ROLES = [
   'ochre',
   'prussian',
   'danger',
+] as const;
+/**
+ * Constantes v4 duplicadas a propósito.
+ *
+ * El preload no puede importar `document-v4.ts` en tiempo de ejecución porque
+ * ese módulo carga Zod y el sandbox no lo expone. La guarda solo comprueba la
+ * forma somera; las constantes canónicas reales viven en `document-v4.ts` y sus
+ * pruebas cubren que no divergen.
+ */
+const CONTRACT_MAP_V4_LAYER_IDS = [
+  'terrain',
+  'water',
+  'relief',
+  'vegetation',
+  'routes',
+  'annotations',
+] as const;
+const CONTRACT_MAP_V4_OPERATION_KINDS = [
+  'brush',
+  'stamp',
+  'path',
+  'label',
 ] as const;
 const CONTRACT_MAP_GEOJSON_ERROR_CODES = [
   'MAP_GEOJSON_INVALID_INPUT',
@@ -521,16 +546,125 @@ function isMapFamilyStyle(value: unknown): boolean {
   );
 }
 
-function isMapDocument(value: unknown): value is MapDocument {
+function isMapV4Canvas(value: unknown): boolean {
   return (
     isRecord(value) &&
-    value.format === 'world-craft-map' &&
-    value.version === 3 &&
-    Array.isArray(value.layers) &&
-    value.layers.every(isMapLayer) &&
-    Array.isArray(value.features) &&
-    value.features.every(isMapFeature)
+    value.width === 2_048 &&
+    value.height === 1_152 &&
+    typeof value.background === 'string' &&
+    typeof value.metersPerPixel === 'number' &&
+    Number.isFinite(value.metersPerPixel) &&
+    value.metersPerPixel > 0
   );
+}
+
+function isMapV4Layer(value: unknown, index: number): boolean {
+  return (
+    isRecord(value) &&
+    value.id === CONTRACT_MAP_V4_LAYER_IDS[index] &&
+    typeof value.visible === 'boolean' &&
+    typeof value.locked === 'boolean' &&
+    typeof value.opacity === 'number' &&
+    Number.isFinite(value.opacity) &&
+    value.opacity >= 0 &&
+    value.opacity <= 1
+  );
+}
+
+/**
+ * Guarda estructural somera de una operación v4.
+ *
+ * No recorre los puntos ni comprueba los límites completos: eso es del dominio
+ * (`document-v4.ts`). Solo verifica el campo mínimo de cada tipo para que una
+ * respuesta con la forma equivocada no cruce el puente.
+ */
+function isMapV4Operation(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== 'string' ||
+    typeof value.layerId !== 'string' ||
+    typeof value.kind !== 'string' ||
+    !(CONTRACT_MAP_V4_OPERATION_KINDS as readonly string[]).includes(
+      value.kind,
+    ) ||
+    typeof value.seed !== 'number' ||
+    !Number.isInteger(value.seed) ||
+    value.seed < 0 ||
+    value.seed > 0xffff_ffff
+  ) {
+    return false;
+  }
+
+  switch (value.kind) {
+    case 'brush':
+      return (
+        (value.layerId === 'terrain' || value.layerId === 'water') &&
+        Array.isArray(value.points) &&
+        value.points.length > 0 &&
+        typeof value.size === 'number' &&
+        typeof value.color === 'string'
+      );
+    case 'stamp':
+      return (
+        ((value.stamp === 'forest' && value.layerId === 'vegetation') ||
+          (value.stamp === 'mountain' && value.layerId === 'relief')) &&
+        typeof value.x === 'number' &&
+        Number.isFinite(value.x) &&
+        typeof value.y === 'number' &&
+        Number.isFinite(value.y)
+      );
+    case 'path':
+      return (
+        value.layerId === 'routes' &&
+        Array.isArray(value.points) &&
+        value.points.length > 0 &&
+        (value.rank === 'primary' || value.rank === 'secondary')
+      );
+    case 'label':
+      return (
+        value.layerId === 'annotations' &&
+        typeof value.text === 'string' &&
+        value.text.length > 0 &&
+        (value.role === 'label' || value.role === 'icon')
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * Indica si un valor es un documento de mapa v3 o v4 con la forma esperada.
+ *
+ * El preload solo comprueba la forma: el proceso principal valida las reglas
+ * completas con Zod. v1 y v2 se migran en el proceso principal y v5 o superior
+ * se rechazan, así que ninguno pasa esta guarda.
+ */
+export function isMapDocument(value: unknown): value is AnyMapDocument {
+  if (!isRecord(value) || value.format !== 'world-craft-map') {
+    return false;
+  }
+
+  if (value.version === 3) {
+    return (
+      Array.isArray(value.layers) &&
+      value.layers.every(isMapLayer) &&
+      Array.isArray(value.features) &&
+      value.features.every(isMapFeature)
+    );
+  }
+
+  if (value.version === 4) {
+    return (
+      isMapV4Canvas(value.canvas) &&
+      Array.isArray(value.layers) &&
+      value.layers.length === CONTRACT_MAP_V4_LAYER_IDS.length &&
+      value.layers.every((layer, index) => isMapV4Layer(layer, index)) &&
+      Array.isArray(value.operations) &&
+      value.operations.every(isMapV4Operation)
+    );
+  }
+
+  return false;
 }
 
 function isMapBackground(value: unknown): boolean {

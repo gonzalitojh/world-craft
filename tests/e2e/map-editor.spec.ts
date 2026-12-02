@@ -276,12 +276,18 @@ async function saveExternally(page: Page): Promise<void> {
         throw new Error('No se pudo leer el mapa para el guardado externo.');
       }
 
+      const document = current.data.document;
+
+      if (document === null || document.version !== 3) {
+        throw new Error('El guardado externo esperaba un documento v3.');
+      }
+
       const result = await window.worldCraft.maps.save({
         worldId,
         id: mapId,
         document: {
-          ...current.data.document!,
-          features: current.data.document!.features.slice(0, 0),
+          ...document,
+          features: document.features.slice(0, 0),
         },
         style: current.data.style,
         bounds: null,
@@ -861,12 +867,18 @@ test('autoguardado: el conflicto no sobrescribe y ofrece recargar o guardar copi
         throw new Error('No se pudo leer el mapa para el guardado externo.');
       }
 
+      const document = current.data.document;
+
+      if (document === null || document.version !== 3) {
+        throw new Error('El guardado externo esperaba un documento v3.');
+      }
+
       const result = await window.worldCraft.maps.save({
         worldId,
         id: mapId,
         document: {
-          ...current.data.document!,
-          features: current.data.document!.features.slice(0, 2),
+          ...document,
+          features: document.features.slice(0, 2),
         },
         style: current.data.style,
         bounds: null,
@@ -1680,12 +1692,18 @@ test('temas: capturas del editor listo, con selección y con conflicto', async (
         throw new Error('No se pudo leer el mapa.');
       }
 
+      const document = current.data.document;
+
+      if (document === null || document.version !== 3) {
+        throw new Error('El guardado externo esperaba un documento v3.');
+      }
+
       const result = await window.worldCraft.maps.save({
         worldId,
         id: mapId,
         document: {
-          ...current.data.document!,
-          features: current.data.document!.features.slice(0, 0),
+          ...document,
+          features: document.features.slice(0, 0),
         },
         style: current.data.style,
         bounds: null,
