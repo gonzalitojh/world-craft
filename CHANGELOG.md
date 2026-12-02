@@ -13,15 +13,23 @@ primera versión estable.
 
 ### Añadido
 
+- **Editor raster v4, primera rebanada** (#190): los mapas raster se crean desde
+  el diálogo con **Tipo de mapa**, se abren en un editor propio sin MapLibre ni
+  Terra Draw y muestran el lienzo de 2.048 × 1.152 con papel, borde y rejilla de
+  referencia. Incluye cámara pan/zoom/encuadrar/100 %, sonda WebGL2 con aviso
+  claro si falta o se pierde el contexto, pantalla completa compartida con el
+  editor vectorial y el aviso no modal de lienzo vacío. Sin capas editables,
+  pintura, medición ni autoguardado todavía, y el contenido de un mapa importado
+  aún no se dibuja.
 - **Importación de paquetes de mundo v4** (#187): un mundo exportado con mapas
   v4 se importa como mundo nuevo y conserva documento, canvas, seis capas,
   operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets;
   los IDs de operaciones se remapean sin mutar el origen. v1/v2/v3 se siguen
   importando igual y v3 no se convierte. Sin migración SQL: `0010_maps` y
   `user_version` 11 intactas.
-- **Mapas v4 visibles y no editables** (#187): los mapas v4 de un paquete
-  importado aparecen en la lista con su miniatura y recuento, pero el editor v3
-  no los monta y muestran el estado no editable hasta que llegue el editor
+- **Mapas v4 visibles** (#187): los mapas v4 de un paquete importado aparecen en
+  la lista con su miniatura y recuento; en esa rebanada el editor v3 no los
+  montaba y mostraban el estado no editable, y desde #190 se abren en el editor
   raster. El contenido se conserva y el mundo se puede volver a exportar sin
   pérdida.
 - **Pantalla completa del editor de mapas** (#163): botón en la banda y `F11`,

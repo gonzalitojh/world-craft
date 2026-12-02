@@ -84,6 +84,8 @@ export function RadioGroup({
 
 export interface RadioProps {
   readonly label: string;
+  /** Ayuda breve bajo la etiqueta; se asocia con `aria-describedby`. */
+  readonly description?: string;
   readonly value: string;
   readonly checked?: boolean;
   readonly defaultChecked?: boolean;
@@ -102,6 +104,7 @@ export interface RadioProps {
  */
 export function Radio({
   label,
+  description,
   value,
   checked,
   defaultChecked,
@@ -114,12 +117,19 @@ export function Radio({
   const group = useContext(RadioGroupContext);
   const generatedId = useId();
   const fieldId = id ?? `wc-radio-${generatedId}`;
+  const descriptionId = `${fieldId}-description`;
 
   const checkedProps =
     checked === undefined ? { defaultChecked } : { checked, onChange };
 
   return (
-    <div className={cx('wc-radio', className)}>
+    <div
+      className={cx(
+        'wc-radio',
+        description ? 'wc-radio--described' : false,
+        className,
+      )}
+    >
       <input
         {...checkedProps}
         id={fieldId}
@@ -128,10 +138,18 @@ export function Radio({
         type="radio"
         className="wc-radio__input"
         disabled={disabled}
+        aria-describedby={description ? descriptionId : undefined}
       />
-      <label className="wc-radio__label" htmlFor={fieldId}>
-        {label}
-      </label>
+      <div className="wc-radio__copy">
+        <label className="wc-radio__label" htmlFor={fieldId}>
+          {label}
+        </label>
+        {description ? (
+          <p className="wc-radio__description" id={descriptionId}>
+            {description}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

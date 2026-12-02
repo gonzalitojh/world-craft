@@ -7,12 +7,13 @@
  * probar en jsdom igual que el visor de #153.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
+import type { RefObject } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
 import type { MapDocument, MapLayer } from '../../shared/maps/document';
 import { MAP_COLOR_TOKENS } from '../../shared/maps/kinds';
 import { DEFAULT_MAP_STYLE } from '../../shared/maps/style';
+import { useFullscreen } from '../hooks/use-fullscreen';
 import type { MapEditorActions, MapEditorState } from '../hooks/use-map-editor';
 import { useI18n } from '../i18n/provider';
 import type { MessageCatalog } from '../messages';
@@ -35,6 +36,7 @@ import { Button } from '../components/button';
 import { Menu } from '../components/menu';
 import { MapBackgroundDialog } from '../components/maps/map-background-dialog';
 import { MapConflictBanner } from '../components/maps/map-conflict-banner';
+import { EditorAlert } from '../components/maps/editor-alert';
 import { MapExportDialog } from '../components/maps/map-export-dialog';
 import { MapMeasureMode } from '../components/maps/map-measure-mode';
 import {
@@ -77,35 +79,6 @@ type FocusRequest =
   | { readonly kind: 'active' }
   | { readonly kind: 'new' }
   | null;
-
-/** Pantalla completa nativa (Fullscreen API) o de ventana (respaldo). */
-type FullscreenMode = 'native' | 'window';
-
-/**
- * Margen para que la Fullscreen API confirme la entrada.
- *
- * Electron puede dejar la promesa de `requestFullscreen` pendiente para
- * siempre si la ventana no puede pasar a pantalla completa (por ejemplo, en
- * un entorno sin foco). Pasado este tiempo se usa el modo de ventana, que no
- * depende del permiso del sistema.
- */
-const FULLSCREEN_REQUEST_TIMEOUT_MS = 300;
-
-interface EditorAlertProps {
-  readonly title: string;
-  readonly description: string;
-  readonly children: ReactNode;
-}
-
-function EditorAlert({ title, description, children }: EditorAlertProps) {
-  return (
-    <section className="wc-alert" role="alert">
-      <h2 className="wc-alert__title">{title}</h2>
-      <p>{description}</p>
-      <div className="wc-alert__actions">{children}</div>
-    </section>
-  );
-}
 
 function toolLabel(
   tool: MapEditorTool,
@@ -309,16 +282,8 @@ export function MapEditorView({
   const [legendVisible, setLegendVisible] = useState(false);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   const [sessionAnnouncement, setSessionAnnouncement] = useState('');
-  const [fullscreenMode, setFullscreenMode] = useState<FullscreenMode | null>(
-    null,
-  );
-  const [fullscreenPending, setFullscreenPending] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
-  const fullscreenModeRef = useRef<FullscreenMode | null>(null);
-  const fullscreenPendingRef = useRef(false);
-  const fullscreenRequestRef = useRef(0);
-  const fullscreenTimerRef = useRef<number | null>(null);
   const hadSelection = useRef(false);
   const lastAnnouncementRef = useRef(state.announcement);
   const conflictRevision = state.conflictRevision ?? save.revision;
@@ -477,359 +442,14 @@ export function MapEditorView({
     });
   }, [containerRef]);
 
-  const setFullscreenPendingValue = useCallback((pending: boolean): void => {
-    if (fullscreenPendingRef.current === pending) {
-      return;
-    }
-
-    fullscreenPendingRef.current = pending;
-    setFullscreenPending(pending);
-  }, []);
-
-  /**
-   * Aplica una transición de pantalla completa una sola vez.
-   *
-   * Los anuncios y el foco se resuelven aquí, en la transición real (handler o
-   * `fullscreenchange`), no en un efecto: así no se provocan renders en
-   * cascada y el foco vuelve al botón tanto si se sale con Esc como con F11.
-   */
-  const applyFullscreenMode = useCallback(
-    (mode: FullscreenMode | null): void => {
-      setFullscreenPendingValue(false);
-
-      if (fullscreenModeRef.current === mode) {
-        return;
-      }
-
-      fullscreenModeRef.current = mode;
-      setFullscreenMode(mode);
-
-      if (mode !== null) {
-        focusCanvas();
-        setSessionAnnouncement(
-          mode === 'window'
-            ? editorCopy.fullscreen.windowFallback
-            : editorCopy.fullscreen.entered,
-        );
-        return;
-      }
-
-      fullscreenButtonRef.current?.focus();
-      setSessionAnnouncement(editorCopy.fullscreen.exited);
-    },
-    [editorCopy.fullscreen, focusCanvas, setFullscreenPendingValue],
-  );
-
-  const enterFullscreen = useCallback((): void => {
-    // La entrada se bloquea hasta que el motor publica el lienzo; la salida de
-    // un modo ya activo sigue permitida desde `toggleFullscreen`.
-    if (!mapReady || fullscreenPendingRef.current) {
-      return;
-    }
-
-    const root = rootRef.current;
-
-    if (root === null) {
-      return;
-    }
-
-    if (
-      document.fullscreenEnabled === false ||
-      typeof root.requestFullscreen !== 'function'
-    ) {
-      applyFullscreenMode('window');
-      return;
-    }
-
-    setFullscreenPendingValue(true);
-    setSessionAnnouncement(editorCopy.fullscreen.activating);
-
-    let request: Promise<void>;
-
-    try {
-      request = Promise.resolve(root.requestFullscreen());
-    } catch {
-      applyFullscreenMode('window');
-      return;
-    }
-
-    // Cada petición invalida la anterior: una promesa nativa que resuelve
-    // tarde no puede reactivar el modo de ventana después de que el usuario
-    // haya salido ni actualizar estado tras desmontar.
-    const requestId = fullscreenRequestRef.current + 1;
-
-    fullscreenRequestRef.current = requestId;
-
-    const timer = window.setTimeout(() => {
-      if (fullscreenTimerRef.current === timer) {
-        fullscreenTimerRef.current = null;
-      }
-
-      if (
-        fullscreenRequestRef.current === requestId &&
-        document.fullscreenElement !== root
-      ) {
-        applyFullscreenMode('window');
-      }
-    }, FULLSCREEN_REQUEST_TIMEOUT_MS);
-
-    fullscreenTimerRef.current = timer;
-
-    const settle = (): boolean => {
-      window.clearTimeout(timer);
-
-      if (fullscreenTimerRef.current === timer) {
-        fullscreenTimerRef.current = null;
-      }
-
-      return fullscreenRequestRef.current === requestId;
-    };
-
-    void request
-      .then(() => {
-        if (!settle()) {
-          return;
-        }
-
-        const current = document.fullscreenElement ?? null;
-
-        if (current === root) {
-          applyFullscreenMode('native');
-        } else {
-          // La API resolvió sin entrar de verdad (o entró otro elemento): se
-          // usa el modo de ventana para que el editor siga usable y el usuario
-          // reciba el aviso.
-          applyFullscreenMode('window');
-        }
-      })
-      .catch(() => {
-        if (!settle()) {
-          return;
-        }
-
-        if (document.fullscreenElement !== root) {
-          applyFullscreenMode('window');
-        }
-      });
-  }, [
-    applyFullscreenMode,
-    editorCopy.fullscreen.activating,
-    mapReady,
-    setFullscreenPendingValue,
-  ]);
-
-  const exitFullscreen = useCallback((): void => {
-    const root = rootRef.current;
-    const native = root !== null && document.fullscreenElement === root;
-
-    setFullscreenPendingValue(false);
-    fullscreenRequestRef.current += 1;
-
-    if (fullscreenTimerRef.current !== null) {
-      window.clearTimeout(fullscreenTimerRef.current);
-      fullscreenTimerRef.current = null;
-    }
-
-    if (native && typeof document.exitFullscreen === 'function') {
-      void Promise.resolve(document.exitFullscreen())
-        .then(() => {
-          if (document.fullscreenElement !== root) {
-            applyFullscreenMode(null);
-          }
-        })
-        .catch(() => {
-          applyFullscreenMode(null);
-        });
-      return;
-    }
-
-    applyFullscreenMode(null);
-  }, [applyFullscreenMode, setFullscreenPendingValue]);
-
-  const toggleFullscreen = useCallback((): void => {
-    if (fullscreenPendingRef.current) {
-      return;
-    }
-
-    const native =
-      rootRef.current !== null &&
-      document.fullscreenElement === rootRef.current;
-
-    if (fullscreenModeRef.current !== null || native) {
-      exitFullscreen();
-      return;
-    }
-
-    enterFullscreen();
-  }, [enterFullscreen, exitFullscreen]);
-
-  /** Sincroniza el estado con la salida del navegador (Esc, gesto o sistema). */
-  useEffect(() => {
-    const rootAtMount = rootRef.current;
-
-    const handleFullscreenChange = (): void => {
-      const root = rootRef.current;
-
-      if (root === null) {
-        return;
-      }
-
-      if (document.fullscreenElement === root) {
-        applyFullscreenMode('native');
-        return;
-      }
-
-      if (
-        document.fullscreenElement === null &&
-        fullscreenModeRef.current === 'native'
-      ) {
-        applyFullscreenMode(null);
-      }
-    };
-
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
-
-    return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
-      fullscreenPendingRef.current = false;
-      fullscreenRequestRef.current += 1;
-
-      if (fullscreenTimerRef.current !== null) {
-        window.clearTimeout(fullscreenTimerRef.current);
-        fullscreenTimerRef.current = null;
-      }
-
-      // Al desmontar, la ventana no puede quedar atrapada en pantalla completa.
-      if (
-        rootAtMount !== null &&
-        document.fullscreenElement === rootAtMount &&
-        typeof document.exitFullscreen === 'function'
-      ) {
-        void Promise.resolve(document.exitFullscreen()).catch(() => undefined);
-      }
-    };
-  }, [applyFullscreenMode]);
-
-  /**
-   * Aísla el editor del resto del shell mientras dura la pantalla completa.
-   *
-   * `inert` retira del orden de tabulación y del árbol de accesibilidad el
-   * enlace de salto, el rail y la barra superior. No se aplica a
-   * `.wc-shell__main` porque contiene el propio editor. Al salir se restaura
-   * el valor previo de cada atributo, también si el editor se desmonta.
-   */
-  useEffect(() => {
-    if (fullscreenMode === null) {
-      return;
-    }
-
-    const elements = [
-      document.querySelector<HTMLElement>('.wc-skip-link'),
-      document.querySelector<HTMLElement>('.wc-shell__rail'),
-      document.querySelector<HTMLElement>('.wc-topbar'),
-    ].filter((element): element is HTMLElement => element !== null);
-
-    const previous = elements.map((element) => ({
-      element,
-      inert: element.getAttribute('inert'),
-    }));
-
-    for (const element of elements) {
-      element.setAttribute('inert', '');
-    }
-
-    return () => {
-      for (const entry of previous) {
-        if (entry.inert === null) {
-          entry.element.removeAttribute('inert');
-        } else {
-          entry.element.setAttribute('inert', entry.inert);
-        }
-      }
-    };
-  }, [fullscreenMode]);
-
-  /**
-   * F11 alterna la pantalla completa y Esc sale del modo de ventana. En la
-   * pantalla nativa Esc lo gestiona el navegador: aquí solo se detiene la
-   * propagación para no cancelar además el borrador o la selección.
-   *
-   * El listener vive en `window` en captura para adelantarse a los atajos del
-   * editor y de MapLibre. F11 se procesa antes de descartar campos porque no
-   * es una tecla de texto; Escape respeta campos, diálogos y menús abiertos.
-   */
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented) {
-        return;
-      }
-
-      const target = event.target;
-      const inDialog =
-        target instanceof Element &&
-        target.closest('dialog, [role="dialog"]') !== null;
-
-      if (inDialog) {
-        return;
-      }
-
-      if (event.key === 'F11') {
-        if (event.altKey || event.ctrlKey || event.metaKey) {
-          return;
-        }
-
-        event.preventDefault();
-        event.stopPropagation();
-        toggleFullscreen();
-        return;
-      }
-
-      if (event.key !== 'Escape') {
-        return;
-      }
-
-      const editable =
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT');
-
-      if (editable) {
-        return;
-      }
-
-      // Un menú abierto consume el primer Escape para cerrarse.
-      const menuOpen =
-        (target instanceof Element &&
-          target.closest('[role="menu"]') !== null) ||
-        document.querySelector('[role="menu"]') !== null;
-
-      if (menuOpen) {
-        return;
-      }
-
-      if (fullscreenModeRef.current === 'window') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        exitFullscreen();
-        return;
-      }
-
-      if (
-        rootRef.current !== null &&
-        document.fullscreenElement === rootRef.current
-      ) {
-        event.stopImmediatePropagation();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown, true);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [exitFullscreen, toggleFullscreen]);
+  const fullscreen = useFullscreen({
+    rootRef,
+    buttonRef: fullscreenButtonRef,
+    enabled: mapReady,
+    copy: editorCopy.fullscreen,
+    focusOnEnter: focusCanvas,
+    announce: setSessionAnnouncement,
+  });
 
   const startDrawing = (): void => {
     if (activeLayer === null || !activeLayer.visible || activeLayer.locked) {
@@ -912,9 +532,9 @@ export function MapEditorView({
     <div
       ref={rootRef}
       className="wc-page wc-map-viewer wc-map-editor"
-      data-fullscreen={fullscreenMode === null ? 'false' : 'true'}
-      data-fullscreen-mode={fullscreenMode ?? undefined}
-      data-fullscreen-pending={fullscreenPending ? 'true' : undefined}
+      data-fullscreen={fullscreen.mode === null ? 'false' : 'true'}
+      data-fullscreen-mode={fullscreen.mode ?? undefined}
+      data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
       data-editor-status={editorStatus}
       data-map-ready={mapReady ? 'true' : undefined}
       data-save-state={saveState}
@@ -1077,8 +697,8 @@ export function MapEditorView({
             snapEnabled={state.snapEnabled}
             scaleVisible={scaleVisible}
             legendVisible={legendVisible}
-            fullscreen={fullscreenMode !== null}
-            fullscreenPending={fullscreenPending}
+            fullscreen={fullscreen.mode !== null}
+            fullscreenPending={fullscreen.pending}
             fullscreenButtonRef={fullscreenButtonRef}
             onSelectTool={actions.setTool}
             onUndo={actions.undo}
@@ -1125,7 +745,7 @@ export function MapEditorView({
             onOpenBackground={() => {
               setBackgroundOpen(true);
             }}
-            onToggleFullscreen={toggleFullscreen}
+            onToggleFullscreen={fullscreen.toggle}
           />
 
           {conflictVisible ? (
@@ -1473,7 +1093,7 @@ export function MapEditorView({
                 >
                   {editorCopy.shortcuts.open}
                 </Button>
-                {fullscreenMode === 'window' ? (
+                {fullscreen.mode === 'window' ? (
                   <p
                     className="wc-map-editor__fullscreen-notice"
                     data-fullscreen-notice="window"

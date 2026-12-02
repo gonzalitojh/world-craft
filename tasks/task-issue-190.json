@@ -1,0 +1,65 @@
+{
+  "title": "Editor raster 172A: shell, viewport WebGL2, cámara y pantalla completa",
+  "description": "Rebanada 172A de #172 (épica #160). Abre el editor raster para mapas v4 con un host que despacha por versión, un viewport WebGL2 con sonda, cámara propia pan/zoom/encuadrar/100 %, pantalla completa y estados de carga, vacío, error e incompatible. Añade el alta de mapa v4 en el diálogo y mantiene MapLibre/Terra Draw fuera del chunk raster. Sin capas editables, medida, autoguardado, pintura ni conversión v3.",
+  "status": "review",
+  "model_variant": "high",
+  "issue": {
+    "number": 190,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/190",
+    "title": "Editor raster 172A: shell, viewport WebGL2, cámara y pantalla completa"
+  },
+  "acceptance_criteria": [
+    "Un mapa v4 nuevo se puede crear desde la interfaz y abre el editor raster; un mapa v3 sigue abriendo el editor vectorial.",
+    "El chunk del editor raster no importa MapLibre/Terra Draw; el editor v3 sigue funcionando.",
+    "WebGL2 se comprueba al entrar; si falta, se explica con un estado claro y la aplicación no se rompe.",
+    "Pan/zoom, encuadrar, 100 % y pantalla completa funcionan con ratón y teclado, sin pérdida de estado.",
+    "El lienzo muestra el fondo y el tamaño del documento v4; el documento vacío se distingue de un error.",
+    "La cámara respeta los límites del canvas y se recupera al cambiar el tamaño de la ventana.",
+    "A 1024/1280/1600, Claro/Oscuro, sin scroll horizontal de página, foco visible y axe sin errores críticos.",
+    "Pruebas unitarias de cámara/encuadre y componentes/E2E del flujo v4 vacío en verde.",
+    "Manual actualizado con el nuevo editor raster y sus límites."
+  ],
+  "definition_of_done": [
+    "Los 9 criterios de aceptación se demuestran con evidencia en este task file.",
+    "Typecheck, lint, tests unitarios, componentes, integración, build y E2E del editor raster en verde.",
+    "Sin regresiones en el editor vectorial v3 ni en la creación/edición de mapas.",
+    "Cámara, despacho de versión y selector v4 cubiertos con pruebas.",
+    "Matriz 1024/1280/1600 × Claro/Oscuro, axe, foco y reduced-motion comprobada en el spec.",
+    "Sin cambios de datos, SQL, IPC, CSP, dependencias ni servicios; sin pérdida de datos de usuario.",
+    "Manual y CHANGELOG actualizados por el cambio visible; arquitectura si cambia el mapa de chunks.",
+    "Variante recomendada y usada registrada; puertas de planificación, UI, QA, seguridad y documentación registradas.",
+    "Task file en review con commit local, sin push ni PR."
+  ],
+  "plan": "[Alcance] #190 (172A de #172, épica #160): alta de mapa v4 desde el diálogo, host que despacha por versión, chunk raster sin MapLibre/Terra Draw, viewport WebGL2 con sonda, cámara pan/zoom/encuadrar/100 %, pantalla completa, estados y manual. No entra: capas, pintura, medida, autoguardado ni conversión v3→v4. [Decisiones] (1) `map-editor-page.tsx` pasa a host delgado: conserva la carga IPC de MapDetail y elige por document.version; el cuerpo v3 se mueve a `map-editor-vector-page.tsx` con lazy(); v4 se carga con lazy() desde `map-editor-raster-page.tsx`. Ambos reciben world, detail, onBack y onNotify. Carga/error/no encontrado/inválido se quedan en el host. (2) Cámara pura en `src/renderer/raster/camera.ts`: RasterCamera{centerX,centerY,scale} y RasterViewport; fitCamera(doc, viewport, 24), clampCamera (escala [fit, 4×] y centro en bordes), zoomAt(anchor) conserva el punto, panBy, actualSize (escala 1 centrada) y resize. (3) WebGL2 en `src/renderer/raster/webgl2-renderer.ts`: probeWebgl2, programa mínimo y draw con matriz ortográfica; fondo del canvas v4, borde y rejilla opcional de 128 px tenue; DPR ≤2, ResizeObserver y pérdida/restauración de contexto. `use-raster-viewport` publica ready/unsupported/lost y reencuadra al redimensionar. (4) UI: `map-editor-raster-page.tsx` + `map-editor-raster-view.tsx` + `styles/raster-editor.css`; barra con zoom ±, encuadrar, 100 %, rejilla y pantalla completa; canvas tabIndex=0 con flechas, +/−, 0 y F11. Estados: carga, vacío (operations.length===0, aviso no bloqueante), inválido/error y no soportado. (5) Extraer el patrón de pantalla completa de #163 a `hooks/use-fullscreen.ts` (nativo + modo ventana, timeout, F11/Esc, inert, limpieza) y consumirlo desde v3 y raster. (6) Solo en mode=create de MapFormDialog: SelectField «Tipo de mapa» con Vectorial (v3, por defecto) y Raster (v4); se envía documentVersion; edición no cambia. Mensajes en maps.form.documentVersion y maps.rasterEditor.*. [Archivos] Nuevos: raster/camera.ts, raster/webgl2-renderer.ts, raster/use-raster-viewport.ts, pages/map-editor-vector-page.tsx (movido), pages/map-editor-raster-page.tsx, pages/map-editor-raster-view.tsx, hooks/use-fullscreen.ts, styles/raster-editor.css. Modificados: pages/map-editor-page.tsx, pages/map-editor-view.tsx (consumir hook), pages/maps-page.tsx (submit v4), components/maps/map-form-dialog.tsx, messages/es.ts, styles/map-editor.css si comparte tokens, manual y changelog. Pruebas: tests/unit/maps/raster-camera.test.ts, tests/unit/maps/raster-chunk.test.ts (metafile esbuild sin maplibre/terra-draw), tests/components/map-editor-raster.test.tsx, tests/components/map-form-dialog.test.tsx y tests/e2e/map-editor-raster.spec.ts; ampliar maps.spec.ts. [Pasos] 1) Cámara pura en rojo→verde. 2) Extraer use-fullscreen y refactorizar v3; suites del editor vectorial en verde. 3) Host despachador y split lazy; prueba de composición del chunk. 4) Renderer WebGL2 + hook + página/vista raster + CSS/tokens/mensajes. 5) Selector v4 en el diálogo + pruebas. 6) E2E, manual, changelog y arquitectura; QA y revisión UI. [Riesgos] Regresión de fullscreen v3 (media/alta): refactor conductual con specs existentes. WebGL2 ausente en CI (media/media): sonda y estado unsupported; E2E tolera ambos. Fuga de MapLibre al chunk raster (baja/alta): test de grafo con esbuild. Límites de cámara a 1024 (baja/media): unitarios y E2E en los tres anchos. [Pruebas] pnpm typecheck/lint/test:unit/test:components/test:integration/build y E2E del spec raster; axe y matriz de ventana/temas. [Documentación] manual §8 (editor raster, límites y atajos), CHANGELOG y docs/arquitectura.md (chunks y editor raster). Sin ADR nuevo (0038/0037). [Puertas] task-architect (plan), ui-ux-designer (contrato y revisión), tdd-ddd-architect (implementación), qa-reviewer (una pasada), security no aplica (renderer puro, IPC existente, sin main/preload/shared), documentation-sync si toca arquitectura; manual/changelog por edición mínima.",
+  "validation": {
+    "result": "review",
+    "date": "2026-12-03",
+    "notes": "typecheck, lint y format:check: OK.\ntest:unit 183 archivos / 1495 tests; test:components 36/462; test:integration 35/319; build OK (raster 18 kB, vector 1,4 MB).\nE2E raster 2/2, fullscreen 1/1 y maps 7/7 (10/10 en la pasada conjunta): OK.\nPrueba de grafo: el chunk raster no importa maplibre-gl, terra-draw ni su adaptador; cámara 14 unitarios y viewport lost/recheck 1 componente.\nCorrecciones QA: comentario, recuperación manual de WebGL sin handler muerto, foco al pulsar, toolbar oculta en fatal, inset 2 px, textos al catálogo y radios.\nQA y revisión UI: PASS; security no aplica (renderer puro).\nVariante usada: high (recomendada high). 1 agente de implementación; ~1 sesión.\nPublisher (2026-12-03): rama feat/issue-190-raster-shell desde dev b218f7c; commit local con 32 archivos; sin push ni PR."
+  },
+  "agents": {
+    "planning": "task-architect",
+    "implementation": "tdd-ddd-architect: host, cámara, WebGL2, fullscreen, UI y pruebas",
+    "ui": "ui-ux-designer: contrato entregado",
+    "qa": "qa-reviewer: PASS",
+    "security": "no aplica",
+    "documentation": "documentation-sync: manual, changelog y arquitectura",
+    "publisher": "publisher: commit local (2026-12-03)",
+    "notes": "Plan de task-architect: host despachador, cámara pura, WebGL2 con sonda, fullscreen compartido y selector v4. ui-ux-designer entregó contrato y revisión UI PASS: reutilizar shell y estados del editor v3, un solo grupo de cámara con atajos -, +, 0, 1 y F11, papel/rejilla constantes en ambos temas, borde 1 px y chip de vacío. qa-reviewer dio PASS; tras su pasada se corrigieron comentario corrupto, handler webglcontextrestored inalcanzable (recuperación manual), foco al pulsar el lienzo, toolbar oculta en estados fatales, inset del marco, textos al catálogo, regla CSS muerta y comentarios/cobertura de pruebas. security no aplica con motivo: renderer puro sin main/preload/shared, IPC, CSP, SQL, assets ni dependencias. documentation-sync revisó manual §8, CHANGELOG, arquitectura y la coherencia de persistencia, formato y plan de pruebas; sin ADR."
+  },
+  "qa": {
+    "result": "pass",
+    "notes": "qa-reviewer: PASS. Revisión UI: PASS. Tras la pasada se corrigieron los hallazgos de recuperación de contexto, foco, toolbar en estados fatales, marco/inset, textos y pruebas; suites y E2E en verde."
+  },
+  "security": {
+    "result": "no aplica",
+    "findings": [],
+    "notes": "Previsto: renderer puro sin main/preload/shared, IPC, CSP, SQL, assets, red ni dependencias nuevas; escaneo de secretos en QA."
+  },
+  "documentation": {
+    "adr": "no aplica",
+    "manual": "docs/manual-de-usuario.md",
+    "changelog": "CHANGELOG.md",
+    "agents": "no aplica",
+    "notes": "Manual §8.1, §8.2 y §8.3.1: alta por tipo, vista del lienzo, ratón, teclado, rejilla, lienzo vacío, WebGL2, temas y límites (sin capas, pintura, medida ni autoguardado); retiradas las menciones a «v4 no editable». CHANGELOG: entrada de la rebanada 172A y ajuste de la entrada #187. docs/arquitectura.md: host despachador, reparto de chunks y §2.23; coherencia en docs/persistencia.md, docs/formato-de-exportacion.md y docs/calidad/plan-de-pruebas.md. Sin ADR nuevo: ADR 0038 y ADR 0039 aplican sin cambios."
+  }
+}

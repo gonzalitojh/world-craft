@@ -27,10 +27,10 @@
 > duplica con la versión fijada al crear; **no hay migración SQL nueva**:
 > `0010_maps` queda intacta y `user_version` sigue en 11. Desde 2C-a la
 > exportación de mundo escribe `formatVersion` 3 o 4 según haya mapas v4, y
-> desde 2C-b un paquete v4 **se importa** como mundo nuevo con todos sus mapas;
-> el mapa v4 queda visible pero **no editable** hasta el editor raster. El
-> autoguardado v4 y la conversión v3→v4 siguen pendientes. La release pública
-> con actualización real llega en M5. Las
+> desde 2C-b un paquete v4 **se importa** como mundo nuevo con todos sus mapas y
+> desde 172A (#190) el mapa v4 **se abre en el editor raster**, que por ahora
+> solo mueve el lienzo. El autoguardado v4 y la conversión v3→v4 siguen
+> pendientes. La release pública con actualización real llega en M5. Las
 > secciones distinguen lo implementado de lo previsto.
 > **Ámbito:** ubicación de datos, SQLite, assets, migraciones, copias,
 > exportación/importación y recuperación.
@@ -367,10 +367,10 @@ compatible; la exportación del mundo sirve de salida.
   operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y
   assets; remapea los IDs de operaciones sin mutar el origen, exige `bounds:
   null`, recalcula `featureCount` por operaciones y escribe el plan compacto si
-  hay v4 (512 MiB). El mapa v4 se persiste en `maps` y queda **visible pero no
-  editable** hasta el editor raster. v1/v2/v3 se siguen importando y v3 no se
-  convierte. El autoguardado v4, el editor raster y la conversión v3→v4 tampoco
-  existen, y el editor no ofrece crear ni editar v4.
+  hay v4 (512 MiB). El mapa v4 se persiste en `maps` y se abre en el editor
+  raster, que desde 172A (#190) solo mueve el lienzo. v1/v2/v3 se siguen
+  importando y v3 no se convierte. El autoguardado v4 y la conversión v3→v4
+  tampoco existen; el diálogo ya ofrece crear v4 y el editor raster aún no pinta.
 
 **Límites v3.** Documento de **8 MiB**, **64 capas**, **2.000 elementos**, **500
 etiquetas** y **10.000 vértices por elemento**; nombre de 1 a 120 caracteres y
@@ -1133,10 +1133,10 @@ indexan el contenido importado sin una reconstrucción aparte.
 **Mapas v4 importados.** Un mapa v4 de un paquete v4 se persiste en `maps` con
 su documento compacto, sus seis capas, operaciones, semillas y anotaciones, sin
 ninguna migración SQL. `feature_count` se recalcula por operaciones y `bounds`
-queda en `null`. El mapa aparece en la lista, pero el editor v3 no lo monta y
-cae en el estado **`invalid`/no editable** hasta que exista el editor raster; el
-contenido no se pierde y el mundo puede volver a exportarse en un paquete v4. Un
-mapa v3 del mismo paquete conserva su documento y su edición.
+queda en `null`. El mapa aparece en la lista y se abre en el editor raster, que
+desde 172A (#190) solo mueve el lienzo; el contenido no se pierde y el mundo
+puede volver a exportarse en un paquete v4. Un mapa v3 del mismo paquete conserva
+su documento y su edición.
 
 ### 8.3 Formato, compatibilidad y límites
 
@@ -1147,9 +1147,9 @@ mapa v3 del mismo paquete conserva su documento y su edición.
   `TRANSFER_FORMAT_UNSUPPORTED`; v1 se acepta y su descripción plana se convierte
   a párrafos, v2 se normaliza sin mapas y v3/v4 se leen e importan con su
   contrato. Desde 2C-b un paquete v4 **se importa** como mundo nuevo y conserva
-  sus mapas; sus mapas v4 quedan **no editables** hasta el editor raster. Un
-  manifiesto 3 con mundo 4 (o al revés) se rechaza con
-  `TRANSFER_MANIFEST_INVALID`. Un `schemaVersion` superior al `user_version`
+  sus mapas; sus mapas v4 se abren en el editor raster desde 172A (#190), que por
+  ahora solo mueve el lienzo. Un manifiesto 3 con mundo 4 (o al revés) se rechaza
+  con `TRANSFER_MANIFEST_INVALID`. Un `schemaVersion` superior al `user_version`
   instalado también se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`, después de leer
   el manifiesto y antes de leer `world.json` o extraer assets; los esquemas
   iguales o anteriores se aceptan y el contenido se valida con Zod. La versión
@@ -1227,7 +1227,7 @@ worlds/<slug>.zip
   **v4** desde 2C-a si el mundo tiene mapas v4 (lectura de v1–v4), con el
   contenido vivo del mundo, sus imágenes, sus mapas y sus miniaturas. La
   importación de esos paquetes internos sigue siendo mundo a mundo y, desde
-  2C-b, un paquete v4 se importa con sus mapas v4 no editables hasta el editor
+  2C-b, un paquete v4 se importa con sus mapas v4, que se abren en el editor
   raster.
 - `settings.json` guarda tema, densidad, tamaño de texto, rail y memoria de la
   vista de ficha; **no** guarda `lastView` ni `recentLocation`.

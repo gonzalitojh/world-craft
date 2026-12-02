@@ -4668,7 +4668,30 @@
   overflow-wrap: break-word;
 }
 
-.wc-radio__input:disabled + .wc-radio__label {
+.wc-radio--described {
+  align-items: flex-start;
+}
+
+.wc-radio--described .wc-radio__input {
+  margin-block-start: 0.3rem;
+}
+
+.wc-radio__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-radio__description {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: break-word;
+}
+
+.wc-radio__input:disabled ~ .wc-radio__copy .wc-radio__label {
   color: var(--disabled-text);
   cursor: not-allowed;
 }

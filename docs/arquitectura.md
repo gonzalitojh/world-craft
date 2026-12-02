@@ -75,14 +75,14 @@ Las secciones distinguen lo implementado de lo previsto.
 | Assets locales y protocolo propio | Implementado (M0-06, #66): importación a WebP, miniatura, `wc-asset://` y purga recuperable; lista e importación con UI desde #74; FK a mundos, cuarentena y purga sin huérfanos desde #116 | [ADR 0005](adr/0005-local-assets-custom-protocol.md), [ADR 0017](adr/0017-assets-service-sharp-orphan-purge.md), [ADR 0032](adr/0032-assets-world-fk-quarantine.md) |
 | Dos temas y sistema de diseño | Implementado: tokens, temas, componentes base (#65) adaptados a la dirección v2 (#125), shell v2 con navegación Inicio/Mundos/Papelera y barra superior contextual (#126, #77) y preferencias de interfaz persistidas desde #132 | [ADR 0006](adr/0006-two-themes-desktop-design-system.md), [ADR 0025](adr/0025-visual-direction-v2.md), [ADR 0027](adr/0027-ui-preferences-persistence.md) |
 | Tiptap y exportadores | Tiptap 3 implementado en la descripción de fichas (#74) y convertido en editor reutilizable con barra mínima y menciones `@` / `[[ ]]` (#131); desde #114 también edita la descripción del mundo | [ADR 0007](adr/0007-tiptap-editor-exporters.md), [ADR 0026](adr/0026-minimal-editor-mentions.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md) |
-| MapLibre/Terra Draw y React Flow/ELK | Mapas de producto con MapLibre 6.19.0 y Terra Draw 1.40.0 (#153, #154 y #155): persistencia, CRUD, editor base, capas, etiquetas, herramientas cartográficas, fondo raster y exportación. React Flow/ELK, previsto (M2) | [ADR 0008](adr/0008-maplibre-terra-draw-react-flow-elk.md), [ADR 0033](adr/0033-spike-mapas-m2-01.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0035](adr/0035-documento-estilo-mapa-v2.md), [ADR 0036](adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md) |
+| MapLibre/Terra Draw y React Flow/ELK | Mapas de producto con MapLibre 6.19.0 y Terra Draw 1.40.0 (#153, #154 y #155): persistencia, CRUD, editor base, capas, etiquetas, herramientas cartográficas, fondo raster y exportación. El **editor raster v4** usa **WebGL2 propio** y no importa MapLibre ni Terra Draw desde 172A (#190). React Flow/ELK, previsto (M2) | [ADR 0008](adr/0008-maplibre-terra-draw-react-flow-elk.md), [ADR 0033](adr/0033-spike-mapas-m2-01.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0035](adr/0035-documento-estilo-mapa-v2.md), [ADR 0036](adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md), [ADR 0038](adr/0038-motor-lienzo-raster.md) |
 | i18n centralizada | Implementado (M0-11, #71): catálogo tipado, proveedor y formatos `Intl`; faltan persistir el locale y las traducciones en/it | [ADR 0009](adr/0009-centralized-i18n.md) |
 | Tipos de entidad y campos personalizados | Implementado (M1-02, #73): catálogo de 18 tipos, CRUD por API, validación Zod y transferencia `entity-types.v1` en dominio; gestión visual con #74 | [ADR 0020](adr/0020-entity-types-custom-fields.md) |
 | Fichas, galería, etiquetas y favoritos | Implementado (M1-03, #74): CRUD, autoguardado, descripción Tiptap, imágenes y galería, etiquetas, filtros y tipos personalizados | [ADR 0021](adr/0021-entities-crud-gallery-tags-editor.md) |
 | Relaciones tipadas y backlinks | Implementado (M1-04, #75): tipos del sistema y personalizados, etiquetas directa e inversa, CRUD con notas y fuerza, backlinks navegables y API de aristas para el grafo de M2 | [ADR 0022](adr/0022-relations-backlinks-graph-api.md) |
 | Búsqueda global y paleta de comandos | Implementado (M1-05, #76): FTS5 con prefijos, tolerancia tipográfica, filtros, resaltado, recientes y favoritos, reconstrucción del índice y paleta `Ctrl+K` | [ADR 0023](adr/0023-global-search-fts5-command-palette.md) |
 | Papelera y versiones de contenido | Implementado (M1-06, #77): vista global de papelera, restauración, purga con copia `pre-purge`, vaciado y historial de la descripción de las fichas | [ADR 0028](adr/0028-trash-versions-and-pre-purge-backup.md) |
-| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114, v3 desde #153 y v4 condicional desde 2C-a (#185): ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; exportación v4 compacta con documentos v3/v4; importación transaccional siempre como mundo nuevo, lectura e importación de paquetes v1–v4 desde 2C-b (#187) y mapa v4 importado visible pero no editable hasta el editor raster | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md), [ADR 0042](adr/0042-importacion-paquete-mundo-v4.md) |
+| Exportación e importación de mundos | Implementado (M1-07, #78), formato v2 desde #114, v3 desde #153 y v4 condicional desde 2C-a (#185): ZIP abierto `world-craft-world` con `manifest.json`, `world.json`, assets y mapas; worker `utilityProcess`; exportación v4 compacta con documentos v3/v4; importación transaccional siempre como mundo nuevo, lectura e importación de paquetes v1–v4 desde 2C-b (#187) y mapa v4 importado que se abre en el editor raster desde 172A (#190) | [ADR 0029](adr/0029-world-export-import.md), [ADR 0031](adr/0031-descripcion-enriquecida-del-mundo-y-formato-v2.md), [ADR 0034](adr/0034-editor-mapas-m2-02.md), [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md), [ADR 0042](adr/0042-importacion-paquete-mundo-v4.md) |
 | Ajustes y gestión de datos | Implementado (M1-08, #79): apariencia con densidad y tamaño, navegación `#/settings`, apertura de carpetas, uso de disco, biblioteca total `world-craft-library` v1 y borrado con copia `pre-delete` | [ADR 0030](adr/0030-settings-data-and-full-deletion.md) |
 | Pruebas y calidad | Implementado: 909 unitarias (5 omitidas), 335 de componentes y 291 de integración (1 omitida), más los E2E de producto (incluidos mapas 7/7, papelera 2/2, transferencia 1/1, búsqueda 2/2 y accesibilidad 7/7) y 6 del laboratorio de mapas (#62-#80, #114-#116, #125-#133 y #153); E2E de shell, ventana, temas, axe, mundos, fichas, relaciones, búsqueda, sistema v2, Inicio, editor, preferencias, papelera y mapas, transferencia, ajustes, cuarentena y laboratorio de mapas | [ADR 0010](adr/0010-testing-strategy.md), [ADR 0018](adr/0018-nsis-packaging-and-update-service.md) |
 | Modelo local de un solo usuario | Vigente | [ADR 0011](adr/0011-single-user-local-model.md) |
@@ -129,7 +129,7 @@ Electron separa tres procesos con permisos distintos:
 | `src/renderer/preferences/` | `use-ui-preferences.ts`: snapshot inicial desde el bootstrap de `main.tsx`, actualización optimista con secuencia, adopción de la respuesta canónica y descarte de respuestas tardías; sin `localStorage`. | `src/shared/`, tema, API tipada |
 | `src/renderer/settings/` | `use-data-settings.ts` (resumen, uso, carpetas, huérfanas, exportación y borrado con secuencias y `DATA_BUSY`) y textos de error de datos. Sin acceso a Node ni a rutas. | `src/shared/`, API tipada |
 | `src/renderer/shell/` | Shell v2 (`app-shell.tsx`): rail plegable con navegación Inicio/Mundos/Papelera y Ajustes en el pie, barra superior con título contextual, disparador de la paleta, una acción primaria, menú `⋯` y utilidades de actualizaciones y tema, y `main` enfocable. `views.ts` declara las vistas de producto y la acción primaria; `routes.ts` resuelve `#/settings`; `internal-views.ts` resuelve la vista interna de Muestras por hash. | Componentes, mensajes, tema |
-| `src/renderer/pages/` | Vistas del shell: `home-page.tsx` (mesa de trabajo con Continuar, mundos recientes y actividad, y estado vacío), `worlds-page.tsx` (lista con búsqueda y filtros), `world-page.tsx` (ficha, progreso y actividad), `entities-page.tsx` (lista y filtros de fichas), `entity-detail-page.tsx` (ficha con autoguardado, galería, etiquetas e historial), `maps-page.tsx` (lista de mapas del mundo), `map-editor-page.tsx` y `map-editor-view.tsx` (editor de mapas), `trash-page.tsx` (papelera global con cuatro grupos y diálogos destructivos), `search-page.tsx` (búsqueda global, filtros, recientes y favoritos), `settings-page.tsx` (Ajustes editorial con apariencia, idioma, atajos, actualizaciones, datos y restablecimiento) y `samples-page.tsx` (banco interno de desarrollo, solo por `#/internal/samples`). | Componentes, mensajes |
+| `src/renderer/pages/` | Vistas del shell: `home-page.tsx` (mesa de trabajo con Continuar, mundos recientes y actividad, y estado vacío), `worlds-page.tsx` (lista con búsqueda y filtros), `world-page.tsx` (ficha, progreso y actividad), `entities-page.tsx` (lista y filtros de fichas), `entity-detail-page.tsx` (ficha con autoguardado, galería, etiquetas e historial), `maps-page.tsx` (lista de mapas del mundo), `map-editor-page.tsx` (host que carga el detalle y despacha por versión), `map-editor-vector-page.tsx` y `map-editor-view.tsx` (editor vectorial v3) y `map-editor-raster-page.tsx` y `map-editor-raster-view.tsx` (editor raster v4), `trash-page.tsx` (papelera global con cuatro grupos y diálogos destructivos), `search-page.tsx` (búsqueda global, filtros, recientes y favoritos), `settings-page.tsx` (Ajustes editorial con apariencia, idioma, atajos, actualizaciones, datos y restablecimiento) y `samples-page.tsx` (banco interno de desarrollo, solo por `#/internal/samples`). | Componentes, mensajes |
 | `src/renderer/theme.ts` | Tipo `ThemeMode`, tema por defecto y `applyTheme()` sobre `data-theme`; el tema inicial llega del bootstrap de preferencias (#132). | — |
 | `src/renderer/modules/` | Casos de uso de UI por dominio: worlds, entities, relations, maps, graph, writing, game, search. El de mundos aún vive en `App.tsx` y sus componentes; las carpetas de dominio llegarán con las pantallas de M1. | API tipada, shared |
 | `src/renderer/messages/` | Catálogo tipado del renderer: `es.ts` (fuente del tipo), `index.ts` (registro de idiomas) y `translator.ts` (claves y parámetros tipados). | — |
@@ -872,8 +872,8 @@ Reglas de dependencia:
   `assets/.tmp/<operationId>/<worldId>` a
   `assets/worlds/<worldId>` antes del commit y registra `world.imported`. Nunca
   fusiona ni sobrescribe: el mundo importado es nuevo, activo y con el slug
-  global resuelto con sufijo si hacía falta. Un mapa v4 importado queda visible
-  en la lista pero **no editable** hasta el editor raster.
+  global resuelto con sufijo si hacía falta. Un mapa v4 importado se abre en el
+  editor raster, que desde 172A (#190) solo permite mover el lienzo.
 - **Progreso y cancelación.** El coordinador añade `operationId`, `unit` y
   `cancelable` a los eventos del worker y los publica por `transfer:event`
   (`webContents.send`). `cancel` devuelve `{ cancelled: false }` si la fase es
@@ -1025,9 +1025,9 @@ Reglas de dependencia:
   Un paquete v1 convierte su texto a párrafos antes de validarse, uno v2 se
   normaliza sin mapas y un `formatVersion` mayor que 4 se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED`. Desde 2C-b la importación v4 está implementada
-  (ADR 0042): el paquete v4 se importa como mundo nuevo y su mapa v4 queda
-  visible pero no editable. El remapeo de enlaces usa el mismo mapa de IDs y
-  cuenta
+  (ADR 0042): el paquete v4 se importa como mundo nuevo y su mapa v4 se abre en
+  el editor raster desde 172A (#190). El remapeo de enlaces usa el mismo mapa de
+  IDs y cuenta
   `broken-entity-link` si no puede resolver un destino. `description_text` se
   recalcula al importar.
 - **UI.** `WorldDescriptionField` (crear/editar) y `WorldDescriptionView`
@@ -1200,9 +1200,10 @@ contratos, preload e IPC de validación; la **persistencia v4 de la rebanada 2B
 (#182)** conecta lectura v1–v4, creación v3/v4, guardado con bloqueo de versión,
 recuento por elementos, duplicado con remapeo y preflight IPC; y la **exportación
 de la rebanada 2C-a (#185)** escribe el paquete de mundo en `formatVersion` 3 o 4
-con documentos v3/v4. **v4 ya se importa desde 2C-b, pero todavía no se edita ni
-se convierte**: el editor v3 solo monta v3, un mapa v4 importado cae en el
-estado `invalid` hasta el editor raster y la conversión v3→v4 no existe.
+con documentos v3/v4. **v4 ya se importa desde 2C-b y se abre en el editor raster
+desde 172A (#190), pero todavía no se pinta ni se convierte**: el host despacha
+v3 al editor vectorial y v4 al raster (cámara, rejilla y estados) y la conversión
+v3→v4 no existe.
 
 **Dominio compartido (`src/shared/maps/`).**
 
@@ -1302,14 +1303,20 @@ acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
 - `maps` y `map` son vistas del shell dentro del mundo; **no hay ítem de Mapas
   en el rail**. La lista usa tarjetas con miniatura 16:9 o marca procedural,
   paginación por cursor y diálogos de crear, editar, duplicar y eliminar.
-- El editor (`map-editor-page.tsx`, `map-editor-view.tsx` y `use-map-editor.ts`)
-  se carga con `lazy()` y un boundary propio. MapLibre pinta el **fondo raster**
-  (fuente `canvas` o `image` de respaldo) y las features confirmadas con **una
-  fuente GeoJSON** (`wc-editor-document`) y **tres capas** (`fill` para polígonos,
-  `line` para polígonos y líneas y `circle` para puntos); el estilo por capa se
-  resuelve con expresiones `match` sobre la propiedad interna `wcLayerId`, de
-  modo que cambiar un estilo o el tema solo actualiza la pintura y no recrea el
-  mapa. Una capa con **agujeros** se pinta con `fill-rule: evenodd`.
+- El editor (`map-editor-page.tsx`) es un **host delgado** que conserva la carga
+  IPC y elige por `document.version` entre dos editores cargados con `lazy()`:
+  `map-editor-vector-page.tsx` (v3) y `map-editor-raster-page.tsx` (v4). Cada
+  chunk tiene su propio boundary de Suspense; el raster **no** importa MapLibre
+  ni Terra Draw y una prueba de grafo de imports lo impide. La carga, el error,
+  el no encontrado y el inválido se resuelven en el host.
+- El editor vectorial conserva `map-editor-view.tsx` y `use-map-editor.ts`.
+  MapLibre pinta el **fondo raster** (fuente `canvas` o `image` de respaldo) y
+  las features confirmadas con **una fuente GeoJSON** (`wc-editor-document`) y
+  **tres capas** (`fill` para polígonos, `line` para polígonos y líneas y
+  `circle` para puntos); el estilo por capa se resuelve con expresiones `match`
+  sobre la propiedad interna `wcLayerId`, de modo que cambiar un estilo o el tema
+  solo actualiza la pintura y no recrea el mapa. Una capa con **agujeros** se
+  pinta con `fill-rule: evenodd`.
 - Terra Draw solo contiene **la feature activa**: al seleccionar se excluye de la
   fuente de MapLibre, se edita y, al confirmar o cancelar, se vuelca al
   documento y se restaura. El documento v3 sigue siendo la única fuente de
@@ -1331,6 +1338,17 @@ acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
   etiquetas** `pointer-events: none` y `aria-hidden`, y placas DOM de **escala** y
   **leyenda**; el texto accesible vive en la lista de elementos y el panel.
   Ningún texto de interfaz se pinta directamente sobre el mapa.
+- El **editor raster v4 (172A de #190)** vive en `src/renderer/raster/`:
+  `camera.ts` (puro: encuadre, límites de centro, zoom al puntero, paneo,
+  redimensionado y conversiones documento/pantalla), `webgl2-renderer.ts`
+  (sonda WebGL2 y programa mínimo con matriz ortográfica que pinta el papel,
+  DPR ≤2 y sin estado global) y `use-raster-viewport.ts` (ResizeObserver,
+  cámara, pérdida/restauración de contexto y estados loading/ready/
+  unsupported/lost). El canvas pinta el fondo del documento; el borde y la
+  rejilla 64/256 son capas DOM que no escalan el borde y se ocultan cuando la
+  separación baja de 6 px. La pantalla completa es un hook compartido
+  (`hooks/use-fullscreen.ts`) que usan ambos editores con las mismas
+  transiciones, anuncios, `inert` y foco.
 - Exportación e importación se preparan en módulos puros
   (`export-plan.ts`, `svg.ts`, `projection.ts`, `export-extent.ts`) y se envían
   por IPC; el SVG es determinista, incluye etiquetas escapadas, escala, leyenda y
@@ -1338,23 +1356,23 @@ acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
   ancho CSS, con topes de 4.096×2.304). No se descargan teselas, glifos ni
   sprites remotos.
 
-**Dirección del editor raster (ADR 0038).** El producto sigue siendo este editor
-vectorial v3 con MapLibre 6.19.0 y Terra Draw 1.40.0; nada de lo anterior cambia.
-El [ADR 0038](adr/0038-motor-lienzo-raster.md) fija la dirección del futuro
-editor raster de #160 (WebGL2 nativo, documento determinista y límites del MVP)
-a partir del laboratorio interno #161, que no es una función de producto y no
-aparece en el rail, la paleta, `lastView`, la búsqueda ni el manual. La
-conversión v3→v4 y el motor raster de producto quedan pendientes de una issue de
-implementación; este ADR no los declara implementados.
+**Editor raster v4 (172A de #190).** El [ADR 0038](adr/0038-motor-lienzo-raster.md)
+fija la dirección del editor raster de #160 (WebGL2 nativo, documento
+determinista y límites del MVP). La rebanada 172A implementa el shell de
+producto: alta de mapa v4 desde el diálogo, despacho por versión, cámara,
+viewport WebGL2, rejilla, pantalla completa y estados. El laboratorio interno
+#161 sigue sin ser una función de producto y no aparece en el rail, la paleta,
+`lastView`, la búsqueda ni el manual. Pintura, capas editables, medición,
+autoguardado y conversión v3→v4 quedan para las rebanadas siguientes.
 
 **Dominio del documento v4 y puente de versiones (rebanadas 1/2 y 2A de #171).**
 El [ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
 `src/shared/maps/`. No sustituye al producto v3: los mapas v3 no se reescriben y
 `0010_maps` y `user_version` 11 siguen intactas. La rebanada 2A conectó
-contratos, preload e IPC de validación; la 2B añadió la persistencia y la 2C la
-exportación y la importación. **v4 no se edita ni se convierte** todavía: el
-editor v3 solo monta v3 y un mapa v4 importado queda no editable hasta el editor
-raster.
+contratos, preload e IPC de validación; la 2B añadió la persistencia, la 2C la
+exportación y la importación, y 172A (#190) el shell del editor raster. **v4 no
+se pinta ni se convierte** todavía: el host monta el raster para v4 (cámara,
+rejilla y estados, sin pintura) y la conversión v3→v4 no existe.
 
 - `document-v4.ts`: esquema Zod estricto de `world-craft-map` v4 con canvas
   único **2048×1152** (`background` `#rrggbb` y `metersPerPixel` finito > 0),
@@ -1400,9 +1418,10 @@ v4:
   seis capas y operaciones, con los puntos comprobados de forma somera) y
   rechazan v1, v2 y v5. El preload solo comprueba la forma y el proceso
   principal valida la entrada con Zod.
-- El editor v3 solo monta documentos `version === 3`
-  (`map-editor-page.tsx` y `use-map-editor.ts`); si `maps:get` devuelve un v4,
-  la vista muestra el estado `invalid` y no monta el editor ni ofrece edición.
+- El host del editor despacha por `version`: v3 monta el editor vectorial y v4
+  el raster (`map-editor-page.tsx`). Cualquier otra versión, un documento
+  ilegible o un `documentError` se resuelven en el host con el estado `invalid`
+  sin montar ningún motor.
 
 **Persistencia v4 (rebanada 2B de #171, issue #182).** El
 [ADR 0040](adr/0040-persistencia-documento-mapa-v4.md) (D-064) conecta el
@@ -1450,13 +1469,14 @@ de 2C sin migración SQL ni UI nueva:
 - **Resultado.** El paquete v4 se importa como mundo nuevo con canvas, capas,
   operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets;
   un fallo no deja mundo, staging ni assets parciales. El mapa v4 se persiste en
-  `maps` y queda **visible pero no editable** hasta el editor raster; v3 no se
-  convierte.
+  `maps` y se abre en el editor raster, que desde 172A (#190) solo permite mover
+  el lienzo; v3 no se convierte.
 
-El autoguardado v4 y el editor raster siguen sin implementar; la exportación e
-importación v4 están implementadas en **2C** y la conversión v3→v4 no existe. Un
-mapa v4 importado se persiste y se muestra, pero no se edita hasta el editor
-raster; v4 no se crea desde la UI y el manual lo marca como no editable.
+El autoguardado v4 sigue sin implementar; la exportación e importación v4 están
+implementadas en **2C**, el shell del editor raster en **172A (#190)** y la
+conversión v3→v4 no existe. Un mapa v4 se crea desde el diálogo, se persiste y se
+abre en el editor raster, que por ahora solo muestra y mueve el lienzo; el manual
+lo presenta como editor en desarrollo.
 
 ## 3. Flujo de una operación
 
@@ -1824,11 +1844,13 @@ Papelera y búsqueda
     → la vista search_map_documents y los triggers mantienen FTS5
 ```
 
-El editor se monta con `lazy()` solo al abrir un mapa; el chunk incluye MapLibre,
-su worker local y Terra Draw. El editor no recibe rutas: las exportaciones e
-importaciones pasan por el proceso principal y devuelven solo nombres o
-features. El SVG y el PNG se generan en el renderer a partir del documento y del
-viewport, sin capturar el canvas de MapLibre en el caso del SVG.
+El host del editor se monta con `lazy()` solo al abrir un mapa. El chunk del
+editor vectorial incluye MapLibre, su worker local y Terra Draw; el chunk del
+editor raster (WebGL2, cámara y estilos propios) queda fuera de ambos y no los
+importa. El editor no recibe rutas: las exportaciones e importaciones pasan por
+el proceso principal y devuelven solo nombres o features. El SVG y el PNG se
+generan en el renderer a partir del documento y del viewport, sin capturar el
+canvas de MapLibre en el caso del SVG.
 
 ## 4. Persistencia y datos
 
@@ -1902,9 +1924,8 @@ guiada desde Ajustes siguen previstas.
   publica en el destino elegido por el usuario; el staging vive en
   `imports/.tmp` y `assets/.tmp` y se limpia al arrancar. La importación siempre
   crea un mundo nuevo con IDs regenerados y acepta paquetes v1–v4 desde 2C-b
-  (#187); un mapa v4 importado queda visible pero no editable hasta el editor
-  raster. El detalle está en
-  [`persistencia.md`](persistencia.md) §8 y
+  (#187); un mapa v4 importado se abre en el editor raster desde 172A (#190). El
+  detalle está en [`persistencia.md`](persistencia.md) §8 y
   [`formato-de-exportacion.md`](formato-de-exportacion.md).
 - **Biblioteca total y borrado** implementados en #79: `world-craft-library` v1
   con `manifest.json`, `settings.json`, un paquete #78 por mundo y

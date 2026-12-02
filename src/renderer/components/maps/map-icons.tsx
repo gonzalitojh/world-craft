@@ -197,6 +197,15 @@ export function PanelsIcon(props: IconProps) {
   );
 }
 
+export function GridIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="3" y="3" width="14" height="14" rx="1" />
+      <path d="M3 7.5h14M3 12.5h14M7.5 3v14M12.5 3v14" />
+    </Icon>
+  );
+}
+
 export function EyeIcon(props: IconProps) {
   return (
     <Icon {...props}>
