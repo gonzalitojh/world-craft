@@ -105,6 +105,13 @@ export interface MapCreateInput {
   readonly worldId: string;
   readonly name: string;
   readonly description?: string | null | undefined;
+  /**
+   * Versión del documento con el que nace el mapa.
+   *
+   * Por defecto 3 para no cambiar el comportamiento de los clientes actuales;
+   * 4 crea el lienzo de 2048×1152 con las seis capas canónicas.
+   */
+  readonly documentVersion?: 3 | 4 | undefined;
 }
 
 /** Datos para editar los metadatos de un mapa. */

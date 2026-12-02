@@ -18,6 +18,10 @@ import {
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
 import { MAP_ELEMENT_ID_PATTERN } from '../../../shared/maps/document';
 import { anyMapDocumentSchema } from '../../../shared/maps/document-dispatch';
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  MAP_DOCUMENT_V4_VERSION,
+} from '../../../shared/maps/document-v4';
 import { mapStyleSchema } from '../../../shared/maps/style';
 import { UUID_V7_PATTERN } from '../../db/ids';
 
@@ -35,6 +39,121 @@ const descriptionSchema = z
   .max(MAP_DESCRIPTION_MAX_LENGTH)
   .nullable()
   .optional();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Cota de puntos totales del preflight v4.
+ *
+ * Cada punto adicional aporta al menos 14 bytes al JSON compacto
+ * (`{"x":0,"y":0}` más la coma separadora), así que 8 MiB admiten como máximo
+ * `floor(8 MiB / 14)`. La cota queda por encima de cualquier documento
+ * legítimo y muy por debajo del techo de 64 MiB del texto de entrada.
+ */
+const MAP_V4_PREFLIGHT_MAX_POINTS = Math.floor(
+  MAP_DOCUMENT_V4_LIMITS.maxBytes / 14,
+);
+
+/**
+ * Preflight barato de un documento v4 antes del esquema completo.
+ *
+ * Zod recorrería y normalizaría cada punto antes de medir el tamaño. Esta
+ * comprobación solo cuenta operaciones, trazos, sellos y puntos para rechazar
+ * un documento desmedido en O(operaciones) sin materializar el árbol. No
+ * duplica la validación completa: `anyMapDocumentSchema` sigue siendo la puerta
+ * de forma y de límites finos.
+ */
+function preflightMapDocumentV4(
+  value: unknown,
+  context: z.RefinementCtx,
+): void {
+  if (!isRecord(value) || value.version !== MAP_DOCUMENT_V4_VERSION) {
+    return;
+  }
+
+  const operations = value.operations;
+
+  if (!Array.isArray(operations)) {
+    return;
+  }
+
+  if (operations.length > MAP_DOCUMENT_V4_LIMITS.maxOperations) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El documento supera el máximo de operaciones.',
+      path: ['operations'],
+    });
+    return;
+  }
+
+  let brushCount = 0;
+  let stampCount = 0;
+  let totalPoints = 0;
+
+  for (const operation of operations) {
+    if (!isRecord(operation)) {
+      continue;
+    }
+
+    if (operation.kind === 'brush') {
+      brushCount += 1;
+    } else if (operation.kind === 'stamp') {
+      stampCount += 1;
+    }
+
+    if (brushCount > MAP_DOCUMENT_V4_LIMITS.maxBrushOperations) {
+      context.addIssue({
+        code: 'custom',
+        message: 'El documento supera el máximo de trazos.',
+        path: ['operations'],
+      });
+      return;
+    }
+
+    if (stampCount > MAP_DOCUMENT_V4_LIMITS.maxStampOperations) {
+      context.addIssue({
+        code: 'custom',
+        message: 'El documento supera el máximo de sellos.',
+        path: ['operations'],
+      });
+      return;
+    }
+
+    const points = operation.points;
+
+    if (!Array.isArray(points)) {
+      continue;
+    }
+
+    if (points.length > MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Una operación supera el máximo de puntos.',
+        path: ['operations'],
+      });
+      return;
+    }
+
+    totalPoints += points.length;
+
+    if (totalPoints > MAP_V4_PREFLIGHT_MAX_POINTS) {
+      context.addIssue({
+        code: 'custom',
+        message: 'El documento supera el máximo de puntos.',
+        path: ['operations'],
+      });
+      return;
+    }
+  }
+}
+
+/** Documento de guardado: preflight v4 barato y después el esquema completo. */
+const mapDocumentPayloadSchema = z
+  .unknown()
+  .superRefine(preflightMapDocumentV4)
+  .pipe(anyMapDocumentSchema);
 
 /** Payload de `maps:list`. */
 export const mapsListPayloadSchema = z.strictObject({
@@ -54,6 +173,7 @@ export const mapCreatePayloadSchema = z.strictObject({
   worldId: idSchema,
   name: nameSchema,
   description: descriptionSchema,
+  documentVersion: z.union([z.literal(3), z.literal(4)]).optional(),
 });
 
 /** Payload de `maps:update`. */
@@ -75,7 +195,7 @@ export const mapDuplicatePayloadSchema = z.strictObject({
 export const mapSavePayloadSchema = z.strictObject({
   worldId: idSchema,
   id: idSchema,
-  document: anyMapDocumentSchema,
+  document: mapDocumentPayloadSchema,
   style: mapStyleSchema,
   bounds: mapBoundsSchema.nullable(),
   baseRevision: z.number().int().min(1),

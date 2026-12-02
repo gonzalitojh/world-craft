@@ -3,6 +3,7 @@ import sharp from 'sharp';
 
 import { createAssetRepository } from '@/main/assets/store';
 import { closeDatabase } from '@/main/db/connection';
+import { generateUuidv7 } from '@/main/db/ids';
 import { initializeDatabase } from '@/main/db/startup';
 import { MapInputError } from '@/main/maps/errors';
 import {
@@ -15,9 +16,18 @@ import {
   serializeMapDocument,
   type MapDocument,
 } from '@/shared/maps/document';
-import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  MAP_DOCUMENT_V4_LAYER_IDS,
+  byteLength,
+  createEmptyMapDocumentV4,
+  serializeMapDocumentV4Compact,
+  type MapDocumentV4,
+  type MapV4Operation,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
 import { serializeMapBounds } from '@/shared/maps/bounds';
+import { remapMapDocumentV4 } from '@/shared/maps/remap-v4';
 import type { MapDetail } from '@/shared/contracts/maps';
 import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
 
@@ -27,8 +37,8 @@ const DELETED_WORLD_ID = '01900000-0000-7000-8000-000000000002';
 /**
  * Recorta el detalle al documento v3.
  *
- * El contrato admite v3 y v4; esta suite de servicio sigue verificando el flujo
- * v3, que es el único que `MapsService.save` acepta hasta la rebanada 2B.
+ * El contrato admite v3 y v4; esta suite verifica por separado el flujo v3 y
+ * el v4.
  */
 function v3Document(detail: MapDetail | null): MapDocument | null {
   const document = detail?.document ?? null;
@@ -36,7 +46,112 @@ function v3Document(detail: MapDetail | null): MapDocument | null {
   return document !== null && document.version === 3 ? document : null;
 }
 
-async function createFixture(): Promise<{
+/** Recorta el detalle al documento v4. */
+function v4Document(detail: MapDetail | null): MapDocumentV4 | null {
+  const document = detail?.document ?? null;
+
+  return document !== null && document.version === 4 ? document : null;
+}
+
+/** Comprueba el código de un `MapInputError` lanzado por el servicio. */
+function expectMapInputError(operation: () => unknown, code: string): void {
+  try {
+    operation();
+  } catch (error) {
+    expect(error).toBeInstanceOf(MapInputError);
+    expect(error).toMatchObject({ code });
+
+    return;
+  }
+
+  throw new Error(`Se esperaba MapInputError ${code}.`);
+}
+
+interface StoredMapRow {
+  readonly document: string;
+  readonly style: string;
+  readonly bounds: string | null;
+  readonly revision: number;
+  readonly feature_count: number;
+}
+
+function readStoredMap(
+  fixture: Awaited<ReturnType<typeof createFixture>>,
+  id: string,
+): StoredMapRow | undefined {
+  if (fixture.database.status !== 'ready') {
+    return undefined;
+  }
+
+  return fixture.database.client.sqlite
+    .prepare(
+      'SELECT document, style, bounds, revision, feature_count FROM maps WHERE id = ?',
+    )
+    .get(id) as StoredMapRow | undefined;
+}
+
+const V4_OPERATIONS: readonly MapV4Operation[] = [
+  {
+    kind: 'brush',
+    id: 'brush-1',
+    layerId: 'water',
+    seed: 42,
+    points: [
+      { x: 10, y: 20 },
+      { x: 11, y: 21 },
+    ],
+    size: 24,
+    opacity: 0.8,
+    roughness: 0.3,
+    density: 0.5,
+    color: '#aabbcc',
+    variant: 2,
+  },
+  {
+    kind: 'stamp',
+    id: 'stamp-1',
+    layerId: 'vegetation',
+    seed: 7,
+    stamp: 'forest',
+    x: 300,
+    y: 200,
+    size: 120,
+    rotation: 0.25,
+    variant: 3,
+  },
+  {
+    kind: 'path',
+    id: 'path-1',
+    layerId: 'routes',
+    seed: 11,
+    points: [
+      { x: 100, y: 100 },
+      { x: 120, y: 130 },
+    ],
+    width: 6,
+    color: '#8c6d2f',
+    rank: 'primary',
+  },
+  {
+    kind: 'label',
+    id: 'label-1',
+    layerId: 'annotations',
+    seed: 13,
+    text: 'Puerto Viejo',
+    x: 400,
+    y: 300,
+    size: 20,
+    color: '#222723',
+    role: 'label',
+    halo: '#fbfaf7',
+  },
+];
+
+interface FixtureOptions {
+  readonly generateId?: () => string;
+}
+
+async function createFixture(options: FixtureOptions = {}): Promise<{
   test: TempDatabase;
   service: ReturnType<typeof createMapsService>;
   database: Awaited<ReturnType<typeof initializeDatabase>>;
@@ -74,6 +189,9 @@ async function createFixture(): Promise<{
     database: startup.client.orm,
     sqlite,
     now,
+    ...(options.generateId === undefined
+      ? {}
+      : { generateId: options.generateId }),
     thumbnailImporter: {
       import: async () => ({ id: 'fake-asset', width: 960, height: 540 }),
     },
@@ -566,13 +684,15 @@ describe('servicio de mapas', () => {
     }
   });
 
-  it('rechaza guardar un documento v4 hasta la rebanada 2B', async () => {
+  it('crea un mapa v4 con seis capas, estilo por defecto y bounds nulo', async () => {
     const fixture = await createFixture();
 
     try {
       const created = fixture.service.create({
         worldId: WORLD_ID,
         name: 'Mapa v4',
+        description: 'Lienzo v4',
+        documentVersion: 4,
       });
 
       expect(created.status).toBe('created');
@@ -581,25 +701,702 @@ describe('servicio de mapas', () => {
         return;
       }
 
-      expect(() =>
+      expect(created.map.document?.version).toBe(4);
+      expect(created.map.layerCount).toBe(6);
+      expect(created.map.featureCount).toBe(0);
+      expect(created.map.revision).toBe(1);
+      expect(created.map.style).toEqual(createDefaultMapStyle());
+      expect(created.map.bounds).toBeNull();
+
+      const detail = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(detail?.layerCount).toBe(6);
+      expect(v4Document(detail)?.layers.map((layer) => layer.id)).toEqual(
+        MAP_DOCUMENT_V4_LAYER_IDS,
+      );
+      expect(v4Document(detail)?.operations).toEqual([]);
+
+      const stored = readStoredMap(fixture, created.map.id);
+
+      expect(JSON.parse(stored?.document ?? '{}').version).toBe(4);
+      // v4 se guarda compacto para respetar el límite de 8 MiB.
+      expect(stored?.document).toBe(
+        JSON.stringify(JSON.parse(stored?.document ?? '{}')),
+      );
+      expect(stored?.bounds).toBeNull();
+      expect(stored?.feature_count).toBe(0);
+
+      // Los payloads sin versión siguen creando v3.
+      const legacy = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v3',
+      });
+
+      expect(legacy.status).toBe('created');
+
+      if (legacy.status === 'created') {
+        expect(legacy.map.document?.version).toBe(3);
+        expect(legacy.map.layerCount).toBe(3);
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('guarda un mapa v4 con operaciones, conteo de elementos y JSON compacto', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 guardado',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const document = createEmptyMapDocumentV4({
+        operations: V4_OPERATIONS,
+      });
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document,
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      if (saved.status !== 'saved') {
+        return;
+      }
+
+      expect(saved.map.revision).toBe(2);
+      expect(saved.map.featureCount).toBe(4);
+      expect(saved.map.bounds).toBeNull();
+      expect(v4Document(saved.map)).toEqual(document);
+
+      const stored = readStoredMap(fixture, created.map.id);
+
+      expect(JSON.parse(stored?.document ?? '{}').version).toBe(4);
+      expect(stored?.document).toBe(
+        JSON.stringify(JSON.parse(stored?.document ?? '{}')),
+      );
+      expect(stored?.feature_count).toBe(4);
+      expect(stored?.bounds).toBeNull();
+
+      const read = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(v4Document(read)).toEqual(document);
+      expect(read?.featureCount).toBe(4);
+      expect(read?.layerCount).toBe(6);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza bounds no nulo en v4 sin tocar la fila', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 sin bounds',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const before = readStoredMap(fixture, created.map.id);
+
+      expectMapInputError(
+        () =>
+          fixture.service.save({
+            worldId: WORLD_ID,
+            id: created.map.id,
+            document: createEmptyMapDocumentV4(),
+            style: createDefaultMapStyle(),
+            bounds: { west: -1, south: -1, east: 1, north: 1, zoom: 2 },
+            baseRevision: 1,
+          }),
+        'MAP_BOUNDS_INVALID',
+      );
+
+      expect(readStoredMap(fixture, created.map.id)).toEqual(before);
+      expect(
+        fixture.service.get({ worldId: WORLD_ID, id: created.map.id })
+          ?.revision,
+      ).toBe(1);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza cambiar la versión del documento sin consumir revisión', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const legacy = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v3 almacenado',
+      });
+      const modern = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 almacenado',
+        documentVersion: 4,
+      });
+
+      expect(legacy.status).toBe('created');
+      expect(modern.status).toBe('created');
+
+      if (legacy.status !== 'created' || modern.status !== 'created') {
+        return;
+      }
+
+      const legacyBefore = readStoredMap(fixture, legacy.map.id);
+
+      expectMapInputError(
+        () =>
+          fixture.service.save({
+            worldId: WORLD_ID,
+            id: legacy.map.id,
+            document: createEmptyMapDocumentV4(),
+            style: createDefaultMapStyle(),
+            bounds: null,
+            baseRevision: 1,
+          }),
+        'MAP_DOCUMENT_VERSION_MISMATCH',
+      );
+
+      expect(readStoredMap(fixture, legacy.map.id)).toEqual(legacyBefore);
+      expect(
+        fixture.service.get({ worldId: WORLD_ID, id: legacy.map.id })?.revision,
+      ).toBe(1);
+      expect(
+        v3Document(
+          fixture.service.get({ worldId: WORLD_ID, id: legacy.map.id }),
+        )?.version,
+      ).toBe(3);
+
+      const modernBefore = readStoredMap(fixture, modern.map.id);
+
+      expectMapInputError(
+        () =>
+          fixture.service.save({
+            worldId: WORLD_ID,
+            id: modern.map.id,
+            document: createEmptyMapDocument(),
+            style: createDefaultMapStyle(),
+            bounds: null,
+            baseRevision: 1,
+          }),
+        'MAP_DOCUMENT_VERSION_MISMATCH',
+      );
+
+      expect(readStoredMap(fixture, modern.map.id)).toEqual(modernBefore);
+      expect(
+        v4Document(
+          fixture.service.get({ worldId: WORLD_ID, id: modern.map.id }),
+        )?.version,
+      ).toBe(4);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('prioriza el conflicto de revisión sobre el cambio de versión', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa con conflicto',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const before = readStoredMap(fixture, created.map.id);
+
+      expect(
         fixture.service.save({
           worldId: WORLD_ID,
           id: created.map.id,
           document: createEmptyMapDocumentV4(),
           style: createDefaultMapStyle(),
           bounds: null,
-          baseRevision: 1,
+          baseRevision: 2,
         }),
-      ).toThrow(MapInputError);
+      ).toEqual({ status: 'conflict', revision: 1 });
+      expect(readStoredMap(fixture, created.map.id)).toEqual(before);
+    } finally {
+      await fixture.close();
+    }
+  });
 
-      const after = fixture.service.get({
+  it('no sobrescribe un documento almacenado ilegible', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa ilegible',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      // JSON válido que no es un documento interpretable (sin versión).
+      fixture.database.client.sqlite
+        .prepare('UPDATE maps SET document = ? WHERE id = ?')
+        .run('{"format":"otro"}', created.map.id);
+
+      const unknown = fixture.service.get({
         worldId: WORLD_ID,
         id: created.map.id,
       });
 
-      // El rechazo no consume revisión ni reemplaza el documento v3 guardado.
-      expect(after?.revision).toBe(1);
-      expect(v3Document(after)?.version).toBe(3);
+      expect(unknown?.document).toBeNull();
+      expect(unknown?.documentError).toBe('MAP_DOCUMENT_INVALID');
+
+      const unknownBefore = readStoredMap(fixture, created.map.id);
+
+      expectMapInputError(
+        () =>
+          fixture.service.save({
+            worldId: WORLD_ID,
+            id: created.map.id,
+            document: createEmptyMapDocument(),
+            style: createDefaultMapStyle(),
+            bounds: null,
+            baseRevision: 1,
+          }),
+        'MAP_DOCUMENT_INVALID',
+      );
+
+      expect(readStoredMap(fixture, created.map.id)).toEqual(unknownBefore);
+
+      // Corrupción en disco que esquiva el CHECK de la base: el servicio
+      // tampoco la sobrescribe.
+      fixture.database.client.sqlite.pragma('ignore_check_constraints = ON');
+      fixture.database.client.sqlite
+        .prepare('UPDATE maps SET document = ? WHERE id = ?')
+        .run('{no-json', created.map.id);
+      fixture.database.client.sqlite.pragma('ignore_check_constraints = OFF');
+
+      const broken = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(broken?.document).toBeNull();
+      expect(broken?.documentError).toBe('MAP_DOCUMENT_INVALID_JSON');
+
+      const brokenBefore = readStoredMap(fixture, created.map.id);
+
+      expectMapInputError(
+        () =>
+          fixture.service.save({
+            worldId: WORLD_ID,
+            id: created.map.id,
+            document: createEmptyMapDocument(),
+            style: createDefaultMapStyle(),
+            bounds: null,
+            baseRevision: 1,
+          }),
+        'MAP_DOCUMENT_INVALID',
+      );
+
+      expect(readStoredMap(fixture, created.map.id)).toEqual(brokenBefore);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('lee un documento v2 como v3 y lo guarda como v3', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v2',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      fixture.database.client.sqlite
+        .prepare('UPDATE maps SET document = ? WHERE id = ?')
+        .run(
+          JSON.stringify({ ...createEmptyMapDocument(), version: 2 }),
+          created.map.id,
+        );
+
+      const read = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(read?.documentError).toBeNull();
+      expect(v3Document(read)?.version).toBe(3);
+
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document: v3Document(read) ?? createEmptyMapDocument(),
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+      expect(
+        JSON.parse(readStoredMap(fixture, created.map.id)?.document ?? '{}')
+          .version,
+      ).toBe(3);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('duplica un mapa v4 con IDs nuevos y sin mutar el origen', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 original',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const document = createEmptyMapDocumentV4({
+        operations: V4_OPERATIONS,
+      });
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document,
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      const duplicated = fixture.service.duplicate({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        name: 'Copia v4',
+      });
+
+      expect(duplicated.status).toBe('duplicated');
+
+      if (duplicated.status !== 'duplicated') {
+        return;
+      }
+
+      const source = v4Document(
+        fixture.service.get({ worldId: WORLD_ID, id: created.map.id }),
+      );
+      const copy = v4Document(duplicated.map);
+
+      expect(source).not.toBeNull();
+      expect(copy).not.toBeNull();
+
+      if (source === null || copy === null) {
+        return;
+      }
+
+      const sourceIds = source.operations.map((operation) => operation.id);
+      const copyIds = copy.operations.map((operation) => operation.id);
+
+      expect(sourceIds).toEqual(['brush-1', 'stamp-1', 'path-1', 'label-1']);
+      expect(copyIds).toHaveLength(4);
+      expect(new Set(copyIds).size).toBe(4);
+      expect(copyIds.some((id) => sourceIds.includes(id))).toBe(false);
+
+      // El orden, las semillas, el canvas, las capas y los detalles se copian.
+      expect(copy.canvas).toEqual(source.canvas);
+      expect(copy.layers).toEqual(source.layers);
+      expect(copy.operations.map((operation) => operation.seed)).toEqual(
+        source.operations.map((operation) => operation.seed),
+      );
+      expect(copy.operations[0]).toMatchObject({
+        color: '#aabbcc',
+        points: [
+          { x: 10, y: 20 },
+          { x: 11, y: 21 },
+        ],
+      });
+      expect(copy.operations[3]).toMatchObject({
+        text: 'Puerto Viejo',
+        halo: '#fbfaf7',
+      });
+
+      expect(duplicated.map.revision).toBe(1);
+      expect(duplicated.map.featureCount).toBe(4);
+      expect(duplicated.map.bounds).toBeNull();
+      expect(
+        fixture.service.get({ worldId: WORLD_ID, id: created.map.id })
+          ?.revision,
+      ).toBe(2);
+      expect(
+        v4Document(
+          fixture.service.get({ worldId: WORLD_ID, id: created.map.id }),
+        )?.operations.map((operation) => operation.id),
+      ).toEqual(sourceIds);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('duplica un mapa v4 con bounds almacenado y fuerza bounds nulo sin tocar el origen', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 con bounds',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document: createEmptyMapDocumentV4({ operations: V4_OPERATIONS }),
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      // El servicio nunca escribe bounds en v4; se simula una fila heredada o
+      // manipulada con el patrón de SQL directo que ya usa esta suite.
+      const bounds = { west: -1, south: -1, east: 1, north: 1, zoom: 3 };
+      fixture.database.client.sqlite
+        .prepare('UPDATE maps SET bounds = ? WHERE id = ?')
+        .run(serializeMapBounds(bounds), created.map.id);
+
+      const sourceBefore = readStoredMap(fixture, created.map.id);
+
+      expect(sourceBefore?.bounds).toBe(serializeMapBounds(bounds));
+      expect(
+        fixture.service.get({ worldId: WORLD_ID, id: created.map.id })?.bounds,
+      ).toEqual(bounds);
+
+      const duplicated = fixture.service.duplicate({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        name: 'Copia v4 sin bounds',
+      });
+
+      expect(duplicated.status).toBe('duplicated');
+
+      if (duplicated.status !== 'duplicated') {
+        return;
+      }
+
+      // v4 fuerza bounds null en el duplicado y el origen queda intacto.
+      expect(duplicated.map.bounds).toBeNull();
+      expect(readStoredMap(fixture, duplicated.map.id)?.bounds).toBeNull();
+      expect(v4Document(duplicated.map)?.operations).toHaveLength(4);
+      expect(readStoredMap(fixture, created.map.id)).toEqual(sourceBefore);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza duplicar un v4 que supera 8 MiB tras remapear los IDs sin crear fila', async () => {
+    const fixture = await createFixture();
+
+    try {
+      // Fixture determinista y barato: 19.900 anotaciones con el texto máximo
+      // y 100 trazos de 400 puntos. El compacto del origen ronda 8,10 MB
+      // (válido, por debajo de 8 MiB); remapear 20.000 IDs cortos a UUIDv7 de
+      // 36 caracteres añade ~0,64 MB y lo empuja por encima del límite.
+      const operations: MapV4Operation[] = [
+        ...Array.from({ length: 19_900 }, (_, index): MapV4Operation => ({
+          kind: 'label',
+          id: `l${index.toString(36)}`,
+          layerId: 'annotations',
+          seed: 1,
+          text: 'x'.repeat(MAP_DOCUMENT_V4_LIMITS.maxTextLength),
+          x: 0,
+          y: 0,
+          size: 1,
+          color: '#000000',
+          role: 'label',
+          halo: null,
+        })),
+        ...Array.from({ length: 100 }, (_, index): MapV4Operation => ({
+          kind: 'brush',
+          id: `b${index.toString(36)}`,
+          layerId: 'terrain',
+          seed: 1,
+          points: Array.from({ length: 400 }, () => ({ x: 0, y: 0 })),
+          size: 24,
+          opacity: 0.8,
+          roughness: 0.3,
+          density: 0.5,
+          color: '#aabbcc',
+          variant: 0,
+        })),
+      ];
+      const document = createEmptyMapDocumentV4({ operations });
+      const sourceBytes = byteLength(serializeMapDocumentV4Compact(document));
+      const remappedBytes = byteLength(
+        serializeMapDocumentV4Compact(
+          remapMapDocumentV4(document, generateUuidv7).document,
+        ),
+      );
+
+      expect(sourceBytes).toBeLessThanOrEqual(MAP_DOCUMENT_V4_LIMITS.maxBytes);
+      expect(remappedBytes).toBeGreaterThan(MAP_DOCUMENT_V4_LIMITS.maxBytes);
+
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 al límite',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document,
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      const sqlite = fixture.database.client.sqlite;
+      const countMaps = (): number => {
+        const row = sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID) as { total: number };
+
+        return row.total;
+      };
+      const before = readStoredMap(fixture, created.map.id);
+      const countBefore = countMaps();
+
+      expectMapInputError(
+        () =>
+          fixture.service.duplicate({
+            worldId: WORLD_ID,
+            id: created.map.id,
+            name: 'Copia fuera de límite',
+          }),
+        'MAP_DOCUMENT_INVALID',
+      );
+
+      expect(countMaps()).toBe(countBefore);
+      expect(readStoredMap(fixture, created.map.id)).toEqual(before);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('convierte un generador de IDs repetido en MAP_DOCUMENT_INVALID al duplicar', async () => {
+    const mapId = '01900000-0000-7000-8000-0000000000aa';
+    const repeatedId = '01900000-0000-7000-8000-0000000000bb';
+    let calls = 0;
+    const fixture = await createFixture({
+      generateId: () => (calls++ === 0 ? mapId : repeatedId),
+    });
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa con generador repetido',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      expect(created.map.id).toBe(mapId);
+
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document: createEmptyMapDocumentV4({ operations: V4_OPERATIONS }),
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      const sqlite = fixture.database.client.sqlite;
+      const countMaps = (): number => {
+        const row = sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID) as { total: number };
+
+        return row.total;
+      };
+      const countBefore = countMaps();
+
+      expectMapInputError(
+        () =>
+          fixture.service.duplicate({
+            worldId: WORLD_ID,
+            id: created.map.id,
+            name: 'Copia con generador repetido',
+          }),
+        'MAP_DOCUMENT_INVALID',
+      );
+
+      expect(countMaps()).toBe(countBefore);
     } finally {
       await fixture.close();
     }

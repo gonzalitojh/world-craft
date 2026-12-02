@@ -13,13 +13,21 @@ import {
   createMapsIpcHandlers,
   type MapsFileIpcDependencies,
 } from '@/main/ipc/handlers/maps';
+import {
+  mapCreatePayloadSchema,
+  mapSavePayloadSchema,
+} from '@/main/ipc/schemas/maps';
 import { createIpcRouter, type IpcHandlers } from '@/main/ipc/registry';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
 import {
   createEmptyMapDocument,
   serializeMapDocument,
 } from '@/shared/maps/document';
-import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import {
+  createEmptyMapDocumentV4,
+  type MapV4Operation,
+  type MapV4Point,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
@@ -64,6 +72,39 @@ function createRoute(
   return createIpcRouter(
     createMapsIpcHandlers(service, files) as unknown as IpcHandlers,
   );
+}
+
+/**
+ * Operaciones que suman `totalPoints` puntos sin materializarlos.
+ *
+ * El preflight del IPC cuenta los puntos de cualquier operación que declare
+ * `points`; el esquema completo rechaza el campo extra de un sello sin recorrer
+ * el array. Así se prueba el borde de 599.186 puntos con coste mínimo.
+ */
+function boundaryOperations(totalPoints: number): readonly MapV4Operation[] {
+  const operations: MapV4Operation[] = [];
+  let remaining = totalPoints;
+
+  while (remaining > 0) {
+    const points = Math.min(remaining, 4_096);
+    remaining -= points;
+
+    operations.push({
+      kind: 'stamp',
+      id: `stamp-${operations.length}`,
+      layerId: 'vegetation',
+      seed: 1,
+      stamp: 'forest',
+      x: 10,
+      y: 10,
+      size: 120,
+      rotation: 0,
+      variant: 0,
+      points: new Array(points),
+    } as unknown as MapV4Operation);
+  }
+
+  return operations;
 }
 
 describe('handlers IPC de mapas', () => {
@@ -194,6 +235,221 @@ describe('handlers IPC de mapas', () => {
       }),
     ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('acepta documentVersion 3 o 4 al crear y rechaza otras versiones', async () => {
+    const create = vi.fn((): ReturnType<MapsService['create']> => ({
+      status: 'name-taken',
+    }));
+    const route = createRoute(createService({ create }));
+
+    expect(
+      mapCreatePayloadSchema.safeParse({ worldId: WORLD_ID, name: 'Mapa' })
+        .success,
+    ).toBe(true);
+    expect(
+      mapCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        name: 'Mapa',
+        documentVersion: 3,
+      }).success,
+    ).toBe(true);
+    expect(
+      mapCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        name: 'Mapa',
+        documentVersion: 4,
+      }).success,
+    ).toBe(true);
+    expect(
+      mapCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        name: 'Mapa',
+        documentVersion: 5,
+      }).success,
+    ).toBe(false);
+    expect(
+      mapCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        name: 'Mapa',
+        documentVersion: 2,
+      }).success,
+    ).toBe(false);
+
+    await expect(
+      route(IPC_CHANNELS.mapsCreate, {
+        worldId: WORLD_ID,
+        name: 'Mapa v4',
+        documentVersion: 4,
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'name-taken' } });
+    expect(create).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Mapa v4',
+      documentVersion: 4,
+    });
+
+    await expect(
+      route(IPC_CHANNELS.mapsCreate, {
+        worldId: WORLD_ID,
+        name: 'Mapa v5',
+        documentVersion: 5,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('aplica el preflight v4 antes de Zod y no llama al servicio si hay excesos', async () => {
+    const save = vi.fn((): ReturnType<MapsService['save']> => ({
+      status: 'not-found',
+    }));
+    const route = createRoute(createService({ save }));
+    const style = createDefaultMapStyle();
+    const payload = (document: unknown) => ({
+      worldId: WORLD_ID,
+      id: MAP_ID,
+      document,
+      style,
+      bounds: null,
+      baseRevision: 1,
+    });
+
+    const tooManyOperations = createEmptyMapDocumentV4({
+      operations: new Array(20_001) as unknown as readonly MapV4Operation[],
+    });
+    const tooManyStrokes = createEmptyMapDocumentV4({
+      operations: Array.from({ length: 5_001 }, (_, index): MapV4Operation => ({
+        kind: 'brush',
+        id: `brush-${index}`,
+        layerId: 'terrain',
+        seed: 1,
+        points: [{ x: 0, y: 0 }],
+        size: 24,
+        opacity: 0.8,
+        roughness: 0.3,
+        density: 0.5,
+        color: '#aabbcc',
+        variant: 0,
+      })),
+    });
+    const tooManyPoints = createEmptyMapDocumentV4({
+      operations: Array.from({ length: 147 }, (_, index): MapV4Operation => ({
+        kind: 'brush',
+        id: `brush-${index}`,
+        layerId: 'terrain',
+        seed: 1,
+        // 147 × 4.096 = 602.112 > 599.186 (mínimo serializado de 8 MiB).
+        points: new Array(4_096) as unknown as readonly MapV4Point[],
+        size: 24,
+        opacity: 0.8,
+        roughness: 0.3,
+        density: 0.5,
+        color: '#aabbcc',
+        variant: 0,
+      })),
+    });
+    const tooManyStamps = createEmptyMapDocumentV4({
+      operations: Array.from(
+        { length: 10_001 },
+        (_, index): MapV4Operation => ({
+          kind: 'stamp',
+          id: `stamp-${index}`,
+          layerId: 'vegetation',
+          seed: 1,
+          stamp: 'forest',
+          x: 10,
+          y: 10,
+          size: 120,
+          rotation: 0,
+          variant: 0,
+        }),
+      ),
+    });
+    const tooManyPointsPerOperation = createEmptyMapDocumentV4({
+      operations: [
+        {
+          kind: 'brush',
+          id: 'brush-1',
+          layerId: 'terrain',
+          seed: 1,
+          points: new Array(4_097) as unknown as readonly MapV4Point[],
+          size: 24,
+          opacity: 0.8,
+          roughness: 0.3,
+          density: 0.5,
+          color: '#aabbcc',
+          variant: 0,
+        },
+      ],
+    });
+
+    for (const document of [
+      tooManyOperations,
+      tooManyStrokes,
+      tooManyPoints,
+      tooManyStamps,
+      tooManyPointsPerOperation,
+    ]) {
+      await expect(
+        route(IPC_CHANNELS.mapsSave, payload(document)),
+      ).resolves.toEqual({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+
+    expect(save).not.toHaveBeenCalled();
+
+    // Control: un v4 dentro de los límites sigue llegando al servicio.
+    await expect(
+      route(IPC_CHANNELS.mapsSave, payload(createEmptyMapDocumentV4())),
+    ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('distingue el borde de 599.186 puntos del preflight y del esquema completo', () => {
+    const payload = (document: unknown) => ({
+      worldId: WORLD_ID,
+      id: MAP_ID,
+      document,
+      style: createDefaultMapStyle(),
+      bounds: null,
+      baseRevision: 1,
+    });
+
+    const atLimit = mapSavePayloadSchema.safeParse(
+      payload(
+        createEmptyMapDocumentV4({ operations: boundaryOperations(599_186) }),
+      ),
+    );
+
+    expect(atLimit.success).toBe(false);
+
+    if (!atLimit.success) {
+      // El preflight solo emite la ruta ['document', 'operations']; una ruta
+      // con índices numéricos demuestra que el borde pasó el preflight y lo
+      // rechazó después el esquema completo de v4.
+      expect(
+        atLimit.error.issues[0]?.path.some(
+          (segment) => typeof segment === 'number',
+        ),
+      ).toBe(true);
+    }
+
+    const overLimit = mapSavePayloadSchema.safeParse(
+      payload(
+        createEmptyMapDocumentV4({ operations: boundaryOperations(599_187) }),
+      ),
+    );
+
+    expect(overLimit.success).toBe(false);
+
+    if (!overLimit.success) {
+      expect(overLimit.error.issues[0]?.path).toEqual([
+        'document',
+        'operations',
+      ]);
+    }
   });
 
   it('valida la forma, los límites y las propiedades extra', async () => {

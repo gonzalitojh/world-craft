@@ -1,0 +1,102 @@
+{
+  "title": "Mapas v4: servicio, creación, guardado y duplicado (rebanada 2B)",
+  "description": "Rebanada 2B de la rebanada 2 de #171 (épica #160). Conecta el dominio v4 al servicio y al repositorio: lectura por versión, creación v3/v4, guardado con bloqueo de cambio de versión, `featureCount` por elementos y duplicado v4 con remapeo de operaciones. Depende de #181 (2A) y del ADR 0039. Sin transferencia, SQL, UI visible ni conversión v3→v4.",
+  "status": "review",
+  "model_variant": "max",
+  "issue": {
+    "number": 182,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/182",
+    "title": "Mapas v4: servicio, creación, guardado y duplicado (rebanada 2B)"
+  },
+  "acceptance_criteria": [
+    "Un mapa v3 se sigue leyendo, creando, guardando y duplicando exactamente igual; v1/v2 se normalizan a v3.",
+    "Un mapa v4 se crea con `documentVersion: 4`, se lee, se guarda y se duplica sin pérdida; canvas, seis capas, operaciones, semillas y anotaciones se conservan.",
+    "`featureCount` cuenta operaciones en v4 y features en v3; `layerCount` sigue siendo 6 en v4.",
+    "Guardar un v4 sobre un v3 (o al revés) se rechaza sin consumir revisión ni modificar la fila; un v1/v2 almacenado puede guardarse como v3.",
+    "El duplicado v4 remapea los IDs de operaciones, conserva el `seed` y no muta el documento origen.",
+    "El estilo v3 por defecto se guarda inerte y `bounds: null` para v4; un `bounds` no nulo en v4 se rechaza con `MAP_BOUNDS_INVALID` sin tocar el esquema SQL.",
+    "El MEDIUM de 2A (parseo IPC v4 antes de medir 8 MiB) queda mitigado o documentado con motivo y seguimiento.",
+    "Pruebas unitarias de remapeo/despacho y de integración de servicio (crear, leer, guardar, duplicar, conflicto, mismatch, v3 intacto) en verde; typecheck, lint y build OK.",
+    "Documentación de persistencia y ADR actualizados; manual/CHANGELOG `no aplica` (sin cambio visible)."
+  ],
+  "definition_of_done": [
+    "Los 9 criterios de aceptación se demuestran con evidencia en este task file.",
+    "Typecheck, lint, pruebas unitarias, de integración y build en verde; sin regresiones v1/v2/v3.",
+    "Sin cambios en transferencia, SQL, migraciones, CSP, dependencias ni UI visible; `0010_maps` y `user_version` 11 intactas.",
+    "Preservación de datos probada: v3 no se reescribe al leer, v4 no pierde operaciones ni semillas, el mismatch no consume revisión y la fila queda intacta.",
+    "Funcionamiento offline comprobado: servicio y repositorio locales, sin red ni servicios.",
+    "Seguridad revisada por `security-champion` por el diff en `src/main`, `src/shared` y esquema IPC, sin HIGH.",
+    "Manual y CHANGELOG `no aplica` con motivo; persistencia y ADR actualizados.",
+    "Task file actualizado con estados, agentes, QA, seguridad y documentación; variante registrada y presupuesto ≤15 KB.",
+    "Cambio en `review` con rama y commit locales, sin push ni PR."
+  ],
+  "plan": "[Alcance] Persistir v4 sin SQL, UI visible, editor raster, transferencia ni conversión: lectura, creación v3/v4, guardado con bloqueo, conteo, duplicado con remapeo y preflight IPC; v3 intacto. [Decisiones] 1) Bloqueo en el servicio (no repositorio), tras conflicto de revisión y antes de validar: `readPersistedMapDocumentVersion` (`JSON.parse` único + `readMapDocumentVersion`, v1/v2→3; ilegible→`MAP_DOCUMENT_INVALID`) contra la entrante; si 3/4 y difiere → `MAP_DOCUMENT_VERSION_MISMATCH`, sin escribir ni consumir revisión. Solo se parsea la versión almacenada; `toDetail` parsea el nuevo. 2) Nuevo código en `MapInputErrorCode`; el handler lo traduce a `INVALID_INPUT`; `MapSaveResult`, contrato y preload no cambian. 3) `MapCreateInput.documentVersion?: 3|4` (defecto 3); `mapCreatePayloadSchema` añade `z.union([z.literal(3), z.literal(4)]).optional()`. Payloads actuales compatibles; `duplicate` no. 4) Crear v4: `createEmptyMapDocumentV4()`, estilo v3 por defecto, `bounds: null`. Guardar v4: persiste el estilo v3 validado (inerte) y rechaza bounds no nulo con `MAP_BOUNDS_INVALID`. Duplicar v4 fuerza bounds null. 5) Nuevo `src/shared/maps/remap-v4.ts`: `remapMapDocumentV4(doc, generateId) → { document, operationIds }`; solo IDs de operaciones; canvas, capas canónicas, orden, seed, colores, texto, halo y puntos intactos; validación final con `mapDocumentV4Schema`; sin mutar. v3 sigue con `remapMapDocument`. 6) `buildNewRecord`/`save`: `serializeAnyMapDocument` + `countMapDocumentElements` (`featureCount`: operaciones v4, features v3); `readDocument` usa `parseAnyMapDocumentJson`; `toDetail` usa `layers.length` (6 en v4). 7) Preflight IPC v4 antes de Zod: `z.unknown().superRefine(...).pipe(anyMapDocumentSchema)`; ops ≤20.000, brush ≤5.000, stamp ≤10.000, puntos/op ≤4.096 y total ≤`floor(8 MiB/14)`=599.186 (mínimo serializado). Coste O(ops+puntos); residuo LOW: cadenas ya transportadas. Mitiga el MEDIUM 2A. 8) Renderer sin cambios: el diálogo no ofrece v4 y el editor v3 no lo monta. 9) ADR 0040 + D-064, nota 2B en 0039, persistencia y arquitectura; manual/CHANGELOG no aplica. 10) Cabe en una sesión: 6 archivos (~170 líneas), 3 tests, 0 migraciones/canales. Sin troceo; si el preflight crece, 2B-bis deja servicio+remapeo en review. [Archivos] Nuevo `src/shared/maps/remap-v4.ts`. Modificados `src/shared/contracts/maps.ts`, `src/main/maps/{service,validation,errors}.ts`, `src/main/ipc/schemas/maps.ts`. Tests: `tests/unit/maps/remap-v4.test.ts` (nuevo), `tests/unit/maps/handlers.test.ts` y `tests/integration/maps/service.test.ts`. [Pasos TDD] 1) Remapeo v4 (cuatro tipos, IDs nuevos, seed/canvas/capas/texto/color intactos, origen inmutable, esquema final) → implementar. 2) Integración: crear v4 (6 capas, estilo default, bounds null, fila v4); guardar v4 (4 ops, featureCount 4, revisión 2); mismatch v3↔v4 y v1/v2→v3; JSON ilegible; bounds no nulo; duplicado v4 (IDs nuevos, origen intacto) → servicio/validación/error/contrato. 3) Handler: create 3/4/5; v4 válido al servicio; 20.001 ops o >599.186 puntos → `INVALID_INPUT` sin llamada (arrays dispersos) → esquema/preflight. 4) Typecheck, lint, unit, integración y build; snapshots SQL de fila. [Riesgos] Conflicto antes que mismatch: baja/media; prueba. JSON ilegible ya no se sobrescribe: baja/media; preservación. Lectura v3 adopta 64 MiB crudo/8 MiB compacto: baja/baja; superconjunto a documentar. Cota preflight: baja/baja; mínimo serializado. `.pipe`: baja/baja; typecheck/fallback. [Pruebas] `pnpm test:unit tests/unit/maps/remap-v4.test.ts tests/unit/maps/handlers.test.ts`; `pnpm test:integration tests/integration/maps/service.test.ts`; `pnpm typecheck`; `pnpm lint`; `pnpm build`. Sin E2E nuevo; `maps`/`map-editor*` en el lote antes de fusionar. [Docs] `docs/persistencia.md` §3.5 y cabecera; ADR 0040 `persistencia-documento-mapa-v4.md` + README + D-064; nota 2B en 0039; `docs/arquitectura.md` §2.23. Manual/CHANGELOG no aplica.",
+  "validation": {
+    "result": "review",
+    "date": "2026-12-02",
+    "notes": "Adopción de #182 (rebanada 2B de #171), rama `feat/issue-182-map-v4-persistence` apilada sobre `feat/issue-181-map-v4-version-bridge` (2A local). La rebanada 2 se trocea en 2A (contratos/despacho, #181), 2B (servicio/duplicado, #182) y 2C (transferencia, pendiente). Plan de `task-architect` registrado: bloqueo de versión en servicio, `remapMapDocumentV4`, preflight IPC para el MEDIUM de 2A, ADR 0040/D-064 y rechazo de bounds no nulos en v4. Implementación de `tdd-ddd-architect`: lectura/creación/guardado/duplicado v4, JSON compacto v4, mismatch sin consumir revisión y preflight; 26 pruebas unitarias, 18 de integración, typecheck y lint en verde. QA PASS (2026-12-02). Seguridad PASS (0 HIGH, 1 MEDIUM y 1 LOW corregidos, 4 LOW aceptados); el MEDIUM del duplicado sobre 8 MiB se cerró revalidando antes de insertar. Duración aproximada: una sesión; agentes: `task-architect`, `tdd-ddd-architect`, `qa-reviewer`, `security-champion` y `documentation-sync`; sin cambio de variante. Documentación cerrada: ADR 0040/D-064, persistencia, arquitectura, ADR 0039 y corrección v2→v3 en formato de exportación; manual/CHANGELOG no aplica. Listo para revisión local. Cierre local (2026-12-02): commit en `feat/issue-182-map-v4-persistence` sin push ni PR, pendiente de revisión del usuario y del E2E del lote antes de fusionar."
+  },
+  "agents": {
+    "planning": "task-architect",
+    "implementation": "tdd-ddd-architect",
+    "ui": "no aplica",
+    "qa": "qa-reviewer: PASS",
+    "security": "security-champion: PASS (0 HIGH)",
+    "documentation": "documentation-sync",
+    "publisher": "publisher: review local",
+    "notes": "`task-architect` planificó 2B (servicio, remapeo, contratos e IPC). `tdd-ddd-architect` implementó lectura/creación/guardado/duplicado v4, bloqueo de versión, JSON compacto y preflight. `ui-ux-designer` no aplica: sin UI visible. `security-champion` aplica por `src/main/maps`, `src/shared/maps/remap` y esquema IPC. `documentation-sync` actualizará persistencia y ADR 0040/D-064. `qa-reviewer` y `publisher` al cerrar."
+  },
+  "qa": {
+    "result": "PASS",
+    "notes": "QA (2026-12-02) PASS. 43 pruebas de remap/handlers/contracts/dispatch, 18 de integración y 116 de documentos v1-v4; typecheck, lint, test:unit (1.466/5) y build OK. Lectura v1-v4, creación v4 con 6 capas/estilo/bounds null, guardado compacto con featureCount por operaciones, mismatch v3↔v4 sin consumir revisión, v1/v2→v3, JSON ilegible sin sobrescritura, duplicado v4 con IDs nuevos y preflight IPC demostrados. Sin cambios en SQL/transferencia/UI. Recomendaciones no bloqueantes: cubrir stamp>10.000, puntos/op 4.097 y borde positivo del preflight, y probar bounds no nulo en el duplicado v4; se cierran antes de seguridad."
+  },
+  "security": {
+    "result": "PASS",
+    "findings": [
+      {
+        "severity": "medium",
+        "file": "src/main/maps/service.ts",
+        "status": "fixed",
+        "detail": "El duplicado remapeado podía superar 8 MiB al convertir IDs cortos en UUIDv7. Ahora se revalida con `validateAnyMapDocument` antes de insertar; un fallo lanza `MAP_DOCUMENT_INVALID` sin crear fila. Cubierto con un fixture de 20.000 operaciones y un generador de IDs repetido."
+      },
+      {
+        "severity": "low",
+        "file": "src/shared/maps/remap-v4.ts",
+        "status": "fixed",
+        "detail": "Un generador inválido o repetido lanzaba `ZodError` y se traducía a `INTERNAL_ERROR`; `duplicate` ahora lo convierte en `MAP_DOCUMENT_INVALID` sin escribir."
+      },
+      {
+        "severity": "low",
+        "file": "src/main/maps/service.ts",
+        "status": "accepted",
+        "detail": "Doble `JSON.parse` del documento almacenado al guardar (versión persistida y `toDetail`); solo coste local de rendimiento."
+      },
+      {
+        "severity": "low",
+        "file": "src/main/ipc/schemas/maps.ts",
+        "status": "accepted",
+        "detail": "El preflight v4 no se ejecuta para payloads v3; no es bypass porque la versión es literal y v3 ya tiene sus límites."
+      },
+      {
+        "severity": "low",
+        "file": "src/main/ipc/schemas/maps.ts",
+        "status": "accepted",
+        "detail": "`z.unknown()` no acota el tamaño bruto del objeto IPC; el payload ya cruzó el canal y el preflight acota ops/puntos."
+      },
+      {
+        "severity": "low",
+        "file": "src/main/maps/service.ts",
+        "status": "accepted",
+        "detail": "La lectura admite hasta 64 MiB crudos y mide 8 MiB compactos; solo afecta a filas corruptas o manipuladas por SQL directo."
+      }
+    ],
+    "notes": "security-champion (2026-12-02): PASS, 0 HIGH, 1 MEDIUM corregido, 1 LOW corregido y 4 LOW aceptados. Sin secretos, .env, credenciales, correos ni rutas personales. Bloqueo de versión único y ordenado (revisión → versión → validación → bounds → write), sin bypass por create/duplicate/servicio seguro; v1/v2→3, v4↔v3 mismatch y JSON ilegible no sobrescriben. IPC strictObject, preflight O(ops), ops/brush/stamp/puntos acotados, errores solo con code. Persistencia v4 compacta ≤8 MiB, v3 legible, featureCount por elementos, sin SQL ni dependencias. Remapeo sin mutación y validado. Tests sin skip/console/datos reales; el PRAGMA de corrupción es solo fixture temporal."
+  },
+  "documentation": {
+    "adr": "docs/adr/0040-persistencia-documento-mapa-v4.md",
+    "manual": "no aplica",
+    "changelog": "no aplica",
+    "agents": "no aplica",
+    "notes": "Manual y CHANGELOG no aplica: 2B es persistencia interna sin cambio visible. ADR 0040 y D-064 documentan lectura v1–v4, creación v3/v4, bloqueo de versión, JSON compacto, featureCount, estilo/bounds, duplicado y preflight; índice de ADR y nota de verificación 2B en el ADR 0039. Actualizados `docs/persistencia.md` (cabecera y §3.5), `docs/arquitectura.md` §2.23 y `docs/formato-de-exportacion.md` (bloque `maps` corregido a v3). Sin migración SQL, transferencia v4 (2C), editor raster ni conversión."
+  }
+}
