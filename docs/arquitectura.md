@@ -1302,6 +1302,39 @@ aparece en el rail, la paleta, `lastView`, la búsqueda ni el manual. La
 conversión v3→v4 y el motor raster de producto quedan pendientes de una issue de
 implementación; este ADR no los declara implementados.
 
+**Dominio del documento v4 (rebanada 1/2 de #171).** El
+[ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
+`src/shared/maps/`, todavía **solo dominio y sin cablear** a servicio, IPC, SQL,
+UI, exportación, transferencia ni conversión. No sustituye al producto v3: los
+mapas v3 no se reescriben y `0010_maps` y `user_version` 11 siguen intactas.
+
+- `document-v4.ts`: esquema Zod estricto de `world-craft-map` v4 con canvas
+  único **2048×1152** (`background` `#rrggbb` y `metersPerPixel` finito > 0),
+  **seis capas canónicas** en orden Z (`terrain`, `water`, `relief`,
+  `vegetation`, `routes`, `annotations`) y operaciones `brush`, `stamp`, `path`
+  y `label`, cada tipo cerrado a su capa, con `id` opaco y `seed` de 32 bits.
+  Límites: **6 capas**, **5.000 trazos**, **10.000 sellos**, **20.000
+  operaciones**, **4.096 puntos por operación** y **8 MiB compactos** (más un
+  techo de **64 MiB** para el texto JSON de entrada). Normalización idempotente
+  (3 decimales; 6 en rotación y escala), texto plano normalizado que nunca se
+  interpreta como HTML y ocho códigos de error estables. API: `createEmptyMapDocumentV4`,
+  `validateMapDocumentV4`, `parseMapDocumentV4Json`,
+  `serializeMapDocumentV4{,Compact}` y `readMapDocumentVersion`.
+- `deterministic.ts`: PRNG **Mulberry32** por semilla, `hashMapString` FNV-1a y
+  `mapBrushDabs` con tope de **512 dabs**; la garantía es para la misma build
+  (trigonometría, tolerancia `1e-9`). No depende del DOM, Canvas ni WebGL.
+- `geometry-v4.ts`: `bbox` **derivado en memoria** de cada operación
+  (`operationBoundsV4` y `operationsBoundsV4`) para el futuro índice espacial,
+  el deshacer por rectángulo sucio y la exportación; nunca se serializa y el
+  esquema lo rechaza.
+- `readMapDocumentVersion` devuelve `1`–`4` o `null` y será el **puente de la
+  rebanada 2** para elegir el validador v3 o v4 antes de leer. El validador v4
+  no migra versiones anteriores.
+
+Mientras la rebanada 2 no conecte la persistencia, **v4 no se puede crear,
+guardar, abrir, exportar ni convertir** desde la aplicación y no aparece en el
+manual.
+
 ## 3. Flujo de una operación
 
 ### 3.1 Arranque (implementado, #64, #67 y #68)

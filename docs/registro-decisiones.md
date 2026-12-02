@@ -697,3 +697,50 @@ con 2048×1152 y 4096×2304.
 > 450 de componentes y 299 de integración OK. El estado de error se cubre con prueba de
 > componente y `layout.json.notCovered.error`; no se fuerza en E2E. La retirada
 > sigue abierta como **#168**.
+
+## 2026-12-02 — Dominio del documento de mapa v4 (#171)
+
+**Contexto.** El ADR 0038 (D-062) fijó el motor raster futuro, el documento
+determinista como fuente de verdad y los límites del MVP, pero no la forma
+concreta del documento v4 ni su validación. La épica #160 abre la fase v4 y
+#171 la trocea: la primera rebanada cierra el **dominio puro** en
+`src/shared/maps/` y la segunda conectará persistencia y compatibilidad. El
+producto vigente sigue siendo el editor vectorial v3 (ADR 0034–0036) y los
+mapas v3 no se tocan. El usuario aprobó el plan de `task-architect`
+(`tasks/task-issue-171.json`) antes de implementar.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-063 | Documento de mapa v4 (dominio) | **`world-craft-map` v4** en un módulo puro y autocontenido (`document-v4.ts`, `deterministic.ts` y `geometry-v4.ts`), sin importar v3, el spike ni Electron. **Forma:** `{ format, version: 4, canvas, layers, operations }`; el nombre y el ID del mapa siguen en `maps`. **Canvas único 2048×1152** con `background` `#rrggbb` (por defecto `#fbfaf7`) y `metersPerPixel` finito > 0 a 6 decimales; 4096 y 3072 devuelven `MAP_DOCUMENT_V4_UNSUPPORTED_CANVAS`. **Seis capas canónicas** en orden Z `terrain | water | relief | vegetation | routes | annotations`, con `visible`, `locked` y `opacity` 0–1. **Operaciones planas** con `id` opaco, `layerId` y `seed` de 32 bits: `brush` en `terrain`/`water`, `stamp` `forest`→`vegetation` y `mountain`→`relief`, `path` en `routes` y `label` en `annotations`; cada tipo está cerrado a su capa. **Límites:** 6 capas, 5.000 trazos, 10.000 sellos, 20.000 operaciones, 4.096 puntos por operación, 8 MiB compactos, 240 caracteres de texto y 64 de ID; techo aparte de 64 MiB para el texto JSON de entrada. **Normalización** idempotente a 3 decimales (6 en rotación y escala), colores en minúsculas y texto plano normalizado que nunca se interpreta como HTML. **Errores estables** con `code` y `path?` (`MAP_DOCUMENT_V4_{INVALID, INVALID_JSON, TOO_LARGE, UNSUPPORTED_VERSION, UNSUPPORTED_CANVAS, TOO_MANY_OPERATIONS, TOO_MANY_STROKES, TOO_MANY_STAMPS}`) y preflight antes de Zod. **Determinismo:** Mulberry32 por operación, FNV-1a para semillas y `mapBrushDabs` con tope de 512 dabs; garantía solo en la misma build (trigonometría, tolerancia `1e-9`). **`bbox` derivado en memoria** con `geometry-v4.ts` y rechazado por el esquema estricto si se serializa. `readMapDocumentVersion` devuelve 1–4 o `null` y es el puente de la rebanada 2; el validador v4 no migra v3 y devuelve `INVALID` para versiones anteriores. **Sin migración SQL:** `0010_maps` y `user_version` 11 intactas. | El dominio v4 queda cerrado, portable y verificable sin servicio, IPC, SQL, UI, exportación, transferencia ni conversión. El `bbox` derivado y el PRNG compartido permiten replay, deshacer y exportación coherentes en la rebanada 2. **v4 no es una función de producto**: todavía no se puede crear, guardar, abrir, exportar ni convertir. Hay dos contratos de documento conviviendo hasta que la rebanada 2 conecte persistencia; el techo de 64 MiB parseado antes de medir el compacto es un MEDIUM aceptado que se mitiga en worker y con `stat` previo. Los mapas v3 no se reescriben ni se convierten y la conversión exigirá su propio ADR. Sin dependencias nuevas y coste 0 €/mes. ADR 0039. |
+
+- **Relación con D-060 y el ADR 0036:** D-063 **no reescribe ni convierte** el
+  documento v3 ni su estilo, etiquetas o fondo raster. v4 es otro formato
+  (operaciones raster, no features GeoJSON) y convive con v3; `0010_maps`,
+  `user_version` 11 y los mapas existentes quedan intactos.
+- **Relación con D-062 y el ADR 0038:** D-063 **concreta** el documento
+  determinista y los límites de 6 capas, 5.000 trazos, 10.000 sellos, 2048 px y
+  8 MiB que fijó el spike. No cambia la decisión de motor (WebGL2 nativo) ni
+  abre 4096 o 3072: 4096 sigue fuera del MVP por memoria y coste, y 3072 sin
+  medir.
+- **Relación con D-058 y el ADR 0034:** se mantiene el producto v3 y su
+  persistencia; la rebanada 2 reutilizará `maps`, autoguardado, versiones,
+  papelera, transferencia y exportación sin tocar la migración `0010_maps`.
+- **Relación con D-024 y el ADR 0004:** el módulo es puro y no añade IPC, CSP,
+  red ni acceso a `userData`; la única superficie es la validación de datos de
+  usuario con Zod.
+- Referencias: ADR 0039, ADR 0038, ADR 0036, ADR 0034, #171, #160, #161,
+  `tasks/task-issue-171.json`, `docs/adr/0039-documento-mapa-v4.md`,
+  `src/shared/maps/document-v4.ts`, `src/shared/maps/deterministic.ts`,
+  `src/shared/maps/geometry-v4.ts`, `tests/unit/maps/` y
+  `docs/arquitectura.md`.
+
+> **Nota de alcance (2026-12-02).** La rebanada 1/2 está implementada y
+> verificada; D-063 no cambia. **123 pruebas** unitarias de dominio en verde,
+> typecheck, lint, build y 1.439 unitarias con `--maxWorkers=1`. **QA: PASS**
+> tras corregir la escala infinita y separar el techo de entrada de 64 MiB del
+> límite compacto de 8 MiB; **seguridad: PASS con 0 HIGH** (1 MEDIUM y 6 LOW
+> aceptados). El manual y `CHANGELOG.md` son `no aplica` porque v4 no es visible
+> ni portable; `docs/persistencia.md` y `docs/formato-de-exportacion.md` no
+> cambian porque todavía no hay datos ni archivos v4 que guardar o exportar. La
+> persistencia, la compatibilidad, la conversión v3→v4 y el editor raster de
+> producto quedan pendientes de la rebanada 2 y de sus ADR.
