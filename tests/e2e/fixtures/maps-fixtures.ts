@@ -425,14 +425,16 @@ export async function readMapDetail(
   );
 }
 
-/** Documento guardado del mapa (o `null` si no se pudo validar). */
+/** Documento guardado v3 del mapa (o `null` si no existe o no es v3). */
 export async function readDocument(
   page: Page,
   mapName = MAP_NAME,
 ): Promise<MapDocument | null> {
   const detail = await readMapDetail(page, mapName);
+  const document = detail.document;
 
-  return detail.document;
+  // El contrato admite v3 y v4; los E2E actuales editan mapas v3.
+  return document !== null && document.version === 3 ? document : null;
 }
 
 /** Revisión actual guardada en la base. */

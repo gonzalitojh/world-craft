@@ -1172,7 +1172,9 @@ papelera, la búsqueda, la transferencia v3, el **editor base de producto** y la
 medida, escala, leyenda, fondo raster local, teclado AA y exportación a extensión
 completa con rótulos. Los marcadores mapa-ficha y `map_entity_links` son #82. El
 laboratorio del spike (§2.22) se retiró en #154 y el producto no importa sus
-módulos.
+módulos. El puente de versiones v3/v4 de la rebanada 2A de #171 está en
+contratos, preload e IPC de validación; **v4 aún no se persiste, exporta ni
+edita**.
 
 **Dominio compartido (`src/shared/maps/`).**
 
@@ -1202,7 +1204,10 @@ módulos.
   `style`, `label`, geometrías y propiedades al duplicar o importar.
 - `src/shared/contracts/maps.ts`: tipos, constantes, guardas de forma y API
   `worldCraft.maps`; el preload no importa Zod dentro del sandbox y el proceso
-  principal conserva la validación estricta. Incluye `MapExportFormat`
+  principal conserva la validación estricta. `MapDetail.document` y
+  `MapSaveInput.document` son `AnyMapDocument` (unión discriminada v3/v4) y
+  `documentError` usa `AnyMapDocumentErrorCode`; las guardas `isMapDocument` e
+  `isMapDetail` aceptan v3 y v4 y rechazan v1, v2 y v5. Incluye `MapExportFormat`
   (`geojson`, `svg`, `png`), sus extensiones y límites, `MapExportExtent`
   (`current`/`full`), `MapExportWarnings`, y las operaciones de fondo
   `importMapBackground` y `readMapBackground`.
@@ -1251,6 +1256,9 @@ módulos.
 `importGeoJson`, `importBackground` y `readBackground`. Validan con Zod en el
 proceso principal, comprueban el remitente y devuelven `IpcResult` tipado; el
 renderer nunca recibe rutas ni SQL. En modo seguro el servicio es inerte.
+`maps:save` valida el documento con la unión discriminada v3/v4
+(`anyMapDocumentSchema`); un v4 válido llega al servicio, que lo rechaza con
+`INVALID_INPUT` hasta la rebanada 2B.
 
 **Renderer.**
 
@@ -1302,11 +1310,13 @@ aparece en el rail, la paleta, `lastView`, la búsqueda ni el manual. La
 conversión v3→v4 y el motor raster de producto quedan pendientes de una issue de
 implementación; este ADR no los declara implementados.
 
-**Dominio del documento v4 (rebanada 1/2 de #171).** El
-[ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
-`src/shared/maps/`, todavía **solo dominio y sin cablear** a servicio, IPC, SQL,
-UI, exportación, transferencia ni conversión. No sustituye al producto v3: los
-mapas v3 no se reescriben y `0010_maps` y `user_version` 11 siguen intactas.
+**Dominio del documento v4 y puente de versiones (rebanadas 1/2 y 2A de #171).**
+El [ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
+`src/shared/maps/`. No sustituye al producto v3: los mapas v3 no se reescriben y
+`0010_maps` y `user_version` 11 siguen intactas. La rebanada 2A conecta
+contratos, preload e IPC de validación, pero **v4 todavía no se persiste,
+exporta ni edita**: `MapsService.save` lo rechaza hasta 2B y la transferencia
+sigue siendo v3 hasta 2C.
 
 - `document-v4.ts`: esquema Zod estricto de `world-craft-map` v4 con canvas
   único **2048×1152** (`background` `#rrggbb` y `metersPerPixel` finito > 0),
@@ -1327,13 +1337,39 @@ mapas v3 no se reescriben y `0010_maps` y `user_version` 11 siguen intactas.
   (`operationBoundsV4` y `operationsBoundsV4`) para el futuro índice espacial,
   el deshacer por rectángulo sucio y la exportación; nunca se serializa y el
   esquema lo rechaza.
-- `readMapDocumentVersion` devuelve `1`–`4` o `null` y será el **puente de la
-  rebanada 2** para elegir el validador v3 o v4 antes de leer. El validador v4
+- `readMapDocumentVersion` devuelve `1`–`4` o `null` y es la base del **puente
+  de versiones** para elegir el validador v3 o v4 antes de leer. El validador v4
   no migra versiones anteriores.
 
-Mientras la rebanada 2 no conecte la persistencia, **v4 no se puede crear,
-guardar, abrir, exportar ni convertir** desde la aplicación y no aparece en el
-manual.
+**Puente de versiones (rebanada 2A de #171, issue #181).** `document-dispatch.ts`
+es el único punto que elige validador por versión y no duplica reglas de v3 ni
+v4:
+
+- `parseAnyMapDocument` y `parseAnyMapDocumentJson` leen v1, v2 y v3 con el
+  validador v3 (migran a v3) y v4 con el validador v4 (sin migrar). v5 o
+  superior devuelve `MAP_DOCUMENT_UNSUPPORTED_VERSION`; una versión desconocida,
+  `MAP_DOCUMENT_INVALID`. El texto JSON se acota a 64 MiB antes de parsear y
+  después cada validador aplica su techo de 8 MiB.
+- `validateAnyMapDocument` es la puerta de **escritura**: solo v3 y v4; v1, v2 y
+  v5 o superior devuelven `MAP_DOCUMENT_UNSUPPORTED_VERSION`.
+- `serializeAnyMapDocument{,Compact}` respeta la versión y
+  `countMapDocumentElements` cuenta `features` en v3 y `operations` en v4.
+- `anyMapDocumentSchema` es la **unión discriminada por `version`** que usa el
+  payload de `maps:save`; un v4 válido no se intenta validar con el esquema v3.
+- En `contracts/maps.ts`, `MapDetail` y `MapSaveInput` usan `AnyMapDocument` y
+  `AnyMapDocumentErrorCode`; las guardas del preload `isMapDocument` e
+  `isMapDetail` aceptan v3 y v4 con una comprobación de forma (v4 valida canvas,
+  seis capas y operaciones, con los puntos comprobados de forma somera) y
+  rechazan v1, v2 y v5. El preload solo comprueba la forma y el proceso
+  principal valida la entrada con Zod.
+- El editor v3 solo monta documentos `version === 3`
+  (`map-editor-page.tsx` y `use-map-editor.ts`); si `maps:get` devuelve un v4,
+  la vista muestra el estado `invalid` y no monta el editor ni ofrece edición.
+
+La persistencia v4 y el autoguardado quedan para **2B**; la transferencia y la
+exportación, para **2C**; la conversión v3→v4 y el editor raster siguen sin
+implementar. Mientras tanto, **v4 no se puede crear, guardar, abrir, exportar ni
+convertir** desde la aplicación y no aparece en el manual.
 
 ## 3. Flujo de una operación
 

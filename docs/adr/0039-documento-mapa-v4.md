@@ -362,3 +362,32 @@ La verificación de la rebanada 1/2 se hizo en la rama
   visible ni portable; `docs/persistencia.md` y
   `docs/formato-de-exportacion.md` no cambian porque no hay datos ni formato
   nuevo que persistir o exportar.
+
+## Nota de verificación 2A (2026-12-02)
+
+La rebanada 2A de #171 (issue #181) se verificó en la rama
+`feat/issue-181-map-v4-version-bridge` y **no cambia la decisión**:
+
+- `src/shared/maps/document-dispatch.ts` implementa el puente v1–v4:
+  `parseAnyMapDocument` lee v1, v2 y v3 con el validador v3 (migra a v3) y v4
+  sin migrar; `validateAnyMapDocument` solo admite v3 y v4 para escritura;
+  `serializeAnyMapDocument{,Compact}` y `countMapDocumentElements` respetan la
+  versión (features en v3, operaciones en v4); `anyMapDocumentSchema` es la
+  unión discriminada por `version`. v5 o superior y las versiones desconocidas
+  devuelven los códigos estables ya publicados.
+- `MapDetail`, `MapSaveInput` y `documentError` usan `AnyMapDocument` y
+  `AnyMapDocumentErrorCode`; las guardas del preload `isMapDocument` e
+  `isMapDetail` aceptan v3/v4 y rechazan v1/v2/v5, y el payload de `maps:save`
+  valida la unión v3/v4. El preload sigue sin importar Zod y el main valida la
+  entrada.
+- El editor v3 solo monta `version === 3` y muestra `invalid` si aparece un v4;
+  ningún renderer edita ni guarda v4.
+- **QA: PASS** (2026-12-02), con las pruebas de despacho, contratos, preload,
+  handlers y edición en verde, además de typecheck, lint y build.
+- **Seguridad: PASS con 0 HIGH**, 1 MEDIUM y 4 LOW aceptados. El MEDIUM es el
+  parseo profundo del IPC v4 antes de medir los 8 MiB; se mitiga en 2B con un
+  preflight de operaciones y puntos.
+- **Siguen pendientes** la persistencia y el autoguardado (2B), la transferencia
+  y la exportación (2C), la conversión v3→v4 y el editor raster.
+  `MapsService.save` sigue rechazando v4 con `INVALID_INPUT` y no declara
+  `saved`; `0010_maps`, `user_version` 11, la CSP y las dependencias no cambian.

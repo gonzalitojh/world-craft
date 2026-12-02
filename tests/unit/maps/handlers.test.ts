@@ -19,6 +19,7 @@ import {
   createEmptyMapDocument,
   serializeMapDocument,
 } from '@/shared/maps/document';
+import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
@@ -124,8 +125,82 @@ describe('handlers IPC de mapas', () => {
     ).resolves.toEqual({ ok: true, data: { status: 'deleted' } });
   });
 
+  it('acepta un documento v4 válido y lo entrega al servicio', async () => {
+    const save = vi.fn((): ReturnType<MapsService['save']> => ({
+      status: 'not-found',
+    }));
+    const route = createRoute(createService({ save }));
+    const document = createEmptyMapDocumentV4({
+      operations: [
+        {
+          kind: 'brush',
+          id: 'brush-1',
+          layerId: 'terrain',
+          seed: 42,
+          points: [{ x: 100, y: 100 }],
+          size: 24,
+          opacity: 0.8,
+          roughness: 0.3,
+          density: 0.5,
+          color: '#aabbcc',
+          variant: 2,
+        },
+      ],
+    });
+    const payload = {
+      worldId: WORLD_ID,
+      id: MAP_ID,
+      document,
+      style: createDefaultMapStyle(),
+      bounds: null,
+      baseRevision: 1,
+    };
+
+    await expect(route(IPC_CHANNELS.mapsSave, payload)).resolves.toEqual({
+      ok: true,
+      data: { status: 'not-found' },
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ document }));
+
+    // v3 sigue llegando al servicio con la misma forma.
+    await expect(
+      route(IPC_CHANNELS.mapsSave, {
+        ...payload,
+        document: createEmptyMapDocument(),
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechaza un v4 inválido sin llamar al servicio', async () => {
+    const save = vi.fn((): ReturnType<MapsService['save']> => ({
+      status: 'not-found',
+    }));
+    const route = createRoute(createService({ save }));
+    const document = createEmptyMapDocumentV4();
+
+    await expect(
+      route(IPC_CHANNELS.mapsSave, {
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        document: {
+          ...document,
+          canvas: { ...document.canvas, width: 4_096 },
+        },
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('valida la forma, los límites y las propiedades extra', async () => {
-    const route = createRoute(createService());
+    const save = vi.fn((): ReturnType<MapsService['save']> => ({
+      status: 'not-found',
+    }));
+    const route = createRoute(createService({ save }));
 
     for (const [channel, payload] of [
       [IPC_CHANNELS.mapsList, { worldId: 'no-uuid' }],
@@ -139,6 +214,17 @@ describe('handlers IPC de mapas', () => {
           worldId: WORLD_ID,
           id: MAP_ID,
           document: { format: 'otro' },
+          style: createDefaultMapStyle(),
+          bounds: null,
+          baseRevision: 1,
+        },
+      ],
+      [
+        IPC_CHANNELS.mapsSave,
+        {
+          worldId: WORLD_ID,
+          id: MAP_ID,
+          document: { ...createEmptyMapDocumentV4(), version: 5 },
           style: createDefaultMapStyle(),
           bounds: null,
           baseRevision: 1,
@@ -169,6 +255,22 @@ describe('handlers IPC de mapas', () => {
         error: { code: 'INVALID_INPUT' },
       });
     }
+
+    // Ningún payload inválido de `maps:save` (incluido v5) llegó al servicio.
+    expect(save).not.toHaveBeenCalled();
+
+    // Control: un documento v3 válido sí se entrega al servicio.
+    await expect(
+      route(IPC_CHANNELS.mapsSave, {
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        document: createEmptyMapDocument(),
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('traduce MapInputError a INVALID_INPUT sin filtrar el mensaje', async () => {

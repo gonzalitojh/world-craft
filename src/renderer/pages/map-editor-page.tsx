@@ -90,7 +90,10 @@ export function MapEditorPage({
   }, []);
 
   const mapDocument =
-    detail !== null && detail.documentError === null && detail.document !== null
+    detail !== null &&
+    detail.documentError === null &&
+    detail.document !== null &&
+    detail.document.version === 3
       ? detail.document
       : null;
 
@@ -125,7 +128,8 @@ export function MapEditorPage({
             ? 'safe-mode'
             : detail === null ||
                 detail.document === null ||
-                detail.documentError !== null
+                detail.documentError !== null ||
+                detail.document.version !== 3
               ? 'invalid'
               : editor.state.status === 'webgl'
                 ? 'webgl'

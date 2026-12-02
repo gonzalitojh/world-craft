@@ -16,10 +16,8 @@ import {
   MAPS_CURSOR_PATTERN,
 } from '../../../shared/contracts/maps';
 import { mapBoundsSchema } from '../../../shared/maps/bounds';
-import {
-  MAP_ELEMENT_ID_PATTERN,
-  mapDocumentSchema,
-} from '../../../shared/maps/document';
+import { MAP_ELEMENT_ID_PATTERN } from '../../../shared/maps/document';
+import { anyMapDocumentSchema } from '../../../shared/maps/document-dispatch';
 import { mapStyleSchema } from '../../../shared/maps/style';
 import { UUID_V7_PATTERN } from '../../db/ids';
 
@@ -73,11 +71,11 @@ export const mapDuplicatePayloadSchema = z.strictObject({
   name: nameSchema,
 });
 
-/** Payload de `maps:save`. */
+/** Payload de `maps:save`; el documento puede ser v3 o v4. */
 export const mapSavePayloadSchema = z.strictObject({
   worldId: idSchema,
   id: idSchema,
-  document: mapDocumentSchema,
+  document: anyMapDocumentSchema,
   style: mapStyleSchema,
   bounds: mapBoundsSchema.nullable(),
   baseRevision: z.number().int().min(1),
