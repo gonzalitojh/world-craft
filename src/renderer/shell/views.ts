@@ -15,7 +15,8 @@ export type AppView =
   | 'map'
   | 'trash'
   | 'settings'
-  | 'samples';
+  | 'samples'
+  | 'raster-spike';
 
 /** Vistas con entrada propia en la navegación del rail. */
 export type AppNavView = 'home' | 'worlds' | 'trash' | 'settings';

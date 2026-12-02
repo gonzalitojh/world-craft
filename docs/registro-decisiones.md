@@ -9,7 +9,7 @@ histórico de la conversación y del plan.
 > **Nota de alcance.** Las entradas anteriores al 18/11/2026 correspondían a la
 > etapa web (Next.js, Supabase, Vercel y Cloudflare R2) y se conservan en el
 > historial de git. Este registro se reinicia con el pivote a escritorio: las
-> decisiones vigentes son las de esta página y las de los ADRs 0001–0036.
+> decisiones vigentes son las de esta página y las de los ADRs 0001–0038.
 
 ## 2026-11-18 — Pivote a aplicación de escritorio Windows
 
@@ -647,3 +647,53 @@ usuario pidió reducir el tiempo y el coste sin bajar la calidad donde importa.
   `tasks/task-local-process-proporcional.json`, `AGENTS.md`,
   `docs/proceso-sdd.md`, `docs/agentes.md`, `docs/variantes-modelo.md` y
   `docs/calidad/plan-de-pruebas.md`.
+
+## 2026-12-01 — Motor de lienzo raster del futuro editor v4 (`raster-spike`)
+
+**Contexto.** El editor de mapas de producto es vectorial (MapLibre 6.19.0, Terra
+Draw 1.40.0 y documento v3; ADR 0008 y 0034–0036). La épica #160 cambió el
+objetivo a un lienzo raster de pintura cartográfica. Antes de comprometer el
+documento v4, el spike #161 midió en Electron dos motores (Canvas 2D y WebGL2),
+el documento determinista, el deshacer, la exportación, la memoria y los límites
+con 2048×1152 y 4096×2304.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-062 | Motor y documento del editor raster | **WebGL2 nativo**, sin PixiJS: Canvas 2D da preview p95 de 42,3–48,9/122,0–125,4 ms y picos de 0,51–0,54/2,45–2,52 s; WebGL2 da preview de 17,8–18,3/18,9–21,0 ms, commit de 17,4–18,5 ms, paneo de 59,86–59,88 fps y 0 long tasks. El editor de mapas ya exige WebGL2 por MapLibre. **Documento determinista** con semilla por operación y `bbox` derivado en memoria; el raster por capa es caché y no se guardan píxeles como fuente. **JSON** de 571 kB/1,43 MB/1,69 MB a 2048 (≈580 kB/1,46/1,70 MB a 4096) para 2.000/5.000/10.000; el límite de 8 MiB es suficiente. **Deshacer** por replay de rectángulo sucio con índice espacial (p95 1,1–2,1 ms con 2.000 en las corridas del 02/12; 1,9–2,8 ms en la del 01/12); snapshot de región de 0,3–0,6 ms (1,1–1,35 ms antes) con presupuesto y replay completo de 7,7–8,0 ms (14–15 ms antes); se elige dirty-replay y el snapshot acotado queda como respaldo. **Etiquetas e iconos** en overlay DOM/SVG editable, rasterizados solo al exportar; SVG con `<text>` escapado. **Exportación** PNG 1x/2x/4x en memoria con tope de 40 MPx (4x a 2048 = 37,7 MPx y 0,92 s de mediana; a 4096 = 151 MPx y bloqueado) y SVG con WebP q=0,90 + texto vectorial (WebGL2: 3,80/11,85 MB; 2,46/9,62 s), sin temporales. **MVP:** 6 capas, 5.000 trazos y 10.000 sellos, 2048 px y documento ≤8 MiB; 4096 fuera por el pico de proceso de ≈4,1 GB y el coste, aunque WebGL2 sea viable en rendimiento (18,9–21,0 ms de preview y 59,86–59,88 fps), y 3072 sin medir. | El editor raster futuro tendrá motor propio y documento portable; el raster es caché y el deshacer no guarda snapshots completos. A 2048 el rendimiento es de 59,86–59,88 fps y 0 long tasks; 4096 y 3072 no se prometen. La memoria del motor es 60–78 MB a 2048 y 222–294 MB a 4096; el pico de ≈2,2–4,1 GB del benchmark es referencia del proceso, no presupuesto del motor. Se reutilizan CRUD, `maps`, JSON, autoguardado, versiones, papelera, búsqueda, transferencia, assets y exportación nativa; se sustituyen MapLibre/Terra Draw, proyección, cámara y herramientas. El producto v3 no cambia; la conversión v3→v4 necesitará su ADR. ADR 0038. |
+
+- **Relación con D-057 y el ADR 0033:** D-062 no reabre ni supersede el spike
+  vectorial; confirma que MapLibre/Terra Draw siguen siendo el motor de v3 y que
+  el raster es una línea nueva.
+- **Relación con D-058, D-059 y D-060 (ADR 0034, 0035 y 0036):** se conservan el
+  CRUD, la tabla `maps`, el documento JSON, el autoguardado, las versiones, la
+  papelera, la búsqueda, la transferencia, los assets y la exportación nativa. El
+  límite de 8 MiB y la preservación de datos se mantienen; el documento v4 y la
+  conversión v3→v4 quedan fuera de este spike.
+- **Relación con D-028 y el ADR 0008:** el ADR 0008 sigue vigente para el editor
+  vectorial. D-062 solo fija la dirección del futuro editor raster y no declara
+  implementado el producto v4.
+- **Relación con #160 y #161:** #160 es la épica que cambia el objetivo de
+  producto; #161 es el spike que mide y decide. El prototipo sigue oculto por
+  `#/internal/raster-spike`, no aparece en rail, paleta, `lastView`, búsqueda ni
+  manual, y se retirará con **#168** al abrir v4.
+- Referencias: ADR 0038, ADR 0033, ADR 0034, ADR 0035, ADR 0036, ADR 0008, #160,
+  #161, `tasks/task-issue-161.json`, `docs/adr/0038-motor-lienzo-raster.md`,
+  `docs/mapas/spike-raster.md`, `docs/diseno/raster-spike-161.md`,
+  `src/renderer/raster-spike/` y `test-results/qa-161/` (ignorado por git).
+
+> **Nota de verificación (2026-12-02).** D-062 no cambia: WebGL2 nativo,
+> documento determinista, dirty-replay, 2048 en el MVP, 4096 fuera y 3072 sin
+> medir. La evidencia final regenerada por QA tras las correcciones UI da preview
+> WebGL2 de 17,8/18,9 ms y commit de 18,5/18,1 ms; Canvas 2D 48,9/125,4 ms;
+> paneo de 59,86/59,88 fps en WebGL2 y 59,83/58,15 fps en Canvas 2D, con 0 long
+> tasks. Entre las dos corridas del 02/12, Canvas 2D 42,3–48,9/122,0–125,4 ms,
+> WebGL2 17,8–18,3/18,9–21,0 ms y commit 17,4–18,5 ms. PNG 4x de 2048 en 0,92 s;
+> SVG (WebGL2) 3,80/11,85 MB y 2,46/9,62 s. Proceso ≈2,2–4,1 GB de pico (motor
+> de 60–78 MB a 2048 y 222–294 MB a 4096); WebGL2 a 4096 es viable en
+> rendimiento, pero el pico y el coste lo dejan fuera del MVP. `layout.json`
+> final: 11 filas, axe 0, 31/31 paradas de foco, `motion.loops=[]`, aside
+> apilado a 1024. **QA: PASS (2026-12-02, 0 checks missing)**; E2E de
+> `tests/e2e/raster-spike.spec.ts` 7/7; typecheck, lint, build, 1.316 unitarias,
+> 450 componentes y 299 integración OK. El estado de error se cubre con prueba de
+> componente y `layout.json.notCovered.error`; no se fuerza en E2E. La retirada
+> sigue abierta como **#168**.

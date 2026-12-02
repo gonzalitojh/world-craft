@@ -10,8 +10,12 @@ import type { AppView } from './views';
  */
 export const INTERNAL_SAMPLES_HASH = '#/internal/samples';
 
+/** Vista interna del laboratorio raster del spike #161. */
+export const INTERNAL_RASTER_SPIKE_HASH = '#/internal/raster-spike';
+
 const INTERNAL_VIEWS: Readonly<Record<string, AppView>> = {
   [INTERNAL_SAMPLES_HASH]: 'samples',
+  [INTERNAL_RASTER_SPIKE_HASH]: 'raster-spike',
 };
 
 /**

@@ -1,17 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  INTERNAL_RASTER_SPIKE_HASH,
   INTERNAL_SAMPLES_HASH,
   resolveInternalView,
 } from '@/renderer/shell/internal-views';
 
 describe('vistas internas por hash', () => {
-  it('exporta el hash documentado de Muestras', () => {
+  it('exporta los hashes documentados de Muestras y laboratorio raster', () => {
     expect(INTERNAL_SAMPLES_HASH).toBe('#/internal/samples');
+    expect(INTERNAL_RASTER_SPIKE_HASH).toBe('#/internal/raster-spike');
   });
 
-  it('resuelve el hash exacto de la vista interna', () => {
+  it('resuelve los hashes exactos de las vistas internas', () => {
     expect(resolveInternalView(INTERNAL_SAMPLES_HASH)).toBe('samples');
+    expect(resolveInternalView(INTERNAL_RASTER_SPIKE_HASH)).toBe(
+      'raster-spike',
+    );
   });
 
   it('devuelve null con el hash vacío', () => {
@@ -25,10 +30,14 @@ describe('vistas internas por hash', () => {
       '#/',
       '#/internal',
       '#/internal/samples/otra',
+      '#/internal/raster-spike/otra',
       '#/samples',
+      '#/raster-spike',
       '#/internal/samples?x=1',
       '/internal/samples',
+      '/internal/raster-spike',
       'internal/samples',
+      'internal/raster-spike',
     ]) {
       expect(resolveInternalView(hash), hash).toBeNull();
     }
@@ -37,5 +46,8 @@ describe('vistas internas por hash', () => {
   it('tolera mayúsculas y espacios sobrantes', () => {
     expect(resolveInternalView(' #/Internal/Samples ')).toBe('samples');
     expect(resolveInternalView('#/INTERNAL/SAMPLES\n')).toBe('samples');
+    expect(resolveInternalView(' #/Internal/Raster-Spike ')).toBe(
+      'raster-spike',
+    );
   });
 });

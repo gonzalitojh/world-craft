@@ -1293,6 +1293,15 @@ renderer nunca recibe rutas ni SQL. En modo seguro el servicio es inerte.
   ancho CSS, con topes de 4.096×2.304). No se descargan teselas, glifos ni
   sprites remotos.
 
+**Dirección del editor raster (ADR 0038).** El producto sigue siendo este editor
+vectorial v3 con MapLibre 6.19.0 y Terra Draw 1.40.0; nada de lo anterior cambia.
+El [ADR 0038](adr/0038-motor-lienzo-raster.md) fija la dirección del futuro
+editor raster de #160 (WebGL2 nativo, documento determinista y límites del MVP)
+a partir del laboratorio interno #161, que no es una función de producto y no
+aparece en el rail, la paleta, `lastView`, la búsqueda ni el manual. La
+conversión v3→v4 y el motor raster de producto quedan pendientes de una issue de
+implementación; este ADR no los declara implementados.
+
 ## 3. Flujo de una operación
 
 ### 3.1 Arranque (implementado, #64, #67 y #68)
