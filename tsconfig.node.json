@@ -47,6 +47,7 @@
     "src/renderer/maps/accessibility.ts",
     "src/renderer/maps/editor-style.ts",
     "src/renderer/maps/editor/**/*.ts",
+    "src/renderer/raster-spike/**/*.ts",
     "src/renderer/transfer/state.ts",
     "src/renderer/transfer/format.ts",
     "src/renderer/components/editor/mention-query.ts",
@@ -62,5 +63,13 @@
     "vitest.components.config.ts",
     "vitest.integration.config.ts"
   ],
-  "exclude": ["node_modules", "out"]
+  "exclude": [
+    "node_modules",
+    "out",
+    "src/renderer/raster-spike/engine-*.ts",
+    "src/renderer/raster-spike/benchmark-runner.ts",
+    "src/renderer/raster-spike/use-raster-spike.ts",
+    "src/renderer/raster-spike/canvas-host.ts",
+    "src/renderer/raster-spike/draw-ops.ts"
+  ]
 }
