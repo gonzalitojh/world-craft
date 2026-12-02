@@ -577,10 +577,20 @@ test('crea y lee una descripción enriquecida con formato', async ({ page }) => 
     .click();
   await editor.pressSequentially('Crónica');
   await editor.press('Enter');
+  // ProseMirror confirma el nuevo párrafo de forma asíncrona; se espera a que
+  // exista y a que el `h3` conserve solo «Crónica» antes de aplicar negrita, en
+  // lugar de un timeout ciego que podría escribir «Mareas» aún en el título.
+  await expect(editor.locator('p')).toHaveCount(1);
+  await expect(editor.locator('h3')).toHaveText('Crónica');
   await page
     .getByRole('button', { name: messages.entities.editor.bold })
     .click();
-  await editor.pressSequentially('Mareas');
+  // El botón roba el foco y Tiptap lo devuelve al editor en el frame siguiente,
+  // restaurando la selección del párrafo nuevo. Se espera al foco y se teclea
+  // con el teclado de la página (sin reenfocar el editor, que colocaría el
+  // cursor al principio del título).
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Mareas');
 
   await page
     .getByRole('dialog')

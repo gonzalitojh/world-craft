@@ -374,9 +374,22 @@ async function buildWarningArchive(
 }
 
 async function setTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  // La app acorta sus transiciones de color cuando se pide movimiento reducido,
+  // así que se emula esa preferencia antes de fijar el tema y se esperan dos
+  // frames para medir el tema ya asentado, en lugar de confiar en un timeout
+  // ciego que podría medir a mitad de la transición de color.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.evaluate((nextTheme) => {
     document.documentElement.dataset.theme = nextTheme;
   }, theme);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      }),
+  );
 }
 
 async function measureDialog(page: Page): Promise<{
