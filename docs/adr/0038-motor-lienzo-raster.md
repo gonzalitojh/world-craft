@@ -142,10 +142,10 @@ conversión v3→v4 y el motor de producto necesitarán su propio ADR.
   también llega a 3,6 GB por la creación/destrucción de motores y las
   exportaciones; hay que medir una sesión real y liberar contextos antes de
   prometer memoria.
-- Preview y commit de WebGL2 quedan en 17,4–21,0 ms p95 por la cuantización de
-  `requestAnimationFrame`, por encima del umbral blando de 16,7 ms; el preview
-  de Canvas 2D queda en 42,3–48,9/122,0–125,4 ms. El coste de CPU es ≤0,7 ms,
-  pero la latencia visible no baja de un frame.
+- El preview de WebGL2 queda en 17,8–21,0 ms p95 y el commit en 17,4–18,5 ms
+  por la cuantización de `requestAnimationFrame`, por encima del umbral blando de
+  16,7 ms; el preview de Canvas 2D queda en 42,3–48,9/122,0–125,4 ms. El coste de
+  CPU es ≤0,7 ms, pero la latencia visible no baja de un frame.
 - El SVG embebe el raster como WebP q=0,90, así que el terreno y los sellos
   tienen pérdida; el texto sigue vectorial. A 4096 el SVG tarda 9,62 s y pesa
   11,85 MB, como referencia.
@@ -266,8 +266,8 @@ y queda registrado en `layout.json.notCovered.error`.
 Residuales aceptados: 4096 fuera del MVP por el pico de proceso (≈4,1 GB) y el
 coste, aunque WebGL2 sea viable en rendimiento a 4096 (18,9–21,0 ms de preview y
 59,86–59,88 fps); 3072 sin medir; motor de 60–78 MB a 2048 y 222–294 MB a 4096;
-pico del proceso de ≈2,2–4,1 GB como referencia, no del motor; preview/commit de
-WebGL2 en 17,4–21,0 ms por cuantización de rAF y Canvas 2D en
+pico del proceso de ≈2,2–4,1 GB como referencia, no del motor; preview de
+WebGL2 17,8–21,0 y commit 17,4–18,5 ms por cuantización de rAF, y Canvas 2D en
 42,3–48,9/122,0–125,4 ms; SVG con WebP q=0,90 (pérdida en el raster); PNG 4x de
 2048 en 0,92 s; pintura solo con ratón; escena combinada de 5.000 trazos +
 10.000 sellos no ejecutada; prototipo pendiente de retirada, abierto como **#168**;

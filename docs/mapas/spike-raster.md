@@ -230,7 +230,7 @@ rendimiento (59,88 fps, 18,9 ms de preview).
 
 | Criterio | Canvas 2D | WebGL2 |
 |---|---|---|
-| Preview / commit (p95) | Preview 42,3–48,9/122,0–125,4 ms y picos de 0,51–0,54/2,45–2,52 s; commit 18,0–18,7 ms | Preview 17,8–18,3/18,9–21,0 ms; commit 17,4–18,5 ms |
+| Preview / commit (p95) | Preview 42,3–48,9/122,0–125,4 ms y picos de 0,51–0,54/2,45–2,52 s; commit 18,0–18,3 ms | Preview 17,8–18,3/18,9–21,0 ms; commit 17,4–18,5 ms |
 | Paneo | 59,83/58,15 fps | 59,86/59,88 fps |
 | Memoria del motor | 60/222 MB | 69/258 MB |
 | Complejidad | Menor; seis canvas offscreen | Mayor; shaders, atlas, instancing y triangulación |
@@ -258,7 +258,7 @@ DOM/SVG editable y se rasterizan solo al exportar PNG; en SVG se emiten como
 |---|---|---|
 | 4096 fuera del MVP | Pico de proceso de ≈4,1 GB, motor de 258–294 MB, preview de Canvas 2D de 125,4 ms y coste; WebGL2 sí es viable en rendimiento (18,9–21,0 ms, 59,86–59,88 fps) | No se ofrece; se medirá y optimizará antes de abrirlo |
 | 3072 sin medir | No hay informe de 3072 | No se declara soportado; medir antes de ofrecerlo |
-| Preview/commit de WebGL2 en 17,4–21,0 ms | Cuantización de `requestAnimationFrame`; CPU ≤0,7 ms; Canvas 2D 42,3–48,9/122,0–125,4 ms | Aceptado como latencia visible de uno o dos frames; no es un NO-GO |
+| Preview de WebGL2 17,8–21,0 y commit 17,4–18,5 ms | Cuantización de `requestAnimationFrame`; CPU ≤0,7 ms; Canvas 2D 42,3–48,9/122,0–125,4 ms | Aceptado como latencia visible de uno o dos frames; no es un NO-GO |
 | Pico del proceso de ≈2,2–4,1 GB | Benchmark con tres pasadas y exportaciones | Referencia, no presupuesto del motor; medir una sesión real en v4 |
 | SVG con WebP q=0,90 | 3,80/11,85 MB; 2,46/9,62 s | Pérdida aceptada en el raster; el texto es vectorial; 4096 fuera del MVP |
 | PNG 4x de 2048 en 0,92 s | La UI queda en `loading` durante la exportación | Aceptado para exportación puntual; 4096 bloqueado por 40 MPx |
