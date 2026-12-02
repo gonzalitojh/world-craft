@@ -24,8 +24,11 @@ import {
   type MapDocument,
 } from '@/shared/maps/document';
 import {
+  createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
   serializeMapDocumentV4Compact,
+  type MapDocumentV4,
+  type MapV4Operation,
 } from '@/shared/maps/document-v4';
 import { assets } from '@/main/db/schema/assets';
 import {
@@ -55,6 +58,7 @@ import {
 } from '@/main/transfer/import/service';
 import {
   createTransferFixture,
+  FIXTURE_ASSET_MAP_THUMB_ID,
   FIXTURE_ENTITY_ARIA_ID,
   FIXTURE_ENTITY_ORDER_ID,
   FIXTURE_MAP_ID,
@@ -110,12 +114,15 @@ async function importArchive(service = createService()) {
 }
 
 /** Convierte el mapa del fixture a v4 y exporta un paquete v4. */
-async function exportV4WorldArchive(file: string): Promise<void> {
+async function exportV4WorldArchive(
+  file: string,
+  document: MapDocumentV4 = createEmptyMapDocumentV4(),
+): Promise<void> {
   fixture.database
     .update(maps)
     .set({
-      document: serializeMapDocumentV4Compact(createEmptyMapDocumentV4()),
-      featureCount: 0,
+      document: serializeMapDocumentV4Compact(document),
+      featureCount: document.operations.length,
       bounds: null,
     })
     .where(eq(maps.id, FIXTURE_MAP_ID))
@@ -130,6 +137,77 @@ async function exportV4WorldArchive(file: string): Promise<void> {
     appVersion: '0.1.0',
     schemaVersion: fixture.schemaVersion,
     now: () => 1_800_000_000_000,
+  });
+}
+
+const V4_OPERATIONS: readonly MapV4Operation[] = [
+  {
+    kind: 'brush',
+    id: 'brush-original',
+    layerId: 'terrain',
+    seed: 111_111,
+    points: [
+      { x: 10, y: 20 },
+      { x: 30.5, y: 40.25 },
+    ],
+    size: 12.5,
+    opacity: 0.6,
+    roughness: 0.4,
+    density: 0.8,
+    color: '#aabbcc',
+    variant: 3,
+  },
+  {
+    kind: 'stamp',
+    id: 'stamp-original',
+    layerId: 'vegetation',
+    seed: 222_222,
+    stamp: 'forest',
+    x: 100,
+    y: 200,
+    size: 32,
+    rotation: 1.234567,
+    variant: 5,
+  },
+  {
+    kind: 'path',
+    id: 'path-original',
+    layerId: 'routes',
+    seed: 333_333,
+    points: [
+      { x: 1, y: 2 },
+      { x: 3, y: 4 },
+    ],
+    width: 4.5,
+    color: '#123456',
+    rank: 'primary',
+  },
+  {
+    kind: 'label',
+    id: 'label-original',
+    layerId: 'annotations',
+    seed: 444_444,
+    text: 'Faro norte',
+    x: 500,
+    y: 500,
+    size: 24,
+    color: '#654321',
+    role: 'label',
+    halo: '#ffffff',
+  },
+];
+
+/** Documento v4 con las cuatro clases de operación y las seis capas. */
+function buildV4MapDocument(): MapDocumentV4 {
+  return createEmptyMapDocumentV4({
+    canvas: { background: '#102030', metersPerPixel: 12.5 },
+    layers: createDefaultMapV4Layers().map((layer, index) => ({
+      ...layer,
+      visible: index !== 2,
+      locked: index === 4,
+      opacity: Number((1 - index * 0.1).toFixed(1)),
+    })),
+    operations: V4_OPERATIONS,
   });
 }
 
@@ -813,24 +891,224 @@ describe('importación de un mundo', () => {
     }
   });
 
-  it('rechaza un paquete v4 sin escribir mundo, staging ni assets', async () => {
+  it('importa un paquete v4 con operaciones, semilla y anotación', async () => {
+    const v4Archive = join(fixture.rootDir, 'cronica-v4.zip');
+    const document = buildV4MapDocument();
+    const snapshot = JSON.stringify(document);
+
+    await exportV4WorldArchive(v4Archive, document);
+
+    const result = await createService().importWorld(v4Archive);
+
+    expect(result.counts).toEqual({
+      entities: 2,
+      entityTypes: 1,
+      relationTypes: 1,
+      tags: 2,
+      relations: 3,
+      versions: 2,
+      assets: 6,
+      maps: 1,
+    });
+    expect(result.warnings).toEqual([]);
+
+    const importedMaps = fixture.database
+      .select()
+      .from(maps)
+      .where(eq(maps.worldId, result.worldId))
+      .all();
+
+    expect(importedMaps).toHaveLength(1);
+
+    const importedMap = importedMaps[0];
+
+    if (importedMap === undefined) {
+      throw new Error('La prueba esperaba un mapa importado.');
+    }
+
+    expect(importedMap.id).not.toBe(FIXTURE_MAP_ID);
+    expect(importedMap.bounds).toBeNull();
+    expect(importedMap.revision).toBe(1);
+    expect(importedMap.featureCount).toBe(V4_OPERATIONS.length);
+
+    const importedDocument = JSON.parse(importedMap.document) as MapDocumentV4;
+
+    expect(importedDocument.version).toBe(4);
+    expect(importedDocument.canvas).toEqual(document.canvas);
+    expect(importedDocument.layers).toEqual(document.layers);
+    expect(
+      importedDocument.operations.map((operation) => operation.kind),
+    ).toEqual(['brush', 'stamp', 'path', 'label']);
+    expect(importedDocument.operations).toEqual(
+      V4_OPERATIONS.map((operation) => ({
+        ...operation,
+        id: expect.any(String),
+      })),
+    );
+
+    for (const [index, operation] of importedDocument.operations.entries()) {
+      expect(operation.id).not.toBe(V4_OPERATIONS[index]?.id);
+    }
+
+    const annotation = importedDocument.operations.find(
+      (operation) => operation.kind === 'label',
+    );
+
+    expect(annotation).toMatchObject({
+      text: 'Faro norte',
+      halo: '#ffffff',
+      seed: 444_444,
+    });
+    expect(JSON.parse(importedMap.style)).toMatchObject({
+      format: 'world-craft-map-style',
+      version: 3,
+      background: null,
+    });
+
+    const importedAssets = fixture.database
+      .select()
+      .from(assets)
+      .where(eq(assets.worldId, result.worldId))
+      .all();
+
+    expect(importedAssets).toHaveLength(6);
+    expect(importedMap.thumbnailAssetId).not.toBeNull();
+    expect(importedMap.thumbnailAssetId).not.toBe(
+      '018f1000-0000-7000-8000-000000000307',
+    );
+    expect(
+      importedAssets.find((asset) => asset.id === importedMap.thumbnailAssetId)
+        ?.kind,
+    ).toBe('map');
+
+    for (const asset of importedAssets) {
+      const file = join(fixture.assetsDir, ...asset.relativePath.split('/'));
+      const thumbnail = file.replace(/\.webp$/, '.thumb.webp');
+
+      expect((await stat(file)).size).toBe(asset.size);
+      expect((await stat(thumbnail)).size).toBeGreaterThan(0);
+      expect(asset.relativePath.startsWith(`worlds/${result.worldId}/`)).toBe(
+        true,
+      );
+    }
+
+    expect(readUserVersion(fixture.sqlite)).toBe(11);
+    expect(JSON.stringify(document)).toBe(snapshot);
+    await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
+    expect(await readdir(fixture.assetsTempDir)).toEqual([]);
+    expect((await readdir(fixture.assetsWorldsDir)).sort()).toEqual(
+      [FIXTURE_WORLD_ID, result.worldId].sort(),
+    );
+  });
+
+  it('conserva bounds v3 y recuento por features dentro de un paquete v4', async () => {
+    const v3MapId = '018f1000-0000-7000-8000-000000000505';
+    const v3Bounds = { west: -20, south: -10, east: 10, north: 10, zoom: 3 };
+    const v3Document = buildLargeMapDocument(2);
+
+    fixture.database
+      .insert(maps)
+      .values({
+        id: v3MapId,
+        worldId: FIXTURE_WORLD_ID,
+        name: 'Mapa vectorial',
+        description: null,
+        document: serializeMapDocument(v3Document),
+        style: JSON.stringify({
+          format: 'world-craft-map-style',
+          version: 3,
+          background: null,
+          region: { fill: null, stroke: null, width: 1.5, opacity: 0.35 },
+          path: { fill: null, stroke: null, width: 2, opacity: 0.9 },
+          point: { fill: null, stroke: null, width: 2, opacity: 1 },
+        }),
+        bounds: JSON.stringify(v3Bounds),
+        thumbnailAssetId: FIXTURE_ASSET_MAP_THUMB_ID,
+        revision: 2,
+        featureCount: 2,
+        createdAt: 1_700_000_000_320,
+        updatedAt: 1_700_000_000_321,
+        deletedAt: null,
+      })
+      .run();
+
+    const v4Archive = join(fixture.rootDir, 'mixto-v4.zip');
+
+    await exportV4WorldArchive(v4Archive, buildV4MapDocument());
+
+    const result = await createService().importWorld(v4Archive);
+
+    expect(result.counts.maps).toBe(2);
+
+    const importedMaps = fixture.database
+      .select()
+      .from(maps)
+      .where(eq(maps.worldId, result.worldId))
+      .all();
+
+    expect(importedMaps).toHaveLength(2);
+
+    const importedV4 = importedMaps.find(
+      (map) => (JSON.parse(map.document) as { version: number }).version === 4,
+    );
+    const importedV3 = importedMaps.find(
+      (map) => (JSON.parse(map.document) as { version: number }).version === 3,
+    );
+
+    if (importedV4 === undefined || importedV3 === undefined) {
+      throw new Error('La prueba esperaba un mapa v3 y otro v4.');
+    }
+
+    expect(importedV4.bounds).toBeNull();
+    expect(importedV4.featureCount).toBe(V4_OPERATIONS.length);
+    expect(importedV3.id).not.toBe(v3MapId);
+    expect(importedV3.bounds).not.toBeNull();
+    expect(JSON.parse(importedV3.bounds ?? 'null')).toEqual(v3Bounds);
+    expect(importedV3.featureCount).toBe(2);
+
+    const importedV3Document = JSON.parse(importedV3.document) as MapDocument;
+
+    expect(importedV3Document.version).toBe(3);
+    expect(importedV3Document.features).toHaveLength(2);
+    expect(importedV3Document.features[0]?.id).not.toBe(
+      v3Document.features[0]?.id,
+    );
+  });
+
+  it('rechaza un paquete v4 con bounds sin escribir mundo ni assets', async () => {
     const v4Archive = join(fixture.rootDir, 'cronica-v4.zip');
 
     await exportV4WorldArchive(v4Archive);
 
-    const manifest = parseManifestJson(
-      (
-        await readArchiveEntry(v4Archive, 'manifest.json', 16 * 1024 ** 2)
-      ).toString('utf8'),
-    );
+    const invalid = join(fixture.rootDir, 'v4-bounds.zip');
 
-    expect(manifest.formatVersion).toBe(4);
+    await rebuildWithWorldReplacement(
+      invalid,
+      (worldBuffer) => {
+        const world = JSON.parse(worldBuffer.toString('utf8')) as {
+          maps: { bounds: unknown }[];
+        };
+
+        world.maps[0]!.bounds = {
+          west: -10,
+          south: 0,
+          east: -5,
+          north: 5,
+          zoom: 4,
+        };
+
+        return Buffer.from(JSON.stringify(world));
+      },
+      false,
+      undefined,
+      v4Archive,
+    );
 
     const worldsBefore = await countWorlds();
     const mapsBefore = await countMaps();
 
-    await expect(createService().importWorld(v4Archive)).rejects.toMatchObject({
-      code: 'TRANSFER_FORMAT_UNSUPPORTED',
+    await expect(createService().importWorld(invalid)).rejects.toMatchObject({
+      code: 'TRANSFER_WORLD_INVALID',
     });
 
     expect(await countWorlds()).toBe(worldsBefore);
@@ -872,14 +1150,14 @@ describe('importación de un mundo', () => {
     const worldsBefore = await countWorlds();
 
     await expect(createService().importWorld(mixed)).rejects.toMatchObject({
-      code: 'TRANSFER_FORMAT_UNSUPPORTED',
+      code: 'TRANSFER_MANIFEST_INVALID',
     });
 
     expect(await countWorlds()).toBe(worldsBefore);
     await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
   });
 
-  it('verifica el checksum de un paquete v4 antes de rechazar la versión', async () => {
+  it('rechaza un paquete v4 con checksum alterado', async () => {
     const v4Archive = join(fixture.rootDir, 'cronica-v4.zip');
 
     await exportV4WorldArchive(v4Archive);

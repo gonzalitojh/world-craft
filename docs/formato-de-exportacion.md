@@ -11,9 +11,11 @@
 > el **documento y estilo de mapa v2** (lectura de v1) y la **exportación de un
 > mapa suelto** a GeoJSON, SVG y PNG; y en #155 con el **documento y estilo de
 > mapa v3** (etiquetas y fondo raster, lectura de v1/v2) y la exportación
-> cartográfica; y en #185 (rebanada 2C-a de #171) con el **paquete de mundo v4
+> cartográfica; en #185 (rebanada 2C-a de #171) con el **paquete de mundo v4
 > condicional**: `formatVersion` 3 o 4 según haya mapas v4, documentos v3/v4 en
-> `world.json` y rechazo de la importación v4 hasta 2C-b. La
+> `world.json`; y en #187 (rebanada 2C-b de #171) con la **importación de
+> paquetes v1–v4**, que conserva los mapas v4 y los deja **no editables** hasta
+> el editor raster. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
@@ -23,8 +25,9 @@
 > [ADR 0035](adr/0035-documento-estilo-mapa-v2.md) (D-059), el
 > [ADR 0036](adr/0036-documento-estilo-mapa-v3-etiquetas-raster.md) (D-060), el
 > [ADR 0039](adr/0039-documento-mapa-v4.md) (D-063), el
-> [ADR 0040](adr/0040-persistencia-documento-mapa-v4.md) (D-064) y el
-> [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md) (D-065) del
+> [ADR 0040](adr/0040-persistencia-documento-mapa-v4.md) (D-064), el
+> [ADR 0041](adr/0041-exportacion-paquete-mundo-v4.md) (D-065) y el
+> [ADR 0042](adr/0042-importacion-paquete-mundo-v4.md) (D-066) del
 > [registro](registro-decisiones.md).
 > **Ámbito:** estructura del ZIP de mundo y de la biblioteca total, campos de
 > `manifest.json`, `world.json` y `settings.json`, checksums, compatibilidad,
@@ -433,7 +436,8 @@ tipo de relación, una etiqueta, un asset, una versión y una relación.
 ### 4.5 Mapas, documentos y miniaturas (v3 y v4)
 
 Un mapa del paquete conserva el documento y el estilo con la misma forma que la
-base; al importar un paquete v3 se remapean los IDs de sus capas y elementos. El
+base; al importar se remapean los IDs de sus capas y elementos (v3) o de sus
+operaciones (v4). El
 paquete es **v3** si todos los mapas llevan documento v3 y **v4** si al menos
 uno lleva documento v4; un paquete v4 puede mezclar documentos v3 y v4.
 
@@ -477,12 +481,13 @@ referenciado falta o su asset no es `kind: "map"`, el paquete se rechaza con un
 código propio en lugar de importar un mapa roto. Los nombres de los mapas
 importados son únicos dentro del mundo; la validación v3 rechaza duplicados. Los
 mapas v3 de un paquete **no se pueden importar en builds anteriores a #155**;
-los paquetes v1/v2/v3 siguen leyéndose. Un paquete **v4** solo lo lee una build
-con la rebanada 2C-a o posterior, y su **importación todavía no está
-disponible**: se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` tras validar el
-manifiesto y los checksums y antes de extraer assets. La importación v4 llegará
-con **2C-b**; la exportación v4 de esta rebanada no se debe presentar como
-importable.
+los paquetes v1/v2/v3 siguen leyéndose. Un paquete **v4** se lee e **importa**
+desde 2C-b (#187): se crea un mundo nuevo y se conservan documento, canvas,
+capas, operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y
+assets. Los mapas v4 aparecen en la lista pero **no se pueden editar** hasta que
+exista el editor raster; no hay pérdida de datos y un mapa v3 del mismo paquete
+se abre y se edita como siempre. Un build anterior a 2C-a no lee un paquete v4 y
+uno anterior a 2C-b no lo importa: debe actualizarse.
 
 ### 4.6 Exportación de un mapa suelto (#154 y #155)
 
@@ -567,11 +572,13 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 - **`formatVersion` superior a 4:** se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED` antes del parse estricto, para invitar a
   actualizar World Craft.
-- **`formatVersion` 4:** se acepta en el manifiesto y en `world.json`; el mundo
-  puede contener documentos v3 y v4, y un documento v4 exige `bounds: null`. La
-  exportación lo usa solo si hay al menos un mapa v4. **La importación v4 no está
-  implementada todavía** (2C-b): el paquete se rechaza con
-  `TRANSFER_FORMAT_UNSUPPORTED` después de los checksums y antes de extraer.
+- **`formatVersion` 4:** se acepta en el manifiesto, en `world.json` y en la
+  **importación** desde 2C-b (#187); el mundo puede contener documentos v3 y v4,
+  y un documento v4 exige `bounds: null`. La exportación lo usa solo si hay al
+  menos un mapa v4. Un paquete v4 se importa como mundo nuevo y conserva sus
+  mapas; los mapas v4 aparecen en la lista pero **no se pueden editar** hasta el
+  editor raster. Un manifiesto 3 con mundo 4 (o al revés) se rechaza con
+  `TRANSFER_MANIFEST_INVALID`.
 - **`formatVersion` 1:** se acepta y se convierte. Su `world.description` de
   texto plano se transforma en documento párrafo a párrafo antes de validarse; el
   resto del paquete se lee con la misma política que v2 y los mapas quedan vacíos.
@@ -597,8 +604,9 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
   ser `null`. Un build anterior a #155 no puede leer mapas v3 y uno anterior a
   2C-a no puede leer un paquete v4: los datos no se convierten ni se borran, y el
   mapa no se muestra hasta volver a una versión compatible. La exportación del
-  mundo sirve de salida desde una versión compatible, pero un paquete v4
-  exportado **no se puede importar todavía** hasta 2C-b.
+  mundo sirve de salida desde una versión compatible. Un paquete v4 exportado
+  **se puede importar desde 2C-b (#187)**; un build anterior a 2C-b no puede
+  hacerlo y debe actualizarse.
 - **Campos desconocidos:** se rechazan. No hay campos opcionales fuera de los
   documentados.
 - **Bloques futuros:** manuscritos, escenas y juego no existen en v3 y no se
@@ -628,10 +636,11 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 
 ## 9. Política de importación
 
-> **Alcance (2C-a).** Esta política se aplica a paquetes **v1, v2 y v3**. Un
-> paquete **v4** se rechaza con `TRANSFER_FORMAT_UNSUPPORTED` tras los checksums
-> y antes de extraer; su importación llegará con **2C-b**. La exportación v4 no
-> se debe presentar como importable.
+> **Alcance (2C-b).** Esta política se aplica a paquetes **v1, v2, v3 y v4**.
+> Un paquete **v4** se importa desde #187 como mundo nuevo y conserva su
+> documento; sus mapas v4 aparecen en la lista pero **no se pueden editar**
+> hasta el editor raster. Un paquete con manifiesto 3 y mundo 4 (o al revés) se
+> rechaza como inválido. La exportación v4 ya es importable.
 
 1. **Siempre un mundo nuevo.** No se fusiona ni se sobrescribe nada. Los IDs
    internos se regeneran: mundo, tipos personalizados, tipos de relación,

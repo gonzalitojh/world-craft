@@ -835,3 +835,54 @@ de `task-architect` (`tasks/task-issue-185.json`) antes de implementar.
 > `CHANGELOG.md` son `no aplica` porque la UI todavía no crea mapas v4. Siguen
 > pendientes la importación v4 (2C-b), el autoguardado y el editor raster, y la
 > conversión v3→v4.
+
+## 2026-12-02 — Importación del paquete de mundo v4 (2C-b, #187)
+
+**Contexto.** El ADR 0041 (D-065) cerró la exportación v4, pero dejó la
+importación rechazada con `TRANSFER_FORMAT_UNSUPPORTED` tras los checksums y
+antes de extraer. Un paquete v4 exportado por World Craft no se podía volver a
+importar. La rebanada 2C-b de #171 completa staging, plan, remapeo y
+preservación, mantiene v1/v2/v3 y no cambia el producto v3. El usuario aprobó el
+plan de `task-architect` (`tasks/task-issue-187.json`) antes de implementar.
+
+| ID | Tema | Decisión | Consecuencias principales |
+|---|---|---|---|
+| D-066 | Importación del paquete de mundo v4 (2C-b) | **Staging v4:** se eliminan los dos guards de `staging.ts` y `StagedImport.world` pasa a la unión **`WorldTransfer`** (v3 o v4); se conservan esquema, `schemaVersion`, checksums, límites, allowlist y coherencia manifiesto↔mundo. Un manifiesto 3 con mundo 4 se rechaza con `TRANSFER_MANIFEST_INVALID`; v1/v2/v3 se importan igual. **Plan v1–v4:** `planMapDocumentSchema` usa `parseAnyMapDocument` y traduce los errores de tamaño a `TRANSFER_LIMIT_EXCEEDED`; el documento del plan es **`AnyMapDocument`** y desaparece el cast. **Coherencias v4:** `bounds` debe ser `null` y `featureCount` se recalcula con `countMapDocumentElements` (operaciones en v4 y features en v3); se retira el segundo parseo del documento. **Remapeo:** v4 usa `remapMapDocumentV4` (solo IDs de operaciones, sin mutar el origen) y v3 usa `remapMapDocument`; una `validateAnyMapDocument` final valida el resultado antes de insertar. **Plan compacto:** si hay algún v4, `plan.json` se escribe compacto para que el límite de **512 MiB** mida la misma forma; sin v4 sigue legible. **Importación transaccional:** staging aislado, una transacción, mapas después de sus miniaturas y renombrado antes del commit; un fallo no deja mundo, staging ni assets parciales. **Visible:** un paquete v4 se importa como mundo nuevo y conserva documento, canvas, seis capas, operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets; el mapa v4 aparece en la lista pero **no se puede editar** hasta el editor raster y cae en el estado `invalid`; v3 no se convierte y no hay pérdida de datos. **Sin migración SQL**, UI nueva, editor raster, conversión ni dependencias. | Importar un paquete v4 deja de estar rechazado y el circuito de 2C queda cerrado sin tocar `0010_maps` ni `user_version` 11. Los paquetes v1/v2/v3 siguen importándose igual y los mapas v3 no se reescriben. El mapa v4 importado es visible y exportable, pero **no editable** hasta el editor raster: es una limitación visible que el manual y el changelog explican. El plan compacto y el remapeo sin mutación preservan el contenido y evitan medir dos formas del documento. Quedan 3 LOW aceptados (fixtures sintéticos, memoria del preflight y escritura no atómica del plan); un build anterior a 2C-b no importa v4. Sin dependencias nuevas y coste 0 €/mes. ADR 0042. |
+
+- **Relación con D-065 y el ADR 0041:** D-066 **elimina el rechazo temporal** de
+  la importación v4 que fijó 2C-a y **aplica** el formato condicional, los
+  documentos v3/v4, `bounds: null` y los límites de 8 MiB/256 MiB. No cambia la
+  exportación, el manifiesto 1–4 ni la coherencia 3↔3 y 4↔4.
+- **Relación con D-064 y el ADR 0040:** el plan importa el documento v4 con la
+  misma forma que la persistencia lee, crea, guarda y duplica; el estilo v3
+  inerte se conserva y `bounds` sigue siendo `null`. La importación reutiliza
+  `remapMapDocumentV4` y vuelve a validar antes de insertar.
+- **Relación con D-063 y el ADR 0039:** se conservan canvas, seis capas,
+  operaciones, semillas, anotaciones, límites y errores del dominio v4; el mapa
+  importado no se convierte ni se normaliza a v3.
+- **Relación con D-058, D-059 y D-060:** el producto v3 y su transferencia no se
+  relajan; v1/v2 se normalizan a v3 y un mapa v3 dentro de un paquete v4 se abre
+  y edita como siempre. Los paquetes v1/v2/v3 anteriores se siguen leyendo.
+- **Relación con D-024 y el ADR 0004:** no hay canales IPC, CSP ni renderer
+  nuevos; la importación conserva el remitente comprobado, la allowlist, los
+  checksums, la transacción y la limpieza.
+- Referencias: ADR 0042, ADR 0041, ADR 0040, ADR 0039, #171, #185, #187, #160,
+  `tasks/task-issue-187.json`,
+  `docs/adr/0042-importacion-paquete-mundo-v4.md`,
+  `src/main/transfer/import/staging.ts`, `src/main/transfer/import/plan.ts`,
+  `tests/unit/transfer/plan.test.ts` y
+  `tests/integration/transfer/import.test.ts`.
+
+> **Nota de verificación (2026-12-02).** D-066 queda **implementada y
+> verificada**; no se reescribe la decisión. El staging acepta v4 y conserva
+> checksums, límites, allowlist y coherencia; el plan acepta v1–v4 con
+> `AnyMapDocument`, exige `bounds: null` en v4, cuenta operaciones y remapea sin
+> mutar el origen; el plan se escribe compacto con v4 y respeta 512 MiB. Un
+> paquete v4 exportado por 2C-a se importa como mundo nuevo con documento,
+> canvas, capas, operaciones, semillas, anotación, estilo, `bounds: null`,
+> miniatura y assets, sin restos si falla; los mapas v4 quedan no editables y v3
+> no se convierte. **QA: PASS** (126 unitarias de transferencia y 72 de
+> integración; typecheck, lint y build OK); **seguridad: PASS con 0 HIGH y 0
+> MEDIUM**, 3 LOW aceptados. `0010_maps` y `user_version` 11 intactas; sin UI,
+> editor raster ni dependencias. Manual §4.6 y `CHANGELOG.md` actualizados porque
+> la importación v4 es visible.

@@ -556,8 +556,9 @@ formato**, los géneros y el idioma del mundo; sus fichas con los campos, la
 descripción, el estado, el favorito y las etiquetas; los tipos de ficha y de
 relación personalizados; las etiquetas; las relaciones; el historial de versiones
 de cada ficha exportada; la portada, las imágenes principales y las galerías; los
-archivos de esas imágenes; y los **mapas vivos** con sus capas, elementos,
-estilos, encuadre y **miniatura**. Los enlaces internos de la descripción del
+archivos de esas imágenes; y los **mapas vivos** con sus capas, elementos u
+operaciones, semillas, anotaciones, estilos, encuadre (en los mapas v3) y
+**miniatura**. Los enlaces internos de la descripción del
 mundo se conservan y apuntan a las fichas del propio paquete.
 
 **Qué no incluye:** la papelera ni lo eliminado definitivamente, la actividad
@@ -593,6 +594,15 @@ siguen abriendo: si la descripción del mundo era texto sin formato, se conviert
 en párrafos y se conserva todo el texto; los paquetes anteriores a los mapas se
 importan sin mapas y los actuales los conservan. Los archivos de una versión más
 reciente que la instalada se rechazan con un aviso para actualizar la aplicación.
+
+**Paquetes v1 a v4.** Se pueden importar los paquetes de mundo de todas las
+versiones del formato: v1, v2, v3 y v4. Un paquete **v4** conserva sus mapas con
+el documento completo (canvas, capas, operaciones, semillas, anotaciones y
+estilo) y puede mezclar mapas v3 y v4. El mundo y sus mapas aparecen en la lista;
+los **mapas v4 todavía no se pueden editar** (sección 8.1) hasta que llegue el
+editor raster, pero **no se pierde nada**: el mapa y su contenido se conservan y
+el mundo se puede volver a exportar. Los mapas **v3 siguen igual** y se abren y
+editan como siempre; un mapa v3 **no se convierte** en v4 al importarlo.
 
 - **Identificador:** si ya existe un mundo con el mismo identificador, la
   aplicación añade un sufijo: `-2`, `-3` y así sucesivamente. El resumen te dice
@@ -1126,7 +1136,9 @@ puntos, líneas y polígonos, mover y duplicar elementos, deshacer cambios,
 rotular con **etiquetas**, medir distancias y áreas, colocar un **fondo raster**
 local, añadir **escala** y **leyenda**, exportar e importar GeoJSON, SVG y PNG, y
 guardar la miniatura. El editor **autoguarda** mientras trabajas y resuelve los
-conflictos sin sobrescribir. Todo funciona sin conexión y no se descargan mapas,
+conflictos sin sobrescribir. La excepción son los **mapas v4 de un paquete
+importado**, que se muestran pero todavía no se editan (sección 8.1). Todo
+funciona sin conexión y no se descargan mapas,
 imágenes, teselas ni fuentes de Internet.
 
 ### 8.1 La lista de mapas
@@ -1146,6 +1158,16 @@ mapas** añade la siguiente tanda sin perder el foco. Mientras se leen los mapas
 se muestra un aviso de carga; si la lectura falla, la pantalla lo explica y
 ofrece **Volver a intentar** y **Volver al mundo**. Con el mundo sin mapas, el
 estado vacío explica que puedes crear el primero.
+
+**Mapas v4 importados.** Un paquete de mundo v4 puede incluir mapas con el
+documento raster v4. Aparecen en la lista con su nombre, su recuento y su
+miniatura, pero **todavía no se pueden editar**: al abrirlos verás el aviso
+**El mapa no se puede abrir** y no se monta el
+lienzo. El mapa y todo su contenido (canvas, capas, operaciones, semillas,
+anotaciones y estilo) se conservan intactos y podrás editarlos cuando llegue el
+**editor raster**; mientras tanto, el mundo se puede volver a exportar sin
+pérdida. Los mapas v3 del mismo paquete se abren y se editan como siempre y no
+se convierten a v4.
 
 ### 8.2 Crear, editar, duplicar y eliminar
 
@@ -1167,7 +1189,8 @@ estado vacío explica que puedes crear el primero.
   nombre ya existe, el formulario lo avisa junto al campo y no guarda.
 
 La lista se actualiza al volver del editor, de modo que una miniatura nueva o un
-recuento distinto aparecen sin recargar la aplicación.
+recuento distinto aparecen sin recargar la aplicación. La cabecera y cada tarjeta
+usan el recuento de **elementos**: en un mapa v4 cuenta sus operaciones.
 
 ### 8.3 El editor de mapas
 
@@ -1535,14 +1558,20 @@ un mapa, o borrar o restaurar su mundo, actualiza el índice de búsqueda.
   telemetría ni subida de contenido. Exportar escribe solo el archivo que elijas
   en el diálogo del sistema y las exportaciones no se acumulan en la carpeta de
   datos.
-- **Compatibilidad de datos:** el documento y el estilo del mapa usan la
-  **versión 3**. Un build anterior a esta entrega **no puede leer** un mapa v3:
+- **Compatibilidad de datos:** el documento y el estilo de los mapas creados en
+  esta versión usan la **versión 3**. Un build anterior a esta entrega **no puede
+  leer** un mapa v3:
   muestra el aviso de mapa no compatible y **no modifica los datos**; para sacar
   el contenido de un equipo con una versión anterior, exporta el mundo (JSON v3)
   desde una versión compatible. Las versiones 1 y 2 se siguen leyendo y se
   convierten a la 3 al abrirlas, sin reescribir la fila hasta que guardes.
+- **Mapas v4 importados:** un paquete de mundo v4 puede traer mapas con documento
+  v4. Se guardan y aparecen en la lista, pero el editor actual **no los abre**
+  (muestra el aviso de mapa no compatible) hasta que llegue el **editor raster**.
+  No se pierde nada y v3 no se convierte a v4.
 - **Funciones previstas:** los **marcadores vinculados a fichas** siguen
-  previstos (#82): hoy un mapa no se enlaza con fichas.
+  previstos (#82): hoy un mapa no se enlaza con fichas. El **editor raster**
+  para los mapas v4 también está previsto.
 
 ## 9. Escritura (previsto)
 
@@ -2272,8 +2301,8 @@ las funciones correspondientes.
 | Eliminación definitiva y vaciado de la papelera con copia previa | Implementados (en desarrollo); confirmación explícita, copia `pre-purge` verificable, metadatos de imágenes a cuarentena, rechazo si una imagen se usa en otro mundo y archivos intactos |
 | Integridad de imágenes: relación con su mundo y cuarentena | Implementada (en desarrollo) (#116); un mundo con imágenes no se borra por accidente, las imágenes sin mundo quedan auditadas y sus archivos no se borran |
 | Historial de versiones de la descripción de una ficha | Implementado (en desarrollo); automáticas 5 min/20/90 días, manuales con etiqueta hasta 50 y restauración que conserva el estado actual |
-| Exportación de un mundo a un ZIP abierto con imágenes y mapas | Implementada (en desarrollo); desde el menú del mundo, con progreso y cancelación; formato v3 con lectura de v1/v2 |
-| Importación de un mundo como mundo nuevo | Implementada (en desarrollo); validación, avisos, progreso y cancelación; nunca sobrescribe; conserva mapas y miniaturas |
+| Exportación de un mundo a un ZIP abierto con imágenes y mapas | Implementada (en desarrollo); desde el menú del mundo, con progreso y cancelación; formato v3 o v4 condicional con lectura de v1/v2 |
+| Importación de un mundo como mundo nuevo | Implementada (en desarrollo); paquetes v1–v4, validación, avisos, progreso y cancelación; nunca sobrescribe; conserva mapas y miniaturas; los mapas v4 quedan visibles pero no editables hasta el editor raster |
 | Mapas por mundo: crear, editar datos, duplicar, eliminar y restaurar | Implementados (en desarrollo) (#153); lista con tarjetas, miniatura explícita y nombres únicos entre mapas vivos |
 | Visor de mapas con pan/zoom, encuadre y capas | Implementado (en desarrollo) (#153); sustituido por el editor en #154 |
 | Guardar la miniatura del mapa desde el editor | Implementado (en desarrollo); captura 16:9 con acción explícita, sin generación automática (#153/#154) |
@@ -2281,6 +2310,7 @@ las funciones correspondientes.
 | Exportar e importar un mapa en GeoJSON, SVG y PNG | Implementado (en desarrollo) (#154/#155); solo capas visibles, encuadre actual o extensión completa, etiquetas/escala/leyenda opcionales y PNG de al menos 1.920 px |
 | Etiquetas, snap, alineación, escala, medida, leyenda, fondo raster y exportación a extensión completa | Implementados (en desarrollo) (#155); 500 etiquetas, 2.000 elementos garantizados en caliente, QA PASS y seguridad PASS con 0 HIGH |
 | Marcadores y vínculos entre mapas y fichas | Previstos (#82) |
+| Editor raster de mapas v4 | Previsto; los mapas v4 importados se conservan y se muestran, pero no se editan hasta entonces |
 | Relaciones entre fichas, etiquetas inversas y backlinks | Implementada (en desarrollo); lectura por dirección y tipo, etiqueta recíproca, menú `⋯` con edición y borrado confirmado; los metadatos quedan en la API |
 | Búsqueda global con prefijos, acentos y errores tipográficos | Implementada (en desarrollo); índice local reconstruible |
 | Filtros de búsqueda por mundo, tipo, etiqueta y estado | Implementados (en desarrollo) |
