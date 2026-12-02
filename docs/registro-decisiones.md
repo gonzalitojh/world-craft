@@ -694,6 +694,6 @@ con 2048×1152 y 4096×2304.
 > final: 11 filas, axe 0, 31/31 paradas de foco, `motion.loops=[]`, aside
 > apilado a 1024. **QA: PASS (2026-12-02, 0 checks missing)**; E2E de
 > `tests/e2e/raster-spike.spec.ts` 7/7; typecheck, lint, build, 1.316 unitarias,
-> 450 componentes y 299 integración OK. El estado de error se cubre con prueba de
+> 450 de componentes y 299 de integración OK. El estado de error se cubre con prueba de
 > componente y `layout.json.notCovered.error`; no se fuerza en E2E. La retirada
 > sigue abierta como **#168**.
