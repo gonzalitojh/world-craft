@@ -266,6 +266,58 @@ describe('diálogo de metadatos del mapa', () => {
       worldId: WORLD_ID,
       name: 'Costa norte',
       description: 'Bajíos y rutas.',
+      documentVersion: 3,
+    });
+  });
+
+  it('elige el tipo solo al crear y envía la versión del documento', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="create"
+        worldId={WORLD_ID}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(
+      screen.getByRole('group', { name: messages.maps.form.typeLegend }),
+    ).toBeInTheDocument();
+
+    const vector = screen.getByRole('radio', {
+      name: messages.maps.form.typeVector,
+    });
+    const raster = screen.getByRole('radio', {
+      name: messages.maps.form.typeRaster,
+    });
+
+    expect(vector).toBeChecked();
+    expect(raster).not.toBeChecked();
+    expect(
+      screen.getByText(/Lienzo de pintura de .* píxeles\./),
+    ).toBeInTheDocument();
+
+    await user.click(raster);
+    expect(raster).toBeChecked();
+
+    await user.type(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      'Costa raster',
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Costa raster',
+      description: null,
+      documentVersion: 4,
     });
   });
 
@@ -338,6 +390,8 @@ describe('diálogo de metadatos del mapa', () => {
     expect(
       screen.getByRole('button', { name: messages.maps.form.editSubmit }),
     ).toBeDisabled();
+    // El tipo se elige al crear: en edición no aparece el selector.
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 });
 
@@ -605,6 +659,7 @@ describe('página de mapas', () => {
         worldId: WORLD_ID,
         name: 'Costa nueva',
         description: null,
+        documentVersion: 3,
       });
     });
     expect(onNotify).toHaveBeenCalledWith(

@@ -562,6 +562,10 @@ test('editor: 500 elementos, worker local, temas y miniatura sin red', async ({
 test('axe y capturas estables de lista y editor en ambos temas', async ({
   page,
 }) => {
+  // Con movimiento reducido, las transiciones de color de tema son
+  // instantáneas: axe no mide un color intermedio de la animación.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
   await createWorld(page);
   await openMaps(page);
 

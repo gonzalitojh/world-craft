@@ -7,9 +7,11 @@ import {
   type MapDetail,
   type MapUpdateInput,
 } from '../../../shared/contracts/maps';
+import { MAP_DOCUMENT_V4_CANVAS_PRESET } from '../../../shared/maps/document-v4';
 import { useI18n } from '../../i18n/provider';
 import { Button } from '../button';
 import { Dialog } from '../dialog';
+import { Radio, RadioGroup } from '../radio';
 import { TextAreaField } from '../text-area-field';
 import { TextField } from '../text-field';
 
@@ -31,6 +33,7 @@ export interface MapFormDialogProps {
 interface FormValues {
   readonly name: string;
   readonly description: string;
+  readonly documentVersion: 3 | 4;
 }
 
 interface FormErrors {
@@ -43,6 +46,7 @@ function initialValues(map: MapDetail | null | undefined): FormValues {
   return {
     name: map?.name ?? '',
     description: map?.description ?? '',
+    documentVersion: 3,
   };
 }
 
@@ -75,7 +79,7 @@ export function MapFormDialog({
     }
   }, [errors.form]);
 
-  const setValue = (field: keyof FormValues, value: string): void => {
+  const setValue = (field: 'name' | 'description', value: string): void => {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors({});
   };
@@ -115,7 +119,12 @@ export function MapFormDialog({
     const outcome = await onSubmit(
       mode === 'edit' && map !== null && map !== undefined
         ? { worldId, id: map.id, name, description }
-        : { worldId, name, description },
+        : {
+            worldId,
+            name,
+            description,
+            documentVersion: values.documentVersion,
+          },
     );
 
     if (outcome === 'name-taken') {
@@ -186,6 +195,44 @@ export function MapFormDialog({
           required
           error={errors.name}
         />
+
+        {mode === 'create' ? (
+          <RadioGroup
+            legend={messages.maps.form.typeLegend}
+            hint={messages.maps.form.typeHint}
+          >
+            <Radio
+              label={messages.maps.form.typeVector}
+              description={messages.maps.form.typeVectorDescription}
+              value="3"
+              checked={values.documentVersion === 3}
+              onChange={() => {
+                setValues((current) => ({
+                  ...current,
+                  documentVersion: 3,
+                }));
+              }}
+            />
+            <Radio
+              label={messages.maps.form.typeRaster}
+              description={messages.maps.form.typeRasterDescription(
+                `${formats.formatNumber(
+                  MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+                )} × ${formats.formatNumber(
+                  MAP_DOCUMENT_V4_CANVAS_PRESET.height,
+                )}`,
+              )}
+              value="4"
+              checked={values.documentVersion === 4}
+              onChange={() => {
+                setValues((current) => ({
+                  ...current,
+                  documentVersion: 4,
+                }));
+              }}
+            />
+          </RadioGroup>
+        ) : null}
 
         <div className="wc-map-form__description">
           <TextAreaField

@@ -213,6 +213,7 @@ beforeEach(() => {
     configurable: true,
     value: { maps: createMapsApi() },
   });
+  mockedUseMapEditor.mockClear();
   mockedUseMapEditor.mockReturnValue({
     containerRef: createRef<HTMLDivElement>(),
     state: makeState(),
@@ -341,20 +342,18 @@ describe('página del editor de mapas', () => {
       const root = container.querySelector('.wc-map-editor');
 
       expect(root).toHaveAttribute('data-editor-status', 'invalid');
-      expect(root).toHaveAttribute('data-editor-mode', 'invalid');
       expect(container.querySelector('.wc-map-editor__stage')).toBeNull();
       expect(
         screen.queryByRole('group', {
           name: messages.maps.editor.toolbar.drawGroup,
         }),
       ).not.toBeInTheDocument();
-      expect(mockedUseMapEditor).toHaveBeenLastCalledWith(
-        expect.objectContaining({ active: false }),
-      );
+      // El host resuelve el inválido antes de cargar ningún editor.
+      expect(mockedUseMapEditor).not.toHaveBeenCalled();
     },
   );
 
-  it('un documento v4 cae en invalid y no monta el motor v3', async () => {
+  it('un documento v4 abre el editor raster y no monta el motor v3', async () => {
     window.worldCraft.maps.get = async () => ({
       ok: true,
       data: makeDetail({
@@ -364,27 +363,19 @@ describe('página del editor de mapas', () => {
     });
 
     const { container } = renderPage();
-    const alert = await screen.findByRole('alert');
 
-    expect(alert).toHaveTextContent(messages.maps.editor.canvas.invalidTitle);
-    expect(alert.textContent).not.toMatch(/solo lectura/i);
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-testid="raster-editor"]'),
+      ).not.toBeNull();
+    });
 
-    const root = container.querySelector('.wc-map-editor');
+    const root = container.querySelector('[data-testid="raster-editor"]');
 
-    expect(root).toHaveAttribute('data-editor-status', 'invalid');
-    expect(root).toHaveAttribute('data-editor-mode', 'invalid');
-    expect(container.querySelector('.wc-map-editor__stage')).toBeNull();
-    expect(
-      screen.queryByRole('group', {
-        name: messages.maps.editor.toolbar.drawGroup,
-      }),
-    ).not.toBeInTheDocument();
-    // El hook v3 recibe el documento vacío, nunca el v4.
-    expect(mockedUseMapEditor).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        active: false,
-        initialDocument: createEmptyMapDocument(),
-      }),
-    );
+    await waitFor(() => {
+      expect(root).toHaveAttribute('data-raster-status', 'webgl-unsupported');
+    });
+    expect(container.querySelector('.wc-map-editor')).toBeNull();
+    expect(mockedUseMapEditor).not.toHaveBeenCalled();
   });
 });

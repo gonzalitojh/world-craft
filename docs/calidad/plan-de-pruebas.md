@@ -854,8 +854,8 @@ igual que la aplicación. El recuento vigente tras #132 está en §3.18.
   v4 exportado con 2C-a (documento, canvas, capas, operaciones, semillas,
   anotación, estilo, miniatura y assets), el rechazo de `bounds` no nulo, el
   paquete mixto manifiesto 3 + mundo 4 y la regresión v1/v2/v3. 126 unitarias
-  de transferencia y 72 de integración en verde; sin E2E porque no hay UI nueva
-  y el mapa v4 queda no editable hasta el editor raster.
+  de transferencia y 72 de integración en verde; sin E2E en esa rebanada porque
+  no había UI nueva; el editor raster llega con #190.
 - **Componentes (`tests/components/transfer.test.tsx` y
   `transfer-hook.test.tsx`).** Estados `running`, `cancelling`, `exported`,
   `imported` y `failed`; fase, progreso determinado e indeterminado, avisos,

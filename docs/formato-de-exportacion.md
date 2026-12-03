@@ -14,8 +14,8 @@
 > cartográfica; en #185 (rebanada 2C-a de #171) con el **paquete de mundo v4
 > condicional**: `formatVersion` 3 o 4 según haya mapas v4, documentos v3/v4 en
 > `world.json`; y en #187 (rebanada 2C-b de #171) con la **importación de
-> paquetes v1–v4**, que conserva los mapas v4 y los deja **no editables** hasta
-> el editor raster. La
+> paquetes v1–v4**, que conserva los mapas v4; desde 172A (#190) se abren en el
+> editor raster, que por ahora solo mueve el lienzo. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
@@ -484,10 +484,10 @@ mapas v3 de un paquete **no se pueden importar en builds anteriores a #155**;
 los paquetes v1/v2/v3 siguen leyéndose. Un paquete **v4** se lee e **importa**
 desde 2C-b (#187): se crea un mundo nuevo y se conservan documento, canvas,
 capas, operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y
-assets. Los mapas v4 aparecen en la lista pero **no se pueden editar** hasta que
-exista el editor raster; no hay pérdida de datos y un mapa v3 del mismo paquete
-se abre y se edita como siempre. Un build anterior a 2C-a no lee un paquete v4 y
-uno anterior a 2C-b no lo importa: debe actualizarse.
+assets. Los mapas v4 aparecen en la lista y se abren en el editor raster desde
+172A (#190), que por ahora solo mueve el lienzo; no hay pérdida de datos y un
+mapa v3 del mismo paquete se abre y se edita como siempre. Un build anterior a
+2C-a no lee un paquete v4 y uno anterior a 2C-b no lo importa: debe actualizarse.
 
 ### 4.6 Exportación de un mapa suelto (#154 y #155)
 
@@ -576,8 +576,8 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
   **importación** desde 2C-b (#187); el mundo puede contener documentos v3 y v4,
   y un documento v4 exige `bounds: null`. La exportación lo usa solo si hay al
   menos un mapa v4. Un paquete v4 se importa como mundo nuevo y conserva sus
-  mapas; los mapas v4 aparecen en la lista pero **no se pueden editar** hasta el
-  editor raster. Un manifiesto 3 con mundo 4 (o al revés) se rechaza con
+  mapas; los mapas v4 aparecen en la lista y se abren en el editor raster desde
+  172A (#190). Un manifiesto 3 con mundo 4 (o al revés) se rechaza con
   `TRANSFER_MANIFEST_INVALID`.
 - **`formatVersion` 1:** se acepta y se convierte. Su `world.description` de
   texto plano se transforma en documento párrafo a párrafo antes de validarse; el
@@ -638,8 +638,8 @@ sobre una carpeta extraída ni muevas archivos a `assets/worlds` a mano.
 
 > **Alcance (2C-b).** Esta política se aplica a paquetes **v1, v2, v3 y v4**.
 > Un paquete **v4** se importa desde #187 como mundo nuevo y conserva su
-> documento; sus mapas v4 aparecen en la lista pero **no se pueden editar**
-> hasta el editor raster. Un paquete con manifiesto 3 y mundo 4 (o al revés) se
+> documento; sus mapas v4 aparecen en la lista y se abren en el editor raster
+> desde 172A (#190). Un paquete con manifiesto 3 y mundo 4 (o al revés) se
 > rechaza como inválido. La exportación v4 ya es importable.
 
 1. **Siempre un mundo nuevo.** No se fusiona ni se sobrescribe nada. Los IDs

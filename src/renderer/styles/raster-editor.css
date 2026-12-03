@@ -1,0 +1,241 @@
+/* ==========================================================================
+ * Editor raster v4 (#190, rebanada 172A).
+ * --------------------------------------------------------------------------
+ * Reutiliza la armazón `.wc-map-viewer` y los roles de `semantic.css`: no hay
+ * colores hex de interfaz ni overrides por tema. El papel, el borde y la
+ * rejilla sí son contenido de color constante (como el fondo del documento) y
+ * se pintan igual en Claro y Oscuro; por eso sus valores viven en la vista y
+ * llevan comentario, no como tokens de tema.
+ * ========================================================================== */
+
+.wc-raster-editor {
+  --wc-map-bg: var(--surface-sunken);
+  --wc-map-frame: var(--border-strong);
+
+  gap: var(--space-3);
+  max-inline-size: 96rem;
+  block-size: calc(
+    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
+  );
+  /* El contrato UI pide 18rem en raster: el mínimo de 24rem del visor
+   * comprometía la altura útil a 1024×700. */
+  min-block-size: 18rem;
+  min-width: 0;
+}
+
+.wc-raster-editor__bar {
+  min-block-size: 2.5rem;
+  gap: var(--space-3) var(--space-4);
+  align-items: center;
+}
+
+/* --- Barra única de cámara ---------------------------------------------- */
+
+.wc-raster-editor__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.wc-raster-editor__toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-raster-editor__toolbar-group + .wc-raster-editor__toolbar-group {
+  margin-inline-start: var(--space-1);
+  padding-inline-start: var(--space-2);
+  border-inline-start: 1px solid var(--border);
+}
+
+.wc-raster-editor__actual-size {
+  min-inline-size: 4.25rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* --- Cuerpo y lienzo ---------------------------------------------------- */
+
+.wc-raster-editor__body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wc-raster-editor__stage {
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.wc-raster-editor .wc-map-viewer__canvas-frame {
+  display: flex;
+  min-block-size: 18rem;
+  border-color: var(--wc-map-frame);
+}
+
+/*
+ * Superficie enfocable y medible. Es el contenedor que recibe el foco y los
+ * eventos de puntero; el canvas queda aria-hidden y solo pinta el papel.
+ */
+.wc-raster-editor__surface {
+  position: absolute;
+  /* El marco tiene 2 px de relleno y borde: la superficie respeta ese relleno
+   * para no ocultar la placa de contraste en Claro ni en Oscuro. */
+  inset: 2px;
+  min-width: 0;
+  background-color: var(--surface-sunken);
+  cursor: grab;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.wc-raster-editor__surface[data-panning='true'] {
+  cursor: grabbing;
+}
+
+/* El anillo exterior lo pinta `.wc-map-viewer__canvas-frame:focus-within` de
+ * `maps.css`; aquí solo se evita el contorno nativo duplicado del div. */
+.wc-raster-editor__surface:focus {
+  outline: none;
+}
+
+.wc-raster-editor__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+/*
+ * Borde del papel: 1 px DOM que no escala con el zoom. Usa `--border-strong`
+ * para conservar ≥3:1 en ambos temas, igual que el marco del lienzo.
+ */
+.wc-raster-editor__paper {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+
+.wc-raster-editor__grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Chip de lienzo vacío: informativo, no modal y sin CTA. */
+.wc-raster-editor__empty {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-start: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-inline-size: min(22rem, calc(100% - 2 * var(--space-4)));
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  color: var(--fg);
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+
+.wc-raster-editor__empty-title {
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.wc-raster-editor__empty-description {
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+/* --- Barra de estado y ayuda -------------------------------------------- */
+
+.wc-raster-editor__statusbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-block-size: 1.75rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.wc-raster-editor__help-row {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.wc-raster-editor__help-row .wc-map-viewer__help {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.wc-raster-editor__fullscreen-notice {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+/* --- Pantalla completa -------------------------------------------------- */
+
+/* Mismo patrón que el editor vectorial (#163): la raíz se fija sobre el shell
+ * cuando la Fullscreen API no está disponible o se deniega. */
+.wc-raster-editor:fullscreen,
+.wc-raster-editor[data-fullscreen='true'] {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  inline-size: auto;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: 100dvh;
+  min-block-size: 0;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--bg);
+  overflow: auto;
+}
+
+@media (min-width: 1280px) {
+  .wc-raster-editor__actual-size {
+    min-inline-size: 4.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No hay animación de cámara ni transiciones que desactivar; se documenta
+   * para que una futura interacción no introduzca movimiento esencial. */
+  .wc-raster-editor__surface {
+    transition: none;
+  }
+}

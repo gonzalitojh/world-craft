@@ -587,6 +587,64 @@ export const es = {
       created: (name: string): string => `Se ha creado «${name}».`,
       updated: (name: string): string =>
         `Se han guardado los cambios de «${name}».`,
+      typeLegend: 'Tipo de mapa',
+      typeHint:
+        'El tipo se elige al crear el mapa y no se puede cambiar después.',
+      typeVector: 'Vectorial',
+      typeVectorDescription:
+        'Lugares, caminos y regiones sobre un mapa geográfico.',
+      typeRaster: 'Raster',
+      typeRasterDescription: (size: string): string =>
+        `Lienzo de pintura de ${size} píxeles.`,
+    },
+    raster: {
+      titleFallback: 'Mapa raster',
+      loading: 'Preparando el lienzo…',
+      canvasLabel: (name: string): string => `Lienzo del mapa «${name}»`,
+      canvasSummary: (size: string): string => `Lienzo de ${size} píxeles.`,
+      toolbar: {
+        viewGroup: 'Vista del lienzo',
+        zoomIn: 'Acercar',
+        zoomOut: 'Alejar',
+        fit: 'Encuadrar el lienzo',
+        actualSize: 'Tamaño real (100 %)',
+        actualSizeShort: '100 %',
+        grid: 'Rejilla de referencia',
+        fullscreen: 'Pantalla completa',
+        exitFullscreen: 'Salir de pantalla completa',
+        withShortcut: (label: string, keys: string): string =>
+          `${label} · ${keys}`,
+      },
+      status: {
+        zoom: (percent: string): string => `Zoom ${percent} %`,
+        size: (width: string, height: string): string =>
+          `${width} × ${height} px`,
+        gridOn: 'Rejilla activada',
+        gridOff: 'Rejilla desactivada',
+      },
+      empty: {
+        badge: 'Lienzo vacío',
+        description:
+          'Este mapa todavía no tiene contenido. Puedes mover y ampliar el lienzo.',
+      },
+      help: 'Rueda: acercar y alejar · Espacio + arrastrar o botón central: mover · 0: encuadrar · 1: 100 % · F11: pantalla completa',
+      announce: {
+        gridOn: 'Rejilla de referencia activada.',
+        gridOff: 'Rejilla de referencia desactivada.',
+        fit: 'Lienzo encuadrado.',
+        actualSize: 'Vista al 100 %.',
+      },
+      unsupported: {
+        title: 'Este equipo no puede abrir el lienzo raster',
+        description:
+          'El editor raster necesita WebGL 2 y no está disponible en esta sesión. El mapa y sus datos están guardados.',
+        recheck: 'Volver a comprobar',
+      },
+      lost: {
+        title: 'Se ha interrumpido el lienzo raster',
+        description:
+          'La tarjeta gráfica ha perdido el contexto del lienzo. El mapa y sus datos están guardados; puedes volver a comprobarlo.',
+      },
     },
     duplicate: {
       title: (name: string): string => `Duplicar «${name}»`,

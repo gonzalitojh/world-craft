@@ -47,6 +47,7 @@
     "src/renderer/maps/accessibility.ts",
     "src/renderer/maps/editor-style.ts",
     "src/renderer/maps/editor/**/*.ts",
+    "src/renderer/raster/camera.ts",
     "src/renderer/raster-spike/**/*.ts",
     "src/renderer/transfer/state.ts",
     "src/renderer/transfer/format.ts",

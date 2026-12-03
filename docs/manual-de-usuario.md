@@ -599,10 +599,11 @@ reciente que la instalada se rechazan con un aviso para actualizar la aplicació
 versiones del formato: v1, v2, v3 y v4. Un paquete **v4** conserva sus mapas con
 el documento completo (canvas, capas, operaciones, semillas, anotaciones y
 estilo) y puede mezclar mapas v3 y v4. El mundo y sus mapas aparecen en la lista;
-los **mapas v4 todavía no se pueden editar** (sección 8.1) hasta que llegue el
-editor raster, pero **no se pierde nada**: el mapa y su contenido se conservan y
-el mundo se puede volver a exportar. Los mapas **v3 siguen igual** y se abren y
-editan como siempre; un mapa v3 **no se convierte** en v4 al importarlo.
+los **mapas v4 se abren en el editor raster** (sección 8.3.1), que por ahora
+permite consultar y mover el lienzo pero no pintarlo, y **no se pierde nada**: el
+mapa y su contenido se conservan y el mundo se puede volver a exportar. Los mapas
+**v3 siguen igual** y se abren y editan como siempre; un mapa v3 **no se
+convierte** en v4 al importarlo.
 
 - **Identificador:** si ya existe un mundo con el mismo identificador, la
   aplicación añade un sufijo: `-2`, `-3` y así sucesivamente. El resumen te dice
@@ -1136,8 +1137,9 @@ puntos, líneas y polígonos, mover y duplicar elementos, deshacer cambios,
 rotular con **etiquetas**, medir distancias y áreas, colocar un **fondo raster**
 local, añadir **escala** y **leyenda**, exportar e importar GeoJSON, SVG y PNG, y
 guardar la miniatura. El editor **autoguarda** mientras trabajas y resuelve los
-conflictos sin sobrescribir. La excepción son los **mapas v4 de un paquete
-importado**, que se muestran pero todavía no se editan (sección 8.1). Todo
+conflictos sin sobrescribir. Además, puedes crear **mapas raster v4** con un
+lienzo de pintura de 2.048 × 1.152 píxeles; por ahora su editor permite mover y
+ampliar el lienzo, pero todavía no pintar ni añadir capas (sección 8.3.1). Todo
 funciona sin conexión y no se descargan mapas,
 imágenes, teselas ni fuentes de Internet.
 
@@ -1159,23 +1161,23 @@ se muestra un aviso de carga; si la lectura falla, la pantalla lo explica y
 ofrece **Volver a intentar** y **Volver al mundo**. Con el mundo sin mapas, el
 estado vacío explica que puedes crear el primero.
 
-**Mapas v4 importados.** Un paquete de mundo v4 puede incluir mapas con el
-documento raster v4. Aparecen en la lista con su nombre, su recuento y su
-miniatura, pero **todavía no se pueden editar**: al abrirlos verás el aviso
-**El mapa no se puede abrir** y no se monta el
-lienzo. El mapa y todo su contenido (canvas, capas, operaciones, semillas,
-anotaciones y estilo) se conservan intactos y podrás editarlos cuando llegue el
-**editor raster**; mientras tanto, el mundo se puede volver a exportar sin
-pérdida. Los mapas v3 del mismo paquete se abren y se editan como siempre y no
-se convierten a v4.
+**Mapas raster v4.** Al abrir un mapa v4 se entra en el **editor raster**, que
+muestra el lienzo de 2.048 × 1.152 píxeles con su papel y una rejilla de
+referencia. En esta versión permite **mover y ampliar** el lienzo, pero todavía
+no pintar, medir ni añadir capas. El contenido que traiga un mapa importado se
+conserva intacto, aunque esta versión todavía **no lo dibuja** en pantalla: se ve
+el papel sin sus trazos. Los mapas v3 se abren y se editan con el editor
+vectorial como siempre y no se convierten a v4.
 
 ### 8.2 Crear, editar, duplicar y eliminar
 
 - **Crear un mapa:** pulsa **Crear mapa**, escribe un **nombre** de hasta 120
-  caracteres y, si quieres, una **descripción** de hasta 1.000. El estilo y la
-  miniatura no se eligen aquí: el estilo se ajusta en el editor y la miniatura se
-  captura desde él. **Crear mapa** guarda el mapa vacío con tres capas
-  («Regiones», «Caminos» y «Lugares») y lo deja listo para dibujar.
+  caracteres y, si quieres, una **descripción** de hasta 1.000. Elige además el
+  **tipo de mapa**: **Vectorial** (el valor de siempre) o **Raster**. El tipo se
+  decide al crear y no se puede cambiar después. El estilo y la miniatura no se
+  eligen aquí: el estilo se ajusta en el editor y la miniatura se captura desde
+  él. **Crear mapa** guarda un mapa vectorial vacío con tres capas («Regiones»,
+  «Caminos» y «Lugares») o un lienzo raster v4 de 2.048 × 1.152 píxeles.
 - **Editar datos:** cambia el nombre y la descripción. No es el editor de
   dibujo: sirve para reconocer y describir el mapa en la lista.
 - **Duplicar:** crea una copia independiente con las capas y los elementos del
@@ -1283,6 +1285,42 @@ mapa y el número de capas y de elementos.
   **no se puede abrir ni consultar** en esta versión: muestra el aviso de mapa no
   compatible y solo permite volver a la lista. Los errores de lectura permiten
   **Volver a intentarlo** o volver a la lista.
+
+#### 8.3.1 Editor raster (mapas v4)
+
+Un mapa creado con tipo **Raster** abre un lienzo de pintura de
+**2.048 × 1.152 píxeles** en lugar del mapa geográfico. La cabecera muestra
+**Volver a los mapas**, el tipo de mapa, el nombre y el tamaño del lienzo. El
+editor raster todavía está en desarrollo: **no tiene capas editables, pintura,
+medición ni guardado de contenido**, y todo lo que hagas en esta versión se
+limita a la vista. El contenido que traiga un mapa importado se conserva intacto,
+pero todavía no se dibuja: se ve el papel sin sus trazos.
+
+- **Vista del lienzo:** la barra reúne **Alejar**, **Acercar**, **Encuadrar el
+  lienzo**, **Tamaño real (100 %)** y **Pantalla completa**, además del
+  conmutador **Rejilla de referencia**. El zoom va del encuadre completo al
+  800 %; el 100 % equivale a un píxel del documento por píxel de la interfaz.
+- **Ratón:** arrastra con el botón izquierdo para mover el lienzo, o usa el
+  botón central o **Espacio + arrastrar**. La rueda acerca y aleja manteniendo
+  el punto bajo el puntero.
+- **Teclado:** con el foco en el lienzo, las flechas lo mueven 40 px (160 px con
+  `Shift`), `+` y `-` acercan y alejan, `0` encuadra, `1` vuelve al 100 % y
+  `F11` alterna la pantalla completa. En pantalla completa, `Esc` sale primero.
+- **Rejilla:** se activa por defecto y se puede desactivar; sus celdas son de 64
+  píxeles con una línea mayor cada 256. Es solo una ayuda visual: no forma parte
+  del mapa ni se guarda, y al alejar mucho se ocultan las líneas que no se
+  distinguirían.
+- **Lienzo vacío:** si el mapa no tiene contenido, un aviso discreto en la
+  esquina del lienzo lo indica y recuerda que puedes mover y ampliar el lienzo.
+  No es un error ni bloquea la vista.
+- **WebGL 2:** el lienzo necesita WebGL 2. Si el equipo no lo ofrece, el editor
+  lo explica y permite **Volver a comprobar**; el mapa y sus datos siguen
+  guardados y no se modifican. Lo mismo ocurre si la tarjeta gráfica pierde el
+  contexto.
+- **Temas y ventana:** el papel y la rejilla mantienen el mismo color en
+  **Claro** y **Oscuro** para no alterar el contenido. El editor está comprobado
+  a 1024, 1280 y 1600 px de ancho, con nombres largos y sin desplazamiento
+  horizontal de página; si hace falta, la página se desplaza en vertical.
 
 ### 8.4 Dibujar y editar elementos
 
@@ -1565,13 +1603,14 @@ un mapa, o borrar o restaurar su mundo, actualiza el índice de búsqueda.
   el contenido de un equipo con una versión anterior, exporta el mundo (JSON v3)
   desde una versión compatible. Las versiones 1 y 2 se siguen leyendo y se
   convierten a la 3 al abrirlas, sin reescribir la fila hasta que guardes.
-- **Mapas v4 importados:** un paquete de mundo v4 puede traer mapas con documento
-  v4. Se guardan y aparecen en la lista, pero el editor actual **no los abre**
-  (muestra el aviso de mapa no compatible) hasta que llegue el **editor raster**.
-  No se pierde nada y v3 no se convierte a v4.
+- **Mapas v4:** un paquete de mundo v4 puede traer mapas con documento v4. Se
+  guardan y aparecen en la lista, y al abrirlos se entra en el **editor raster**
+  (sección 8.3.1), que por ahora permite consultar y mover el lienzo, pero no
+  pintar. No se pierde nada y v3 no se convierte a v4.
 - **Funciones previstas:** los **marcadores vinculados a fichas** siguen
-  previstos (#82): hoy un mapa no se enlaza con fichas. El **editor raster**
-  para los mapas v4 también está previsto.
+  previstos (#82): hoy un mapa no se enlaza con fichas. La **pintura raster**,
+  las capas editables y la medición dentro del editor raster también están
+  previstas.
 
 ## 9. Escritura (previsto)
 
@@ -2302,7 +2341,7 @@ las funciones correspondientes.
 | Integridad de imágenes: relación con su mundo y cuarentena | Implementada (en desarrollo) (#116); un mundo con imágenes no se borra por accidente, las imágenes sin mundo quedan auditadas y sus archivos no se borran |
 | Historial de versiones de la descripción de una ficha | Implementado (en desarrollo); automáticas 5 min/20/90 días, manuales con etiqueta hasta 50 y restauración que conserva el estado actual |
 | Exportación de un mundo a un ZIP abierto con imágenes y mapas | Implementada (en desarrollo); desde el menú del mundo, con progreso y cancelación; formato v3 o v4 condicional con lectura de v1/v2 |
-| Importación de un mundo como mundo nuevo | Implementada (en desarrollo); paquetes v1–v4, validación, avisos, progreso y cancelación; nunca sobrescribe; conserva mapas y miniaturas; los mapas v4 quedan visibles pero no editables hasta el editor raster |
+| Importación de un mundo como mundo nuevo | Implementada (en desarrollo); paquetes v1–v4, validación, avisos, progreso y cancelación; nunca sobrescribe; conserva mapas y miniaturas; los mapas v4 se abren en el editor raster |
 | Mapas por mundo: crear, editar datos, duplicar, eliminar y restaurar | Implementados (en desarrollo) (#153); lista con tarjetas, miniatura explícita y nombres únicos entre mapas vivos |
 | Visor de mapas con pan/zoom, encuadre y capas | Implementado (en desarrollo) (#153); sustituido por el editor en #154 |
 | Guardar la miniatura del mapa desde el editor | Implementado (en desarrollo); captura 16:9 con acción explícita, sin generación automática (#153/#154) |
@@ -2310,7 +2349,7 @@ las funciones correspondientes.
 | Exportar e importar un mapa en GeoJSON, SVG y PNG | Implementado (en desarrollo) (#154/#155); solo capas visibles, encuadre actual o extensión completa, etiquetas/escala/leyenda opcionales y PNG de al menos 1.920 px |
 | Etiquetas, snap, alineación, escala, medida, leyenda, fondo raster y exportación a extensión completa | Implementados (en desarrollo) (#155); 500 etiquetas, 2.000 elementos garantizados en caliente, QA PASS y seguridad PASS con 0 HIGH |
 | Marcadores y vínculos entre mapas y fichas | Previstos (#82) |
-| Editor raster de mapas v4 | Previsto; los mapas v4 importados se conservan y se muestran, pero no se editan hasta entonces |
+| Editor raster de mapas v4 | Implementado parcialmente (en desarrollo) (#190); alta de mapa v4, shell despachado por versión, cámara pan/zoom/encuadrar/100 %, viewport WebGL2 con sonda, rejilla, pantalla completa y estados; pintura, capas y medida previstas |
 | Relaciones entre fichas, etiquetas inversas y backlinks | Implementada (en desarrollo); lectura por dirección y tipo, etiqueta recíproca, menú `⋯` con edición y borrado confirmado; los metadatos quedan en la API |
 | Búsqueda global con prefijos, acentos y errores tipográficos | Implementada (en desarrollo); índice local reconstruible |
 | Filtros de búsqueda por mundo, tipo, etiqueta y estado | Implementados (en desarrollo) |
