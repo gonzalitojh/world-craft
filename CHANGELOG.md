@@ -13,14 +13,26 @@ primera versión estable.
 
 ### Añadido
 
+- **Editor raster v4: capas, escala, medida y guardado** (#191, rebanada 172B):
+  el panel de **Capas y escala** muestra las seis capas canónicas (Terreno, Agua,
+  Relieve, Vegetación, Caminos y Anotaciones) con visibilidad, bloqueo, opacidad
+  de 0 a 100 % y orden Z, que se guarda en el documento v4 y se recupera al
+  reabrir. La escala del lienzo se edita en **metros por píxel** y la medida
+  efímera de **distancia y área** usa unidades del mapa con ratón y teclado. El
+  documento v4 se **autoguarda** (1,2 s), se guarda con `Ctrl+S` o **Guardar
+  ahora**, muestra estados de guardado y resuelve el **conflicto de revisión sin
+  sobrescribir**; al salir con cambios ofrece **Guardar y salir**, **Descartar
+  cambios y salir** o **Seguir editando**.
+  Sigue **sin pintura, sellos ni conversión v3→v4**, y el contenido importado no
+  se dibuja. Sin migración SQL: `0010_maps` y `user_version` 11 intactas.
 - **Editor raster v4, primera rebanada** (#190): los mapas raster se crean desde
   el diálogo con **Tipo de mapa**, se abren en un editor propio sin MapLibre ni
   Terra Draw y muestran el lienzo de 2.048 × 1.152 con papel, borde y rejilla de
   referencia. Incluye cámara pan/zoom/encuadrar/100 %, sonda WebGL2 con aviso
   claro si falta o se pierde el contexto, pantalla completa compartida con el
-  editor vectorial y el aviso no modal de lienzo vacío. Sin capas editables,
-  pintura, medición ni autoguardado todavía, y el contenido de un mapa importado
-  aún no se dibuja.
+  editor vectorial y el aviso no modal de lienzo vacío. En esa rebanada no había
+  capas editables, pintura, medición ni autoguardado, y el contenido de un mapa
+  importado aún no se dibuja.
 - **Importación de paquetes de mundo v4** (#187): un mundo exportado con mapas
   v4 se importa como mundo nuevo y conserva documento, canvas, seis capas,
   operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets;

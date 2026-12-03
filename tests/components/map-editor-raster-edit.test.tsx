@@ -1,0 +1,1002 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import type {
+  RasterEditorActions,
+  RasterEditorState,
+} from '@/renderer/hooks/use-raster-editor';
+import { I18nProvider } from '@/renderer/i18n/provider';
+import { es as messages } from '@/renderer/messages/es';
+import { MapEditorRasterPage } from '@/renderer/pages/map-editor-raster-page';
+import {
+  MapEditorRasterView,
+  type MapEditorRasterViewProps,
+  type RasterViewActions,
+} from '@/renderer/pages/map-editor-raster-view';
+import { fitCamera } from '@/renderer/raster/camera';
+import type { MapDetail } from '@/shared/contracts/maps';
+import type { WorldDetail } from '@/shared/contracts/worlds';
+import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import { createDefaultMapStyle } from '@/shared/maps/style';
+
+const COPY = messages.maps.raster;
+const DOCUMENT = createEmptyMapDocumentV4();
+const SIZE = DOCUMENT.canvas;
+const VIEWPORT = { width: 1_000, height: 600 };
+
+vi.mock('@/renderer/raster/use-raster-viewport', () => ({
+  useRasterViewport: () => ({
+    status: 'ready' as const,
+    camera: { centerX: 1_024, centerY: 576, scale: 0.464 },
+    viewport: { width: 1_000, height: 600 },
+    actions: {
+      zoomIn: vi.fn(),
+      zoomOut: vi.fn(),
+      fit: vi.fn(),
+      actualSize: vi.fn(),
+      zoomAt: vi.fn(),
+      pan: vi.fn(),
+      recheck: vi.fn(),
+    },
+    setCanvasRef: vi.fn(),
+    setContainerRef: vi.fn(),
+  }),
+}));
+
+function makeDetail(overrides: Partial<MapDetail> = {}): MapDetail {
+  return {
+    id: 'map-raster',
+    worldId: 'world-1',
+    name: 'Costa raster',
+    description: null,
+    layerCount: 0,
+    featureCount: 0,
+    thumbnailAssetId: null,
+    revision: 1,
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_000_000,
+    document: DOCUMENT,
+    documentError: null,
+    style: createDefaultMapStyle(),
+    bounds: null,
+    ...overrides,
+  };
+}
+
+function makeWorld(): WorldDetail {
+  return { id: 'world-1' } as WorldDetail;
+}
+
+function makeCameraActions(
+  overrides: Partial<RasterViewActions> = {},
+): RasterViewActions {
+  return {
+    zoomIn: vi.fn(),
+    zoomOut: vi.fn(),
+    fit: vi.fn(),
+    actualSize: vi.fn(),
+    zoomAt: vi.fn(),
+    pan: vi.fn(),
+    recheck: vi.fn(),
+    ...overrides,
+  };
+}
+
+function makeState(
+  overrides: Partial<RasterEditorState> = {},
+): RasterEditorState {
+  return {
+    document: DOCUMENT,
+    save: {
+      state: 'idle',
+      revision: 1,
+      dirty: false,
+      lastSavedAt: null,
+      attempts: 0,
+    },
+    conflictRevision: null,
+    measure: {
+      active: false,
+      mode: 'distance',
+      points: [],
+      finished: false,
+    },
+    announcement: '',
+    alert: '',
+    ...overrides,
+  };
+}
+
+function makeDocumentActions(
+  overrides: Partial<RasterEditorActions> = {},
+): RasterEditorActions {
+  return {
+    setLayerVisible: vi.fn(),
+    setLayerLocked: vi.fn(),
+    setLayerOpacity: vi.fn(),
+    announceLayerOpacity: vi.fn(),
+    moveLayer: vi.fn(),
+    setMetersPerPixel: vi.fn(),
+    saveNow: vi.fn(async () => ({
+      state: 'saved' as const,
+      revision: 1,
+      dirty: false,
+      lastSavedAt: null,
+      attempts: 0,
+    })),
+    retrySave: vi.fn(async () => undefined),
+    reloadAfterConflict: vi.fn(async () => undefined),
+    discardChanges: vi.fn(async () => undefined),
+    saveAsCopy: vi.fn(async () => undefined),
+    toggleMeasure: vi.fn(),
+    setMeasureMode: vi.fn(),
+    addMeasurePoint: vi.fn(),
+    finishMeasure: vi.fn(),
+    clearMeasure: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderView(
+  overrides: Partial<MapEditorRasterViewProps> = {},
+): ReturnType<typeof render> {
+  return render(
+    <I18nProvider locale="es">
+      <MapEditorRasterView
+        detail={makeDetail()}
+        status="empty"
+        camera={fitCamera(SIZE, VIEWPORT)}
+        viewport={VIEWPORT}
+        actions={makeCameraActions()}
+        documentState={makeState()}
+        documentActions={makeDocumentActions()}
+        conflictBanner={null}
+        onResolveConflict={vi.fn()}
+        setCanvasRef={vi.fn()}
+        setContainerRef={vi.fn()}
+        onBack={vi.fn()}
+        {...overrides}
+      />
+    </I18nProvider>,
+  );
+}
+
+describe('editor raster: panel de capas', () => {
+  it('lista las seis capas de arriba abajo con visibilidad, bloqueo y opacidad', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({ documentActions: actions });
+    const panel = screen.getByRole('complementary', {
+      name: COPY.layers.panelLabel,
+    });
+    const rows = within(panel).getAllByRole('listitem');
+
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toHaveAttribute('data-layer-id', 'annotations');
+    expect(rows[0]).toHaveAttribute('data-visible', 'true');
+    expect(rows[0]).toHaveAttribute('data-locked', 'false');
+    expect(rows[5]).toHaveAttribute('data-layer-id', 'terrain');
+
+    await user.click(
+      within(rows[0] as HTMLElement).getByRole('button', {
+        name: COPY.layers.hideNamed('Anotaciones'),
+      }),
+    );
+    expect(actions.setLayerVisible).toHaveBeenCalledWith('annotations', false);
+
+    await user.click(
+      within(rows[0] as HTMLElement).getByRole('button', {
+        name: COPY.layers.lockNamed('Anotaciones'),
+      }),
+    );
+    expect(actions.setLayerLocked).toHaveBeenCalledWith('annotations', true);
+
+    const opacity = rows[0]?.querySelector(
+      '[data-layer-action="opacity"]',
+    ) as HTMLInputElement;
+
+    fireEvent.change(opacity, { target: { value: '40' } });
+    expect(actions.setLayerOpacity).toHaveBeenCalledWith('annotations', 0.4);
+
+    // La primera fila está arriba del todo: no puede subir y sí bajar.
+    expect(
+      within(rows[0] as HTMLElement).getByRole('button', {
+        name: COPY.layers.moveUpNamed('Anotaciones'),
+      }),
+    ).toBeDisabled();
+    await user.click(
+      within(rows[0] as HTMLElement).getByRole('button', {
+        name: COPY.layers.moveDownNamed('Anotaciones'),
+      }),
+    );
+    expect(actions.moveLayer).toHaveBeenCalledWith('annotations', 'down');
+
+    expect(
+      container.querySelector('[data-raster-panel="true"]'),
+    ).not.toBeNull();
+    expect(panel).toHaveTextContent(COPY.layers.orderNote);
+    expect(rows[0]).not.toHaveTextContent(COPY.layers.hidden);
+    expect(rows[0]).not.toHaveTextContent(COPY.layers.locked);
+    expect(rows[0]).toHaveTextContent(COPY.layers.opacityValue('100'));
+  });
+
+  it('permite ordenar con Alt+↑ y Alt+↓ desde una fila', () => {
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({ documentActions: actions });
+    const row = container.querySelector(
+      '[data-layer-id="routes"]',
+    ) as HTMLElement;
+    const moveDown = row.querySelector(
+      '[data-layer-action="move-down"]',
+    ) as HTMLButtonElement;
+
+    fireEvent.keyDown(moveDown, { key: 'ArrowDown', altKey: true });
+    expect(actions.moveLayer).toHaveBeenCalledWith('routes', 'down');
+
+    fireEvent.keyDown(moveDown, { key: 'ArrowUp', altKey: true });
+    expect(actions.moveLayer).toHaveBeenCalledWith('routes', 'up');
+  });
+});
+
+describe('editor raster: escala del lienzo', () => {
+  it('valida la escala, la envía y resume el tamaño en el mapa', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({ documentActions: actions });
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    expect(screen.getByText(COPY.scale.hint)).toBeInTheDocument();
+    expect(
+      container.querySelector('[data-raster-scale-summary]'),
+    ).toHaveTextContent(/Mapa:/);
+
+    await user.clear(input);
+    await user.type(input, '2');
+
+    // No se guarda ni se anuncia en cada pulsación.
+    expect(actions.setMetersPerPixel).not.toHaveBeenCalled();
+
+    fireEvent.blur(input);
+
+    expect(actions.setMetersPerPixel).toHaveBeenCalled();
+    expect(vi.mocked(actions.setMetersPerPixel).mock.calls.at(-1)?.[0]).toBe(2);
+
+    await user.clear(input);
+    await user.type(input, '0');
+    fireEvent.blur(input);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(COPY.scale.invalid);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('rechaza una escala que redondea a cero y no toca el documento', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({ documentActions: actions });
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    await user.clear(input);
+    await user.type(input, '0.000000001');
+    fireEvent.blur(input);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(COPY.scale.invalid);
+    expect(actions.setMetersPerPixel).not.toHaveBeenCalled();
+  });
+
+  it('muestra «< 1 m» en escalas que producirían un tamaño cero', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        document: createEmptyMapDocumentV4({
+          canvas: { metersPerPixel: 0.000001 },
+        }),
+      }),
+    });
+
+    expect(
+      container.querySelector('[data-raster-scale-summary]'),
+    ).toHaveTextContent('< 1 m');
+  });
+});
+
+describe('editor raster: guardado y conflictos', () => {
+  it('muestra el estado de guardado y despacha Guardar y Ctrl+S', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const state = makeState({
+      save: {
+        state: 'dirty',
+        revision: 1,
+        dirty: true,
+        lastSavedAt: null,
+        attempts: 0,
+      },
+    });
+
+    const { unmount } = renderView({
+      documentState: state,
+      documentActions: actions,
+    });
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-save-state',
+      'dirty',
+    );
+
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.save }));
+    expect(actions.saveNow).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(actions.saveNow).toHaveBeenCalledTimes(2);
+
+    unmount();
+  });
+
+  it('Ctrl+S guarda también con el foco en el campo de escala', () => {
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({ documentActions: actions });
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    input.focus();
+    expect(input).toHaveFocus();
+
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+
+    expect(actions.saveNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('en error de guardado ofrece reintentar sin perder los cambios', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        save: {
+          state: 'error',
+          revision: 1,
+          dirty: true,
+          lastSavedAt: null,
+          attempts: 4,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    const retry = screen.getByRole('button', {
+      name: messages.maps.editor.save.retry,
+    });
+
+    await user.click(retry);
+    expect(actions.retrySave).toHaveBeenCalledTimes(1);
+  });
+
+  it('el conflicto bloquea Guardar, explica el bloqueo y vive dentro de la raíz', () => {
+    const actions = makeDocumentActions();
+    const { container } = renderView({
+      documentState: makeState({
+        conflictRevision: 4,
+        save: {
+          state: 'conflict',
+          revision: 4,
+          dirty: true,
+          lastSavedAt: null,
+          attempts: 0,
+        },
+      }),
+      documentActions: actions,
+      conflictBanner: <div data-testid="banner-in-root" />,
+      onResolveConflict: vi.fn(),
+    });
+    const root = screen.getByTestId('raster-editor');
+    const save = screen.getByRole('button', { name: COPY.toolbar.save });
+
+    expect(root).toHaveAttribute('data-conflict', 'true');
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('title', COPY.save.conflictBlocked);
+    expect(save).toHaveAttribute('aria-describedby');
+    expect(
+      container.querySelector('[data-testid="banner-in-root"]'),
+    ).not.toBeNull();
+    expect(root).toContainElement(
+      container.querySelector('[data-testid="banner-in-root"]'),
+    );
+  });
+
+  it('reabre el banner con «Resolver conflicto» tras «Seguir editando»', async () => {
+    const user = userEvent.setup();
+    const onResolveConflict = vi.fn();
+
+    renderView({
+      documentState: makeState({
+        conflictRevision: 4,
+        save: {
+          state: 'conflict',
+          revision: 4,
+          dirty: true,
+          lastSavedAt: null,
+          attempts: 0,
+        },
+      }),
+      conflictBanner: null,
+      onResolveConflict,
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.save.resolveConflict,
+      }),
+    );
+
+    expect(onResolveConflict).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('editor raster: medida', () => {
+  it('con Medir activo, el clic izquierdo añade un punto del documento', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    const surface = screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.addMeasurePoint).toHaveBeenCalledTimes(1);
+    const point = vi.mocked(actions.addMeasurePoint).mock.calls[0]?.[0];
+
+    expect(point?.x).toBeGreaterThan(0);
+    expect(point?.y).toBeGreaterThan(0);
+    expect(point?.x).toBeLessThanOrEqual(SIZE.width);
+    expect(point?.y).toBeLessThanOrEqual(SIZE.height);
+    // No se inicia paneo al medir.
+    expect(surface).toHaveAttribute('data-panning', 'false');
+  });
+
+  it('Mayús+Intro termina la medida y Esc la cancela', () => {
+    const actions = makeDocumentActions();
+    const state = makeState({
+      measure: {
+        active: true,
+        mode: 'area',
+        points: [
+          { x: 10, y: 10 },
+          { x: 100, y: 10 },
+          { x: 100, y: 100 },
+        ],
+        finished: false,
+      },
+    });
+
+    renderView({ documentState: state, documentActions: actions });
+
+    const surface = screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+
+    fireEvent.keyDown(surface, { key: 'Enter', shiftKey: true });
+    expect(actions.finishMeasure).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(surface, { key: 'Escape' });
+    expect(actions.clearMeasure).toHaveBeenCalledTimes(1);
+  });
+
+  it('permite medir solo con teclado: mira con Alt+flechas e Intro añade', () => {
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    const surface = screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+
+    expect(
+      container.querySelector('[data-raster-measure-cursor]'),
+    ).not.toBeNull();
+
+    fireEvent.keyDown(surface, { key: 'ArrowRight', altKey: true });
+    fireEvent.keyDown(surface, {
+      key: 'ArrowDown',
+      altKey: true,
+      shiftKey: true,
+    });
+    fireEvent.keyDown(surface, { key: 'Enter' });
+
+    expect(actions.addMeasurePoint).toHaveBeenCalledTimes(1);
+    const point = vi.mocked(actions.addMeasurePoint).mock.calls[0]?.[0];
+
+    const scale = fitCamera(SIZE, VIEWPORT).scale;
+
+    // Parte del centro y avanza 10 px de pantalla en X y 50 con Shift en Y.
+    expect(point?.x).toBeCloseTo(1_024 + 10 / scale, 5);
+    expect(point?.y).toBeCloseTo(576 + 50 / scale, 5);
+
+    fireEvent.keyDown(surface, { key: 'Enter', shiftKey: true });
+    expect(actions.finishMeasure).toHaveBeenCalledTimes(1);
+  });
+
+  it('una medida terminada ofrece borrarla y el contador usa singular', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [{ x: 0, y: 0 }],
+          finished: true,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    expect(screen.getByText('1 punto')).toBeInTheDocument();
+    expect(screen.getByText(COPY.measure.finishedLabel)).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.measure.clearAction }),
+    );
+    expect(actions.clearMeasure).toHaveBeenCalledTimes(1);
+  });
+
+  it('el selector de modo responde a las flechas y mantiene el foco', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    fireEvent.keyDown(
+      screen.getByRole('radiogroup', {
+        name: messages.maps.editor.measure.modeGroup,
+      }),
+      { key: 'ArrowRight' },
+    );
+
+    expect(actions.setMeasureMode).toHaveBeenCalledWith('area');
+  });
+
+  it('ignora clics fuera del papel y recalcula la lectura al cambiar la escala', () => {
+    const actions = makeDocumentActions();
+    const points = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ];
+    const { container, rerender } = renderView({
+      documentState: makeState({
+        measure: { active: true, mode: 'distance', points, finished: true },
+      }),
+      documentActions: actions,
+    });
+    const readout = () =>
+      container.querySelector('[data-raster-measure-readout]');
+
+    expect(readout()).toHaveAttribute('data-measure-meters', '100.000');
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="empty"
+          camera={fitCamera(SIZE, VIEWPORT)}
+          viewport={VIEWPORT}
+          actions={makeCameraActions()}
+          documentState={makeState({
+            document: createEmptyMapDocumentV4({
+              canvas: { metersPerPixel: 2 },
+            }),
+            measure: { active: true, mode: 'distance', points, finished: true },
+          })}
+          documentActions={actions}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(readout()).toHaveAttribute('data-measure-meters', '200.000');
+
+    const surface = screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 2,
+      clientX: 100_000,
+      clientY: 100_000,
+    });
+    expect(actions.addMeasurePoint).not.toHaveBeenCalled();
+  });
+
+  it('M alterna la herramienta y el overlay pinta puntos y lectura', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [
+            { x: 0, y: 0 },
+            { x: 2_048, y: 1_152 },
+          ],
+          finished: true,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    expect(
+      document.querySelector('[data-raster-measure="overlay"]'),
+    ).not.toBeNull();
+    expect(
+      document.querySelectorAll('.wc-raster-editor__measure-point'),
+    ).toHaveLength(2);
+    expect(screen.getByText(/Distancia:/)).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+  });
+
+  it('en modo área pinta el polígono y anuncia área y perímetro', () => {
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'area',
+          points: [
+            { x: 0, y: 0 },
+            { x: 100, y: 0 },
+            { x: 100, y: 100 },
+          ],
+          finished: true,
+        },
+      }),
+    });
+
+    expect(
+      document.querySelector('.wc-raster-editor__measure-area'),
+    ).not.toBeNull();
+    expect(screen.getByText(/Área:/)).toBeInTheDocument();
+  });
+});
+
+describe('editor raster: página con salida y conflicto', () => {
+  beforeAll(() => {
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    });
+  });
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'worldCraft', {
+      configurable: true,
+      value: {
+        maps: {
+          save: vi.fn(async () => ({
+            ok: true,
+            data: {
+              status: 'saved',
+              map: makeDetail({ revision: 2 }),
+            },
+          })),
+          get: vi.fn(async () => ({ ok: true, data: makeDetail() })),
+          create: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'created', map: makeDetail() },
+          })),
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('la salida con cambios ofrece quedarse, guardar o descartar', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+
+    const { container } = render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={onBack}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.blur(input);
+    await waitFor(() => {
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-save-state',
+        'dirty',
+      );
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.editor.back }),
+    );
+
+    expect(screen.getByRole('dialog')).toHaveTextContent(
+      messages.maps.editor.exit.title,
+    );
+    expect(
+      screen.getByRole('button', { name: messages.maps.editor.exit.stay }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.editor.exit.saveAndExit,
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.editor.exit.stay }),
+    );
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it('guardar y salir navega solo cuando el flush termina limpio', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+
+    const { container } = render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={onBack}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.change(
+      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
+      { target: { value: '2' } },
+    );
+    fireEvent.blur(
+      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-save-state',
+        'dirty',
+      );
+    });
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.editor.back }),
+    );
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.editor.exit.saveAndExit,
+      }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.exit.saveAndExit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+    expect(window.worldCraft.maps.save).toHaveBeenCalled();
+  });
+
+  it('un conflicto de revisión muestra el banner sin sobrescribir', async () => {
+    const save = vi.fn(async () => ({
+      ok: true,
+      data: { status: 'conflict', revision: 5 },
+    }));
+
+    window.worldCraft.maps.save = save as never;
+
+    const { container } = render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    fireEvent.change(
+      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
+      { target: { value: '2' } },
+    );
+    fireEvent.blur(
+      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
+    );
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-conflict',
+        'true',
+      );
+    });
+    expect(
+      screen.getByRole('alert', {
+        name: messages.maps.editor.conflict.title,
+      }),
+    ).toBeInTheDocument();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole('button', { name: COPY.toolbar.save }),
+    ).toBeDisabled();
+  });
+
+  it('Ctrl+S con foco en escala confirma el borrador y guarda el valor nuevo', async () => {
+    const save = vi.fn(async () => ({
+      ok: true,
+      data: { status: 'saved', map: makeDetail({ revision: 2 }) },
+    }));
+
+    window.worldCraft.maps.save = save as never;
+
+    const { container } = render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: '5' } });
+    input.focus();
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+    expect(save.mock.calls[0]?.[0]).toMatchObject({
+      bounds: null,
+      document: { canvas: { metersPerPixel: 5 } },
+    });
+  });
+
+  it('«Seguir editando» oculta el banner y «Resolver conflicto» lo reabre', async () => {
+    const user = userEvent.setup();
+
+    window.worldCraft.maps.save = vi.fn(async () => ({
+      ok: true,
+      data: { status: 'conflict', revision: 5 },
+    })) as never;
+
+    const { container } = render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const scale = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    fireEvent.change(scale, { target: { value: '2' } });
+    fireEvent.blur(scale);
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-conflict',
+        'true',
+      );
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.conflict.keepEditing,
+      }),
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.save.resolveConflict,
+      }),
+    );
+    expect(
+      screen.getByRole('alert', {
+        name: messages.maps.editor.conflict.title,
+      }),
+    ).toBeInTheDocument();
+  });
+});

@@ -599,8 +599,9 @@ reciente que la instalada se rechazan con un aviso para actualizar la aplicació
 versiones del formato: v1, v2, v3 y v4. Un paquete **v4** conserva sus mapas con
 el documento completo (canvas, capas, operaciones, semillas, anotaciones y
 estilo) y puede mezclar mapas v3 y v4. El mundo y sus mapas aparecen en la lista;
-los **mapas v4 se abren en el editor raster** (sección 8.3.1), que por ahora
-permite consultar y mover el lienzo pero no pintarlo, y **no se pierde nada**: el
+los **mapas v4 se abren en el editor raster** (sección 8.3.1), que permite mover
+el lienzo, ajustar capas y escala, medir y guardar con autoguardado, pero todavía
+no pintarlo, y **no se pierde nada**: el
 mapa y su contenido se conservan y el mundo se puede volver a exportar. Los mapas
 **v3 siguen igual** y se abren y editan como siempre; un mapa v3 **no se
 convierte** en v4 al importarlo.
@@ -1138,8 +1139,10 @@ rotular con **etiquetas**, medir distancias y áreas, colocar un **fondo raster*
 local, añadir **escala** y **leyenda**, exportar e importar GeoJSON, SVG y PNG, y
 guardar la miniatura. El editor **autoguarda** mientras trabajas y resuelve los
 conflictos sin sobrescribir. Además, puedes crear **mapas raster v4** con un
-lienzo de pintura de 2.048 × 1.152 píxeles; por ahora su editor permite mover y
-ampliar el lienzo, pero todavía no pintar ni añadir capas (sección 8.3.1). Todo
+lienzo de pintura de 2.048 × 1.152 píxeles; su editor permite mover y ampliar el
+lienzo, ajustar las seis capas (visibilidad, bloqueo, opacidad y orden), fijar la
+escala, medir distancias y áreas y guardar con autoguardado, pero todavía no
+pintar (sección 8.3.1). Todo
 funciona sin conexión y no se descargan mapas,
 imágenes, teselas ni fuentes de Internet.
 
@@ -1163,11 +1166,14 @@ estado vacío explica que puedes crear el primero.
 
 **Mapas raster v4.** Al abrir un mapa v4 se entra en el **editor raster**, que
 muestra el lienzo de 2.048 × 1.152 píxeles con su papel y una rejilla de
-referencia. En esta versión permite **mover y ampliar** el lienzo, pero todavía
-no pintar, medir ni añadir capas. El contenido que traiga un mapa importado se
-conserva intacto, aunque esta versión todavía **no lo dibuja** en pantalla: se ve
-el papel sin sus trazos. Los mapas v3 se abren y se editan con el editor
-vectorial como siempre y no se convierten a v4.
+referencia. Permite **mover y ampliar** el lienzo, **ajustar las seis capas**
+(Terreno, Agua, Relieve, Vegetación, Caminos y Anotaciones) con visibilidad,
+bloqueo, opacidad y orden, **fijar la escala** en metros por píxel, **medir
+distancias y áreas** y **guardar** con autoguardado. Todavía no se puede **pintar**
+ni convertir un mapa v3. El contenido que traiga un mapa importado se conserva
+intacto, aunque esta versión todavía **no lo dibuja** en pantalla: se ve el papel
+sin sus trazos. Los mapas v3 se abren y se editan con el editor vectorial como
+siempre y no se convierten a v4.
 
 ### 8.2 Crear, editar, duplicar y eliminar
 
@@ -1291,10 +1297,11 @@ mapa y el número de capas y de elementos.
 Un mapa creado con tipo **Raster** abre un lienzo de pintura de
 **2.048 × 1.152 píxeles** en lugar del mapa geográfico. La cabecera muestra
 **Volver a los mapas**, el tipo de mapa, el nombre y el tamaño del lienzo. El
-editor raster todavía está en desarrollo: **no tiene capas editables, pintura,
-medición ni guardado de contenido**, y todo lo que hagas en esta versión se
-limita a la vista. El contenido que traiga un mapa importado se conserva intacto,
-pero todavía no se dibuja: se ve el papel sin sus trazos.
+editor raster todavía está en desarrollo: ya permite **mover y ampliar** el
+lienzo, **ajustar las seis capas**, **fijar la escala**, **medir distancias y
+áreas** y **guardar** el documento, pero todavía **no pinta**. El contenido que
+traiga un mapa importado se conserva intacto, pero todavía no se dibuja: se ve el
+papel sin sus trazos.
 
 - **Vista del lienzo:** la barra reúne **Alejar**, **Acercar**, **Encuadrar el
   lienzo**, **Tamaño real (100 %)** y **Pantalla completa**, además del
@@ -1306,13 +1313,43 @@ pero todavía no se dibuja: se ve el papel sin sus trazos.
 - **Teclado:** con el foco en el lienzo, las flechas lo mueven 40 px (160 px con
   `Shift`), `+` y `-` acercan y alejan, `0` encuadra, `1` vuelve al 100 % y
   `F11` alterna la pantalla completa. En pantalla completa, `Esc` sale primero.
+- **Capas y escala:** el panel **Capas y escala** muestra las seis capas del
+  documento: **Terreno**, **Agua**, **Relieve**, **Vegetación**, **Caminos** y
+  **Anotaciones**. Cada fila tiene una casilla de **visibilidad**, un botón de
+  **bloqueo** y un control de **opacidad** de 0 a 100 %. La fila superior se pinta
+  encima; **Subir** y **Bajar** cambian el orden, y el orden se guarda en el mapa
+  y se recupera al reabrirlo. No se crean, renombran ni borran capas. Ocultar o
+  bloquear una capa no impide reordenarla ni cambiar su opacidad.
+- **Escala del lienzo:** escribe los **metros por píxel** (un número mayor que
+  cero, con hasta seis decimales) y confirma con `Intro` o al salir del campo.
+  El resumen muestra el tamaño real del mapa en metros o kilómetros. La escala
+  forma parte del mapa y se guarda con él.
+- **Medir (`M`):** activa o desactiva la medida, que no se guarda ni se exporta.
+  Elige **Distancia** o **Área**. Con el ratón, haz clic para añadir puntos; con
+  el teclado, `Alt` + flechas mueven la mira (10 px, o 50 px con `Shift`), `Intro`
+  añade un punto, `Mayús+Intro` termina, `Esc` cancela y **Borrar medida** limpia
+  la lectura. La distancia necesita al menos dos puntos y el área tres; la
+  lectura usa las unidades del mapa (m, km, m², ha y km²) a partir de la escala.
+- **Guardado:** el editor **autoguarda** el documento poco después de que dejes
+  de editar; también puedes guardar al momento con `Ctrl+S` o **Guardar ahora**.
+  La barra de estado muestra **Sin cambios**, **Cambios sin guardar**,
+  **Guardando**, **Guardado**, **No se pudo guardar** o **Conflicto sin
+  resolver**. Si otra ventana guardó antes, el conflicto **no sobrescribe**:
+  puedes **Recargar el mapa**, **Guardar como copia** o **Seguir editando**.
+- **Salir con cambios:** si quedan cambios pendientes, al volver a la lista se
+  ofrece **Guardar y salir**, **Descartar cambios y salir** o **Seguir editando**.
+  Cerrar la ventana con cambios pendientes también avisa antes de salir.
 - **Rejilla:** se activa por defecto y se puede desactivar; sus celdas son de 64
   píxeles con una línea mayor cada 256. Es solo una ayuda visual: no forma parte
   del mapa ni se guarda, y al alejar mucho se ocultan las líneas que no se
   distinguirían.
 - **Lienzo vacío:** si el mapa no tiene contenido, un aviso discreto en la
-  esquina del lienzo lo indica y recuerda que puedes mover y ampliar el lienzo.
-  No es un error ni bloquea la vista.
+  esquina del lienzo lo indica y recuerda que puedes mover y ampliar el lienzo,
+  ajustar las capas y la escala, o medir distancias y áreas. No es un error ni
+  bloquea la vista.
+- **Límites:** todavía **no hay pintura, sellos, caminos ni ríos dibujados,
+  lugares, nombres ni conversión de mapas v3 a v4**. Los controles de las capas
+  se guardan, pero su efecto visual llegará con la pintura.
 - **WebGL 2:** el lienzo necesita WebGL 2. Si el equipo no lo ofrece, el editor
   lo explica y permite **Volver a comprobar**; el mapa y sus datos siguen
   guardados y no se modifican. Lo mismo ocurre si la tarjeta gráfica pierde el
@@ -1320,7 +1357,9 @@ pero todavía no se dibuja: se ve el papel sin sus trazos.
 - **Temas y ventana:** el papel y la rejilla mantienen el mismo color en
   **Claro** y **Oscuro** para no alterar el contenido. El editor está comprobado
   a 1024, 1280 y 1600 px de ancho, con nombres largos y sin desplazamiento
-  horizontal de página; si hace falta, la página se desplaza en vertical.
+  horizontal de página. En el caso normal caben la escala, la barra de estado y la
+  ayuda; con un nombre de 120 caracteres o el aviso de conflicto la página puede
+  desplazarse en vertical, nunca en horizontal.
 
 ### 8.4 Dibujar y editar elementos
 
@@ -1605,12 +1644,14 @@ un mapa, o borrar o restaurar su mundo, actualiza el índice de búsqueda.
   convierten a la 3 al abrirlas, sin reescribir la fila hasta que guardes.
 - **Mapas v4:** un paquete de mundo v4 puede traer mapas con documento v4. Se
   guardan y aparecen en la lista, y al abrirlos se entra en el **editor raster**
-  (sección 8.3.1), que por ahora permite consultar y mover el lienzo, pero no
-  pintar. No se pierde nada y v3 no se convierte a v4.
+  (sección 8.3.1), que permite mover el lienzo, ajustar capas y escala, medir y
+  guardar con autoguardado, pero todavía no pintar. No se pierde nada y v3 no se
+  convierte a v4.
 - **Funciones previstas:** los **marcadores vinculados a fichas** siguen
   previstos (#82): hoy un mapa no se enlaza con fichas. La **pintura raster**,
-  las capas editables y la medición dentro del editor raster también están
-  previstas.
+  los sellos, los caminos y ríos dibujados, los lugares y nombres, y la
+  conversión de mapas v3 a v4 siguen previstos. Las capas editables, la escala,
+  la medida y el guardado del editor raster ya están implementados.
 
 ## 9. Escritura (previsto)
 
@@ -2349,7 +2390,7 @@ las funciones correspondientes.
 | Exportar e importar un mapa en GeoJSON, SVG y PNG | Implementado (en desarrollo) (#154/#155); solo capas visibles, encuadre actual o extensión completa, etiquetas/escala/leyenda opcionales y PNG de al menos 1.920 px |
 | Etiquetas, snap, alineación, escala, medida, leyenda, fondo raster y exportación a extensión completa | Implementados (en desarrollo) (#155); 500 etiquetas, 2.000 elementos garantizados en caliente, QA PASS y seguridad PASS con 0 HIGH |
 | Marcadores y vínculos entre mapas y fichas | Previstos (#82) |
-| Editor raster de mapas v4 | Implementado parcialmente (en desarrollo) (#190); alta de mapa v4, shell despachado por versión, cámara pan/zoom/encuadrar/100 %, viewport WebGL2 con sonda, rejilla, pantalla completa y estados; pintura, capas y medida previstas |
+| Editor raster de mapas v4 | Implementado parcialmente (en desarrollo) (#190, #191); alta de mapa v4, shell despachado por versión, cámara pan/zoom/encuadrar/100 %, viewport WebGL2 con sonda, rejilla, pantalla completa y estados; capas con visibilidad, bloqueo, opacidad y orden, escala en metros por píxel, medida de distancia y área, autoguardado con conflicto y salida con cambios; pintura, sellos y conversión v3→v4 previstas |
 | Relaciones entre fichas, etiquetas inversas y backlinks | Implementada (en desarrollo); lectura por dirección y tipo, etiqueta recíproca, menú `⋯` con edición y borrado confirmado; los metadatos quedan en la API |
 | Búsqueda global con prefijos, acentos y errores tipográficos | Implementada (en desarrollo); índice local reconstruible |
 | Filtros de búsqueda por mundo, tipo, etiqueta y estado | Implementados (en desarrollo) |

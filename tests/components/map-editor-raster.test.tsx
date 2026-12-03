@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
+import type {
+  RasterEditorActions,
+  RasterEditorState,
+} from '@/renderer/hooks/use-raster-editor';
 import {
   MapEditorRasterView,
   type MapEditorRasterViewProps,
@@ -52,6 +56,61 @@ function makeActions(
   };
 }
 
+function makeDocumentState(
+  overrides: Partial<RasterEditorState> = {},
+): RasterEditorState {
+  return {
+    document: DOCUMENT,
+    save: {
+      state: 'idle',
+      revision: 1,
+      dirty: false,
+      lastSavedAt: null,
+      attempts: 0,
+    },
+    conflictRevision: null,
+    measure: {
+      active: false,
+      mode: 'distance',
+      points: [],
+      finished: false,
+    },
+    announcement: '',
+    alert: '',
+    ...overrides,
+  };
+}
+
+function makeDocumentActions(
+  overrides: Partial<RasterEditorActions> = {},
+): RasterEditorActions {
+  return {
+    setLayerVisible: vi.fn(),
+    setLayerLocked: vi.fn(),
+    setLayerOpacity: vi.fn(),
+    announceLayerOpacity: vi.fn(),
+    moveLayer: vi.fn(),
+    setMetersPerPixel: vi.fn(),
+    saveNow: vi.fn(async () => ({
+      state: 'saved' as const,
+      revision: 1,
+      dirty: false,
+      lastSavedAt: null,
+      attempts: 0,
+    })),
+    retrySave: vi.fn(async () => undefined),
+    reloadAfterConflict: vi.fn(async () => undefined),
+    discardChanges: vi.fn(async () => undefined),
+    saveAsCopy: vi.fn(async () => undefined),
+    toggleMeasure: vi.fn(),
+    setMeasureMode: vi.fn(),
+    addMeasurePoint: vi.fn(),
+    finishMeasure: vi.fn(),
+    clearMeasure: vi.fn(),
+    ...overrides,
+  };
+}
+
 function renderView(
   overrides: Partial<MapEditorRasterViewProps> = {},
 ): ReturnType<typeof render> {
@@ -66,6 +125,10 @@ function renderView(
         camera={fitCamera(SIZE, viewport)}
         viewport={viewport}
         actions={actions}
+        documentState={makeDocumentState()}
+        documentActions={makeDocumentActions()}
+        conflictBanner={null}
+        onResolveConflict={vi.fn()}
         setCanvasRef={vi.fn()}
         setContainerRef={vi.fn()}
         onBack={vi.fn()}
@@ -137,6 +200,10 @@ describe('editor raster: estados', () => {
           camera={fitCamera(SIZE, { width: 1_000, height: 600 })}
           viewport={{ width: 1_000, height: 600 }}
           actions={makeActions()}
+          documentState={makeDocumentState()}
+          documentActions={makeDocumentActions()}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
           setCanvasRef={vi.fn()}
           setContainerRef={vi.fn()}
           onBack={vi.fn()}

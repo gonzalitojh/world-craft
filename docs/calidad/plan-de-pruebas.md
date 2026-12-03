@@ -1328,6 +1328,45 @@ E2E porque Chromium no lo expone de forma estable; se verifica el foco con
 `toHaveFocus()`. Con aviso de capa, Medir activo y guardado sucio a 1024×700 la
 página puede ganar scroll vertical (permitido); nunca horizontal.
 
+### 3.28 Mapas: editor raster v4 con capas, escala, medida y autoguardado (implementado, #190 y #191)
+
+**Alcance.** Shell del editor raster (#190) y su rebanada 172B (#191): panel de
+las seis capas canónicas con visibilidad, bloqueo, opacidad (0–100 %) y orden Z
+recuperable; escala del lienzo en metros por píxel; medida efímera de distancia
+y área en unidades del mapa; autoguardado del documento v4 (debounce 1,2 s),
+guardado explícito con `Ctrl+S`, estados, conflicto de revisión sin sobrescribir,
+recarga, «Guardar como copia» y salida con Guardar/Descartar/Quedarse. Sin
+pintura, sellos, conversión v3→v4 ni migración SQL.
+
+**Unitarias.** `raster-layers`: orden (subir/bajar y extremos), visibilidad,
+bloqueo, opacidad normalizada a tres decimales y acotada, y escala normalizada a
+seis decimales con rechazo de valores no finitos o ≤ 0. `raster-measure`:
+distancia por polilínea, conversión px→m con la escala, área por shoelace,
+conversión px²→m² y formato en m/km/m²/ha/km². `document-v4` y `contracts`
+cubren la permutación de las seis IDs, el rechazo de duplicados y omisiones y la
+compatibilidad de los documentos existentes.
+
+**Componentes.** `map-editor-raster-edit`: panel de capas, escala, guardado y
+conflictos, medida (ratón y teclado) y página con salida y conflicto.
+`use-raster-editor`: autoguardado, guardado explícito, conflicto/copia y salida.
+`map-editor-raster`: estados, controles de cámara y pantalla completa sin
+regresión.
+
+**E2E.** `map-editor-raster.spec.ts` (2/2): creación v4, apertura, vacío, cámara,
+rejilla, pantalla completa y matriz 1024/1280/1600, Claro/Oscuro, axe y
+`prefers-reduced-motion`. `map-editor-raster-layers.spec.ts` (2/2): ocultar,
+bloquear, cambiar opacidad y reordenar; escala a 2 m/px; distancia y área;
+guardado, reapertura y salida con cambios; y la matriz de ventana y temas del
+panel de capas con axe y `reduced-motion`. Sin scroll horizontal; un nombre de
+120 caracteres o el banner de conflicto pueden añadir scroll vertical de página.
+
+**Evidencia.** `pnpm typecheck`, `lint`, `test:unit`, `test:components`,
+`test:integration` y `build` en verde; E2E raster 4/4. La suite E2E completa se
+ejecuta una vez por lote antes de fusionar en `dev`.
+
+**Residuales.** La pintura, los sellos y la conversión v3→v4 siguen pendientes:
+el contenido de un mapa v4 importado se conserva pero no se dibuja.
+
 ## 4. Cobertura
 
 No se persigue un porcentaje global como meta. Se exige cobertura alta en:

@@ -12,6 +12,7 @@ import {
   byteLength,
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
+  isMapV4LayerPermutation,
   parseMapDocumentV4,
   parseMapDocumentV4Json,
   readMapDocumentVersion,
@@ -458,22 +459,57 @@ describe('documento v4: capas', () => {
     );
   });
 
-  it('rechaza capas desordenadas con la ruta de la capa', () => {
-    const layers = [...createDefaultMapV4Layers()];
-    const water = layers[1];
-
-    if (water === undefined) {
-      throw new Error('Faltan capas por defecto.');
-    }
-
-    layers[1] = layers[0] ?? water;
-    layers[0] = water;
-
-    expectError(
-      validateMapDocumentV4(withLayers(layers)),
-      'MAP_DOCUMENT_V4_INVALID',
-      'layers[0].id',
+  it('acepta una permutación de las capas y conserva el orden', () => {
+    const layers = [
+      'annotations',
+      'terrain',
+      'routes',
+      'water',
+      'vegetation',
+      'relief',
+    ] as const;
+    const document = expectOk(
+      validateMapDocumentV4(
+        withLayers(
+          layers.map((id) => ({
+            id,
+            visible: true,
+            locked: false,
+            opacity: 1,
+          })),
+        ),
+      ),
     );
+
+    expect(document.layers.map((layer) => layer.id)).toEqual([...layers]);
+    expect(isMapV4LayerPermutation(document.layers)).toBe(true);
+    expect(
+      isMapV4LayerPermutation([
+        { id: 'terrain' },
+        { id: 'water' },
+        { id: 'relief' },
+        { id: 'vegetation' },
+        { id: 'routes' },
+        { id: 'annotations' },
+      ]),
+    ).toBe(true);
+    expect(
+      isMapV4LayerPermutation([
+        { id: 'terrain' },
+        { id: 'terrain' },
+        { id: 'relief' },
+        { id: 'vegetation' },
+        { id: 'routes' },
+        { id: 'annotations' },
+      ]),
+    ).toBe(false);
+    expect(isMapV4LayerPermutation([{ id: 'terrain' }])).toBe(false);
+    expect(
+      isMapV4LayerPermutation([
+        null,
+        ...document.layers.slice(1).map((l) => l.id),
+      ]),
+    ).toBe(false);
   });
 
   it('rechaza capas duplicadas aunque la longitud sea seis', () => {

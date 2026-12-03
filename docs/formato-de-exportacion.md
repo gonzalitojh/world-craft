@@ -14,8 +14,8 @@
 > cartográfica; en #185 (rebanada 2C-a de #171) con el **paquete de mundo v4
 > condicional**: `formatVersion` 3 o 4 según haya mapas v4, documentos v3/v4 en
 > `world.json`; y en #187 (rebanada 2C-b de #171) con la **importación de
-> paquetes v1–v4**, que conserva los mapas v4; desde 172A (#190) se abren en el
-> editor raster, que por ahora solo mueve el lienzo. La
+> paquetes v1–v4**, que conserva los mapas v4; desde 172B (#191) se abren en el
+> editor raster, que ajusta capas y escala, mide y guarda con autoguardado. La
 > exportación y la importación de mundos usan el mismo contrato; el detalle de
 > las decisiones está en el [ADR 0029](adr/0029-world-export-import.md) (D-052),
 > el [ADR 0030](adr/0030-settings-data-and-full-deletion.md) (D-053), el
@@ -452,9 +452,11 @@ uno lleva documento v4; un paquete v4 puede mezclar documentos v3 y v4.
   `locked: false`, estilo de capa `null`, `label` ausente y `background: null`).
 - `document` v4: `format: "world-craft-map"`, `version: 4`, un canvas único
   **2048×1152**, las **seis capas canónicas** (`terrain`, `water`, `relief`,
-  `vegetation`, `routes`, `annotations`) y operaciones `brush`, `stamp`, `path`
-  y `label` con `id`, `layerId` y `seed`. Se conservan canvas, capas, orden,
-  operaciones, semillas y anotaciones; el documento viaja **compacto** y no
+  `vegetation`, `routes`, `annotations`; cada una exactamente una vez, en
+  cualquier permutación) y operaciones `brush`, `stamp`, `path`
+  y `label` con `id`, `layerId` y `seed`. Se conservan canvas, capas, **orden Z
+  tal cual**, escala, operaciones, semillas y anotaciones; el documento viaja
+  **compacto** y no
   puede superar **8 MiB** en esa forma. Un documento v4 **no admite `bounds`**:
   debe ser `null`. No se normaliza a v3 ni se convierte.
 - `style`: `format: "world-craft-map-style"`, `version: 3`, con `fill`, `stroke`,
@@ -485,7 +487,8 @@ los paquetes v1/v2/v3 siguen leyéndose. Un paquete **v4** se lee e **importa**
 desde 2C-b (#187): se crea un mundo nuevo y se conservan documento, canvas,
 capas, operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y
 assets. Los mapas v4 aparecen en la lista y se abren en el editor raster desde
-172A (#190), que por ahora solo mueve el lienzo; no hay pérdida de datos y un
+172B (#191), que ajusta capas y escala, mide y guarda con autoguardado; no hay
+pérdida de datos y un
 mapa v3 del mismo paquete se abre y se edita como siempre. Un build anterior a
 2C-a no lee un paquete v4 y uno anterior a 2C-b no lo importa: debe actualizarse.
 
