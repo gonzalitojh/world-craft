@@ -1,7 +1,7 @@
 {
   "title": "Editor raster 172B: capas, medida con escala y autoguardado",
   "description": "Rebanada 172B de #172 (épica #160). Completa el editor raster v4 abierto en #190 con panel de capas editables (visibilidad, bloqueo, opacidad y orden), escala del lienzo con medida de distancia y área en unidades del mapa, autoguardado con conflicto de revisión, guardado explícito y salida con cambios. Sin pintura, sellos, conversión v3→v4 ni 3072/4096.",
-  "status": "review",
+  "status": "published",
   "model_variant": "high",
   "issue": {
     "number": 191,
@@ -29,9 +29,9 @@
   ],
   "plan": "[Alcance] #191 (172B de #172, épica #160): capas v4 editables, escala y medida en unidades del mapa, autoguardado con conflicto, guardado explícito, salida con cambios y estados del shell. Sin pintura, sellos, conversión v3→v4 ni 3072/4096. [Decisión] El orden del array `layers` del documento v4 deja de ser fijo: se admiten las seis IDs canónicas en cualquier orden, sin duplicar ni omitir. El orden por defecto sigue siendo D-063 y los documentos existentes siguen válidos, sin migración SQL. Motivo: el criterio exige ordenar capas y recuperar el orden. Se actualizan el esquema, las guardas del contrato, ADR 0039 y D-063. [Arquitectura] `use-raster-editor` concentra documento v4, autoguardado genérico (`createMapAutosave<MapDocumentV4>`), guardado explícito, conflicto/copia, medida efímera y salida. `raster/layers.ts` y `raster/measure.ts` son puros. Panel `raster-layers-panel` con las seis capas y la escala (`metersPerPixel`). La vista añade Guardar y Medir a la barra, lector y overlay SVG de medida, Ctrl+S/M/Intro/Esc, diálogo de salida y banner de conflicto reutilizados. [Archivos] Nuevos: `src/renderer/raster/layers.ts`, `measure.ts`, `use-raster-editor.ts`, `components/maps/raster-layers-panel.tsx`, `tests/unit/maps/raster-layers.test.ts`, `raster-measure.test.ts`, `tests/components/map-editor-raster-edit.test.tsx`, `tests/components/use-raster-editor.test.tsx` y `tests/e2e/map-editor-raster-layers.spec.ts`. Modificados: `src/shared/maps/document-v4.ts`, `src/shared/contracts/maps.ts`, `src/renderer/maps/editor/autosave.ts`, `pages/map-editor-raster-page.tsx`, `map-editor-raster-view.tsx`, `styles/raster-editor.css`, `messages/es.ts`, pruebas v4 existentes, manual, CHANGELOG, ADR 0039, D-063, arquitectura y formato. [Pasos] 1) Relajar y probar el orden de capas v4. 2) Capas y escala puras en rojo→verde. 3) Medida pura con escala. 4) Hook de autoguardado/conflicto/salida y pruebas. 5) Panel, barra, overlay y estados con ambos temas. 6) E2E, manual y documentación; QA, UI y seguridad. [Riesgos] Cambio de contrato v4 (media/alta): documentos antiguos válidos y pruebas de permutación/duplicados. Regresión del shell #190 (baja/media): conservar cámara, fullscreen y estados. Layout a 1024 (media/media): panel de 17 rem, 3 filas visibles y E2E; solo nombre de 120 o conflicto admiten scroll vertical. Conflicto de revisión (baja/alta): el controlador existente bloquea escrituras. [Pruebas] `pnpm typecheck`, `lint`, `test:unit`, `test:components`, `test:integration`, `build` y E2E `map-editor-raster*.spec.ts`; matriz 1024/1280/1600 × Claro/Oscuro, axe y foco. [Docs] Manual §8, CHANGELOG, ADR 0039/D-063, `arquitectura.md` y `formato-de-exportacion.md`; sin ADR nuevo. [Puertas] task-architect (plan), ui-ux-designer (revisión), tdd-ddd-architect (implementación), qa-reviewer, security-champion (cambio en `shared`) y documentation-sync.",
   "validation": {
-    "result": "review",
+    "result": "published",
     "date": "2026-12-03",
-    "notes": "En review local (2026-12-03): `pnpm typecheck`, `lint`, `test:unit` 185/1514, `test:components` 38/492, `test:integration` 35/320 y `build` OK (raster 40,13 kB sin MapLibre/Terra Draw); E2E raster reproducido por el maestro 4/4 (25,9 s). Cubiertos capas/orden, escala, medida ratón/teclado, autosave, conflicto, copia, Ctrl+S con escala, debounce, recarga, beforeunload y límites. Matriz 1024/1280/1600 × Claro/Oscuro, axe, foco y reduced-motion. Decisión: a 1024×700 normal caben escala, estado y 3 filas sin scroll; nombre de 120 o conflicto admiten scroll vertical. QA PASS, UI PASS (2 rondas), seguridad PASS (0 HIGH/0 MEDIUM), documentación PASS. Sin migración SQL; documentos v4 válidos. `format:check` global falla por CRLF ajeno; Prettier OK en archivos tocados. Publisher pendiente."
+    "notes": "Publicado el 2026-12-03 en la PR #194 (https://github.com/gonzalitojh/world-craft/pull/194). En review local (2026-12-03): `pnpm typecheck`, `lint`, `test:unit` 185/1514, `test:components` 38/492, `test:integration` 35/320 y `build` OK (raster 40,13 kB sin MapLibre/Terra Draw); E2E raster reproducido por el maestro 4/4 (25,9 s). Cubiertos capas/orden, escala, medida ratón/teclado, autosave, conflicto, copia, Ctrl+S con escala, debounce, recarga, beforeunload y límites. Matriz 1024/1280/1600 × Claro/Oscuro, axe, foco y reduced-motion. Decisión: a 1024×700 normal caben escala, estado y 3 filas sin scroll; nombre de 120 o conflicto admiten scroll vertical. QA PASS, UI PASS (2 rondas), seguridad PASS (0 HIGH/0 MEDIUM), documentación PASS. Sin migración SQL; documentos v4 válidos. `format:check` global falla por CRLF ajeno; Prettier OK en archivos tocados."
   },
   "agents": {
     "planning": "task-architect: plan de una página",
@@ -40,8 +40,15 @@
     "qa": "qa-reviewer: PASS en 3 pasadas (criterios, casos límite, datos y E2E)",
     "security": "security-champion: PASS (0 HIGH, 0 MEDIUM; LOW informativos)",
     "documentation": "documentation-sync: PASS (manual, CHANGELOG, ADR 0039/D-063, arquitectura, persistencia, formato y pruebas)",
-    "publisher": "publisher: commit local 358d8bd en feat/issue-191-raster-layers (sin push ni PR)",
+    "publisher": "publisher: PR #194 publicada el 2026-12-03 desde feat/issue-191-raster-layers (https://github.com/gonzalitojh/world-craft/pull/194)",
     "notes": "Disparadores: cambio de esquema compartido v4, varios módulos y UI. Seguridad aplica por `src/shared`; documentación por ADR/arquitectura. El plan asume que ocultar/bloquear no impide reordenar ni cambiar opacidad y que el panel se ve también con el lienzo vacío."
+  },
+  "pr": {
+    "number": 194,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/194",
+    "title": "feat(maps): capas, medida con escala y autoguardado raster (#191)",
+    "branch": "feat/issue-191-raster-layers",
+    "commit": "358d8bd"
   },
   "qa": {
     "result": "PASS",
