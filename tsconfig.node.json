@@ -50,7 +50,6 @@
     "src/renderer/raster/camera.ts",
     "src/renderer/raster/layers.ts",
     "src/renderer/raster/measure.ts",
-    "src/renderer/raster-spike/**/*.ts",
     "src/renderer/transfer/state.ts",
     "src/renderer/transfer/format.ts",
     "src/renderer/components/editor/mention-query.ts",
@@ -68,11 +67,6 @@
   ],
   "exclude": [
     "node_modules",
-    "out",
-    "src/renderer/raster-spike/engine-*.ts",
-    "src/renderer/raster-spike/benchmark-runner.ts",
-    "src/renderer/raster-spike/use-raster-spike.ts",
-    "src/renderer/raster-spike/canvas-host.ts",
-    "src/renderer/raster-spike/draw-ops.ts"
+    "out"
   ]
 }

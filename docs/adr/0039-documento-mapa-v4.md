@@ -354,7 +354,8 @@ La verificación de la rebanada 1/2 se hizo en la rama
   derivado y `readMapDocumentVersion`.
 - **123 pruebas unitarias** de dominio en verde; typecheck, lint, build y
   **1.439** unitarias en verde con `--maxWorkers=1` (el único fallo en paralelo
-  es el timeout preexistente de `raster-spike/dataset`, ajeno a esta tarea).
+  es el timeout preexistente de `raster-spike/dataset`, ajeno a esta tarea; ese
+  test se retiró el 2026-12-03 en #168).
 - **QA: PASS** tras corregir dos ALTOS: escala `1e308`/`Number.MAX_VALUE`
   rechazada con `canvas.metersPerPixel`, y separación del techo de entrada de
   64 MiB frente al límite compacto de 8 MiB (un documento de 36 operaciones ×

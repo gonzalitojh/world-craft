@@ -673,13 +673,14 @@ con 2048×1152 y 4096×2304.
   vectorial. D-062 solo fija la dirección del futuro editor raster y no declara
   implementado el producto v4.
 - **Relación con #160 y #161:** #160 es la épica que cambia el objetivo de
-  producto; #161 es el spike que mide y decide. El prototipo sigue oculto por
-  `#/internal/raster-spike`, no aparece en rail, paleta, `lastView`, búsqueda ni
-  manual, y se retirará con **#168** al abrir v4.
+  producto; #161 es el spike que mide y decide. El prototipo vivió oculto por
+  `#/internal/raster-spike`, no aparecía en rail, paleta, `lastView`, búsqueda ni
+  manual, y **se retiró el 2026-12-03 en #168** al abrir v4.
 - Referencias: ADR 0038, ADR 0033, ADR 0034, ADR 0035, ADR 0036, ADR 0008, #160,
   #161, `tasks/task-issue-161.json`, `docs/adr/0038-motor-lienzo-raster.md`,
-  `docs/mapas/spike-raster.md`, `docs/diseno/raster-spike-161.md`,
-  `src/renderer/raster-spike/` y `test-results/qa-161/` (ignorado por git).
+  `docs/mapas/spike-raster.md` y `test-results/qa-161/` (ignorado por git). El
+  código del prototipo (`src/renderer/raster-spike/`) y su contrato UI se
+  retiraron en #168 y solo se conservan en el historial de git.
 
 > **Nota de verificación (2026-12-02).** D-062 no cambia: WebGL2 nativo,
 > documento determinista, dirty-replay, 2048 en el MVP, 4096 fuera y 3072 sin
@@ -695,8 +696,8 @@ con 2048×1152 y 4096×2304.
 > apilado a 1024. **QA: PASS (2026-12-02, 0 checks missing)**; E2E de
 > `tests/e2e/raster-spike.spec.ts` 7/7; typecheck, lint, build, 1.316 unitarias,
 > 450 de componentes y 299 de integración OK. El estado de error se cubre con prueba de
-> componente y `layout.json.notCovered.error`; no se fuerza en E2E. La retirada
-> sigue abierta como **#168**.
+> componente y `layout.json.notCovered.error`; no se fuerza en E2E. El
+> laboratorio se retiró el 2026-12-03 en **#168**.
 
 ## 2026-12-02 — Dominio del documento de mapa v4 (#171)
 
