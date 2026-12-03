@@ -40,7 +40,7 @@
     "qa": "qa-reviewer: PASS en 3 pasadas (criterios, casos límite, datos y E2E)",
     "security": "security-champion: PASS (0 HIGH, 0 MEDIUM; LOW informativos)",
     "documentation": "documentation-sync: PASS (manual, CHANGELOG, ADR 0039/D-063, arquitectura, persistencia, formato y pruebas)",
-    "publisher": "publisher: commit local 8585d22 en feat/issue-191-raster-layers (sin push ni PR; HEAD avanza por el amend que registra este hash)",
+    "publisher": "publisher: commit local 358d8bd en feat/issue-191-raster-layers (sin push ni PR)",
     "notes": "Disparadores: cambio de esquema compartido v4, varios módulos y UI. Seguridad aplica por `src/shared`; documentación por ADR/arquitectura. El plan asume que ocultar/bloquear no impide reordenar ni cambiar opacidad y que el panel se ve también con el lienzo vacío."
   },
   "qa": {
