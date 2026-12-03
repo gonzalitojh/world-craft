@@ -91,10 +91,10 @@ y el paneo se mantenga en ~60 fps. No es un NO-GO ni activa el plan B.
 8. **Plan B no activado.** Si WebGL2 no cumpliera en el equipo objetivo, el plan
    B es un editor por capas WebP con IPC de assets. No se activa; si se
    activara, exigiría un ADR nuevo y no se abriría la fase v4 con este motor.
-9. **Prototipo interno y retirada planificada.** El laboratorio sigue oculto por
+9. **Prototipo interno retirado.** El laboratorio vivió oculto por
    `#/internal/raster-spike`, fuera del rail, la paleta, `lastView`, la búsqueda
-   y el manual. No es una función de producto; **se retirará con #168** al abrir
-   la fase v4.
+   y el manual. No era una función de producto y **se retiró el 2026-12-03 en
+   #168** al abrirse y probarse el editor raster v4.
 
 Este ADR **no supersede** los ADR 0008, 0033, 0034, 0035 ni 0036. El editor
 vectorial v3 sigue vigente y el raster es una línea de producto futura; la
@@ -153,8 +153,8 @@ conversión v3→v4 y el motor de producto necesitarán su propio ADR.
   bloqueado por el tope de 40 MPx.
 - El dibujo y la selección son de ratón; el teclado cubre pan/zoom y los
   controles, no la pintura. Es una deuda de accesibilidad para v4.
-- El prototipo deja código en el renderer que debe retirarse; no hay
-  persistencia v4, migración ni conversión de mapas implementadas.
+- El prototipo dejó código en el renderer, ya retirado el 2026-12-03 en #168; no
+  hay persistencia v4, migración ni conversión de mapas implementadas.
 
 ### Impacto transversal
 
@@ -193,8 +193,8 @@ conversión v3→v4 y el motor de producto necesitarán su propio ADR.
   cambiar la decisión.
 - El **plan B** (capas WebP + IPC de assets) solo se activa si WebGL2 falla en
   el equipo objetivo y también exige un ADR nuevo.
-- El laboratorio se retira con **#168** al abrir la fase v4. Hasta entonces,
-  sigue oculto y no se presenta como función de producto.
+- El laboratorio se retiró el 2026-12-03 en **#168** al abrir la fase v4; nunca
+  se presentó como función de producto.
 - Las cifras se repiten si cambia Electron, Chromium, la GPU o el driver de
   referencia, y antes de prometer 3072 o 4096.
 
@@ -205,10 +205,6 @@ conversión v3→v4 y el motor de producto necesitarán su propio ADR.
   evidencia, QA y seguridad.
 - [`docs/mapas/spike-raster.md`](../mapas/spike-raster.md): método, umbrales,
   tablas de resultados, comparación, límites y veredicto.
-- [`docs/diseno/raster-spike-161.md`](../diseno/raster-spike-161.md): contrato
-  UI/UX del laboratorio.
-- [`tests/e2e/raster-spike.spec.ts`](../../tests/e2e/raster-spike.spec.ts):
-  flujo E2E y matriz de layout, temas, axe, foco y movimiento reducido.
 - `test-results/qa-161/benchmark-{canvas2d,webgl2}-{2048,4096}.json` (ignorado
   por git): cuatro informes de tres pasadas, con el entorno embebido en cada
   uno; `layout.json` y `webgl2-probe-*.json`.
@@ -222,8 +218,9 @@ conversión v3→v4 y el motor de producto necesitarán su propio ADR.
   producto v3, persistencia y límite de 8 MiB que se reutilizan.
 - [`docs/registro-decisiones.md`](../registro-decisiones.md), D-062.
 - [`docs/arquitectura.md`](../arquitectura.md), §2.23.
-- `src/renderer/raster-spike/`: contratos, motores, dataset, geometría, índice
-  espacial, serialización, exportación y benchmark del laboratorio.
+- El prototipo, sus pruebas y su contrato UI se retiraron el 2026-12-03 en #168 y
+  solo pueden consultarse en el historial de git (`src/renderer/raster-spike/`,
+  `tests/e2e/raster-spike.spec.ts` y el contrato UI).
 
 ## Nota de verificación (2026-12-02)
 
@@ -270,6 +267,16 @@ pico del proceso de ≈2,2–4,1 GB como referencia, no del motor; preview de
 WebGL2 17,8–21,0 y commit 17,4–18,5 ms por cuantización de rAF, y Canvas 2D en
 42,3–48,9/122,0–125,4 ms; SVG con WebP q=0,90 (pérdida en el raster); PNG 4x de
 2048 en 0,92 s; pintura solo con ratón; escena combinada de 5.000 trazos +
-10.000 sellos no ejecutada; prototipo pendiente de retirada, abierto como **#168**;
+10.000 sellos no ejecutada; prototipo retirado el 2026-12-03 en **#168**;
 persistencia, migración y conversión v3→v4 no implementadas. Esta nota sustituye
 las cifras del 2026-12-01 y no cambia la decisión.
+
+## Nota de retirada (2026-12-03)
+
+El laboratorio `#/internal/raster-spike`, su código, estilos, pruebas y textos se
+retiraron en **#168** tras abrirse y probarse el editor raster v4 (172A #190 y
+172B #191, PR #193 y #194 fusionadas en `dev`). La evidencia de método,
+umbrales y cifras se conserva en este ADR, en
+[`docs/mapas/spike-raster.md`](../mapas/spike-raster.md) y en
+[`tasks/task-issue-161.json`](../../tasks/task-issue-161.json); el prototipo
+permanece recuperable en el historial de git. La decisión no cambia.

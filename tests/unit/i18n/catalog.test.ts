@@ -82,7 +82,6 @@ describe('catálogo de mensajes', () => {
           trash: 'Trash',
           samples: 'Samples',
           settings: 'Settings',
-          'raster-spike': 'Raster lab',
         },
       },
     } satisfies MessageCatalog;

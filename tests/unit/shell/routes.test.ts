@@ -14,7 +14,6 @@ describe('rutas por hash del shell', () => {
   it('resuelve Ajustes y Muestras', () => {
     expect(resolveAppView(SETTINGS_HASH)).toBe('settings');
     expect(resolveAppView('#/internal/samples')).toBe('samples');
-    expect(resolveAppView('#/internal/raster-spike')).toBe('raster-spike');
   });
 
   it('tolera mayúsculas y espacios sobrantes', () => {
@@ -24,7 +23,6 @@ describe('rutas por hash del shell', () => {
 
   it('nunca persiste las vistas internas en lastView', () => {
     expect(isPersistedView('samples')).toBe(false);
-    expect(isPersistedView('raster-spike')).toBe(false);
     expect(isPersistedView('home')).toBe(true);
     expect(isPersistedView('settings')).toBe(true);
     expect(isPersistedView('maps')).toBe(true);

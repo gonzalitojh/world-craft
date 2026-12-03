@@ -1,0 +1,67 @@
+{
+  "title": "Retirar el laboratorio raster del spike #161 al abrir el editor v4",
+  "description": "Retirada del laboratorio interno del spike #161 (#/internal/raster-spike) una vez abierto y probado el editor raster v4 (172A #190 y 172B #191). Elimina el prototipo, su página, estilos, pruebas, textos, vista y enganches de configuración; conserva el ADR 0038, docs/mapas/spike-raster.md y el task file #161 como histórico. Sin cambios de datos, SQL, IPC, CSP, dependencias ni producto visible.",
+  "status": "published",
+  "model_variant": "low",
+  "issue": {
+    "number": 168,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/168",
+    "title": "Retirar el laboratorio raster del spike #161 al abrir el editor v4"
+  },
+  "acceptance_criteria": [
+    "`#/internal/raster-spike` ya no existe y no hay referencias al laboratorio en código, tests, mensajes, navegación, paleta, búsqueda ni manual.",
+    "Typecheck, lint, tests unitarios, componentes, integración, build y E2E del producto en verde.",
+    "El ADR 0038 y `docs/mapas/spike-raster.md` conservan la evidencia y una nota de retirada con fecha.",
+    "Sin cambios de datos, SQL, IPC, CSP, dependencias ni servicios; sin cambios visibles de producto.",
+    "Task file del spike actualizado con la retirada o issue cerrada con referencia."
+  ],
+  "definition_of_done": [
+    "Los 5 criterios se demuestran con la evidencia de este task file.",
+    "Se borran `src/renderer/raster-spike/`, `pages/raster-spike-page.tsx`, `styles/raster-spike.css`, `tests/unit/raster-spike/`, `tests/components/raster-spike-page.test.tsx` y `tests/e2e/raster-spike.spec.ts`.",
+    "Se retiran `messages.rasterSpike`, `shell.views['raster-spike']`, la vista `raster-spike` de `AppView`, el hash de `internal-views.ts`, la rama lazy/boundary de `App.tsx` y las entradas de `tsconfig.node.json`.",
+    "No quedan referencias al laboratorio en código salvo el histórico documental permitido (ADR 0038, `docs/mapas/spike-raster.md`, `tasks/task-issue-161.json`, registro de decisiones).",
+    "ADR 0038 y `docs/mapas/spike-raster.md` reciben una nota de retirada con fecha; se retira `docs/diseno/raster-spike-161.md` y sus enlaces.",
+    "Typecheck, lint, unitarios, componentes, integración, build y E2E del producto en verde.",
+    "Manual y CHANGELOG no aplica (herramienta interna nunca publicada).",
+    "Task file #161 actualizado con la retirada; variante y agentes registrados; task file en review."
+  ],
+  "plan": "[Alcance] Retirar el laboratorio interno del spike #161 (#168, épica #160) porque el editor raster v4 ya está abierto y probado (172A #190 y 172B #191, PR #193 y #194 fusionadas en dev). No se toca el editor vectorial v3, el editor raster v4, los datos ni el esquema. [Archivos] Borrar: src/renderer/raster-spike/** (23 módulos), src/renderer/pages/raster-spike-page.tsx, src/renderer/styles/raster-spike.css, tests/unit/raster-spike/**, tests/components/raster-spike-page.test.tsx, tests/e2e/raster-spike.spec.ts y docs/diseno/raster-spike-161.md. Editar: src/renderer/App.tsx (import lazy, comentario y rama de vista), src/renderer/shell/views.ts (union AppView), src/renderer/shell/internal-views.ts (hash y mapa), src/renderer/messages/es.ts (bloque rasterSpike y shell.views), tsconfig.node.json (include/exclude), tests/unit/shell/internal-views.test.ts y tests/unit/i18n/catalog.test.ts. Docs: nota de retirada en docs/adr/0038-motor-lienzo-raster.md y docs/mapas/spike-raster.md; limpiar referencias al contrato de UI en ambos y en docs/registro-decisiones.md; actualizar tasks/task-issue-161.json. [Pasos] 1) Retirar enganches de código y textos, dejando Muestras intacta. 2) Borrar módulos, página, estilos y pruebas. 3) Ajustar tests de vistas internas y catálogo i18n; comprobar que no quedan referencias. 4) Typecheck, lint, unit, components, integration y build; E2E del editor raster/mapas. 5) Documentar la retirada con fecha y actualizar el task file #161. [Riesgos] Referencia residual (baja): grep de `raster-spike` y typecheck. Pérdida de acceso a la evidencia (baja): el ADR y `spike-raster.md` conservan cifras y método; el prototipo queda en el historial de git. Regresión del shell (baja): la vista `samples` y las rutas se prueban. [Pruebas] `pnpm typecheck`, `lint`, `test:unit`, `test:components`, `test:integration`, `build` y E2E `map-editor-raster*`/`maps`; `grep` sin coincidencias en código. [Docs] ADR 0038 y spike con nota de retirada; contrato UI eliminado; registro de decisiones sin enlace al contrato; manual/CHANGELOG no aplica (interno). [Puertas] Plan de una página del maestro: sin módulo nuevo, IPC, esquema, dependencia ni decisión abierta, así que no se invoca task-architect (motivo en agents.notes). tdd-ddd-architect implementa; ui-ux-designer no aplica (no hay UI de producto nueva ni estilos que revisar); qa-reviewer revisa; security no aplica (renderer puro, sin main/preload/shared, IPC, CSP, SQL, assets ni dependencias); documentation-sync cierra ADR y notas.",
+  "validation": {
+    "result": "published",
+    "date": "2026-12-03",
+    "notes": "grep raster-spike/rasterSpike/RasterSpike en src, tests y tsconfig: 0 coincidencias. typecheck: 0 errores (3 proyectos tsc). lint: 0 errores. test:unit: 172 archivos, 1401 pasan, 5 skip. test:components: 37 archivos, 478 pasan. test:integration: 35 archivos, 320 pasan, 1 skip. build: electron-vite OK. E2E map-editor-raster+maps+shell: 24 pasan. QA PASS sin bloqueantes. Documentación cerrada con nota de retirada fechada. Duración aproximada: <1 sesión; agentes invocados: 3 (implementación, documentación, QA). Corrección de formato: la CI (job lint, format:check) detectó el formato de `tsconfig.node.json` y se corrigió con Prettier el 2026-12-03, sin cambios funcionales."
+  },
+  "agents": {
+    "planning": "no aplica (plan de una página del maestro)",
+    "implementation": "tdd-ddd-architect: borrados laboratorio, página, estilos y pruebas; retirados vista, hash, textos, rama lazy y tsconfig; Muestras intacta.",
+    "ui": "no aplica",
+    "qa": "qa-reviewer: PASS",
+    "security": "no aplica",
+    "documentation": "documentation-sync: PASS",
+    "publisher": "PR #195 (https://github.com/gonzalitojh/world-craft/pull/195), rama chore/issue-168-retirar-laboratorio-raster, commit 8ada779",
+    "notes": "task-architect no aplica: retirada mecánica y totalmente especificada, sin módulo nuevo, IPC, esquema, migración, dependencia ni decisión abierta. ui-ux-designer no aplica: se elimina un laboratorio interno oculto, sin superficie de producto nueva ni tokens. security no aplica: renderer puro y borrado de pruebas; sin main/preload/shared, IPC, CSP, SQL, assets, red ni dependencias; QA ejecuta el escaneo de secretos."
+  },
+  "qa": {
+    "result": "PASS",
+    "notes": "PASS sin bloqueantes. Revisados App.tsx, shell/views.ts, shell/internal-views.ts, messages/es.ts, tsconfig.node.json, tests de shell e i18n, ADR 0038/0039, spike-raster, registro-decisiones, manual, task files 161/168/171 y ADR README. 0 referencias funcionales en src/tests/config/manual; samples por hash intacta; sin cambios en main/preload/shared, datos, IPC, CSP ni dependencias; task file válido de 6.885 bytes. Hallazgos menores: mención histórica en ADR 0039 (aclarada) y estados de puertas pendientes (cerrados)."
+  },
+  "security": {
+    "result": "no aplica",
+    "findings": [],
+    "notes": "No aplica con motivo: diff renderer puro y borrado de pruebas; sin main/preload/shared, IPC, CSP, SQL, assets, red ni dependencias. QA ejecutó el escaneo de secretos y artefactos: sin secretos, credenciales, .env, bases, assets de usuario ni out/dist/release/test-results en el diff; `git diff --check` limpio."
+  },
+  "documentation": {
+    "adr": "docs/adr/0038-motor-lienzo-raster.md",
+    "manual": "no aplica",
+    "changelog": "no aplica",
+    "agents": "no aplica",
+    "notes": "PASS. Nota de retirada fechada 2026-12-03 en ADR 0038, docs/mapas/spike-raster.md y docs/registro-decisiones.md; retirado docs/diseno/raster-spike-161.md sin enlaces rotos; tasks/task-issue-161.json actualizado con la retirada. Manual y CHANGELOG no aplica (herramienta interna nunca publicada); agents no aplica. Aclaración histórica añadida en ADR 0039."
+  },
+  "pr": {
+    "number": 195,
+    "url": "https://github.com/gonzalitojh/world-craft/pull/195",
+    "title": "chore(maps): retira el laboratorio raster del spike (#168)",
+    "branch": "chore/issue-168-retirar-laboratorio-raster",
+    "commit": "8ada779"
+  }
+}

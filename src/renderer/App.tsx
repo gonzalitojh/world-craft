@@ -68,17 +68,6 @@ const MapEditorPage = lazy(async () => {
   return { default: module.MapEditorPage };
 });
 
-/**
- * Laboratorio interno del spike raster (#161). Solo se alcanza por
- * `#/internal/raster-spike`; se carga en un chunk aparte para no entrar en el
- * arranque ni en la navegación de producto.
- */
-const RasterSpikePage = lazy(async () => {
-  const module = await import('./pages/raster-spike-page');
-
-  return { default: module.RasterSpikePage };
-});
-
 class MapEditorBoundary extends Component<
   { readonly fallback: ReactNode; readonly children: ReactNode },
   { readonly failed: boolean }
@@ -1533,47 +1522,6 @@ export function App({ initialPreferences }: AppProps) {
           />
         ) : view === 'samples' ? (
           <SamplesPage onNotify={notify} />
-        ) : view === 'raster-spike' ? (
-          <MapEditorBoundary
-            fallback={
-              <div className="wc-page">
-                <section className="wc-alert" role="alert">
-                  <h2 className="wc-alert__title">
-                    {messages.rasterSpike.states.chunkTitle}
-                  </h2>
-                  <p>{messages.rasterSpike.states.chunkDescription}</p>
-                  <div className="wc-alert__actions">
-                    <Button
-                      variant="secondary"
-                      onClick={() => {
-                        window.location.reload();
-                      }}
-                    >
-                      {messages.rasterSpike.states.chunkRetry}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        window.location.hash = '';
-                      }}
-                    >
-                      {messages.rasterSpike.banner.back}
-                    </Button>
-                  </div>
-                </section>
-              </div>
-            }
-          >
-            <Suspense
-              fallback={
-                <p className="wc-page__status" role="status">
-                  {messages.rasterSpike.states.loading}
-                </p>
-              }
-            >
-              <RasterSpikePage />
-            </Suspense>
-          </MapEditorBoundary>
         ) : (
           // Vista incoherente (por ejemplo, una ficha sin mundo): Inicio.
           homePage

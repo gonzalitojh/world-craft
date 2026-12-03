@@ -1,10 +1,12 @@
 # Spike #161 — Motor de lienzo raster, documento determinista y exportación
 
 > **Estado:** cerrado el 02/12/2026 con **GO condicional con límites**
-> ([ADR 0038](../adr/0038-motor-lienzo-raster.md), D-062). El prototipo es
-> **interno** y no una funcionalidad de producto: se abre solo por
-> `#/internal/raster-spike` y no aparece en el rail, la paleta, `lastView`, la
-> búsqueda ni el manual. Se retirará con **#168** al abrir la fase v4.
+> ([ADR 0038](../adr/0038-motor-lienzo-raster.md), D-062). El prototipo fue
+> **interno** y no una funcionalidad de producto: se abría solo por
+> `#/internal/raster-spike` y no aparecía en el rail, la paleta, `lastView`, la
+> búsqueda ni el manual. Se abrió con **#161** y **se retiró el 2026-12-03 en
+> #168** al abrirse y probarse el editor raster v4; la evidencia (método,
+> umbrales y cifras) se conserva en este documento.
 > **Ámbito:** decidir con medidas el motor del futuro editor raster de #160
 > (Canvas 2D frente a WebGL2), el modelo de documento, el deshacer, la
 > exportación, la memoria y los límites del MVP. Sin SQL, IPC, red, telemetría
@@ -210,7 +212,8 @@ rendimiento (59,88 fps, 18,9 ms de preview).
   benchmark.
 - Typecheck, lint, build, **1.316** pruebas unitarias, **450** de componentes y
   **299** de integración en verde.
-- E2E de `tests/e2e/raster-spike.spec.ts` **7/7**: ruta interna y fuera de
+- E2E de `tests/e2e/raster-spike.spec.ts` (retirado el 2026-12-03 en #168)
+  **7/7**: ruta interna y fuera de
   rail/paleta/`lastView`; carga y cuatro herramientas; layout/temas/axe/foco/
   movimiento reducido; y las cuatro matrices de benchmark (Canvas 2D/WebGL2 ×
   2048/4096).
@@ -264,7 +267,7 @@ DOM/SVG editable y se rasterizan solo al exportar PNG; en SVG se emiten como
 | PNG 4x de 2048 en 0,92 s | La UI queda en `loading` durante la exportación | Aceptado para exportación puntual; 4096 bloqueado por 40 MPx |
 | Pintura solo con ratón | El teclado cubre pan/zoom y controles | Deuda de accesibilidad para v4 |
 | Escena combinada 5.000 + 10.000 sin medir | Los JSON suman ~3,1 MB, pero no se ejecutó | Medir en v4 antes de prometer la combinación |
-| Prototipo pendiente de retirada | Sigue en `src/renderer/raster-spike/` y la página interna | Retirada abierta como **#168** al abrir v4 |
+| Prototipo retirado | Vivió en `src/renderer/raster-spike/` y la página interna | Retirado el 2026-12-03 en **#168**; el código queda en el historial de git |
 | Persistencia y conversión v3→v4 | Fuera del alcance del spike | Implementación y ADR propios en v4 |
 
 No se guardan píxeles como fuente, no hay migración SQL, no se toca `maps` y no
@@ -284,7 +287,8 @@ a 4096 (18,9–21,0 ms de preview y 59,86–59,88 fps); **3072 no está validado
 El producto v3 sigue siendo el editor vectorial con MapLibre y Terra Draw. Este
 spike y su ADR fijan la dirección del editor raster; no lo implementan, no
 convierten mapas y no cambian el manual ni el CHANGELOG. El laboratorio se
-retirará con **#168** al abrir la fase v4.
+retiró el 2026-12-03 en **#168** al abrir la fase v4; su código queda en el
+historial de git.
 
 ## 8. Plan B
 
@@ -301,14 +305,9 @@ referencia cambia.
 - [`docs/adr/0038-motor-lienzo-raster.md`](../adr/0038-motor-lienzo-raster.md)
 - [`docs/adr/0033-spike-mapas-m2-01.md`](../adr/0033-spike-mapas-m2-01.md):
   precedente de método y umbrales.
-- [`docs/diseno/raster-spike-161.md`](../diseno/raster-spike-161.md): contrato
-  UI/UX del laboratorio.
-- [`tests/e2e/raster-spike.spec.ts`](../../tests/e2e/raster-spike.spec.ts):
-  flujo y matrices E2E.
-- `src/renderer/raster-spike/`: `contracts.ts`, `dataset.ts`, `geometry.ts`,
-  `spatial-index.ts`, `serialize.ts`, `export-plan.ts`, `atlas.ts`,
-  `engine-canvas2d.ts`, `engine-webgl2.ts`, `undo-plan.ts`,
-  `benchmark-runner.ts` y `benchmark-plan.ts`.
+- El prototipo, su contrato UI y su spec E2E se retiraron el 2026-12-03 en #168 y
+  solo pueden consultarse en el historial de git (`src/renderer/raster-spike/`,
+  `tests/e2e/raster-spike.spec.ts` y el contrato UI del laboratorio).
 - `test-results/qa-161/benchmark-{canvas2d,webgl2}-{2048,4096}.json`,
   `layout.json` y `webgl2-probe-*.json` (ignorados por git).
 - [`docs/arquitectura.md`](../arquitectura.md), §2.23.
