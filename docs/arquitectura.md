@@ -873,7 +873,8 @@ Reglas de dependencia:
   `assets/worlds/<worldId>` antes del commit y registra `world.imported`. Nunca
   fusiona ni sobrescribe: el mundo importado es nuevo, activo y con el slug
   global resuelto con sufijo si hacía falta. Un mapa v4 importado se abre en el
-  editor raster, que desde 172A (#190) solo permite mover el lienzo.
+  editor raster, que desde 172B (#191) ajusta capas y escala, mide y guarda con
+  autoguardado.
 - **Progreso y cancelación.** El coordinador añade `operationId`, `unit` y
   `cancelable` a los eventos del worker y los publica por `transfer:event`
   (`webContents.send`). `cancel` devuelve `{ cancelled: false }` si la fase es
@@ -1026,7 +1027,8 @@ Reglas de dependencia:
   normaliza sin mapas y un `formatVersion` mayor que 4 se rechaza con
   `TRANSFER_FORMAT_UNSUPPORTED`. Desde 2C-b la importación v4 está implementada
   (ADR 0042): el paquete v4 se importa como mundo nuevo y su mapa v4 se abre en
-  el editor raster desde 172A (#190). El remapeo de enlaces usa el mismo mapa de
+  el editor raster desde 172B (#191), que ajusta capas y escala, mide y guarda
+  con autoguardado. El remapeo de enlaces usa el mismo mapa de
   IDs y cuenta
   `broken-entity-link` si no puede resolver un destino. `description_text` se
   recalcula al importar.
@@ -1201,9 +1203,10 @@ contratos, preload e IPC de validación; la **persistencia v4 de la rebanada 2B
 recuento por elementos, duplicado con remapeo y preflight IPC; y la **exportación
 de la rebanada 2C-a (#185)** escribe el paquete de mundo en `formatVersion` 3 o 4
 con documentos v3/v4. **v4 ya se importa desde 2C-b y se abre en el editor raster
-desde 172A (#190), pero todavía no se pinta ni se convierte**: el host despacha
-v3 al editor vectorial y v4 al raster (cámara, rejilla y estados) y la conversión
-v3→v4 no existe.
+desde 172A (#190); desde 172B (#191) ajusta capas y escala, mide y guarda con
+autoguardado, pero todavía no se pinta ni se convierte**: el host despacha v3 al
+editor vectorial y v4 al raster (cámara, capas, escala, medida, guardado y
+estados) y la conversión v3→v4 no existe.
 
 **Dominio compartido (`src/shared/maps/`).**
 
@@ -1338,7 +1341,8 @@ acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
   etiquetas** `pointer-events: none` y `aria-hidden`, y placas DOM de **escala** y
   **leyenda**; el texto accesible vive en la lista de elementos y el panel.
   Ningún texto de interfaz se pinta directamente sobre el mapa.
-- El **editor raster v4 (172A de #190)** vive en `src/renderer/raster/`:
+- El **editor raster v4 (172A de #190 y 172B de #191)** vive en
+  `src/renderer/raster/`:
   `camera.ts` (puro: encuadre, límites de centro, zoom al puntero, paneo,
   redimensionado y conversiones documento/pantalla), `webgl2-renderer.ts`
   (sonda WebGL2 y programa mínimo con matriz ortográfica que pinta el papel,
@@ -1349,6 +1353,13 @@ acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
   separación baja de 6 px. La pantalla completa es un hook compartido
   (`hooks/use-fullscreen.ts`) que usan ambos editores con las mismas
   transiciones, anuncios, `inert` y foco.
+- La rebanada **172B (#191)** añade `layers.ts` y `measure.ts` (puros: orden,
+  visibilidad, bloqueo, opacidad y escala; distancia y área en unidades del
+  mapa), `hooks/use-raster-editor.ts` (documento v4, autoguardado
+  `createMapAutosave<MapDocumentV4>`, guardado explícito, conflicto/copia, medida
+  efímera y salida), `components/maps/raster-layers-panel.tsx` (seis capas y
+  escala) y el overlay SVG de medida. El guardado v4 conserva **capas
+  ordenadas, escala y operaciones**; la pintura sigue pendiente.
 - Exportación e importación se preparan en módulos puros
   (`export-plan.ts`, `svg.ts`, `projection.ts`, `export-extent.ts`) y se envían
   por IPC; el SVG es determinista, incluye etiquetas escapadas, escala, leyenda y
@@ -1356,14 +1367,17 @@ acepta `documentVersion` 3 o 4 y el duplicado conserva la versión del origen.
   ancho CSS, con topes de 4.096×2.304). No se descargan teselas, glifos ni
   sprites remotos.
 
-**Editor raster v4 (172A de #190).** El [ADR 0038](adr/0038-motor-lienzo-raster.md)
+**Editor raster v4 (172A de #190 y 172B de #191).** El [ADR 0038](adr/0038-motor-lienzo-raster.md)
 fija la dirección del editor raster de #160 (WebGL2 nativo, documento
 determinista y límites del MVP). La rebanada 172A implementa el shell de
 producto: alta de mapa v4 desde el diálogo, despacho por versión, cámara,
-viewport WebGL2, rejilla, pantalla completa y estados. El laboratorio interno
+viewport WebGL2, rejilla, pantalla completa y estados. La **172B (#191)** añade
+el panel de capas con visibilidad, bloqueo, opacidad y orden Z, la escala en
+metros por píxel, la medida de distancia y área, el autoguardado con conflicto y
+la salida con cambios. El laboratorio interno
 #161 sigue sin ser una función de producto y no aparece en el rail, la paleta,
-`lastView`, la búsqueda ni el manual. Pintura, capas editables, medición,
-autoguardado y conversión v3→v4 quedan para las rebanadas siguientes.
+`lastView`, la búsqueda ni el manual. Pintura, sellos y conversión v3→v4 quedan
+pendientes.
 
 **Dominio del documento v4 y puente de versiones (rebanadas 1/2 y 2A de #171).**
 El [ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
@@ -1371,13 +1385,16 @@ El [ADR 0039](adr/0039-documento-mapa-v4.md) concreta el formato v4 en
 `0010_maps` y `user_version` 11 siguen intactas. La rebanada 2A conectó
 contratos, preload e IPC de validación; la 2B añadió la persistencia, la 2C la
 exportación y la importación, y 172A (#190) el shell del editor raster. **v4 no
-se pinta ni se convierte** todavía: el host monta el raster para v4 (cámara,
-rejilla y estados, sin pintura) y la conversión v3→v4 no existe.
+se pinta ni se convierte** todavía: desde 172B (#191) el host monta el raster
+para v4 (cámara, rejilla, capas, escala, medida, guardado y estados, sin pintura)
+y la conversión v3→v4 no existe.
 
 - `document-v4.ts`: esquema Zod estricto de `world-craft-map` v4 con canvas
   único **2048×1152** (`background` `#rrggbb` y `metersPerPixel` finito > 0),
-  **seis capas canónicas** en orden Z (`terrain`, `water`, `relief`,
-  `vegetation`, `routes`, `annotations`) y operaciones `brush`, `stamp`, `path`
+  **seis capas canónicas** (cada ID exactamente una vez; el orden del array es
+  el Z y admite cualquier permutación, con el orden canónico por defecto
+  `terrain`, `water`, `relief`, `vegetation`, `routes`, `annotations`) y
+  operaciones `brush`, `stamp`, `path`
   y `label`, cada tipo cerrado a su capa, con `id` opaco y `seed` de 32 bits.
   Límites: **6 capas**, **5.000 trazos**, **10.000 sellos**, **20.000
   operaciones**, **4.096 puntos por operación** y **8 MiB compactos** (más un
@@ -1469,14 +1486,16 @@ de 2C sin migración SQL ni UI nueva:
 - **Resultado.** El paquete v4 se importa como mundo nuevo con canvas, capas,
   operaciones, semillas, anotaciones, estilo, `bounds: null`, miniatura y assets;
   un fallo no deja mundo, staging ni assets parciales. El mapa v4 se persiste en
-  `maps` y se abre en el editor raster, que desde 172A (#190) solo permite mover
-  el lienzo; v3 no se convierte.
+  `maps` y se abre en el editor raster, que desde 172B (#191) permite mover el
+  lienzo, ajustar capas y escala, medir y guardar con autoguardado; v3 no se
+  convierte.
 
-El autoguardado v4 sigue sin implementar; la exportación e importación v4 están
-implementadas en **2C**, el shell del editor raster en **172A (#190)** y la
-conversión v3→v4 no existe. Un mapa v4 se crea desde el diálogo, se persiste y se
-abre en el editor raster, que por ahora solo muestra y mueve el lienzo; el manual
-lo presenta como editor en desarrollo.
+El autoguardado v4 está implementado desde 172B (#191); la exportación e
+importación v4 están implementadas en **2C**, el shell del editor raster en
+**172A (#190)** y la conversión v3→v4 no existe. Un mapa v4 se crea desde el
+diálogo, se persiste y se abre en el editor raster, que ya ajusta capas, escala,
+medida y guardado, pero todavía no pinta; el manual lo presenta como editor en
+desarrollo.
 
 ## 3. Flujo de una operación
 
@@ -1846,8 +1865,9 @@ Papelera y búsqueda
 
 El host del editor se monta con `lazy()` solo al abrir un mapa. El chunk del
 editor vectorial incluye MapLibre, su worker local y Terra Draw; el chunk del
-editor raster (WebGL2, cámara y estilos propios) queda fuera de ambos y no los
-importa. El editor no recibe rutas: las exportaciones e importaciones pasan por
+editor raster (WebGL2, cámara, capas, medida, autoguardado y estilos propios)
+queda fuera de ambos y no los importa. El editor no recibe rutas: las
+exportaciones e importaciones pasan por
 el proceso principal y devuelven solo nombres o features. El SVG y el PNG se
 generan en el renderer a partir del documento y del viewport, sin capturar el
 canvas de MapLibre en el caso del SVG.
@@ -1924,7 +1944,8 @@ guiada desde Ajustes siguen previstas.
   publica en el destino elegido por el usuario; el staging vive en
   `imports/.tmp` y `assets/.tmp` y se limpia al arrancar. La importación siempre
   crea un mundo nuevo con IDs regenerados y acepta paquetes v1–v4 desde 2C-b
-  (#187); un mapa v4 importado se abre en el editor raster desde 172A (#190). El
+  (#187); un mapa v4 importado se abre en el editor raster desde 172B (#191), que
+  ajusta capas y escala, mide y guarda con autoguardado. El
   detalle está en [`persistencia.md`](persistencia.md) §8 y
   [`formato-de-exportacion.md`](formato-de-exportacion.md).
 - **Biblioteca total y borrado** implementados en #79: `world-craft-library` v1

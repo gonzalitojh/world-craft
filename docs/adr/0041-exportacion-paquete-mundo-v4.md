@@ -188,8 +188,10 @@ dependencias.
   importación v4: plan, remapeo de operaciones, staging, publicación
   transaccional y preservación. Allí se elimina el rechazo temprano con su ADR o
   nota de verificación.
-- El **editor raster de producto** y el autoguardado v4 siguen pendientes; si
-  necesitan un estilo v4 propio, se revisará el estilo v3 inerte exportado.
+- El **editor raster de producto** y el autoguardado v4 llegaron en 172A (#190)
+  y 172B (#191); **la pintura y la conversión v3→v4 siguen pendientes**. Si la
+  pintura necesita un estilo v4 propio, se revisará el estilo v3 inerte
+  exportado.
 - La **conversión v3→v4** no está cubierta y exigirá su propia issue, copia
   previa y un ADR nuevo; ningún mapa v3 se reescribe.
 - Cambiar el formato condicional, los límites de 8 MiB/256 MiB, la política de

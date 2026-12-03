@@ -127,7 +127,7 @@ describe('guardas de forma del preload para mapas', () => {
     ).toBe(false);
   });
 
-  it('acepta una operación v4 de cada tipo y rechaza capas desordenadas o duplicadas', () => {
+  it('acepta una permutación de capas v4 y rechaza duplicadas, omitidas o desconocidas', () => {
     const operations: readonly MapV4Operation[] = [
       {
         kind: 'brush',
@@ -200,7 +200,7 @@ describe('guardas de forma del preload para mapas', () => {
       opacity: 1,
     }));
 
-    expect(isMapDocument({ ...document, layers: swapped })).toBe(false);
+    expect(isMapDocument({ ...document, layers: swapped })).toBe(true);
 
     const duplicated = [firstId, firstId, ...restIds].map((id) => ({
       id,
@@ -210,6 +210,17 @@ describe('guardas de forma del preload para mapas', () => {
     }));
 
     expect(isMapDocument({ ...document, layers: duplicated })).toBe(false);
+    expect(
+      isMapDocument({ ...document, layers: document.layers.slice(0, 5) }),
+    ).toBe(false);
+    expect(
+      isMapDocument({
+        ...document,
+        layers: document.layers.map((layer, index) =>
+          index === 0 ? { ...layer, id: 'buildings' } : layer,
+        ),
+      }),
+    ).toBe(false);
   });
 
   it('rechaza documentos, estilos y bounds con forma inválida', () => {

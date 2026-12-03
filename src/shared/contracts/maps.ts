@@ -565,10 +565,18 @@ function isMapV4Canvas(value: unknown): boolean {
   );
 }
 
-function isMapV4Layer(value: unknown, index: number): boolean {
+interface ContractMapV4Layer {
+  readonly id: string;
+  readonly visible: boolean;
+  readonly locked: boolean;
+  readonly opacity: number;
+}
+
+function isMapV4Layer(value: unknown): value is ContractMapV4Layer {
   return (
     isRecord(value) &&
-    value.id === CONTRACT_MAP_V4_LAYER_IDS[index] &&
+    typeof value.id === 'string' &&
+    (CONTRACT_MAP_V4_LAYER_IDS as readonly string[]).includes(value.id) &&
     typeof value.visible === 'boolean' &&
     typeof value.locked === 'boolean' &&
     typeof value.opacity === 'number' &&
@@ -644,7 +652,8 @@ function isMapV4Operation(value: unknown): boolean {
  *
  * El preload solo comprueba la forma: el proceso principal valida las reglas
  * completas con Zod. v1 y v2 se migran en el proceso principal y v5 o superior
- * se rechazan, así que ninguno pasa esta guarda.
+ * se rechazan, así que ninguno pasa esta guarda. En v4 las capas deben ser las
+ * seis canónicas exactamente una vez; el orden puede ser cualquiera.
  */
 export function isMapDocument(value: unknown): value is AnyMapDocument {
   if (!isRecord(value) || value.format !== 'world-craft-map') {
@@ -661,11 +670,25 @@ export function isMapDocument(value: unknown): value is AnyMapDocument {
   }
 
   if (value.version === 4) {
+    if (
+      !isMapV4Canvas(value.canvas) ||
+      !Array.isArray(value.layers) ||
+      value.layers.length !== CONTRACT_MAP_V4_LAYER_IDS.length
+    ) {
+      return false;
+    }
+
+    const layerIds = new Set<string>();
+
+    for (const layer of value.layers) {
+      if (!isMapV4Layer(layer) || layerIds.has(layer.id)) {
+        return false;
+      }
+
+      layerIds.add(layer.id);
+    }
+
     return (
-      isMapV4Canvas(value.canvas) &&
-      Array.isArray(value.layers) &&
-      value.layers.length === CONTRACT_MAP_V4_LAYER_IDS.length &&
-      value.layers.every((layer, index) => isMapV4Layer(layer, index)) &&
       Array.isArray(value.operations) &&
       value.operations.every(isMapV4Operation)
     );

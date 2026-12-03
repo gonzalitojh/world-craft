@@ -8,7 +8,9 @@
  *
  * Forma del documento v4:
  * - Canvas único de 2048×1152 con fondo opaco y escala en metros por píxel.
- * - Seis capas canónicas y ordenadas; el orden del array es el orden Z.
+ * - Seis capas canónicas exactamente una vez; el orden del array es el orden Z
+ *   (de abajo arriba) y admite cualquier permutación de las seis IDs. El orden
+ *   canónico es solo el valor por defecto de un documento recién creado.
  * - Operaciones planas con `layerId`, `seed` determinista e ID opaco único.
  * - `brush`, `stamp`, `path` y `label`; cada tipo vive en una capa cerrada y la
  *   `label` es una anotación editable de texto plano con halo opcional.
@@ -35,7 +37,13 @@ export const MAP_DOCUMENT_V4_FORMAT = 'world-craft-map' as const;
 /** Versión del documento v4. Solo se acepta esta versión en la API v4. */
 export const MAP_DOCUMENT_V4_VERSION = 4 as const;
 
-/** Capas canónicas de abajo arriba. El orden es parte del contrato. */
+/**
+ * Capas canónicas de abajo arriba.
+ *
+ * Es el orden por defecto y el conjunto admitido; un documento puede guardar
+ * cualquier permutación de estas seis IDs (sin duplicar ni omitir) para
+ * recordar el orden Z elegido por el usuario.
+ */
 export const MAP_DOCUMENT_V4_LAYER_IDS = [
   'terrain',
   'water',
@@ -449,6 +457,65 @@ interface MapV4RefinableDocument {
   readonly operations: readonly MapV4Operation[];
 }
 
+function mapV4LayerIdOf(layer: unknown): unknown {
+  return typeof layer === 'object' && layer !== null && 'id' in layer
+    ? (layer as { readonly id: unknown }).id
+    : undefined;
+}
+
+/**
+ * Devuelve el índice de la primera capa cuyo identificador ya había aparecido,
+ * o `null` si todas son únicas. Tolera elementos que no son objetos.
+ */
+export function findRepeatedMapV4LayerIdIndex(
+  layers: readonly unknown[],
+): number | null {
+  if (!Array.isArray(layers)) {
+    return null;
+  }
+
+  const seen = new Set<unknown>();
+
+  for (const [index, layer] of layers.entries()) {
+    const id = mapV4LayerIdOf(layer);
+
+    if (seen.has(id)) {
+      return index;
+    }
+
+    seen.add(id);
+  }
+
+  return null;
+}
+
+/**
+ * Indica si las capas son exactamente las seis IDs canónicas, en cualquier
+ * orden, sin duplicar ni omitir ninguna.
+ *
+ * Tolera elementos que no son objetos. La usan las pruebas de compatibilidad;
+ * el refinamiento usa `findRepeatedMapV4LayerIdIndex` para señalar la ruta
+ * exacta del duplicado.
+ */
+export function isMapV4LayerPermutation(layers: readonly unknown[]): boolean {
+  if (
+    !Array.isArray(layers) ||
+    layers.length !== MAP_DOCUMENT_V4_LAYER_IDS.length
+  ) {
+    return false;
+  }
+
+  const canonical: readonly unknown[] = MAP_DOCUMENT_V4_LAYER_IDS;
+
+  for (const layer of layers) {
+    if (!canonical.includes(mapV4LayerIdOf(layer))) {
+      return false;
+    }
+  }
+
+  return findRepeatedMapV4LayerIdIndex(layers) === null;
+}
+
 /** Indica si la capa de una operación corresponde a su tipo. */
 function isOperationLayerCompatible(operation: MapV4Operation): boolean {
   switch (operation.kind) {
@@ -469,14 +536,14 @@ function refineMapDocumentV4(
   document: MapV4RefinableDocument,
   context: z.RefinementCtx,
 ): void {
-  for (const [index, layerId] of MAP_DOCUMENT_V4_LAYER_IDS.entries()) {
-    if (document.layers[index]?.id !== layerId) {
-      context.addIssue({
-        code: 'custom',
-        message: 'El orden o el identificador de las capas no es canónico.',
-        path: ['layers', index, 'id'],
-      });
-    }
+  const repeatedLayerIndex = findRepeatedMapV4LayerIdIndex(document.layers);
+
+  if (repeatedLayerIndex !== null) {
+    context.addIssue({
+      code: 'custom',
+      message: 'El documento repite el identificador de una capa.',
+      path: ['layers', repeatedLayerIndex, 'id'],
+    });
   }
 
   const seenIds = new Set<string>();

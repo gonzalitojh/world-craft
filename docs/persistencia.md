@@ -28,8 +28,9 @@
 > `0010_maps` queda intacta y `user_version` sigue en 11. Desde 2C-a la
 > exportación de mundo escribe `formatVersion` 3 o 4 según haya mapas v4, y
 > desde 2C-b un paquete v4 **se importa** como mundo nuevo con todos sus mapas y
-> desde 172A (#190) el mapa v4 **se abre en el editor raster**, que por ahora
-> solo mueve el lienzo. El autoguardado v4 y la conversión v3→v4 siguen
+> desde 172A (#190) el mapa v4 **se abre en el editor raster**; desde 172B (#191)
+> ese editor ajusta capas y escala, mide y **autoguarda** el documento v4 con
+> conflicto de revisión. La pintura raster y la conversión v3→v4 siguen
 > pendientes. La release pública con actualización real llega en M5. Las
 > secciones distinguen lo implementado de lo previsto.
 > **Ámbito:** ubicación de datos, SQLite, assets, migraciones, copias,
@@ -368,9 +369,10 @@ compatible; la exportación del mundo sirve de salida.
   assets; remapea los IDs de operaciones sin mutar el origen, exige `bounds:
   null`, recalcula `featureCount` por operaciones y escribe el plan compacto si
   hay v4 (512 MiB). El mapa v4 se persiste en `maps` y se abre en el editor
-  raster, que desde 172A (#190) solo mueve el lienzo. v1/v2/v3 se siguen
-  importando y v3 no se convierte. El autoguardado v4 y la conversión v3→v4
-  tampoco existen; el diálogo ya ofrece crear v4 y el editor raster aún no pinta.
+  raster, que desde 172B (#191) mueve el lienzo, ajusta capas y escala, mide y
+  guarda con autoguardado. v1/v2/v3 se siguen
+  importando y v3 no se convierte. La pintura raster y la conversión v3→v4
+  siguen pendientes; el diálogo ya ofrece crear v4.
 
 **Límites v3.** Documento de **8 MiB**, **64 capas**, **2.000 elementos**, **500
 etiquetas** y **10.000 vértices por elemento**; nombre de 1 a 120 caracteres y
@@ -1131,10 +1133,12 @@ assets y relaciones conservan sus fechas originales. La actividad registra
 indexan el contenido importado sin una reconstrucción aparte.
 
 **Mapas v4 importados.** Un mapa v4 de un paquete v4 se persiste en `maps` con
-su documento compacto, sus seis capas, operaciones, semillas y anotaciones, sin
+su documento compacto, sus seis capas, operaciones, semillas, anotaciones y su
+orden de capas, sin
 ninguna migración SQL. `feature_count` se recalcula por operaciones y `bounds`
 queda en `null`. El mapa aparece en la lista y se abre en el editor raster, que
-desde 172A (#190) solo mueve el lienzo; el contenido no se pierde y el mundo
+desde 172B (#191) ajusta capas y escala, mide y guarda con autoguardado; el
+contenido no se pierde y el mundo
 puede volver a exportarse en un paquete v4. Un mapa v3 del mismo paquete conserva
 su documento y su edición.
 
@@ -1147,8 +1151,9 @@ su documento y su edición.
   `TRANSFER_FORMAT_UNSUPPORTED`; v1 se acepta y su descripción plana se convierte
   a párrafos, v2 se normaliza sin mapas y v3/v4 se leen e importan con su
   contrato. Desde 2C-b un paquete v4 **se importa** como mundo nuevo y conserva
-  sus mapas; sus mapas v4 se abren en el editor raster desde 172A (#190), que por
-  ahora solo mueve el lienzo. Un manifiesto 3 con mundo 4 (o al revés) se rechaza
+  sus mapas; sus mapas v4 se abren en el editor raster desde 172B (#191), que
+  ajusta capas y escala, mide y guarda con autoguardado. Un manifiesto 3 con
+  mundo 4 (o al revés) se rechaza
   con `TRANSFER_MANIFEST_INVALID`. Un `schemaVersion` superior al `user_version`
   instalado también se rechaza con `TRANSFER_FORMAT_UNSUPPORTED`, después de leer
   el manifiesto y antes de leer `world.json` o extraer assets; los esquemas

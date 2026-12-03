@@ -3,6 +3,7 @@
 - **Estado:** aceptado
 - **Fecha de la decisión:** 2026-12-02
 - **Fecha del documento:** 2026-12-02
+- **Enmienda:** 2026-12-03 (#191), orden Z editable — ver «Enmienda (2026-12-03, #191)»
 - **Issue:** #171 (rebanada 1/2, épica #160)
 - **Decisiones del registro:** D-063
 - **Decisores:** usuario / agentes
@@ -79,8 +80,9 @@ transferencia, la exportación ni la conversión v3→v4.
      por defecto vale 1. No tiene tope superior, pero el redondeo comprueba que
      no desborde a infinito. **Es contenido del documento, no un token de tema.**
 
-3. **Seis capas canónicas y ordenadas; el orden del array es el orden Z.** El
-   array tiene exactamente 6 elementos, siempre en este orden:
+3. **Seis capas canónicas, cada una exactamente una vez; el orden del array es
+   el orden Z.** El array tiene exactamente 6 elementos, con las seis IDs
+   canónicas sin duplicar ni omitir, en **cualquier permutación**:
 
    | # | `layerId` | Contenido | Operación admitida |
    |---|---|---|---|
@@ -91,9 +93,10 @@ transferencia, la exportación ni la conversión v3→v4.
    | 5 | `routes` | caminos | `path` |
    | 6 | `annotations` | anotaciones | `label` |
 
-   Cada capa declara `visible`, `locked` y `opacity` entre 0 y 1 (3 decimales).
-   No se admiten capas extra, ausentes, desordenadas ni con el identificador
-   cambiado.
+   El orden de la tabla es el **orden canónico por defecto** de un documento
+   nuevo, no una obligación del contrato. Cada capa declara `visible`, `locked` y
+   `opacity` entre 0 y 1 (3 decimales). No se admiten capas extra, ausentes,
+   duplicadas ni con el identificador cambiado.
 
 4. **Operaciones planas y deterministas, cada tipo cerrado a su capa.** Toda
    operación comparte `id` opaco único, `layerId` y `seed` de 32 bits; el `id`
@@ -120,7 +123,7 @@ transferencia, la exportación ni la conversión v3→v4.
 
    | Límite | Valor | Dónde se comprueba |
    |---|---|---|
-   | Capas | 6 exactas | Esquema y refinamiento canónico |
+   | Capas | 6 canónicas, cada una exactamente una vez (cualquier orden) | Esquema y refinamiento canónico |
    | Trazos (`brush`) | 5.000 | Preflight antes de Zod |
    | Sellos (`stamp`) | 10.000 | Preflight antes de Zod |
    | Operaciones totales | 20.000 | Preflight y esquema |
@@ -221,6 +224,7 @@ transferencia, la exportación ni la conversión v3→v4.
 | **Guardar píxeles o el raster por capa como fuente** | Ya descartado en el ADR 0038: documento grande, opaco, no portable y sin replay determinista. Las operaciones son la fuente de verdad y el raster será caché. |
 | **Mantener 3072 y 4096 en el dominio v4** | 4096 queda fuera del MVP de 0038 por el pico de proceso y el coste; 3072 nunca se midió. El único preset es 2048×1152 y el resto devuelve `MAP_DOCUMENT_V4_UNSUPPORTED_CANVAS`. |
 | **Permitir cualquier capa para cualquier operación** | Una operación en la capa equivocada rompe el orden Z, la exportación por capas y la lectura del documento. Cada tipo está cerrado a su capa y el preflight lo comprueba antes de Zod. |
+| **Guardar el orden Z en un campo aparte o subir la versión** | Un campo nuevo duplicaría el orden del array y podría desincronizarse; una versión nueva invalidaría los documentos v4 existentes y exigiría migración. El orden ya es el del array `layers`, así que basta con admitir permutaciones de las seis IDs sin migración SQL. |
 | **Migrar v3→v4 en esta rebanada** | El documento v3 son features GeoJSON con etiquetas y el v4 son operaciones raster; no hay equivalencia automática. La conversión exige copia previa, preservación y su propio ADR; además el producto v3 debe seguir funcionando. |
 | **Usar `Math.random` o `crypto` para el jitter** | No es reproducible entre sesiones ni entre motores. Mulberry32 con semilla de 32 bits por operación es pequeño, rápido y estable, y se comparte con la exportación. |
 | **Reutilizar las etiquetas v3 o el esquema de estilo** | La etiqueta v4 es un campo de operación plana, no una feature GeoJSON, y los colores son contenido raster, no roles de tema. Forzar el contrato v3 mezclaría dos modelos de documento. |
@@ -239,6 +243,9 @@ transferencia, la exportación ni la conversión v3→v4.
   redundante.
 - La validación es idempotente y el round-trip es estable, lo que simplifica
   autoguardado, duplicado y comparación de documentos en la rebanada 2.
+- El **orden Z es editable** sin cambiar la versión: cualquier permutación de las
+  seis IDs canónicas es válida y el orden canónico queda como valor por defecto.
+  Los documentos v4 existentes siguen siendo válidos y no hay migración SQL.
 - **v3 no cambia**: ni el documento, ni el estilo, ni `0010_maps`, ni
   `user_version` 11; los mapas existentes se siguen abriendo igual.
 - No se añaden dependencias, servicios, red ni telemetría; el módulo funciona
@@ -246,12 +253,12 @@ transferencia, la exportación ni la conversión v3→v4.
 
 ### Negativas y riesgos
 
-- **v4 todavía no es una función de producto**: no se puede crear, guardar,
-  abrir, exportar ni convertir desde la aplicación; solo existe como dominio y
-  pruebas.
-- Hay dos contratos de documento conviviendo (v3 y v4) hasta que la rebanada 2
-  conecte persistencia y compatibilidad; `readMapDocumentVersion` es el único
-  puente y aún no se usa en producción.
+- **La pintura v4 sigue pendiente**: desde #190 y #191 un mapa v4 se crea, abre,
+  ajusta sus capas y escala, mide y guarda con autoguardado, pero todavía no se
+  pinta ni se convierte desde v3.
+- Hay dos contratos de documento conviviendo (v3 y v4);
+  `readMapDocumentVersion` es el puente que usa la persistencia desde la
+  rebanada 2B.
 - El PRNG y el normalizador de texto se duplican respecto al prototipo del
   spike, que se retirará con #168; una divergencia futura exige pruebas de
   regresión.
@@ -301,11 +308,13 @@ transferencia, la exportación ni la conversión v3→v4.
   64 MiB en worker, `stat` antes de leer y preflight de capas con estimación de
   bytes.
 - La **conversión v3→v4** y el **editor raster de producto** no están cubiertos
-  por este ADR; exigirán su propia issue, copia previa y un ADR nuevo. Los
-  mapas v3 no se reescriben ni se convierten mientras tanto.
+  por este ADR. El editor llegó en #190 y #191 (shell, capas, escala, medida y
+  autoguardado); la conversión exigirá su propia issue, copia previa y un ADR
+  nuevo. Los mapas v3 no se reescriben ni se convierten mientras tanto.
 - Cualquier cambio en la forma del documento, en el preset de canvas, en los
-  límites, en la normalización o en el determinismo exige un **ADR nuevo**;
-  este ADR no se edita para cambiar la decisión: se supersede.
+  límites, en la normalización o en el determinismo exige un **ADR nuevo** o una
+  **enmienda fechada y aprobada con su issue**; este ADR no se reescribe en
+  silencio ni cambia una decisión sin dejar rastro.
 - Abrir 3072 o 4096 exige la medición pendiente del ADR 0038 y una revisión de
   los límites de memoria y coste.
 - La decisión se reabre si la rebanada 2 descubre que el contrato no cubre el
@@ -415,3 +424,28 @@ v4 y sus reglas se documentan en el
 - **Siguen pendientes** la transferencia y la exportación v4 (2C), el
   autoguardado y el editor raster, y la conversión v3→v4. `0010_maps` y
   `user_version` 11 siguen intactas; manual y `CHANGELOG.md` son `no aplica`.
+
+## Enmienda (2026-12-03, #191)
+
+La rebanada 172B de #172 (issue #191), en la rama
+`feat/issue-191-raster-layers`, enmienda **solo la regla de orden de las capas**
+del punto 3. **No cambia** el canvas, las operaciones, los límites, la
+normalización, los errores ni el determinismo.
+
+- **Motivo.** El editor raster necesita que el usuario pueda **cambiar el orden Z**
+  de las seis capas y recuperarlo al reabrir el mapa. El contrato anterior exigía
+  el orden fijo `terrain, water, relief, vegetation, routes, annotations`, así que
+  guardar el orden elegido habría sido imposible sin cambiar la validación.
+- **Decisión.** El array `layers` admite **cualquier permutación de las seis IDs
+  canónicas**, cada una exactamente una vez y sin omitir ninguna. El orden del
+  array sigue siendo el orden Z (de abajo arriba) y el orden canónico es solo el
+  **valor por defecto** de un documento nuevo. Se rechazan IDs extra, ausentes o
+  duplicados.
+- **Compatibilidad.** Todos los documentos v4 existentes siguen siendo válidos:
+  el orden canónico es una permutación admitida. **No hay migración SQL**;
+  `0010_maps` y `user_version` 11 quedan intactas. La regla se alinea con D-063 y
+  con `src/shared/maps/document-v4.ts`.
+- **Alternativa descartada.** No se creó una versión v5 ni un campo de orden
+  aparte: un campo duplicaría el orden del array y podría desincronizarse, y una
+  versión nueva invalidaría los documentos v4 existentes y exigiría migración. El
+  array ya expresa el orden Z, por lo que relajar la validación es suficiente.

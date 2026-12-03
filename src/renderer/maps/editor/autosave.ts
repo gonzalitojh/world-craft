@@ -42,9 +42,9 @@ export interface MapAutosaveSnapshot {
 }
 
 /** Opciones del controlador. */
-export interface MapAutosaveOptions {
+export interface MapAutosaveOptions<TDocument = MapDocument> {
   readonly save: (
-    document: MapDocument,
+    document: TDocument,
     baseRevision: number,
   ) => Promise<MapAutosaveSaveResult>;
   readonly initialRevision: number;
@@ -59,9 +59,9 @@ export interface MapAutosaveOptions {
 }
 
 /** Controlador de autoguardado. */
-export interface MapAutosaveController {
+export interface MapAutosaveController<TDocument = MapDocument> {
   /** Marca un documento sucio y reinicia el debounce. */
-  readonly schedule: (document: MapDocument) => void;
+  readonly schedule: (document: TDocument) => void;
   /** Fuerza el guardado pendiente (Ctrl+S). Resuelve cuando termina el intento. */
   readonly flush: () => Promise<void>;
   /** Registra un guardado externo confirmado. */
@@ -113,9 +113,9 @@ function nonNegative(value: number | undefined, fallback: number): number {
  * `baseRevision`; una respuesta de conflicto actualiza la revisión conocida y
  * bloquea las escrituras posteriores hasta recargar o resolver.
  */
-export function createMapAutosave(
-  options: MapAutosaveOptions,
-): MapAutosaveController {
+export function createMapAutosave<TDocument = MapDocument>(
+  options: MapAutosaveOptions<TDocument>,
+): MapAutosaveController<TDocument> {
   const debounceMs = nonNegative(options.debounceMs, MAP_AUTOSAVE_DEBOUNCE_MS);
   const maxWaitMs = nonNegative(options.maxWaitMs, MAP_AUTOSAVE_MAX_WAIT_MS);
   const retryDelays =
@@ -135,7 +135,7 @@ export function createMapAutosave(
 
   let state: MapAutosaveState = 'idle';
   let revision = options.initialRevision;
-  let dirtyDocument: MapDocument | null = null;
+  let dirtyDocument: TDocument | null = null;
   let lastSavedAt: number | null = null;
   let attempts = 0;
   let debounceTimer: TimeoutHandle | null = null;

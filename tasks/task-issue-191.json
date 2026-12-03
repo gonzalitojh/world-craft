@@ -1,0 +1,62 @@
+{
+  "title": "Editor raster 172B: capas, medida con escala y autoguardado",
+  "description": "Rebanada 172B de #172 (épica #160). Completa el editor raster v4 abierto en #190 con panel de capas editables (visibilidad, bloqueo, opacidad y orden), escala del lienzo con medida de distancia y área en unidades del mapa, autoguardado con conflicto de revisión, guardado explícito y salida con cambios. Sin pintura, sellos, conversión v3→v4 ni 3072/4096.",
+  "status": "review",
+  "model_variant": "high",
+  "issue": {
+    "number": 191,
+    "url": "https://github.com/gonzalitojh/world-craft/issues/191",
+    "title": "Editor raster 172B: capas, medida con escala y autoguardado"
+  },
+  "acceptance_criteria": [
+    "Las seis capas v4 se muestran, ocultan, bloquean, cambian de opacidad y se ordenan; los cambios se guardan y se recuperan al reabrir.",
+    "La medida de distancia y área usa la escala del mapa y muestra unidades coherentes.",
+    "El autoguardado guarda el documento v4 sin pérdida y el conflicto de revisión se explica sin sobrescribir.",
+    "La salida con cambios pendientes ofrece guardar, descartar o quedarse.",
+    "A 1024/1280/1600, Claro/Oscuro, sin scroll horizontal y con axe sin errores críticos.",
+    "Pruebas unitarias de capas y medida, componentes del editor y E2E del flujo v4 en verde.",
+    "Manual actualizado con capas, escala, medida y guardado del editor raster."
+  ],
+  "definition_of_done": [
+    "Los 7 criterios de aceptación se demuestran con evidencia en este task file.",
+    "Typecheck, lint, tests unitarios, componentes, integración, build y E2E del editor raster en verde.",
+    "Sin regresiones en el editor vectorial v3 ni en la creación/edición de mapas.",
+    "Orden de capas v4, escala, medida, autoguardado, conflicto y salida cubiertos con pruebas.",
+    "Matriz 1024/1280/1600 × Claro/Oscuro, axe, foco y reduced-motion comprobada en el spec.",
+    "Sin pérdida de datos: los documentos v4 existentes siguen siendo válidos y las migraciones SQL no cambian.",
+    "Manual, CHANGELOG, ADR 0039/D-063 y documentos de arquitectura/formato actualizados.",
+    "Variante recomendada y usada registrada; puertas de planificación, UI, QA, seguridad y documentación registradas."
+  ],
+  "plan": "[Alcance] #191 (172B de #172, épica #160): capas v4 editables, escala y medida en unidades del mapa, autoguardado con conflicto, guardado explícito, salida con cambios y estados del shell. Sin pintura, sellos, conversión v3→v4 ni 3072/4096. [Decisión] El orden del array `layers` del documento v4 deja de ser fijo: se admiten las seis IDs canónicas en cualquier orden, sin duplicar ni omitir. El orden por defecto sigue siendo D-063 y los documentos existentes siguen válidos, sin migración SQL. Motivo: el criterio exige ordenar capas y recuperar el orden. Se actualizan el esquema, las guardas del contrato, ADR 0039 y D-063. [Arquitectura] `use-raster-editor` concentra documento v4, autoguardado genérico (`createMapAutosave<MapDocumentV4>`), guardado explícito, conflicto/copia, medida efímera y salida. `raster/layers.ts` y `raster/measure.ts` son puros. Panel `raster-layers-panel` con las seis capas y la escala (`metersPerPixel`). La vista añade Guardar y Medir a la barra, lector y overlay SVG de medida, Ctrl+S/M/Intro/Esc, diálogo de salida y banner de conflicto reutilizados. [Archivos] Nuevos: `src/renderer/raster/layers.ts`, `measure.ts`, `use-raster-editor.ts`, `components/maps/raster-layers-panel.tsx`, `tests/unit/maps/raster-layers.test.ts`, `raster-measure.test.ts`, `tests/components/map-editor-raster-edit.test.tsx`, `tests/components/use-raster-editor.test.tsx` y `tests/e2e/map-editor-raster-layers.spec.ts`. Modificados: `src/shared/maps/document-v4.ts`, `src/shared/contracts/maps.ts`, `src/renderer/maps/editor/autosave.ts`, `pages/map-editor-raster-page.tsx`, `map-editor-raster-view.tsx`, `styles/raster-editor.css`, `messages/es.ts`, pruebas v4 existentes, manual, CHANGELOG, ADR 0039, D-063, arquitectura y formato. [Pasos] 1) Relajar y probar el orden de capas v4. 2) Capas y escala puras en rojo→verde. 3) Medida pura con escala. 4) Hook de autoguardado/conflicto/salida y pruebas. 5) Panel, barra, overlay y estados con ambos temas. 6) E2E, manual y documentación; QA, UI y seguridad. [Riesgos] Cambio de contrato v4 (media/alta): documentos antiguos válidos y pruebas de permutación/duplicados. Regresión del shell #190 (baja/media): conservar cámara, fullscreen y estados. Layout a 1024 (media/media): panel de 17 rem, 3 filas visibles y E2E; solo nombre de 120 o conflicto admiten scroll vertical. Conflicto de revisión (baja/alta): el controlador existente bloquea escrituras. [Pruebas] `pnpm typecheck`, `lint`, `test:unit`, `test:components`, `test:integration`, `build` y E2E `map-editor-raster*.spec.ts`; matriz 1024/1280/1600 × Claro/Oscuro, axe y foco. [Docs] Manual §8, CHANGELOG, ADR 0039/D-063, `arquitectura.md` y `formato-de-exportacion.md`; sin ADR nuevo. [Puertas] task-architect (plan), ui-ux-designer (revisión), tdd-ddd-architect (implementación), qa-reviewer, security-champion (cambio en `shared`) y documentation-sync.",
+  "validation": {
+    "result": "review",
+    "date": "2026-12-03",
+    "notes": "En review local (2026-12-03): `pnpm typecheck`, `lint`, `test:unit` 185/1514, `test:components` 38/492, `test:integration` 35/320 y `build` OK (raster 40,13 kB sin MapLibre/Terra Draw); E2E raster reproducido por el maestro 4/4 (25,9 s). Cubiertos capas/orden, escala, medida ratón/teclado, autosave, conflicto, copia, Ctrl+S con escala, debounce, recarga, beforeunload y límites. Matriz 1024/1280/1600 × Claro/Oscuro, axe, foco y reduced-motion. Decisión: a 1024×700 normal caben escala, estado y 3 filas sin scroll; nombre de 120 o conflicto admiten scroll vertical. QA PASS, UI PASS (2 rondas), seguridad PASS (0 HIGH/0 MEDIUM), documentación PASS. Sin migración SQL; documentos v4 válidos. `format:check` global falla por CRLF ajeno; Prettier OK en archivos tocados. Publisher pendiente."
+  },
+  "agents": {
+    "planning": "task-architect: plan de una página",
+    "implementation": "tdd-ddd-architect: implementación completa con TDD pragmático (dominio, módulos puros, hook, panel, vista y pruebas)",
+    "ui": "ui-ux-designer: PASS final tras 2 rondas de corrección (1024/1280/1600, Claro/Oscuro, axe, conflicto y nombre largo)",
+    "qa": "qa-reviewer: PASS en 3 pasadas (criterios, casos límite, datos y E2E)",
+    "security": "security-champion: PASS (0 HIGH, 0 MEDIUM; LOW informativos)",
+    "documentation": "documentation-sync: PASS (manual, CHANGELOG, ADR 0039/D-063, arquitectura, persistencia, formato y pruebas)",
+    "publisher": "publisher: commit local 8585d22 en feat/issue-191-raster-layers (sin push ni PR; HEAD avanza por el amend que registra este hash)",
+    "notes": "Disparadores: cambio de esquema compartido v4, varios módulos y UI. Seguridad aplica por `src/shared`; documentación por ADR/arquitectura. El plan asume que ocultar/bloquear no impide reordenar ni cambiar opacidad y que el panel se ve también con el lienzo vacío."
+  },
+  "qa": {
+    "result": "PASS",
+    "notes": "PASS en 3 pasadas: criterios, casos límite, conflicto, debounce, bounds v4 y E2E. Sin bloqueantes; cobertura final de Ctrl+S con escala, debounce real, recarga, medida y layout."
+  },
+  "security": {
+    "result": "PASS",
+    "findings": [],
+    "notes": "PASS en 2 pasadas: sin secretos HIGH, contrato v4 con seis IDs únicas, sin cambios en main/preload/CSP/SQL/dependencias y conflicto sin sobrescritura. 0 HIGH y 0 MEDIUM."
+  },
+  "documentation": {
+    "adr": "docs/adr/0039-documento-mapa-v4.md",
+    "manual": "docs/manual-de-usuario.md",
+    "changelog": "CHANGELOG.md",
+    "agents": "no aplica (sin cambios en el equipo, responsabilidades ni invocación)",
+    "notes": "PASS documental. ADR 0039 enmendado (orden Z: cualquier permutación de las seis IDs, canónico por defecto, sin migración; documentos v4 válidos) y D-063 actualizada. Manual §8, §8.1, §8.3.1, límites y tabla de funciones con capas, escala, medida, autoguardado, conflicto y salida; pintura, sellos y conversión siguen previstos. CHANGELOG #191. Arquitectura, persistencia y formato describen capas, medida y guardado, y el orden v4 se conserva tal cual. plan-de-pruebas §3.28 añade los specs raster y la matriz 1024/1280/1600 × Claro/Oscuro. Sin secretos ni enlaces rotos. QA, seguridad y estados los cierra el maestro."
+  }
+}

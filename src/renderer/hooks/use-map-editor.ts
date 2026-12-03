@@ -119,6 +119,7 @@ import {
 import {
   createMapAutosave,
   resolveSaveAlert,
+  type MapAutosaveController,
   type MapAutosaveSaveResult,
   type MapAutosaveSnapshot,
   type MapAutosaveState,
@@ -833,7 +834,7 @@ export function useMapEditor({
     [initialDocument],
   );
   const historyRef = useRef<MapEditorHistory>(history);
-  const autosaveRef = useRef<ReturnType<typeof createMapAutosave> | null>(null);
+  const autosaveRef = useRef<MapAutosaveController<MapDocument> | null>(null);
 
   const [status, setStatus] = useState<MapEditorStatus>('idle');
   const [documentState, setDocumentState] = useState<MapDocument | null>(

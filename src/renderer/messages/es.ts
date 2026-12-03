@@ -602,8 +602,22 @@ export const es = {
       loading: 'Preparando el lienzo…',
       canvasLabel: (name: string): string => `Lienzo del mapa «${name}»`,
       canvasSummary: (size: string): string => `Lienzo de ${size} píxeles.`,
+      status: {
+        zoom: (percent: string): string => `Zoom ${percent} %`,
+        size: (width: string, height: string): string =>
+          `${width} × ${height} px`,
+        gridOn: 'Rejilla activada',
+        gridOff: 'Rejilla desactivada',
+        saveLabel: 'Estado',
+        measure: {
+          distance: (value: string): string => `Distancia: ${value}`,
+          area: (area: string, perimeter: string): string =>
+            `Área: ${area} · perímetro ${perimeter}`,
+        },
+      },
       toolbar: {
         viewGroup: 'Vista del lienzo',
+        documentGroup: 'Documento del mapa',
         zoomIn: 'Acercar',
         zoomOut: 'Alejar',
         fit: 'Encuadrar el lienzo',
@@ -612,22 +626,96 @@ export const es = {
         grid: 'Rejilla de referencia',
         fullscreen: 'Pantalla completa',
         exitFullscreen: 'Salir de pantalla completa',
+        save: 'Guardar ahora',
+        measure: 'Medir',
         withShortcut: (label: string, keys: string): string =>
           `${label} · ${keys}`,
       },
-      status: {
-        zoom: (percent: string): string => `Zoom ${percent} %`,
-        size: (width: string, height: string): string =>
-          `${width} × ${height} px`,
-        gridOn: 'Rejilla activada',
-        gridOff: 'Rejilla desactivada',
+      layers: {
+        title: 'Capas y escala',
+        orderNote: 'Arriba se pinta encima. Alt+↑/↓ mueve con foco.',
+        panelLabel: 'Capas y escala del lienzo',
+        summary: (visible: string, total: string): string =>
+          `${visible} de ${total} capas visibles`,
+        names: {
+          terrain: 'Terreno',
+          water: 'Agua',
+          relief: 'Relieve',
+          vegetation: 'Vegetación',
+          routes: 'Caminos',
+          annotations: 'Anotaciones',
+        },
+        showNamed: (name: string): string => `Mostrar la capa «${name}»`,
+        hideNamed: (name: string): string => `Ocultar la capa «${name}»`,
+        lockNamed: (name: string): string => `Bloquear la capa «${name}»`,
+        unlockNamed: (name: string): string => `Desbloquear la capa «${name}»`,
+        moveUpNamed: (name: string): string =>
+          `Subir la capa «${name}» hacia el frente`,
+        moveDownNamed: (name: string): string =>
+          `Bajar la capa «${name}» hacia el fondo`,
+        hidden: 'Oculta',
+        locked: 'Bloqueada',
+        opacityShort: 'Opacidad',
+        opacityLabel: (name: string): string => `Opacidad de «${name}»`,
+        opacityValue: (percent: string): string => `${percent} %`,
+        announcedShown: (name: string): string => `Capa «${name}» visible.`,
+        announcedHidden: (name: string): string => `Capa «${name}» oculta.`,
+        announcedLocked: (name: string): string => `Capa «${name}» bloqueada.`,
+        announcedUnlocked: (name: string): string =>
+          `Capa «${name}» desbloqueada.`,
+        announcedMoved: (name: string, position: string): string =>
+          `Capa «${name}» movida a la posición ${position}.`,
+        announcedOpacity: (name: string, percent: string): string =>
+          `Opacidad de «${name}»: ${percent} %.`,
+      },
+      scale: {
+        title: 'Escala del lienzo',
+        label: 'Metros por píxel',
+        unit: 'm/px',
+        hint: 'Metros por píxel. Se guarda al confirmar.',
+        invalid:
+          'Escribe un número mayor que cero con hasta seis decimales, por ejemplo 2.',
+        committed: (value: string): string =>
+          `Escala del lienzo: ${value} metros por píxel.`,
+        summary: (size: string): string => `Mapa: ${size}`,
+        sizeValue: (width: string, height: string): string =>
+          `${width} × ${height}`,
+      },
+      save: {
+        announceSaving: 'Guardando el mapa.',
+        announcedSaved: 'Cambios guardados.',
+        announcedError: 'No se pudo guardar el mapa.',
+        conflictBlocked:
+          'Hay un conflicto sin resolver. Recarga el mapa o guarda una copia antes de volver a guardar.',
+        reloaded: 'Se ha recargado la versión guardada del mapa.',
+        discarded: 'Se han descartado los cambios sin guardar de esta ventana.',
+      },
+      measure: {
+        activatedDistance: 'Medir activado: distancia.',
+        activatedArea: 'Medir activado: área.',
+        deactivated: 'Medir desactivado.',
+        modeAnnouncedDistance: 'Modo distancia.',
+        modeAnnouncedArea: 'Modo área.',
+        distanceNeedsTwo: 'Una distancia necesita al menos dos puntos.',
+        areaNeedsThree: 'Un área necesita al menos tres puntos.',
+        distanceFinished: (value: string): string =>
+          `Distancia terminada: ${value}.`,
+        areaFinished: (area: string, perimeter: string): string =>
+          `Área terminada: ${area}; perímetro ${perimeter}.`,
+        finishedLabel: 'Medida terminada',
+        clearAction: 'Borrar medida',
+        cleared: 'Medida borrada.',
+        cursorHintDistance:
+          'Alt+flechas: mover la mira · Intro: añadir punto · Mayús+Intro: terminar · Esc: cancelar. En una fila con foco, Alt+↑/↓ reordena la capa. La medida no se guarda.',
+        cursorHintArea:
+          'Tres puntos como mínimo. Alt+flechas: mover la mira · Intro: añadir punto · Mayús+Intro: terminar · Esc: cancelar. La medida no se guarda.',
       },
       empty: {
         badge: 'Lienzo vacío',
         description:
-          'Este mapa todavía no tiene contenido. Puedes mover y ampliar el lienzo.',
+          'Este mapa todavía no tiene contenido. Puedes mover y ampliar el lienzo, ajustar capas y escala, o medir distancias y áreas.',
       },
-      help: 'Rueda: acercar y alejar · Espacio + arrastrar o botón central: mover · 0: encuadrar · 1: 100 % · F11: pantalla completa',
+      help: 'Rueda: acercar y alejar · Espacio + arrastrar o botón central: mover · 0: encuadrar · 1: 100 % · Ctrl+S: guardar · M: medir · Alt+flechas: mover la mira · Alt+↑/↓: ordenar la capa con foco · F11: pantalla completa',
       announce: {
         gridOn: 'Rejilla de referencia activada.',
         gridOff: 'Rejilla de referencia desactivada.',

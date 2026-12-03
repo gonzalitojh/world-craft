@@ -807,6 +807,84 @@ describe('servicio de mapas', () => {
     }
   });
 
+  it('guarda un mapa v4 con capas permutadas y conserva orden y revisión', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 ordenado',
+        documentVersion: 4,
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const layerIds = [
+        'annotations',
+        'terrain',
+        'routes',
+        'water',
+        'vegetation',
+        'relief',
+      ] as const;
+      const document = createEmptyMapDocumentV4({
+        layers: layerIds.map((id) => ({
+          id,
+          visible: id !== 'water',
+          locked: id === 'routes',
+          opacity: id === 'relief' ? 0.5 : 1,
+        })),
+      });
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document,
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      if (saved.status !== 'saved') {
+        return;
+      }
+
+      expect(saved.map.revision).toBe(2);
+      expect(v4Document(saved.map)?.layers.map((layer) => layer.id)).toEqual([
+        ...layerIds,
+      ]);
+
+      // Una segunda escritura sobre la revisión anterior choca sin sobrescribir.
+      const conflict = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document: createEmptyMapDocumentV4(),
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(conflict).toEqual({ status: 'conflict', revision: 2 });
+
+      const read = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(v4Document(read)?.layers.map((layer) => layer.id)).toEqual([
+        ...layerIds,
+      ]);
+      expect(read?.revision).toBe(2);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it('rechaza bounds no nulo en v4 sin tocar la fila', async () => {
     const fixture = await createFixture();
 

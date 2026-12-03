@@ -1,0 +1,828 @@
+/**
+ * Hook del editor raster v4 (#191, rebanada 172B).
+ *
+ * Concentra el documento v4, el autoguardado con conflicto, el guardado
+ * explícito, la salida con cambios y la medida efímera. No conoce WebGL ni la
+ * cámara: la vista le entrega puntos del documento ya convertidos. No importa
+ * MapLibre ni Terra Draw.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import type { MapDetail } from '../../shared/contracts/maps';
+import type {
+  MapDocumentV4,
+  MapV4LayerId,
+  MapV4Point,
+} from '../../shared/maps/document-v4';
+import type { MapStyle } from '../../shared/maps/style';
+import { useI18n } from '../i18n/provider';
+import {
+  createMapAutosave,
+  resolveSaveAlert,
+  type MapAutosaveController,
+  type MapAutosaveSaveResult,
+  type MapAutosaveSnapshot,
+} from '../maps/editor/autosave';
+import {
+  formatMeasureAreaValue,
+  formatMeasureDistanceValue,
+} from '../maps/editor/measure';
+import {
+  moveRasterLayer,
+  setRasterLayerLocked,
+  setRasterLayerOpacity,
+  setRasterLayerVisible,
+  setRasterMetersPerPixel,
+  type RasterLayerDirection,
+} from '../raster/layers';
+import { measureRasterArea, measureRasterDistance } from '../raster/measure';
+
+/** Modo de la herramienta Medir. Solo de sesión. */
+export type RasterMeasureMode = 'distance' | 'area';
+
+/** Estado efímero de la medida raster. */
+export interface RasterMeasureState {
+  readonly active: boolean;
+  readonly mode: RasterMeasureMode;
+  readonly points: readonly MapV4Point[];
+  readonly finished: boolean;
+}
+
+const EMPTY_MEASURE: RasterMeasureState = Object.freeze({
+  active: false,
+  mode: 'distance',
+  points: Object.freeze([]),
+  finished: false,
+});
+
+/** Opciones del hook. */
+export interface UseRasterEditorOptions {
+  readonly worldId: string;
+  readonly mapId: string;
+  readonly mapName: string;
+  readonly initialDocument: MapDocumentV4;
+  readonly initialRevision: number;
+  readonly style: MapStyle;
+  readonly onNotify?:
+    ((tone: 'success' | 'error' | 'info', message: string) => void) | undefined;
+}
+
+/** Estado público del editor raster. */
+export interface RasterEditorState {
+  readonly document: MapDocumentV4;
+  readonly save: MapAutosaveSnapshot;
+  readonly conflictRevision: number | null;
+  readonly measure: RasterMeasureState;
+  readonly announcement: string;
+  readonly alert: string;
+}
+
+/** Acciones del editor raster. */
+export interface RasterEditorActions {
+  readonly setLayerVisible: (layerId: MapV4LayerId, visible: boolean) => void;
+  readonly setLayerLocked: (layerId: MapV4LayerId, locked: boolean) => void;
+  readonly setLayerOpacity: (layerId: MapV4LayerId, opacity: number) => void;
+  /** Anuncia una sola vez la opacidad al soltar/blur/tecla del control. */
+  readonly announceLayerOpacity: (layerId: MapV4LayerId) => void;
+  readonly moveLayer: (
+    layerId: MapV4LayerId,
+    direction: RasterLayerDirection,
+  ) => void;
+  readonly setMetersPerPixel: (metersPerPixel: number) => void;
+  readonly saveNow: () => Promise<MapAutosaveSnapshot>;
+  readonly retrySave: () => Promise<void>;
+  readonly reloadAfterConflict: () => Promise<void>;
+  readonly discardChanges: () => Promise<void>;
+  readonly saveAsCopy: (name?: string | undefined) => Promise<void>;
+  readonly toggleMeasure: () => void;
+  readonly setMeasureMode: (mode: RasterMeasureMode) => void;
+  readonly addMeasurePoint: (point: MapV4Point) => void;
+  readonly finishMeasure: () => void;
+  readonly clearMeasure: () => void;
+}
+
+/** Superficie que consume la página raster. */
+export interface RasterEditorController {
+  readonly state: RasterEditorState;
+  readonly actions: RasterEditorActions;
+}
+
+export function useRasterEditor({
+  worldId,
+  mapId,
+  mapName,
+  initialDocument,
+  initialRevision,
+  style,
+  onNotify,
+}: UseRasterEditorOptions): RasterEditorController {
+  const { messages, formats } = useI18n();
+  const documentRef = useRef<MapDocumentV4>(initialDocument);
+  const styleRef = useRef<MapStyle>(style);
+  const idsRef = useRef({ worldId, mapId });
+  const mapNameRef = useRef(mapName);
+  const messagesRef = useRef(messages);
+  const formatsRef = useRef(formats);
+  const onNotifyRef = useRef(onNotify);
+  const mountedRef = useRef(true);
+  const measureRef = useRef<RasterMeasureState>(EMPTY_MEASURE);
+  const manualSaveRef = useRef(false);
+  const lastSaveStateRef = useRef<MapAutosaveSnapshot['state']>('idle');
+  const lastOpacityAnnouncementRef = useRef<string | null>(null);
+  const autosaveRef = useRef<MapAutosaveController<MapDocumentV4> | null>(null);
+
+  const [documentState, setDocumentState] =
+    useState<MapDocumentV4>(initialDocument);
+  const [save, setSave] = useState<MapAutosaveSnapshot>({
+    state: 'idle',
+    revision: initialRevision,
+    dirty: false,
+    lastSavedAt: null,
+    attempts: 0,
+  });
+  const [conflictRevision, setConflictRevision] = useState<number | null>(null);
+  const [measure, setMeasureState] =
+    useState<RasterMeasureState>(EMPTY_MEASURE);
+  const [announcement, setAnnouncement] = useState('');
+  const [alert, setAlert] = useState('');
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    styleRef.current = style;
+  }, [style]);
+
+  useEffect(() => {
+    idsRef.current = { worldId, mapId };
+  }, [mapId, worldId]);
+
+  useEffect(() => {
+    mapNameRef.current = mapName;
+  }, [mapName]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    formatsRef.current = formats;
+  }, [formats]);
+
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+  }, [onNotify]);
+
+  useEffect(() => {
+    measureRef.current = measure;
+  }, [measure]);
+
+  const announce = useCallback((message: string): void => {
+    setAnnouncement(message);
+  }, []);
+
+  const notify = useCallback(
+    (tone: 'success' | 'error' | 'info', message: string): void => {
+      onNotifyRef.current?.(tone, message);
+    },
+    [],
+  );
+
+  const applyDocument = useCallback((next: MapDocumentV4): void => {
+    if (next === documentRef.current) {
+      return;
+    }
+
+    documentRef.current = next;
+    setDocumentState(next);
+    autosaveRef.current?.schedule(next);
+  }, []);
+
+  const handleAutosaveState = useCallback(
+    (snapshot: MapAutosaveSnapshot): void => {
+      setSave(snapshot);
+      setConflictRevision(
+        snapshot.state === 'conflict' ? snapshot.revision : null,
+      );
+
+      const previous = lastSaveStateRef.current;
+
+      lastSaveStateRef.current = snapshot.state;
+
+      const currentMessages = messagesRef.current.maps;
+
+      if (snapshot.state === 'saved' && previous !== 'saved') {
+        manualSaveRef.current = false;
+        announce(currentMessages.raster.save.announcedSaved);
+      }
+
+      const alertUpdate = resolveSaveAlert(
+        snapshot.state,
+        previous,
+        currentMessages.raster.save.announcedError,
+      );
+
+      if (alertUpdate !== null) {
+        setAlert(alertUpdate);
+      }
+
+      if (snapshot.state === 'conflict' && previous !== 'conflict') {
+        announce(currentMessages.editor.conflict.title);
+      }
+    },
+    [announce],
+  );
+
+  const saveDocument = useCallback(
+    async (
+      document: MapDocumentV4,
+      baseRevision: number,
+    ): Promise<MapAutosaveSaveResult> => {
+      try {
+        const api = window.worldCraft?.maps;
+
+        if (api === undefined) {
+          return { status: 'error' };
+        }
+
+        const result = await api.save({
+          worldId: idsRef.current.worldId,
+          id: idsRef.current.mapId,
+          document,
+          style: styleRef.current,
+          bounds: null,
+          baseRevision,
+        });
+
+        if (!result.ok) {
+          return { status: 'error' };
+        }
+
+        if (result.data.status === 'saved') {
+          return { status: 'saved', revision: result.data.map.revision };
+        }
+
+        if (result.data.status === 'conflict') {
+          return { status: 'conflict', revision: result.data.revision };
+        }
+
+        return { status: 'error' };
+      } catch {
+        return { status: 'error' };
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const controller = createMapAutosave<MapDocumentV4>({
+      initialRevision,
+      save: saveDocument,
+      onState: handleAutosaveState,
+    });
+
+    autosaveRef.current = controller;
+
+    return () => {
+      controller.dispose();
+      autosaveRef.current = null;
+    };
+  }, [handleAutosaveState, initialRevision, saveDocument]);
+
+  // La página puede entregar otro documento (por ejemplo, al cambiar de mapa
+  // sin desmontar el árbol). Se adopta como versión guardada solo si no hay
+  // cambios locales en curso; si la revisión no cambió, no se toca el estado
+  // del autoguardado.
+  useEffect(() => {
+    if (initialDocument === documentRef.current) {
+      return;
+    }
+
+    const snapshot = autosaveRef.current?.getState();
+
+    if (
+      snapshot !== undefined &&
+      (snapshot.dirty ||
+        snapshot.state === 'conflict' ||
+        snapshot.state === 'saving' ||
+        initialRevision < snapshot.revision)
+    ) {
+      return;
+    }
+
+    documentRef.current = initialDocument;
+    setDocumentState(initialDocument);
+
+    if (snapshot?.revision !== initialRevision) {
+      autosaveRef.current?.markSaved(initialRevision);
+    }
+  }, [initialDocument, initialRevision]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
+      const snapshot = autosaveRef.current?.getState();
+
+      if (snapshot === undefined) {
+        return;
+      }
+
+      if (
+        snapshot.state === 'dirty' ||
+        snapshot.state === 'saving' ||
+        snapshot.state === 'error' ||
+        snapshot.state === 'conflict'
+      ) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, []);
+
+  const layerName = useCallback(
+    (layerId: MapV4LayerId): string =>
+      messagesRef.current.maps.raster.layers.names[layerId],
+    [],
+  );
+
+  const setLayerVisible = useCallback(
+    (layerId: MapV4LayerId, visible: boolean): void => {
+      const current = documentRef.current;
+      const next = setRasterLayerVisible(current, layerId, visible);
+
+      if (next === current) {
+        return;
+      }
+
+      applyDocument(next);
+
+      const layers = messagesRef.current.maps.raster.layers;
+
+      announce(
+        visible
+          ? layers.announcedShown(layerName(layerId))
+          : layers.announcedHidden(layerName(layerId)),
+      );
+    },
+    [announce, applyDocument, layerName],
+  );
+
+  const setLayerLocked = useCallback(
+    (layerId: MapV4LayerId, locked: boolean): void => {
+      const current = documentRef.current;
+      const next = setRasterLayerLocked(current, layerId, locked);
+
+      if (next === current) {
+        return;
+      }
+
+      applyDocument(next);
+
+      const layers = messagesRef.current.maps.raster.layers;
+
+      announce(
+        locked
+          ? layers.announcedLocked(layerName(layerId))
+          : layers.announcedUnlocked(layerName(layerId)),
+      );
+    },
+    [announce, applyDocument, layerName],
+  );
+
+  const setLayerOpacity = useCallback(
+    (layerId: MapV4LayerId, opacity: number): void => {
+      const current = documentRef.current;
+      const next = setRasterLayerOpacity(current, layerId, opacity);
+
+      if (next === current) {
+        return;
+      }
+
+      lastOpacityAnnouncementRef.current = null;
+      applyDocument(next);
+    },
+    [applyDocument],
+  );
+
+  const announceLayerOpacity = useCallback(
+    (layerId: MapV4LayerId): void => {
+      const layer = documentRef.current.layers.find(
+        (entry) => entry.id === layerId,
+      );
+
+      if (layer === undefined) {
+        return;
+      }
+
+      const percent = formatsRef.current.formatNumber(
+        Math.round(layer.opacity * 100),
+      );
+      const key = `${layerId}:${percent}`;
+
+      if (lastOpacityAnnouncementRef.current === key) {
+        return;
+      }
+
+      lastOpacityAnnouncementRef.current = key;
+      announce(
+        messagesRef.current.maps.raster.layers.announcedOpacity(
+          layerName(layerId),
+          percent,
+        ),
+      );
+    },
+    [announce, layerName],
+  );
+
+  const moveLayer = useCallback(
+    (layerId: MapV4LayerId, direction: RasterLayerDirection): void => {
+      const current = documentRef.current;
+      const next = moveRasterLayer(current, layerId, direction);
+
+      if (next === current) {
+        return;
+      }
+
+      applyDocument(next);
+
+      const index = next.layers.findIndex((layer) => layer.id === layerId);
+      // La posición visible cuenta desde arriba: la última capa del array es
+      // la primera fila del panel.
+      const position = formatsRef.current.formatNumber(
+        next.layers.length - index,
+      );
+
+      announce(
+        messagesRef.current.maps.raster.layers.announcedMoved(
+          layerName(layerId),
+          position,
+        ),
+      );
+    },
+    [announce, applyDocument, layerName],
+  );
+
+  const setMetersPerPixel = useCallback(
+    (metersPerPixel: number): void => {
+      const current = documentRef.current;
+      const next = setRasterMetersPerPixel(current, metersPerPixel);
+
+      if (next === current) {
+        return;
+      }
+
+      applyDocument(next);
+      announce(
+        messagesRef.current.maps.raster.scale.committed(
+          formatsRef.current.formatNumber(next.canvas.metersPerPixel, {
+            maximumFractionDigits: 6,
+          }),
+        ),
+      );
+    },
+    [announce, applyDocument],
+  );
+
+  const saveNow = useCallback(async (): Promise<MapAutosaveSnapshot> => {
+    const autosave = autosaveRef.current;
+
+    if (autosave === null || autosave.getState().state === 'conflict') {
+      return (
+        autosave?.getState() ?? {
+          state: 'idle',
+          revision: initialRevision,
+          dirty: false,
+          lastSavedAt: null,
+          attempts: 0,
+        }
+      );
+    }
+
+    const before = autosave.getState();
+
+    // Sin cambios reales no se anuncia «Guardando…» ni se escribe.
+    if (!before.dirty) {
+      return before;
+    }
+
+    announce(messagesRef.current.maps.raster.save.announceSaving);
+    manualSaveRef.current = true;
+    await autosave.flush();
+
+    if (manualSaveRef.current && autosave.getState().state !== 'saved') {
+      manualSaveRef.current = false;
+    }
+
+    return autosave.getState();
+  }, [announce, initialRevision]);
+
+  const retrySave = useCallback(async (): Promise<void> => {
+    const autosave = autosaveRef.current;
+
+    if (autosave === null) {
+      return;
+    }
+
+    manualSaveRef.current = true;
+    await autosave.retry();
+
+    if (manualSaveRef.current && autosave.getState().state !== 'saved') {
+      manualSaveRef.current = false;
+    }
+  }, []);
+
+  const reloadFromServer = useCallback(
+    async (announcementText: string): Promise<void> => {
+      try {
+        const api = window.worldCraft?.maps;
+
+        if (api === undefined) {
+          announce(messagesRef.current.maps.raster.save.announcedError);
+
+          return;
+        }
+
+        const result = await api.get({
+          worldId: idsRef.current.worldId,
+          id: idsRef.current.mapId,
+        });
+
+        if (
+          !result.ok ||
+          result.data === null ||
+          result.data.document === null ||
+          result.data.document.version !== 4
+        ) {
+          announce(messagesRef.current.maps.raster.save.announcedError);
+
+          return;
+        }
+
+        const detail: MapDetail = result.data;
+
+        if (detail.document === null || detail.document.version !== 4) {
+          announce(messagesRef.current.maps.raster.save.announcedError);
+
+          return;
+        }
+
+        documentRef.current = detail.document;
+        setDocumentState(detail.document);
+        styleRef.current = detail.style;
+        measureRef.current = EMPTY_MEASURE;
+        setMeasureState(EMPTY_MEASURE);
+        autosaveRef.current?.markSaved(detail.revision);
+        announce(announcementText);
+      } catch {
+        announce(messagesRef.current.maps.raster.save.announcedError);
+      }
+    },
+    [announce],
+  );
+
+  const reloadAfterConflict = useCallback(async (): Promise<void> => {
+    await reloadFromServer(messagesRef.current.maps.raster.save.reloaded);
+  }, [reloadFromServer]);
+
+  const discardChanges = useCallback(async (): Promise<void> => {
+    await reloadFromServer(messagesRef.current.maps.raster.save.discarded);
+  }, [reloadFromServer]);
+
+  const saveAsCopy = useCallback(
+    async (name?: string | undefined): Promise<void> => {
+      const api = window.worldCraft?.maps;
+
+      if (api === undefined) {
+        return;
+      }
+
+      const editorCopy = messagesRef.current.maps.editor;
+      const fallbackName = editorCopy.conflict.copyDialog.defaultName(
+        mapNameRef.current,
+      );
+      const copyName =
+        typeof name === 'string' && name.trim().length > 0
+          ? name.trim()
+          : fallbackName;
+
+      try {
+        const created = await api.create({
+          worldId: idsRef.current.worldId,
+          name: copyName,
+          documentVersion: 4,
+        });
+
+        if (!created.ok || created.data.status !== 'created') {
+          notify('error', editorCopy.errors.saveCopy);
+
+          return;
+        }
+
+        const saved = await api.save({
+          worldId: idsRef.current.worldId,
+          id: created.data.map.id,
+          document: documentRef.current,
+          style: styleRef.current,
+          bounds: null,
+          baseRevision: 1,
+        });
+
+        if (!saved.ok || saved.data.status !== 'saved') {
+          notify('error', editorCopy.errors.saveCopy);
+
+          return;
+        }
+
+        notify('success', editorCopy.conflict.copyDialog.done(copyName));
+      } catch {
+        notify('error', editorCopy.errors.saveCopy);
+      }
+    },
+    [notify],
+  );
+
+  const setMeasure = useCallback((next: RasterMeasureState): void => {
+    measureRef.current = next;
+    setMeasureState(next);
+  }, []);
+
+  const toggleMeasure = useCallback((): void => {
+    const current = measureRef.current;
+    const measureCopy = messagesRef.current.maps.raster.measure;
+
+    if (current.active) {
+      setMeasure(EMPTY_MEASURE);
+      announce(measureCopy.deactivated);
+
+      return;
+    }
+
+    setMeasure({
+      active: true,
+      mode: current.mode,
+      points: [],
+      finished: false,
+    });
+    announce(
+      current.mode === 'distance'
+        ? measureCopy.activatedDistance
+        : measureCopy.activatedArea,
+    );
+  }, [announce, setMeasure]);
+
+  const setMeasureMode = useCallback(
+    (mode: RasterMeasureMode): void => {
+      const current = measureRef.current;
+
+      if (current.mode === mode) {
+        return;
+      }
+
+      const measureCopy = messagesRef.current.maps.raster.measure;
+
+      setMeasure({
+        ...current,
+        mode,
+        finished: false,
+      });
+      announce(
+        mode === 'distance'
+          ? measureCopy.modeAnnouncedDistance
+          : measureCopy.modeAnnouncedArea,
+      );
+    },
+    [announce, setMeasure],
+  );
+
+  const addMeasurePoint = useCallback(
+    (point: MapV4Point): void => {
+      const current = measureRef.current;
+      const canvas = documentRef.current.canvas;
+
+      if (
+        !current.active ||
+        current.finished ||
+        !Number.isFinite(point.x) ||
+        !Number.isFinite(point.y) ||
+        point.x < 0 ||
+        point.y < 0 ||
+        point.x > canvas.width ||
+        point.y > canvas.height
+      ) {
+        return;
+      }
+
+      const last = current.points[current.points.length - 1];
+
+      if (
+        last !== undefined &&
+        Math.hypot(point.x - last.x, point.y - last.y) < 1
+      ) {
+        return;
+      }
+
+      setMeasure({
+        ...current,
+        points: [...current.points, { x: point.x, y: point.y }],
+        finished: false,
+      });
+    },
+    [setMeasure],
+  );
+
+  const finishMeasure = useCallback((): void => {
+    const current = measureRef.current;
+
+    if (!current.active || current.finished) {
+      return;
+    }
+
+    const measureCopy = messagesRef.current.maps.raster.measure;
+    const units = messagesRef.current.maps.editor.measure.unit;
+    const scale = documentRef.current.canvas.metersPerPixel;
+
+    if (current.mode === 'distance') {
+      if (current.points.length < 2) {
+        announce(measureCopy.distanceNeedsTwo);
+
+        return;
+      }
+
+      const value = formatMeasureDistanceValue(
+        measureRasterDistance(current.points, scale).meters,
+        formatsRef.current.formatNumber,
+        units,
+      );
+
+      setMeasure({ ...current, finished: true });
+      announce(measureCopy.distanceFinished(value));
+
+      return;
+    }
+
+    if (current.points.length < 3) {
+      announce(measureCopy.areaNeedsThree);
+
+      return;
+    }
+
+    const area = measureRasterArea(current.points, scale);
+    const areaLabel = formatMeasureAreaValue(
+      area.squareMeters,
+      formatsRef.current.formatNumber,
+      units,
+    );
+    const perimeterLabel = formatMeasureDistanceValue(
+      area.perimeterMeters,
+      formatsRef.current.formatNumber,
+      units,
+    );
+
+    setMeasure({ ...current, finished: true });
+    announce(measureCopy.areaFinished(areaLabel, perimeterLabel));
+  }, [announce, setMeasure]);
+
+  const clearMeasure = useCallback((): void => {
+    setMeasure({ ...measureRef.current, points: [], finished: false });
+    announce(messagesRef.current.maps.raster.measure.cleared);
+  }, [announce, setMeasure]);
+
+  return {
+    state: {
+      document: documentState,
+      save,
+      conflictRevision,
+      measure,
+      announcement,
+      alert,
+    },
+    actions: {
+      setLayerVisible,
+      setLayerLocked,
+      setLayerOpacity,
+      announceLayerOpacity,
+      moveLayer,
+      setMetersPerPixel,
+      saveNow,
+      retrySave,
+      reloadAfterConflict,
+      discardChanges,
+      saveAsCopy,
+      toggleMeasure,
+      setMeasureMode,
+      addMeasurePoint,
+      finishMeasure,
+      clearMeasure,
+    },
+  };
+}
