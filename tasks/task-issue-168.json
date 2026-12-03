@@ -29,7 +29,7 @@
   "validation": {
     "result": "published",
     "date": "2026-12-03",
-    "notes": "grep raster-spike/rasterSpike/RasterSpike en src, tests y tsconfig: 0 coincidencias. typecheck: 0 errores (3 proyectos tsc). lint: 0 errores. test:unit: 172 archivos, 1401 pasan, 5 skip. test:components: 37 archivos, 478 pasan. test:integration: 35 archivos, 320 pasan, 1 skip. build: electron-vite OK. E2E map-editor-raster+maps+shell: 24 pasan. QA PASS sin bloqueantes. Documentación cerrada con nota de retirada fechada. Duración aproximada: <1 sesión; agentes invocados: 3 (implementación, documentación, QA)."
+    "notes": "grep raster-spike/rasterSpike/RasterSpike en src, tests y tsconfig: 0 coincidencias. typecheck: 0 errores (3 proyectos tsc). lint: 0 errores. test:unit: 172 archivos, 1401 pasan, 5 skip. test:components: 37 archivos, 478 pasan. test:integration: 35 archivos, 320 pasan, 1 skip. build: electron-vite OK. E2E map-editor-raster+maps+shell: 24 pasan. QA PASS sin bloqueantes. Documentación cerrada con nota de retirada fechada. Duración aproximada: <1 sesión; agentes invocados: 3 (implementación, documentación, QA). Corrección de formato: la CI (job lint, format:check) detectó el formato de `tsconfig.node.json` y se corrigió con Prettier el 2026-12-03, sin cambios funcionales."
   },
   "agents": {
     "planning": "no aplica (plan de una página del maestro)",
