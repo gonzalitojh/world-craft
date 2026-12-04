@@ -163,6 +163,7 @@ export function MapEditorRasterView({
     announcement,
     alert,
   } = documentState;
+  const addStrokePoints = documentActions.addStrokePoints;
   const [gridVisible, setGridVisible] = useState(true);
   const [localAnnouncement, setLocalAnnouncement] = useState('');
   const [panning, setPanning] = useState(false);
@@ -174,6 +175,8 @@ export function MapEditorRasterView({
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
+  const strokeQueueRef = useRef<MapV4Point[]>([]);
+  const strokeFrameRef = useRef<number | null>(null);
   const helpId = useId();
   const summaryId = useId();
   const actualSizeHintId = useId();
@@ -468,6 +471,85 @@ export function MapEditorRasterView({
     });
   };
 
+  const cancelScheduledStrokePoints = useCallback((): void => {
+    if (strokeFrameRef.current !== null) {
+      window.cancelAnimationFrame(strokeFrameRef.current);
+      strokeFrameRef.current = null;
+    }
+  }, []);
+
+  const publishStrokePoints = useCallback((): void => {
+    const pending = strokeQueueRef.current;
+    strokeQueueRef.current = [];
+
+    if (pending.length > 0) {
+      addStrokePoints(pending);
+    }
+  }, [addStrokePoints]);
+
+  const flushStrokePoints = useCallback((): void => {
+    cancelScheduledStrokePoints();
+    publishStrokePoints();
+  }, [cancelScheduledStrokePoints, publishStrokePoints]);
+
+  const discardStrokePoints = useCallback((): void => {
+    cancelScheduledStrokePoints();
+    strokeQueueRef.current = [];
+  }, [cancelScheduledStrokePoints]);
+
+  const enqueueStrokePoints = useCallback(
+    (points: readonly MapV4Point[]): void => {
+      if (points.length === 0) {
+        return;
+      }
+
+      strokeQueueRef.current.push(...points);
+
+      if (strokeFrameRef.current === null) {
+        strokeFrameRef.current = window.requestAnimationFrame(() => {
+          strokeFrameRef.current = null;
+          publishStrokePoints();
+        });
+      }
+    },
+    [publishStrokePoints],
+  );
+
+  // Solo al desmontar: el descarte es estable porque solo usa refs.
+  useEffect(() => () => discardStrokePoints(), [discardStrokePoints]);
+
+  const pointerSamplesToDocument = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): MapV4Point[] => {
+    const nativeEvent = event.nativeEvent;
+    let samples: readonly PointerEvent[] = [];
+
+    try {
+      if (typeof nativeEvent.getCoalescedEvents === 'function') {
+        const coalesced = nativeEvent.getCoalescedEvents();
+
+        if (Array.isArray(coalesced)) {
+          samples = coalesced;
+        }
+      }
+    } catch {
+      // Algunos navegadores pueden no exponer o implementar este método.
+    }
+
+    if (samples.length === 0) {
+      samples = [nativeEvent];
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    return samples.map((sample) =>
+      screenToDocument(camera, viewport, {
+        x: sample.clientX - rect.left,
+        y: sample.clientY - rect.top,
+      }),
+    );
+  };
+
   const handlePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
@@ -509,6 +591,7 @@ export function MapEditorRasterView({
       event.currentTarget.focus({ preventScroll: true });
       strokePointerRef.current = event.pointerId;
       event.currentTarget.setPointerCapture?.(event.pointerId);
+      discardStrokePoints();
       documentActions.beginStroke(point);
 
       return;
@@ -535,7 +618,7 @@ export function MapEditorRasterView({
     }
 
     if (strokePointerRef.current === event.pointerId) {
-      documentActions.addStrokePoint(pointerToDocument(event));
+      enqueueStrokePoints(pointerSamplesToDocument(event));
     }
   };
 
@@ -553,6 +636,8 @@ export function MapEditorRasterView({
       // La ref se limpia antes de liberar la captura para que el
       // `lostpointercapture` posterior no cancele el trazo ya confirmado.
       strokePointerRef.current = null;
+      enqueueStrokePoints(pointerSamplesToDocument(event));
+      flushStrokePoints();
       documentActions.commitStroke();
 
       if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
@@ -570,6 +655,7 @@ export function MapEditorRasterView({
   ): void => {
     if (strokePointerRef.current === event.pointerId) {
       strokePointerRef.current = null;
+      discardStrokePoints();
       documentActions.cancelStroke();
     }
 
@@ -582,6 +668,7 @@ export function MapEditorRasterView({
     // Perder la captura significa perder el gesto: el trazo se descarta.
     if (strokePointerRef.current === event.pointerId) {
       strokePointerRef.current = null;
+      discardStrokePoints();
       documentActions.cancelStroke();
     }
   };

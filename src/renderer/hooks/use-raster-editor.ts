@@ -211,6 +211,13 @@ export interface RasterEditorActions {
   readonly clearMeasure: () => void;
   readonly beginStroke: (point: MapV4Point) => void;
   readonly addStrokePoint: (point: MapV4Point) => void;
+  /**
+   * Incorpora varias muestras del trazo en una única actualización de estado.
+   * Conserva la misma validación que `addStrokePoint` (punto dentro del canvas,
+   * límite de puntos, deduplicación por distancia) sin renderizar por cada
+   * muestra descartada ni por lote vacío.
+   */
+  readonly addStrokePoints: (points: readonly MapV4Point[]) => void;
   readonly commitStroke: () => void;
   readonly cancelStroke: () => void;
 }
@@ -969,39 +976,54 @@ export function useRasterEditor({
     [activeLayerId, setStroke],
   );
 
-  const addStrokePoint = useCallback(
-    (point: MapV4Point): void => {
+  const addStrokePoints = useCallback(
+    (points: readonly MapV4Point[]): void => {
       const current = strokeRef.current;
       const canvas = documentRef.current.canvas;
 
-      if (
-        !current.active ||
-        !isCanvasPoint(point, canvas.width, canvas.height)
-      ) {
+      if (!current.active) {
         return;
       }
 
-      if (
-        current.points.length >= MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation
-      ) {
+      const next = [...current.points];
+
+      for (const point of points) {
+        if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+          continue;
+        }
+
+        if (next.length >= MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation) {
+          break;
+        }
+
+        const last = next[next.length - 1];
+
+        if (
+          last !== undefined &&
+          Math.hypot(point.x - last.x, point.y - last.y) < 0.5
+        ) {
+          continue;
+        }
+
+        next.push({ x: point.x, y: point.y });
+      }
+
+      // Sin puntos aceptados no se publica estado: evita renders innecesarios.
+      if (next.length === current.points.length) {
         return;
       }
 
-      const last = current.points[current.points.length - 1];
-
-      if (
-        last !== undefined &&
-        Math.hypot(point.x - last.x, point.y - last.y) < 0.5
-      ) {
-        return;
-      }
-
-      setStroke({
-        ...current,
-        points: [...current.points, { x: point.x, y: point.y }],
-      });
+      // Una única actualización sincroniza strokeRef y publica el estado.
+      setStroke({ ...current, points: next });
     },
     [setStroke],
+  );
+
+  const addStrokePoint = useCallback(
+    (point: MapV4Point): void => {
+      addStrokePoints([point]);
+    },
+    [addStrokePoints],
   );
 
   const commitStroke = useCallback((): void => {
@@ -1086,6 +1108,7 @@ export function useRasterEditor({
       clearMeasure,
       beginStroke,
       addStrokePoint,
+      addStrokePoints,
       commitStroke,
       cancelStroke,
     },

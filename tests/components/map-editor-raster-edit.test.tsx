@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -213,6 +214,7 @@ function makeDocumentActions(
     clearMeasure: vi.fn(),
     beginStroke: vi.fn(),
     addStrokePoint: vi.fn(),
+    addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
     ...overrides,
@@ -1225,9 +1227,82 @@ describe('editor raster: trazo', () => {
     });
   }
 
+  interface StrokeFrames {
+    /** Ejecuta una sola vez las callbacks de rAF pendientes. */
+    readonly flush: () => void;
+    readonly pending: () => number;
+    readonly cancelled: readonly number[];
+  }
+
+  /**
+   * Control determinista de requestAnimationFrame: las callbacks quedan
+   * retenidas hasta `flush` y se registra cada id cancelado. `restoreMocks`
+   * devuelve los spies a su implementación real entre pruebas.
+   */
+  function controlStrokeFrames(): StrokeFrames {
+    const callbacks = new Map<number, FrameRequestCallback>();
+    const cancelled: number[] = [];
+    let nextId = 1;
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      const id = nextId;
+
+      nextId += 1;
+      callbacks.set(id, callback);
+
+      return id;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      cancelled.push(id);
+      callbacks.delete(id);
+    });
+
+    return {
+      flush() {
+        const pendingCallbacks = [...callbacks.values()];
+
+        callbacks.clear();
+
+        for (const callback of pendingCallbacks) {
+          callback(performance.now());
+        }
+      },
+      pending: () => callbacks.size,
+      cancelled,
+    };
+  }
+
+  function makePointerSample(clientX: number, clientY: number): PointerEvent {
+    return new PointerEvent('pointermove', { clientX, clientY });
+  }
+
+  /**
+   * Despacha un pointermove nativo con `getCoalescedEvents` inyectado: jsdom
+   * no expone muestras reales, así que se simulan (o se simula su fallo).
+   * El retorno es `unknown` para poder simular respuestas inválidas.
+   */
+  function firePointerMoveWithSamples(
+    surface: HTMLElement,
+    init: { pointerId: number; clientX: number; clientY: number },
+    getCoalescedEvents: () => unknown,
+  ): void {
+    const event = new PointerEvent('pointermove', {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      ...init,
+    });
+
+    Object.defineProperty(event, 'getCoalescedEvents', {
+      value: getCoalescedEvents,
+    });
+    fireEvent(surface, event);
+  }
+
   it('pinta con el botón izquierdo y confirma al soltar sin panear', () => {
     const actions = makeDocumentActions();
     const cameraActions = makeCameraActions();
+    const frames = controlStrokeFrames();
 
     renderView({ documentActions: actions, actions: cameraActions });
 
@@ -1251,11 +1326,26 @@ describe('editor raster: trazo', () => {
       clientY: 270,
     });
 
-    expect(actions.addStrokePoint).toHaveBeenCalledTimes(1);
-    expect(actions.addStrokePoint).toHaveBeenCalledWith(move);
+    // La muestra queda encolada hasta que corre el frame programado.
+    expect(actions.addStrokePoints).not.toHaveBeenCalled();
 
-    fireEvent.pointerUp(surface, { pointerId: 7 });
+    act(() => {
+      frames.flush();
+    });
 
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).toHaveBeenCalledWith([move]);
+
+    // El pointerup aporta su propia muestra; al coincidir con la última
+    // posición, el hook real la deduplica, pero el mock registra el envío.
+    fireEvent.pointerUp(surface, {
+      pointerId: 7,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(2);
+    expect(actions.addStrokePoints).toHaveBeenLastCalledWith([move]);
     expect(actions.commitStroke).toHaveBeenCalledTimes(1);
     expect(cameraActions.pan).not.toHaveBeenCalled();
 
@@ -1263,6 +1353,463 @@ describe('editor raster: trazo', () => {
     // confirmado.
     fireEvent.lostPointerCapture(surface, { pointerId: 7 });
     expect(actions.cancelStroke).not.toHaveBeenCalled();
+  });
+
+  it('envía las muestras coalesced de un pointermove en orden y convertidas', () => {
+    const actions = makeDocumentActions();
+    const frames = controlStrokeFrames();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    firePointerMoveWithSamples(
+      surface,
+      { pointerId: 7, clientX: 420, clientY: 270 },
+      () => [
+        makePointerSample(405, 255),
+        makePointerSample(410, 260),
+        makePointerSample(420, 270),
+      ],
+    );
+
+    expect(actions.addStrokePoints).not.toHaveBeenCalled();
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).toHaveBeenCalledWith([
+      screenToDocument(camera, VIEWPORT, { x: 405, y: 255 }),
+      screenToDocument(camera, VIEWPORT, { x: 410, y: 260 }),
+      screenToDocument(camera, VIEWPORT, { x: 420, y: 270 }),
+    ]);
+  });
+
+  const COALESCED_FALLBACK_CASES: readonly {
+    description: string;
+    fire: (surface: HTMLElement) => void;
+  }[] = [
+    {
+      description: 'el evento no expone getCoalescedEvents',
+      fire: (surface) => {
+        // Un navegador sin el método: MouseEvent con pointerId añadido.
+        const event = new MouseEvent('pointermove', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 420,
+          clientY: 270,
+        });
+
+        Object.defineProperty(event, 'pointerId', { value: 7 });
+        fireEvent(surface, event);
+      },
+    },
+    {
+      description: 'getCoalescedEvents devuelve una lista vacía',
+      fire: (surface) => {
+        firePointerMoveWithSamples(
+          surface,
+          { pointerId: 7, clientX: 420, clientY: 270 },
+          () => [],
+        );
+      },
+    },
+    {
+      description: 'getCoalescedEvents devuelve null',
+      fire: (surface) => {
+        firePointerMoveWithSamples(
+          surface,
+          { pointerId: 7, clientX: 420, clientY: 270 },
+          () => null,
+        );
+      },
+    },
+    {
+      description: 'getCoalescedEvents devuelve undefined',
+      fire: (surface) => {
+        firePointerMoveWithSamples(
+          surface,
+          { pointerId: 7, clientX: 420, clientY: 270 },
+          () => undefined,
+        );
+      },
+    },
+    {
+      description: 'getCoalescedEvents devuelve un valor que no es un array',
+      fire: (surface) => {
+        firePointerMoveWithSamples(
+          surface,
+          { pointerId: 7, clientX: 420, clientY: 270 },
+          // Un objeto «array-like» tampoco es válido: debe ignorarse.
+          () => ({ 0: makePointerSample(410, 260), length: 1 }),
+        );
+      },
+    },
+    {
+      description: 'getCoalescedEvents lanza una excepción',
+      fire: (surface) => {
+        firePointerMoveWithSamples(
+          surface,
+          { pointerId: 7, clientX: 420, clientY: 270 },
+          () => {
+            throw new Error('getCoalescedEvents no disponible');
+          },
+        );
+      },
+    },
+  ];
+
+  it.each(COALESCED_FALLBACK_CASES)(
+    'usa el evento actual cuando $description',
+    ({ fire }) => {
+      const actions = makeDocumentActions();
+      const frames = controlStrokeFrames();
+
+      renderView({ documentActions: actions });
+
+      const surface = strokeSurface();
+
+      fireEvent.pointerDown(surface, {
+        button: 0,
+        pointerId: 7,
+        clientX: 400,
+        clientY: 250,
+      });
+      fire(surface);
+
+      act(() => {
+        frames.flush();
+      });
+
+      expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+      expect(actions.addStrokePoints).toHaveBeenCalledWith([
+        screenToDocument(camera, VIEWPORT, { x: 420, y: 270 }),
+      ]);
+    },
+  );
+
+  it('agrupa varios pointermove del mismo frame en una única publicación', () => {
+    const actions = makeDocumentActions();
+    const frames = controlStrokeFrames();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 410,
+      clientY: 260,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    // Solo un frame pendiente y ninguna publicación hasta ejecutarlo. Se
+    // cuenta con el helper para no sumar rAF ajenos (p. ej. announce).
+    expect(frames.pending()).toBe(1);
+    expect(actions.addStrokePoints).not.toHaveBeenCalled();
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).toHaveBeenCalledWith([
+      screenToDocument(camera, VIEWPORT, { x: 410, y: 260 }),
+      screenToDocument(camera, VIEWPORT, { x: 420, y: 270 }),
+    ]);
+  });
+
+  it('publica en frames consecutivos con una sola cola pendiente a la vez', () => {
+    const actions = makeDocumentActions();
+    const frames = controlStrokeFrames();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+    const toDocument = (x: number, y: number) =>
+      screenToDocument(camera, VIEWPORT, { x, y });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 410,
+      clientY: 260,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    expect(frames.pending()).toBe(1);
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).toHaveBeenNthCalledWith(1, [
+      toDocument(410, 260),
+      toDocument(420, 270),
+    ]);
+    expect(frames.pending()).toBe(0);
+
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 430,
+      clientY: 280,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 440,
+      clientY: 290,
+    });
+
+    // El segundo lote programa un frame nuevo, también único.
+    expect(frames.pending()).toBe(1);
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(2);
+    expect(actions.addStrokePoints).toHaveBeenNthCalledWith(2, [
+      toDocument(430, 280),
+      toDocument(440, 290),
+    ]);
+    expect(frames.pending()).toBe(0);
+  });
+
+  it('pointerup publica la cola pendiente antes de confirmar el trazo', () => {
+    const actions = makeDocumentActions();
+    const frames = controlStrokeFrames();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+    const move = screenToDocument(camera, VIEWPORT, { x: 420, y: 270 });
+    const up = screenToDocument(camera, VIEWPORT, { x: 430, y: 280 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    expect(frames.pending()).toBe(1);
+    expect(actions.addStrokePoints).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(surface, {
+      pointerId: 7,
+      clientX: 430,
+      clientY: 280,
+    });
+
+    // La cola pendiente y la muestra del pointerup salen en una sola
+    // publicación, antes del commit.
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).toHaveBeenCalledWith([move, up]);
+    expect(actions.commitStroke).toHaveBeenCalledTimes(1);
+
+    const addOrder =
+      vi.mocked(actions.addStrokePoints).mock.invocationCallOrder[0] ?? 0;
+    const commitOrder =
+      vi.mocked(actions.commitStroke).mock.invocationCallOrder[0] ?? 0;
+
+    expect(addOrder).toBeLessThan(commitOrder);
+
+    // El frame programado se cancela: no queda publicación pendiente.
+    expect(frames.pending()).toBe(0);
+    expect(frames.cancelled).toHaveLength(1);
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+  });
+
+  it('la muestra del pointerup se publica antes del commit aunque el frame ya corriera', () => {
+    const actions = makeDocumentActions();
+    const frames = controlStrokeFrames();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+    const move = screenToDocument(camera, VIEWPORT, { x: 420, y: 270 });
+    const up = screenToDocument(camera, VIEWPORT, { x: 440, y: 290 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).toHaveBeenNthCalledWith(1, [move]);
+
+    // Coordenada distinta a la última move: la muestra del pointerup debe
+    // aparecer publicada antes de confirmar el trazo.
+    fireEvent.pointerUp(surface, {
+      pointerId: 7,
+      clientX: 440,
+      clientY: 290,
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(2);
+    expect(actions.addStrokePoints).toHaveBeenNthCalledWith(2, [up]);
+    expect(actions.commitStroke).toHaveBeenCalledTimes(1);
+
+    const addOrder =
+      vi.mocked(actions.addStrokePoints).mock.invocationCallOrder[1] ?? 0;
+    const commitOrder =
+      vi.mocked(actions.commitStroke).mock.invocationCallOrder[0] ?? 0;
+
+    expect(addOrder).toBeLessThan(commitOrder);
+
+    // El frame que programó la enqueue del pointerup queda cancelado.
+    expect(frames.pending()).toBe(0);
+    expect(frames.cancelled).toHaveLength(1);
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).toHaveBeenCalledTimes(2);
+  });
+
+  const DISCARD_CASES: readonly {
+    description: string;
+    fire: (surface: HTMLElement) => void;
+  }[] = [
+    {
+      description: 'pointercancel',
+      fire: (surface) => {
+        fireEvent.pointerCancel(surface, { pointerId: 8 });
+      },
+    },
+    {
+      description: 'lostpointercapture',
+      fire: (surface) => {
+        fireEvent.lostPointerCapture(surface, { pointerId: 8 });
+      },
+    },
+  ];
+
+  it.each(DISCARD_CASES)(
+    '$description descarta la cola pendiente y cancela el frame',
+    ({ fire }) => {
+      const actions = makeDocumentActions();
+      const frames = controlStrokeFrames();
+
+      renderView({ documentActions: actions });
+
+      const surface = strokeSurface();
+
+      fireEvent.pointerDown(surface, {
+        button: 0,
+        pointerId: 8,
+        clientX: 300,
+        clientY: 200,
+      });
+      fireEvent.pointerMove(surface, {
+        pointerId: 8,
+        clientX: 320,
+        clientY: 220,
+      });
+
+      expect(frames.pending()).toBe(1);
+
+      fire(surface);
+
+      expect(actions.cancelStroke).toHaveBeenCalledTimes(1);
+      expect(actions.addStrokePoints).not.toHaveBeenCalled();
+      expect(frames.pending()).toBe(0);
+      expect(frames.cancelled).toHaveLength(1);
+
+      act(() => {
+        frames.flush();
+      });
+
+      expect(actions.addStrokePoints).not.toHaveBeenCalled();
+      expect(actions.commitStroke).not.toHaveBeenCalled();
+    },
+  );
+
+  it('desmontar con cola pendiente descarta los puntos y cancela el frame', () => {
+    const actions = makeDocumentActions();
+    const frames = controlStrokeFrames();
+
+    const { unmount } = renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 8,
+      clientX: 300,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 8,
+      clientX: 320,
+      clientY: 220,
+    });
+
+    expect(frames.pending()).toBe(1);
+
+    unmount();
+
+    expect(frames.pending()).toBe(0);
+    expect(frames.cancelled).toHaveLength(1);
+
+    act(() => {
+      frames.flush();
+    });
+
+    expect(actions.addStrokePoints).not.toHaveBeenCalled();
+    expect(actions.commitStroke).not.toHaveBeenCalled();
   });
 
   it('ignora un segundo puntero durante el trazo y confirma solo con el original', () => {
@@ -1287,10 +1834,18 @@ describe('editor raster: trazo', () => {
 
     expect(actions.beginStroke).toHaveBeenCalledTimes(1);
 
-    fireEvent.pointerUp(surface, { pointerId: 2 });
+    fireEvent.pointerUp(surface, {
+      pointerId: 2,
+      clientX: 320,
+      clientY: 220,
+    });
     expect(actions.commitStroke).not.toHaveBeenCalled();
 
-    fireEvent.pointerUp(surface, { pointerId: 1 });
+    fireEvent.pointerUp(surface, {
+      pointerId: 1,
+      clientX: 300,
+      clientY: 200,
+    });
     expect(actions.commitStroke).toHaveBeenCalledTimes(1);
   });
 

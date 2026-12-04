@@ -113,6 +113,7 @@ function makeDocumentActions(
     clearMeasure: vi.fn(),
     beginStroke: vi.fn(),
     addStrokePoint: vi.fn(),
+    addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
     ...overrides,

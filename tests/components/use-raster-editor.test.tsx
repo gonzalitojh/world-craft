@@ -554,6 +554,237 @@ describe('trazo de pincel', () => {
     30_000,
   );
 
+  it('addStrokePoints filtra inválidos y preserva el orden en una sola actualización', () => {
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+
+        return useRasterEditor(options());
+      },
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+
+    const rendersBefore = renders;
+
+    act(() => {
+      result.current.actions.addStrokePoints([
+        { x: Number.NaN, y: 20 },
+        { x: -1, y: 20 },
+        { x: 30, y: 40 },
+        { x: 2_100, y: 40 },
+        { x: 50, y: Number.POSITIVE_INFINITY },
+        { x: 60, y: 70 },
+      ]);
+    });
+
+    expect(result.current.state.stroke.points).toEqual([
+      { x: 10, y: 10 },
+      { x: 30, y: 40 },
+      { x: 60, y: 70 },
+    ]);
+    // Un lote válido produce un único render, no uno por muestra.
+    expect(renders - rendersBefore).toBe(1);
+  });
+
+  it('addStrokePoints deduplica contra el último punto aceptado y dentro del lote', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    act(() => {
+      result.current.actions.addStrokePoints([
+        // A menos de 0,5 px del punto inicial: descartado.
+        { x: 10.2, y: 10.2 },
+        // A exactamente 0,5 px del inicial: aceptado.
+        { x: 10.5, y: 10 },
+        // A menos de 0,5 px del anterior aceptado: descartado.
+        { x: 10.7, y: 10 },
+        { x: 30, y: 40 },
+        { x: 30.1, y: 40.1 },
+        { x: 60, y: 70 },
+      ]);
+    });
+
+    expect(result.current.state.stroke.points).toEqual([
+      { x: 10, y: 10 },
+      { x: 10.5, y: 10 },
+      { x: 30, y: 40 },
+      { x: 60, y: 70 },
+    ]);
+
+    act(() => {
+      result.current.actions.addStrokePoints([
+        // La deduplicación también cruza el límite entre lotes.
+        { x: 60.2, y: 70.2 },
+        { x: 90, y: 100 },
+      ]);
+    });
+
+    expect(result.current.state.stroke.points).toEqual([
+      { x: 10, y: 10 },
+      { x: 10.5, y: 10 },
+      { x: 30, y: 40 },
+      { x: 60, y: 70 },
+      { x: 90, y: 100 },
+    ]);
+  });
+
+  it('addStrokePoints respeta el máximo por operación en un solo lote', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const max = MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation;
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 0, y: 0 });
+    });
+
+    const batch: { x: number; y: number }[] = [];
+
+    for (let index = 1; index <= max + 10; index += 1) {
+      batch.push({
+        x: index % MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+        y: Math.floor(index / MAP_DOCUMENT_V4_CANVAS_PRESET.width),
+      });
+    }
+
+    act(() => {
+      result.current.actions.addStrokePoints(batch);
+    });
+
+    expect(result.current.state.stroke.points).toHaveLength(max);
+
+    const strokeAfterLimit = result.current.state.stroke;
+
+    act(() => {
+      result.current.actions.addStrokePoints([{ x: 500, y: 500 }]);
+    });
+
+    // Con el límite alcanzado no se publica ningún estado nuevo.
+    expect(result.current.state.stroke).toBe(strokeAfterLimit);
+  });
+
+  it('addStrokePoints no publica estado sin trazo activo, con lote vacío o sin puntos válidos', () => {
+    let renders = 0;
+    const { result } = renderHook(
+      () => {
+        renders += 1;
+
+        return useRasterEditor(options());
+      },
+      { wrapper },
+    );
+
+    const rendersBefore = renders;
+
+    act(() => {
+      result.current.actions.addStrokePoints([{ x: 30, y: 40 }]);
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+    expect(result.current.state.stroke.points).toEqual([]);
+    expect(renders).toBe(rendersBefore);
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+
+    const stroke = result.current.state.stroke;
+    const rendersAfterBegin = renders;
+
+    act(() => {
+      result.current.actions.addStrokePoints([]);
+      result.current.actions.addStrokePoints([
+        { x: Number.NaN, y: 1 },
+        { x: -3, y: 4 },
+        { x: 10.2, y: 10.2 },
+      ]);
+    });
+
+    expect(result.current.state.stroke).toBe(stroke);
+    expect(renders).toBe(rendersAfterBegin);
+  });
+
+  it('addStrokePoints conserva la capa capturada aunque cambie la capa activa', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 12, y: 14 });
+    });
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.addStrokePoints([
+        { x: 40, y: 50 },
+        { x: 80, y: 90 },
+      ]);
+    });
+
+    expect(result.current.state.stroke.layerId).toBe('terrain');
+
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    const operation = result.current.state.document.operations[0];
+
+    if (operation === undefined || operation.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    expect(operation.layerId).toBe('terrain');
+    expect(operation.points).toEqual([
+      { x: 12, y: 14 },
+      { x: 40, y: 50 },
+      { x: 80, y: 90 },
+    ]);
+  });
+
+  it('addStrokePoints copia las muestras y no muta los objetos de entrada', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+
+    // Congelados: cualquier mutación de la entrada lanzaría en modo estricto.
+    const input = [
+      Object.freeze({ x: 30, y: 40 }),
+      Object.freeze({ x: 60, y: 70 }),
+    ];
+
+    act(() => {
+      result.current.actions.addStrokePoints(input);
+    });
+
+    const points = result.current.state.stroke.points;
+
+    expect(points).toEqual([
+      { x: 10, y: 10 },
+      { x: 30, y: 40 },
+      { x: 60, y: 70 },
+    ]);
+    expect(points[1]).not.toBe(input[0]);
+    expect(points[2]).not.toBe(input[1]);
+    expect(input).toEqual([
+      { x: 30, y: 40 },
+      { x: 60, y: 70 },
+    ]);
+  });
+
   it('cancelStroke descarta el trazo sin tocar el documento ni ensuciar el guardado', () => {
     const { result } = renderHook(() => useRasterEditor(options()), {
       wrapper,
