@@ -244,9 +244,9 @@ describe('dabs deterministas del pincel', () => {
       }),
     );
 
-    // radio = 20 / 2 = 10; espaciado = 10 * 0.45 / 1 = 4.5.
+    // radio = 20 / 2 = 10; espaciado = min(10 * 0.2 / 1, 10 * 0.5) = 2.
     const baseRadius = 10;
-    const desiredSpacing = 4.5;
+    const desiredSpacing = 2;
     const intervals = Math.ceil(1_000 / desiredSpacing);
 
     expect(dabs).toHaveLength(intervals + 1);
@@ -294,9 +294,9 @@ describe('dabs deterministas del pincel', () => {
       }),
     );
 
-    // radio = 30; espaciado = 30 * 0.45 / 1 = 13.5.
+    // radio = 30; espaciado = min(30 * 0.2 / 1, 30 * 0.5) = 6.
     const baseRadius = 30;
-    const desiredSpacing = 13.5;
+    const desiredSpacing = 6;
 
     expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
     expect(dabs.at(-1)).toEqual({
@@ -340,12 +340,12 @@ describe('dabs deterministas del pincel', () => {
       }),
     );
 
-    // radio = 10; espaciado deseado = 4.5; total = 200 → 45 intervalos.
+    // radio = 10; espaciado deseado = 2; total = 200 → 100 intervalos.
     const baseRadius = 10;
-    const intervals = Math.ceil(200 / 4.5);
+    const intervals = Math.ceil(200 / 2);
     const spacing = 200 / intervals;
 
-    expect(intervals).toBe(45);
+    expect(intervals).toBe(100);
     expect(dabs).toHaveLength(intervals + 1);
     expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
     expect(dabs.at(-1)).toEqual({
@@ -368,6 +368,80 @@ describe('dabs deterministas del pincel', () => {
       expect(Math.abs(current.x - previous.x - spacing)).toBeLessThanOrEqual(
         1e-9,
       );
+    }
+  });
+
+  it('acota el espaciado incluso con densidad mínima', () => {
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points: [
+          { x: 0, y: 0 },
+          { x: 1_000, y: 0 },
+        ],
+        size: 20,
+        density: 0.1,
+        roughness: 0,
+      }),
+    );
+
+    // radio = 10; espaciado = min(10 * 0.2 / 0.1, 10 * 0.5) = 5.
+    const baseRadius = 10;
+    const desiredSpacing = 5;
+    const intervals = Math.ceil(1_000 / desiredSpacing);
+
+    expect(intervals).toBe(200);
+    expect(dabs).toHaveLength(intervals + 1);
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
+    expect(dabs.at(-1)).toEqual({
+      x: 1_000,
+      y: 0,
+      radius: baseRadius,
+      alpha: 1,
+    });
+
+    const spacing = 1_000 / intervals;
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+      expect(Math.abs(gap - spacing)).toBeLessThanOrEqual(1e-9);
+    }
+  });
+
+  it('aplica un jitter geométrico sutil con rugosidad máxima', () => {
+    const baseRadius = 10;
+
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points: [
+          { x: 0, y: 0 },
+          { x: 1_000, y: 0 },
+        ],
+        size: 20,
+        density: 0.5,
+        roughness: 1,
+        seed: 13,
+      }),
+    );
+
+    expect(dabs.length).toBeGreaterThan(2);
+
+    const maxJitter = baseRadius * 0.1;
+
+    for (const dab of dabs.slice(1, -1)) {
+      // jitter = 0.1 * radio base = 1; radio = 10 * (1 ± 0.1) = [9, 11].
+      expect(Math.abs(dab.y)).toBeLessThanOrEqual(maxJitter + 1e-9);
+      expect(dab.radius).toBeGreaterThanOrEqual(baseRadius * 0.9);
+      expect(dab.radius).toBeLessThanOrEqual(baseRadius * 1.1);
+      expect(dab.alpha).toBeGreaterThan(0);
+      expect(dab.alpha).toBeLessThanOrEqual(1);
     }
   });
 

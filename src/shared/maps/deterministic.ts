@@ -123,9 +123,11 @@ function clamp(value: number, min: number, max: number): number {
  * forma uniforme, nunca truncando el tramo central: si se alcanza el tope, el
  * trazo sigue cubriendo la polilínea completa con menos dabs.
  *
- * La rugosidad usa el PRNG de la operación para desplazar el centro y variar
- * radio y alfa de los dabs intermedios. `alpha` es el factor de variación por
- * dab; la opacidad de la operación la aplica el motor al componer la capa.
+ * La rugosidad usa el PRNG de la operación para desplazar ligeramente el centro
+ * y variar radio y alfa de los dabs intermedios; el desplazamiento geométrico
+ * es sutil para no romper la silueta continua del trazo. `alpha` es el factor de
+ * variación por dab; la opacidad de la operación la aplica el motor al componer
+ * la capa.
  */
 export function mapBrushDabs(
   operation: MapV4BrushOperation,
@@ -166,7 +168,12 @@ export function mapBrushDabs(
     return [{ x: first.x, y: first.y, radius: baseRadius, alpha: 1 }];
   }
 
-  const desiredSpacing = Math.max(0.5, (baseRadius * 0.45) / density);
+  // El espaciado se mantiene por debajo de 0,5·r incluso con densidad mínima
+  // para que la unión de dabs no muestre muescas.
+  const desiredSpacing = Math.max(
+    0.5,
+    Math.min((baseRadius * 0.2) / density, baseRadius * 0.5),
+  );
   const maxIntervals = Math.min(
     MAP_V4_BRUSH_MAX_DABS - 1,
     MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation - 1,
@@ -188,10 +195,10 @@ export function mapBrushDabs(
     let alpha = 1;
 
     if (roughness > 0) {
-      const jitterRadius = baseRadius * roughness * 0.4;
+      const jitterRadius = baseRadius * roughness * 0.1;
       x += random.float(-jitterRadius, jitterRadius);
       y += random.float(-jitterRadius, jitterRadius);
-      radius *= 1 + random.float(-0.25, 0.25) * roughness;
+      radius *= 1 + random.float(-0.1, 0.1) * roughness;
       alpha = 1 - random.float(0, 0.2) * roughness;
     }
 
