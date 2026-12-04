@@ -258,7 +258,9 @@ export function useRasterViewport({
     };
   }, [containerElement, document.canvas]);
 
-  // Pintado del papel tras cada cambio de cámara, tamaño o estado.
+  // Pintado del papel tras cada cambio de cámara, tamaño o estado, y también
+  // cuando el documento vivo cambia (operaciones, capas, escala…). Repintar no
+  // recrea el contexto WebGL2 ni reinicializa la cámara.
   useEffect(() => {
     if (status !== 'ready' || viewport.width <= 0 || viewport.height <= 0) {
       return;
@@ -270,7 +272,7 @@ export function useRasterViewport({
       paper: paperRect(camera, viewport, document.canvas),
       background: document.canvas.background,
     });
-  }, [camera, document.canvas, status, viewport]);
+  }, [camera, document, status, viewport]);
 
   // Reacciona a cambios de DPR (mover la ventana entre monitores).
   useEffect(() => {

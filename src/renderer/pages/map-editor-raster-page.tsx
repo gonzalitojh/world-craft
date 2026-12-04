@@ -44,7 +44,6 @@ export function MapEditorRasterPage({
         : createEmptyMapDocumentV4(),
     [document],
   );
-  const viewport = useRasterViewport({ document: rasterDocument });
   const editor = useRasterEditor({
     worldId: world.id,
     mapId: detail.id,
@@ -54,6 +53,10 @@ export function MapEditorRasterPage({
     style: detail.style,
     onNotify,
   });
+  // El viewport observa el documento vivo del editor: cada cambio publicado por
+  // el hook (capas, operaciones, escala…) vuelve a pintar sin recrear WebGL2 ni
+  // reiniciar la cámara.
+  const viewport = useRasterViewport({ document: editor.state.document });
   const [exitOpen, setExitOpen] = useState(false);
   const [exitPending, setExitPending] = useState(false);
   const [dismissedConflictRevision, setDismissedConflictRevision] = useState<

@@ -29,6 +29,10 @@ import {
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
 import { fitCamera } from '@/renderer/raster/camera';
+import {
+  useRasterViewport,
+  type UseRasterViewportOptions,
+} from '@/renderer/raster/use-raster-viewport';
 import type { MapDetail } from '@/shared/contracts/maps';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
@@ -40,21 +44,26 @@ const SIZE = DOCUMENT.canvas;
 const VIEWPORT = { width: 1_000, height: 600 };
 
 vi.mock('@/renderer/raster/use-raster-viewport', () => ({
-  useRasterViewport: () => ({
-    status: 'ready' as const,
-    camera: { centerX: 1_024, centerY: 576, scale: 0.464 },
-    viewport: { width: 1_000, height: 600 },
-    actions: {
-      zoomIn: vi.fn(),
-      zoomOut: vi.fn(),
-      fit: vi.fn(),
-      actualSize: vi.fn(),
-      zoomAt: vi.fn(),
-      pan: vi.fn(),
-      recheck: vi.fn(),
-    },
-    setCanvasRef: vi.fn(),
-    setContainerRef: vi.fn(),
+  useRasterViewport: vi.fn((options: UseRasterViewportOptions) => {
+    // Solo se necesita registrar el documento recibido; la vista es simulada.
+    void options;
+
+    return {
+      status: 'ready' as const,
+      camera: { centerX: 1_024, centerY: 576, scale: 0.464 },
+      viewport: { width: 1_000, height: 600 },
+      actions: {
+        zoomIn: vi.fn(),
+        zoomOut: vi.fn(),
+        fit: vi.fn(),
+        actualSize: vi.fn(),
+        zoomAt: vi.fn(),
+        pan: vi.fn(),
+        recheck: vi.fn(),
+      },
+      setCanvasRef: vi.fn(),
+      setContainerRef: vi.fn(),
+    };
   }),
 }));
 
@@ -945,6 +954,47 @@ describe('editor raster: página con salida y conflicto', () => {
       bounds: null,
       document: { canvas: { metersPerPixel: 5 } },
     });
+  });
+
+  it('entrega el documento vivo al viewport y lo actualiza al editar', async () => {
+    const user = userEvent.setup();
+    const viewport = vi.mocked(useRasterViewport);
+
+    viewport.mockClear();
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(viewport.mock.calls.at(-1)?.[0].document).toBe(DOCUMENT);
+
+    const panel = screen.getByRole('complementary', {
+      name: COPY.layers.panelLabel,
+    });
+    const annotationsRow = within(panel).getAllByRole('listitem')[0];
+
+    await user.click(
+      within(annotationsRow as HTMLElement).getByRole('button', {
+        name: COPY.layers.hideNamed('Anotaciones'),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(viewport.mock.calls.at(-1)?.[0].document).not.toBe(DOCUMENT);
+    });
+
+    const liveDocument = viewport.mock.calls.at(-1)?.[0].document;
+
+    expect(
+      liveDocument.layers.find((layer) => layer.id === 'annotations')?.visible,
+    ).toBe(false);
   });
 
   it('«Seguir editando» oculta el banner y «Resolver conflicto» lo reabre', async () => {
