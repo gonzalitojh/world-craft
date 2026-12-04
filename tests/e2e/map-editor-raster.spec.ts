@@ -59,9 +59,6 @@ async function createRasterMap(page: Page): Promise<void> {
   await expect(name).toBeFocused();
   await name.fill(RASTER_NAME);
   await dialog
-    .getByRole('radio', { name: messages.maps.form.typeRaster })
-    .check();
-  await dialog
     .getByRole('button', { name: messages.maps.form.createSubmit })
     .click();
 

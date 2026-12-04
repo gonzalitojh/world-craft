@@ -44,9 +44,6 @@ async function createMap(
 
   await name.fill(nameValue);
   await dialog
-    .getByRole('radio', { name: messages.maps.form.typeRaster })
-    .check();
-  await dialog
     .getByRole('button', { name: messages.maps.form.createSubmit })
     .click();
 

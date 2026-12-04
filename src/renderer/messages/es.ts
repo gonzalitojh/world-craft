@@ -562,7 +562,7 @@ export const es = {
     form: {
       createTitle: 'Crear mapa',
       editTitle: 'Editar datos del mapa',
-      lead: 'Ponle un nombre para reconocerlo en la lista. Podrás cambiar estos datos cuando quieras.',
+      lead: 'Se creará un mapa raster. Ponle un nombre para reconocerlo en la lista; podrás cambiar estos datos cuando quieras.',
       nameLabel: 'Nombre',
       namePlaceholder: 'Por ejemplo, «Costa norte»',
       nameRequired: 'Escribe un nombre para el mapa.',
@@ -586,15 +586,7 @@ export const es = {
       created: (name: string): string => `Se ha creado «${name}».`,
       updated: (name: string): string =>
         `Se han guardado los cambios de «${name}».`,
-      typeLegend: 'Tipo de mapa',
-      typeHint:
-        'El tipo se elige al crear el mapa y no se puede cambiar después.',
-      typeVector: 'Vectorial',
-      typeVectorDescription:
-        'Lugares, caminos y regiones sobre un mapa geográfico.',
       typeRaster: 'Raster',
-      typeRasterDescription: (size: string): string =>
-        `Lienzo de pintura de ${size} píxeles.`,
     },
     raster: {
       titleFallback: 'Mapa raster',

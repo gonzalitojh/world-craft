@@ -266,11 +266,11 @@ describe('diálogo de metadatos del mapa', () => {
       worldId: WORLD_ID,
       name: 'Costa norte',
       description: 'Bajíos y rutas.',
-      documentVersion: 3,
+      documentVersion: 4,
     });
   });
 
-  it('elige el tipo solo al crear y envía la versión del documento', async () => {
+  it('crea siempre un mapa raster sin selector de tipo y envía la versión del documento', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn(async () => 'saved' as const);
 
@@ -285,25 +285,10 @@ describe('diálogo de metadatos del mapa', () => {
       />,
     );
 
-    expect(
-      screen.getByRole('group', { name: messages.maps.form.typeLegend }),
-    ).toBeInTheDocument();
-
-    const vector = screen.getByRole('radio', {
-      name: messages.maps.form.typeVector,
-    });
-    const raster = screen.getByRole('radio', {
-      name: messages.maps.form.typeRaster,
-    });
-
-    expect(vector).toBeChecked();
-    expect(raster).not.toBeChecked();
-    expect(
-      screen.getByText(/Lienzo de pintura de .* píxeles\./),
-    ).toBeInTheDocument();
-
-    await user.click(raster);
-    expect(raster).toBeChecked();
+    expect(screen.getByText(/Se creará un mapa raster/)).toBeInTheDocument();
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+    expect(screen.queryByText('Vectorial')).not.toBeInTheDocument();
 
     await user.type(
       screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
@@ -390,8 +375,37 @@ describe('diálogo de metadatos del mapa', () => {
     expect(
       screen.getByRole('button', { name: messages.maps.form.editSubmit }),
     ).toBeDisabled();
-    // El tipo se elige al crear: en edición no aparece el selector.
+    // El formulario no ofrece selector de tipo en ningún modo.
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  });
+
+  it('edita los metadatos sin enviar la versión del documento', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+    const map = makeDetail({ name: 'Costa norte', description: 'Bajíos' });
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="edit"
+        worldId={WORLD_ID}
+        map={map}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.editSubmit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      id: MAP_ID,
+      name: 'Costa norte',
+      description: 'Bajíos',
+    });
   });
 });
 
@@ -659,7 +673,7 @@ describe('página de mapas', () => {
         worldId: WORLD_ID,
         name: 'Costa nueva',
         description: null,
-        documentVersion: 3,
+        documentVersion: 4,
       });
     });
     expect(onNotify).toHaveBeenCalledWith(

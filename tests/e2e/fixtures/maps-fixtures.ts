@@ -198,39 +198,54 @@ export async function openMapsFromWorlds(page: Page): Promise<void> {
   await openMaps(page);
 }
 
+/**
+ * Crea un mapa v3 por API y refresca la lista.
+ *
+ * La UI crea siempre documentos v4 (#202) y el servicio no permite cambiar la
+ * versión de un documento existente. Los E2E del editor vectorial necesitan v3,
+ * así que el alta se hace por IPC; los E2E raster crean v4 desde la interfaz.
+ */
 export async function createMap(
   page: Page,
   name: string,
   description?: string,
 ): Promise<void> {
-  await page
-    .getByRole('button', { name: messages.maps.list.create })
-    .first()
-    .click();
+  await page.evaluate(
+    async ({ worldName, mapName, mapDescription }) => {
+      const worlds = await window.worldCraft.worlds.list();
 
-  const dialog = page.getByRole('dialog', {
-    name: messages.maps.form.createTitle,
-  });
-  const nameField = dialog.getByLabel(messages.maps.form.nameLabel, {
-    exact: false,
-  });
+      if (!worlds.ok) {
+        throw new Error('No se pudieron listar los mundos.');
+      }
 
-  await expect(nameField).toBeFocused();
-  await nameField.fill(name);
+      const world = worlds.data.find((entry) => entry.name === worldName);
 
-  if (description !== undefined) {
-    await dialog
-      .getByLabel(messages.maps.form.descriptionLabel, { exact: false })
-      .fill(description);
-  }
+      if (world === undefined) {
+        throw new Error(`No existe el mundo ${worldName}.`);
+      }
 
-  await dialog
-    .getByRole('button', { name: messages.maps.form.createSubmit })
-    .click();
+      const created = await window.worldCraft.maps.create({
+        worldId: world.id,
+        name: mapName,
+        description: mapDescription,
+        documentVersion: 3,
+      });
+
+      if (!created.ok || created.data.status !== 'created') {
+        throw new Error(`No se pudo crear el mapa: ${JSON.stringify(created)}`);
+      }
+    },
+    {
+      worldName: WORLD_NAME,
+      mapName: name,
+      mapDescription: description ?? null,
+    },
+  );
+
+  await openMapsFromWorlds(page);
   await expect(
     page.getByRole('heading', { level: 3, name, exact: true }),
   ).toBeVisible();
-  await dismissToasts(page);
 }
 
 /** Raíz del editor con sus atributos estables. */
