@@ -75,6 +75,8 @@ function makeDocumentState(
       points: [],
       finished: false,
     },
+    activeLayerId: 'terrain',
+    activeLayerStatus: 'editable',
     announcement: '',
     alert: '',
     ...overrides,
@@ -85,6 +87,7 @@ function makeDocumentActions(
   overrides: Partial<RasterEditorActions> = {},
 ): RasterEditorActions {
   return {
+    setActiveLayer: vi.fn(),
     setLayerVisible: vi.fn(),
     setLayerLocked: vi.fn(),
     setLayerOpacity: vi.fn(),

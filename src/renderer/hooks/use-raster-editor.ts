@@ -55,6 +55,51 @@ const EMPTY_MEASURE: RasterMeasureState = Object.freeze({
   finished: false,
 });
 
+/**
+ * Editabilidad derivada de la capa activa.
+ *
+ * `hidden-locked` indica que la capa está oculta y bloqueada a la vez. La
+ * selección de una capa no editable sigue permitida: solo informa de que las
+ * próximas acciones de dibujo no pueden aplicarse.
+ */
+export type RasterActiveLayerStatus =
+  | 'editable'
+  | 'hidden'
+  | 'locked'
+  | 'hidden-locked';
+
+/** Capa activa inicial de una sesión del editor raster. */
+export const INITIAL_RASTER_ACTIVE_LAYER_ID: MapV4LayerId = 'terrain';
+
+/**
+ * Deriva la editabilidad de la capa activa desde el documento actual.
+ *
+ * El esquema v4 garantiza las seis capas; si faltara alguna, se trata como no
+ * editable para no habilitar dibujo sobre una capa inexistente.
+ */
+function resolveActiveLayerStatus(
+  document: MapDocumentV4,
+  layerId: MapV4LayerId,
+): RasterActiveLayerStatus {
+  const layer = document.layers.find((entry) => entry.id === layerId);
+  const hidden = layer?.visible !== true;
+  const locked = layer?.locked !== false;
+
+  if (hidden && locked) {
+    return 'hidden-locked';
+  }
+
+  if (hidden) {
+    return 'hidden';
+  }
+
+  if (locked) {
+    return 'locked';
+  }
+
+  return 'editable';
+}
+
 /** Opciones del hook. */
 export interface UseRasterEditorOptions {
   readonly worldId: string;
@@ -73,12 +118,18 @@ export interface RasterEditorState {
   readonly save: MapAutosaveSnapshot;
   readonly conflictRevision: number | null;
   readonly measure: RasterMeasureState;
+  /** Capa que recibirá las próximas acciones de dibujo. Solo de sesión. */
+  readonly activeLayerId: MapV4LayerId;
+  /** Editabilidad derivada de la capa activa según el documento actual. */
+  readonly activeLayerStatus: RasterActiveLayerStatus;
   readonly announcement: string;
   readonly alert: string;
 }
 
 /** Acciones del editor raster. */
 export interface RasterEditorActions {
+  /** Selecciona la capa activa sin modificar el documento ni el autoguardado. */
+  readonly setActiveLayer: (layerId: MapV4LayerId) => void;
   readonly setLayerVisible: (layerId: MapV4LayerId, visible: boolean) => void;
   readonly setLayerLocked: (layerId: MapV4LayerId, locked: boolean) => void;
   readonly setLayerOpacity: (layerId: MapV4LayerId, opacity: number) => void;
@@ -143,8 +194,16 @@ export function useRasterEditor({
   const [conflictRevision, setConflictRevision] = useState<number | null>(null);
   const [measure, setMeasureState] =
     useState<RasterMeasureState>(EMPTY_MEASURE);
+  const [activeLayerId, setActiveLayerId] = useState<MapV4LayerId>(
+    INITIAL_RASTER_ACTIVE_LAYER_ID,
+  );
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
+
+  const activeLayerStatus = resolveActiveLayerStatus(
+    documentState,
+    activeLayerId,
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -354,6 +413,10 @@ export function useRasterEditor({
       messagesRef.current.maps.raster.layers.names[layerId],
     [],
   );
+
+  const setActiveLayer = useCallback((layerId: MapV4LayerId): void => {
+    setActiveLayerId(layerId);
+  }, []);
 
   const setLayerVisible = useCallback(
     (layerId: MapV4LayerId, visible: boolean): void => {
@@ -803,10 +866,13 @@ export function useRasterEditor({
       save,
       conflictRevision,
       measure,
+      activeLayerId,
+      activeLayerStatus,
       announcement,
       alert,
     },
     actions: {
+      setActiveLayer,
       setLayerVisible,
       setLayerLocked,
       setLayerOpacity,

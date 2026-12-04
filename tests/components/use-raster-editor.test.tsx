@@ -6,7 +6,11 @@ import { I18nProvider } from '@/renderer/i18n/provider';
 import { useRasterEditor } from '@/renderer/hooks/use-raster-editor';
 import type { MapAutosaveSnapshot } from '@/renderer/maps/editor/autosave';
 import type { MapDetail } from '@/shared/contracts/maps';
-import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import {
+  MAP_DOCUMENT_V4_LAYER_IDS,
+  createDefaultMapV4Layers,
+  createEmptyMapDocumentV4,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const BASE_DOCUMENT = createEmptyMapDocumentV4();
@@ -229,6 +233,67 @@ describe('hook del editor raster', () => {
     });
 
     expect(result.current.state.measure.points).toEqual([{ x: 10, y: 10 }]);
+  });
+
+  it('empieza en terrain y selecciona cualquier capa sin tocar el documento', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    expect(result.current.state.activeLayerId).toBe('terrain');
+    expect(result.current.state.activeLayerStatus).toBe('editable');
+
+    const document = result.current.state.document;
+
+    for (const layerId of MAP_DOCUMENT_V4_LAYER_IDS) {
+      act(() => {
+        result.current.actions.setActiveLayer(layerId);
+      });
+
+      expect(result.current.state.activeLayerId).toBe(layerId);
+      expect(result.current.state.document).toBe(document);
+      expect(result.current.state.save.dirty).toBe(false);
+    }
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    expect(window.worldCraft.maps.save).not.toHaveBeenCalled();
+  });
+
+  it('deriva oculta, bloqueada y oculta y bloqueada sin perder la selección', () => {
+    const layers = createDefaultMapV4Layers().map((layer) =>
+      layer.id === 'water' ? { ...layer, visible: false } : layer,
+    );
+    const document = createEmptyMapDocumentV4({ layers });
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument: document })),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    expect(result.current.state.activeLayerStatus).toBe('hidden');
+
+    act(() => {
+      result.current.actions.setLayerLocked('water', true);
+    });
+    expect(result.current.state.activeLayerId).toBe('water');
+    expect(result.current.state.activeLayerStatus).toBe('hidden-locked');
+
+    act(() => {
+      result.current.actions.setLayerVisible('water', true);
+    });
+    expect(result.current.state.activeLayerId).toBe('water');
+    expect(result.current.state.activeLayerStatus).toBe('locked');
+
+    act(() => {
+      result.current.actions.setLayerLocked('water', false);
+    });
+    expect(result.current.state.activeLayerId).toBe('water');
+    expect(result.current.state.activeLayerStatus).toBe('editable');
   });
 
   it('no adopta un documento nuevo mientras hay cambios locales', async () => {
