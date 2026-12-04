@@ -6,6 +6,7 @@ import { I18nProvider } from '@/renderer/i18n/provider';
 import {
   RASTER_BRUSH_PRESET,
   useRasterEditor,
+  type RasterEditorController,
 } from '@/renderer/hooks/use-raster-editor';
 import type { MapAutosaveSnapshot } from '@/renderer/maps/editor/autosave';
 import type { MapDetail } from '@/shared/contracts/maps';
@@ -15,6 +16,8 @@ import {
   MAP_DOCUMENT_V4_LAYER_IDS,
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
+  type MapDocumentV4,
+  type MapV4Point,
 } from '@/shared/maps/document-v4';
 import { hashMapString } from '@/shared/maps/deterministic';
 import { createDefaultMapStyle } from '@/shared/maps/style';
@@ -990,5 +993,307 @@ describe('configuración del pincel', () => {
       color: '#123456',
       opacity: 0.5,
     });
+  });
+});
+
+describe('deshacer y rehacer', () => {
+  /** Confirma un trazo de pincel de dos puntos en la capa terrain. */
+  function commitStroke(
+    result: { current: RasterEditorController },
+    point: MapV4Point,
+  ): void {
+    act(() => {
+      result.current.actions.beginStroke(point);
+      result.current.actions.addStrokePoint({
+        x: point.x + 20,
+        y: point.y + 20,
+      });
+      result.current.actions.commitStroke();
+    });
+  }
+
+  it('deshacer elimina la última operación confirmada y programa el autoguardado', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 10, y: 10 });
+    commitStroke(result, { x: 100, y: 100 });
+
+    const before = result.current.state.document.operations;
+
+    expect(before).toHaveLength(2);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    // Solo desaparece la última operación; la primera queda intacta.
+    expect(result.current.state.document.operations).toEqual([before[0]]);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(true);
+    expect(result.current.state.announcement).toBe('Cambio deshecho.');
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    expect(window.worldCraft.maps.save).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(window.worldCraft.maps.save).mock.calls[0]?.[0],
+    ).toMatchObject({
+      bounds: null,
+      document: { operations: [before[0]] },
+    });
+    expect(result.current.state.save.state).toBe('saved');
+  });
+
+  it('rehacer restaura exactamente la misma operación y pasa la validación', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 30, y: 40 });
+
+    const operation = result.current.state.document.operations[0];
+
+    expect(operation).toBeDefined();
+
+    act(() => {
+      result.current.actions.undo();
+    });
+    expect(result.current.state.document.operations).toHaveLength(0);
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    const restored = result.current.state.document.operations;
+
+    expect(restored).toHaveLength(1);
+    // Mismo id y mismo contenido: la operación vuelve a entrar validada.
+    expect(restored[0]?.id).toBe(operation?.id);
+    expect(restored).toEqual([operation]);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+    expect(result.current.state.announcement).toBe('Cambio rehecho.');
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
+  });
+
+  it('un nuevo trazo tras deshacer vacía la pila de rehacer', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 10, y: 10 });
+    commitStroke(result, { x: 100, y: 100 });
+
+    const first = result.current.state.document.operations[0];
+
+    act(() => {
+      result.current.actions.undo();
+    });
+    expect(result.current.state.canRedo).toBe(true);
+
+    commitStroke(result, { x: 300, y: 300 });
+
+    expect(result.current.state.canRedo).toBe(false);
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(2);
+    expect(operations[0]?.id).toBe(first?.id);
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    // Rehacer ya no tiene nada que restaurar.
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canRedo).toBe(false);
+  });
+
+  it('undo y redo no hacen nada con un trazo activo', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 10, y: 10 });
+    commitStroke(result, { x: 100, y: 100 });
+
+    act(() => {
+      result.current.actions.undo();
+    });
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(true);
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 50, y: 50 });
+    });
+    act(() => {
+      result.current.actions.undo();
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.stroke.active).toBe(true);
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(true);
+
+    // Al terminar el gesto el historial vuelve a responder.
+    act(() => {
+      result.current.actions.cancelStroke();
+    });
+    act(() => {
+      result.current.actions.undo();
+    });
+    expect(result.current.state.document.operations).toHaveLength(0);
+  });
+
+  it('undo y redo no hacen nada mientras el guardado está en conflicto', async () => {
+    window.worldCraft.maps.save = vi.fn(async () => ({
+      ok: true,
+      data: { status: 'conflict', revision: 5 },
+    })) as never;
+
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 10, y: 10 });
+    commitStroke(result, { x: 100, y: 100 });
+
+    act(() => {
+      result.current.actions.undo();
+    });
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(true);
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+    expect(result.current.state.save.state).toBe('conflict');
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.undo();
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(true);
+  });
+
+  it(
+    'conserva como máximo 100 operaciones deshacibles',
+    () => {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        for (let index = 0; index < 101; index += 1) {
+          result.current.actions.beginStroke({ x: index + 1, y: 10 });
+          result.current.actions.commitStroke();
+        }
+      });
+
+      const operations = result.current.state.document.operations;
+
+      expect(operations).toHaveLength(101);
+
+      const oldest = operations[0];
+
+      act(() => {
+        for (let index = 0; index < 100; index += 1) {
+          result.current.actions.undo();
+        }
+      });
+
+      // La operación más antigua quedó fuera del historial: no se puede deshacer.
+      expect(result.current.state.canUndo).toBe(false);
+      expect(result.current.state.document.operations).toEqual([oldest]);
+
+      act(() => {
+        result.current.actions.undo();
+      });
+      expect(result.current.state.document.operations).toEqual([oldest]);
+      expect(result.current.state.canRedo).toBe(true);
+    },
+    // 101 commits y 101 undo encadenan actualizaciones de estado y validaciones.
+    30_000,
+  );
+
+  it.each(['discardChanges', 'reloadAfterConflict'] as const)(
+    '%s recarga el documento y vacía el historial',
+    async (action) => {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      commitStroke(result, { x: 10, y: 10 });
+      commitStroke(result, { x: 100, y: 100 });
+
+      act(() => {
+        result.current.actions.undo();
+      });
+      expect(result.current.state.canUndo).toBe(true);
+      expect(result.current.state.canRedo).toBe(true);
+
+      await act(async () => {
+        await result.current.actions[action]();
+      });
+
+      expect(window.worldCraft.maps.get).toHaveBeenCalled();
+      expect(result.current.state.document.operations).toHaveLength(0);
+      expect(result.current.state.canUndo).toBe(false);
+      expect(result.current.state.canRedo).toBe(false);
+      expect(result.current.state.save.revision).toBe(2);
+      expect(result.current.state.save.dirty).toBe(false);
+    },
+  );
+
+  it('adoptar un documento nuevo vacía el historial de la sesión anterior', async () => {
+    const next = createEmptyMapDocumentV4({
+      canvas: { metersPerPixel: 9 },
+    });
+    const { result, rerender } = renderHook(
+      (props: { document: MapDocumentV4; revision: number }) =>
+        useRasterEditor(
+          options({
+            initialDocument: props.document,
+            initialRevision: props.revision,
+          }),
+        ),
+      { wrapper, initialProps: { document: BASE_DOCUMENT, revision: 1 } },
+    );
+
+    commitStroke(result, { x: 10, y: 10 });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+    expect(result.current.state.canUndo).toBe(true);
+
+    rerender({ document: next, revision: 2 });
+
+    expect(result.current.state.document).toBe(next);
+    expect(result.current.state.canUndo).toBe(false);
+    expect(result.current.state.canRedo).toBe(false);
   });
 });

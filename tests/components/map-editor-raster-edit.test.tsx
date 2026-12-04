@@ -183,6 +183,8 @@ function makeState(
     activeLayerStatus: 'editable',
     announcement: '',
     alert: '',
+    canUndo: false,
+    canRedo: false,
     ...overrides,
   };
 }
@@ -222,6 +224,8 @@ function makeDocumentActions(
     addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
+    undo: vi.fn(),
+    redo: vi.fn(),
     ...overrides,
   };
 }
@@ -2117,5 +2121,210 @@ describe('editor raster: trazo', () => {
       'data-stroke-active',
       'false',
     );
+  });
+});
+
+describe('editor raster: deshacer y rehacer', () => {
+  const EDITOR = messages.maps.editor;
+
+  function historyButtons(container: HTMLElement): {
+    undo: HTMLButtonElement;
+    redo: HTMLButtonElement;
+  } {
+    const undo = container.querySelector(
+      '[data-raster-action="undo"]',
+    ) as HTMLButtonElement;
+    const redo = container.querySelector(
+      '[data-raster-action="redo"]',
+    ) as HTMLButtonElement;
+
+    expect(undo).not.toBeNull();
+    expect(redo).not.toBeNull();
+
+    return { undo, redo };
+  }
+
+  it('expone botones accesibles en el grupo de historial y despacha las acciones', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const { container } = renderView({
+      documentState: makeState({ canUndo: true, canRedo: true }),
+      documentActions: actions,
+    });
+    const group = screen.getByRole('group', {
+      name: EDITOR.toolbar.historyGroup,
+    });
+    const { undo, redo } = historyButtons(container);
+
+    expect(group).toContainElement(undo);
+    expect(group).toContainElement(redo);
+    expect(undo).toHaveAccessibleName(EDITOR.toolbar.undo);
+    expect(redo).toHaveAccessibleName(EDITOR.toolbar.redo);
+    expect(undo).toHaveAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
+    expect(redo).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Control+Shift+Z Meta+Shift+Z Control+Y',
+    );
+    expect(undo).toBeEnabled();
+    expect(redo).toBeEnabled();
+
+    await user.click(undo);
+    expect(actions.undo).toHaveBeenCalledTimes(1);
+    expect(actions.redo).not.toHaveBeenCalled();
+
+    await user.click(redo);
+    expect(actions.redo).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin historial los dos botones están deshabilitados', () => {
+    const { container } = renderView();
+    const { undo, redo } = historyButtons(container);
+
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+  });
+
+  it('habilita cada botón según canUndo y canRedo por separado', () => {
+    const onlyUndo = renderView({
+      documentState: makeState({ canUndo: true }),
+    });
+    const undoButtons = historyButtons(onlyUndo.container);
+
+    expect(undoButtons.undo).toBeEnabled();
+    expect(undoButtons.redo).toBeDisabled();
+    onlyUndo.unmount();
+
+    const onlyRedo = renderView({
+      documentState: makeState({ canRedo: true }),
+    });
+    const redoButtons = historyButtons(onlyRedo.container);
+
+    expect(redoButtons.undo).toBeDisabled();
+    expect(redoButtons.redo).toBeEnabled();
+  });
+
+  it('un trazo activo deshabilita los botones aunque haya historial', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        canUndo: true,
+        canRedo: true,
+        stroke: {
+          active: true,
+          layerId: 'terrain',
+          brush: RASTER_BRUSH_PRESET,
+          points: [{ x: 100, y: 100 }],
+        },
+      }),
+    });
+    const { undo, redo } = historyButtons(container);
+
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+  });
+
+  it('un conflicto de guardado deshabilita los botones aunque haya historial', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        canUndo: true,
+        canRedo: true,
+        conflictRevision: 4,
+        save: {
+          state: 'conflict',
+          revision: 4,
+          dirty: true,
+          lastSavedAt: null,
+          attempts: 0,
+        },
+      }),
+    });
+    const { undo, redo } = historyButtons(container);
+
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+  });
+
+  it('Ctrl/Cmd+Z deshace y Ctrl/Cmd+Shift+Z y Ctrl+Y rehacen', () => {
+    const actions = makeDocumentActions();
+    const { container } = renderView({
+      documentState: makeState({ canUndo: true, canRedo: true }),
+      documentActions: actions,
+    });
+
+    // El atajo se previene para no dejar el comportamiento nativo del navegador.
+    expect(fireEvent.keyDown(window, { key: 'z', ctrlKey: true })).toBe(false);
+    expect(actions.undo).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(actions.undo).toHaveBeenCalledTimes(2);
+
+    expect(
+      fireEvent.keyDown(window, { key: 'z', ctrlKey: true, shiftKey: true }),
+    ).toBe(false);
+    expect(actions.redo).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true });
+    expect(actions.redo).toHaveBeenCalledTimes(2);
+
+    expect(fireEvent.keyDown(window, { key: 'y', ctrlKey: true })).toBe(false);
+    expect(actions.redo).toHaveBeenCalledTimes(3);
+    expect(actions.undo).toHaveBeenCalledTimes(2);
+
+    // También funciona con el foco en un botón no editable de la barra.
+    const { undo } = historyButtons(container);
+
+    fireEvent.keyDown(undo, { key: 'z', ctrlKey: true });
+    expect(actions.undo).toHaveBeenCalledTimes(3);
+  });
+
+  it('los atajos no se ejecutan desde un editable, un diálogo o un menú', () => {
+    const actions = makeDocumentActions();
+    const { container } = renderView({
+      documentState: makeState({ canUndo: true, canRedo: true }),
+      documentActions: actions,
+    });
+
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    input.focus();
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'z', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(input, { key: 'y', ctrlKey: true });
+
+    expect(actions.undo).not.toHaveBeenCalled();
+    expect(actions.redo).not.toHaveBeenCalled();
+
+    // Ctrl+S sigue funcionando con el foco en el editable.
+    fireEvent.keyDown(input, { key: 's', ctrlKey: true });
+    expect(actions.saveNow).toHaveBeenCalledTimes(1);
+
+    const overlay = document.createElement('div');
+    const overlayButton = document.createElement('button');
+
+    overlay.appendChild(overlayButton);
+    container.appendChild(overlay);
+
+    overlay.setAttribute('role', 'dialog');
+    fireEvent.keyDown(overlayButton, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(overlayButton, { key: 'y', ctrlKey: true });
+
+    expect(actions.undo).not.toHaveBeenCalled();
+    expect(actions.redo).not.toHaveBeenCalled();
+
+    overlay.setAttribute('role', 'menu');
+    fireEvent.keyDown(overlayButton, { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(overlayButton, {
+      key: 'z',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+    expect(actions.undo).not.toHaveBeenCalled();
+    expect(actions.redo).not.toHaveBeenCalled();
+
+    // Fuera del diálogo/menu el atajo vuelve a despacharse.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    expect(actions.undo).toHaveBeenCalledTimes(1);
   });
 });

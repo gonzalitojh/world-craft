@@ -14,11 +14,13 @@ import {
   MAP_DOCUMENT_V4_LIMITS,
   type MapDocumentV4,
   type MapV4LayerId,
+  type MapV4Operation,
   type MapV4Point,
 } from '../../shared/maps/document-v4';
 import {
   addMapV4Operation,
   createMapV4Operation,
+  removeMapV4Operation,
 } from '../../shared/maps/operations-v4';
 import type { MapStyle } from '../../shared/maps/style';
 import { useI18n } from '../i18n/provider';
@@ -104,6 +106,9 @@ const RASTER_BRUSH_SIZE_MIN = 0.5;
 const RASTER_BRUSH_SIZE_MAX = 1_024;
 /** Patrón de color `#rrggbb`, igual que el esquema v4. */
 const RASTER_BRUSH_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+/** Límite de operaciones que conserva el historial de deshacer/rehacer. */
+const RASTER_HISTORY_LIMIT = 100;
 
 /** Redondea a 3 decimales igual que el esquema v4. */
 function roundRasterBrushValue(value: number): number {
@@ -217,6 +222,10 @@ export interface RasterEditorState {
   readonly activeLayerStatus: RasterActiveLayerStatus;
   readonly announcement: string;
   readonly alert: string;
+  /** Indica si hay una operación que deshacer en la sesión. */
+  readonly canUndo: boolean;
+  /** Indica si hay una operación que rehacer en la sesión. */
+  readonly canRedo: boolean;
 }
 
 /** Acciones del editor raster. */
@@ -260,6 +269,10 @@ export interface RasterEditorActions {
   readonly addStrokePoints: (points: readonly MapV4Point[]) => void;
   readonly commitStroke: () => void;
   readonly cancelStroke: () => void;
+  /** Deshace la última operación confirmada de la sesión. */
+  readonly undo: () => void;
+  /** Rehace la última operación deshecha de la sesión. */
+  readonly redo: () => void;
 }
 
 /** Superficie que consume la página raster. */
@@ -293,6 +306,8 @@ export function useRasterEditor({
   const lastSaveStateRef = useRef<MapAutosaveSnapshot['state']>('idle');
   const lastOpacityAnnouncementRef = useRef<string | null>(null);
   const autosaveRef = useRef<MapAutosaveController<MapDocumentV4> | null>(null);
+  const undoStackRef = useRef<MapV4Operation[]>([]);
+  const redoStackRef = useRef<MapV4Operation[]>([]);
 
   const [documentState, setDocumentState] =
     useState<MapDocumentV4>(initialDocument);
@@ -313,6 +328,10 @@ export function useRasterEditor({
   );
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
+  const [historyFlags, setHistoryFlags] = useState({
+    canUndo: false,
+    canRedo: false,
+  });
 
   const activeLayerStatus = resolveActiveLayerStatus(
     documentState,
@@ -379,6 +398,37 @@ export function useRasterEditor({
     setDocumentState(next);
     autosaveRef.current?.schedule(next);
   }, []);
+
+  /** Sincroniza `canUndo`/`canRedo` con el contenido real de las pilas. */
+  const syncHistoryFlags = useCallback((): void => {
+    const canUndo = undoStackRef.current.length > 0;
+    const canRedo = redoStackRef.current.length > 0;
+
+    setHistoryFlags((previous) =>
+      previous.canUndo === canUndo && previous.canRedo === canRedo
+        ? previous
+        : { canUndo, canRedo },
+    );
+  }, []);
+
+  /** Apila una operación en undo respetando el límite, sin vaciar redo. */
+  const pushUndoOperation = useCallback((operation: MapV4Operation): void => {
+    const stack = undoStackRef.current;
+    const next = [...stack, operation];
+
+    if (next.length > RASTER_HISTORY_LIMIT) {
+      next.splice(0, next.length - RASTER_HISTORY_LIMIT);
+    }
+
+    undoStackRef.current = next;
+  }, []);
+
+  /** Vacía ambas pilas y deja los indicadores de deshacer/rehacer en falso. */
+  const resetHistory = useCallback((): void => {
+    undoStackRef.current = [];
+    redoStackRef.current = [];
+    syncHistoryFlags();
+  }, [syncHistoryFlags]);
 
   const handleAutosaveState = useCallback(
     (snapshot: MapAutosaveSnapshot): void => {
@@ -497,11 +547,13 @@ export function useRasterEditor({
     // Un documento nuevo invalida cualquier trazo en curso.
     strokeRef.current = EMPTY_STROKE;
     setStrokeState(EMPTY_STROKE);
+    // El historial pertenece a la sesión del documento anterior: se descarta.
+    resetHistory();
 
     if (snapshot?.revision !== initialRevision) {
       autosaveRef.current?.markSaved(initialRevision);
     }
-  }, [initialDocument, initialRevision]);
+  }, [initialDocument, initialRevision, resetHistory]);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent): void => {
@@ -827,13 +879,15 @@ export function useRasterEditor({
         setMeasureState(EMPTY_MEASURE);
         strokeRef.current = EMPTY_STROKE;
         setStrokeState(EMPTY_STROKE);
+        // Al recargar desde el servidor el historial de sesión queda obsoleto.
+        resetHistory();
         autosaveRef.current?.markSaved(detail.revision);
         announce(announcementText);
       } catch {
         announce(messagesRef.current.maps.raster.save.announcedError);
       }
     },
-    [announce],
+    [announce, resetHistory],
   );
 
   const reloadAfterConflict = useCallback(async (): Promise<void> => {
@@ -1178,12 +1232,102 @@ export function useRasterEditor({
       return;
     }
 
+    // Solo se registra en el historial cuando `applyDocument` se va a ejecutar
+    // (la operación recién creada produce un documento nuevo).
+    pushUndoOperation(created.operation);
+    redoStackRef.current = [];
+    syncHistoryFlags();
     applyDocument(added.document);
-  }, [applyDocument, setStroke]);
+  }, [applyDocument, pushUndoOperation, setStroke, syncHistoryFlags]);
 
   const cancelStroke = useCallback((): void => {
     setStroke(EMPTY_STROKE);
   }, [setStroke]);
+
+  const undo = useCallback((): void => {
+    // Con un trazo activo no se toca el historial.
+    if (strokeRef.current.active) {
+      return;
+    }
+
+    // En conflicto hay que resolver el guardado antes de deshacer.
+    if (autosaveRef.current?.getState().state === 'conflict') {
+      return;
+    }
+
+    const stack = undoStackRef.current;
+
+    while (stack.length > 0) {
+      const operation = stack.pop();
+
+      if (operation === undefined) {
+        break;
+      }
+
+      // Si la operación ya no existe en el documento, se descarta la entrada
+      // sin bloquear el resto del historial.
+      if (
+        !documentRef.current.operations.some(
+          (entry) => entry.id === operation.id,
+        )
+      ) {
+        continue;
+      }
+
+      const next = removeMapV4Operation(documentRef.current, operation.id);
+
+      // Misma referencia: el ID no estaba, se descarta la entrada.
+      if (next === documentRef.current) {
+        continue;
+      }
+
+      redoStackRef.current = [...redoStackRef.current, operation];
+      applyDocument(next);
+      syncHistoryFlags();
+      announce(messagesRef.current.maps.editor.announcedUndo);
+
+      return;
+    }
+
+    syncHistoryFlags();
+  }, [announce, applyDocument, syncHistoryFlags]);
+
+  const redo = useCallback((): void => {
+    // Mismas guardas que undo: trazo activo o conflicto.
+    if (strokeRef.current.active) {
+      return;
+    }
+
+    if (autosaveRef.current?.getState().state === 'conflict') {
+      return;
+    }
+
+    const stack = redoStackRef.current;
+
+    while (stack.length > 0) {
+      const operation = stack.pop();
+
+      if (operation === undefined) {
+        break;
+      }
+
+      const result = addMapV4Operation(documentRef.current, operation);
+
+      // Si no valida, se descarta la entrada sin modificar el documento.
+      if (!result.ok) {
+        continue;
+      }
+
+      pushUndoOperation(operation);
+      applyDocument(result.document);
+      syncHistoryFlags();
+      announce(messagesRef.current.maps.editor.announcedRedo);
+
+      return;
+    }
+
+    syncHistoryFlags();
+  }, [announce, applyDocument, pushUndoOperation, syncHistoryFlags]);
 
   return {
     state: {
@@ -1197,6 +1341,8 @@ export function useRasterEditor({
       activeLayerStatus,
       announcement,
       alert,
+      canUndo: historyFlags.canUndo,
+      canRedo: historyFlags.canRedo,
     },
     actions: {
       setActiveLayer,
@@ -1224,6 +1370,8 @@ export function useRasterEditor({
       addStrokePoints,
       commitStroke,
       cancelStroke,
+      undo,
+      redo,
     },
   };
 }

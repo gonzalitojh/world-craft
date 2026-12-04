@@ -58,7 +58,9 @@ import {
   FitIcon,
   FullscreenIcon,
   GridIcon,
+  RedoIcon,
   SaveIcon,
+  UndoIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from '../components/maps/map-icons';
@@ -398,6 +400,29 @@ export function MapEditorRasterView({
         target.closest('dialog, [role="dialog"], [role="menu"]') !== null
       ) {
         return;
+      }
+
+      if (modifier && !event.altKey) {
+        const key = event.key.toLowerCase();
+
+        if (key === 'z') {
+          event.preventDefault();
+
+          if (event.shiftKey) {
+            documentActions.redo();
+          } else {
+            documentActions.undo();
+          }
+
+          return;
+        }
+
+        if (key === 'y') {
+          event.preventDefault();
+          documentActions.redo();
+
+          return;
+        }
       }
 
       if (
@@ -939,6 +964,47 @@ export function MapEditorRasterView({
                 ))}
               </div>
             ) : null}
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
+            aria-label={messages.maps.editor.toolbar.historyGroup}
+          >
+            <IconButton
+              label={messages.maps.editor.toolbar.undo}
+              tooltip={copy.toolbar.withShortcut(
+                messages.maps.editor.toolbar.undo,
+                messages.maps.editor.shortcuts.keys.undo,
+              )}
+              icon={<UndoIcon />}
+              disabled={
+                !ready ||
+                !documentState.canUndo ||
+                stroke.active ||
+                save.state === 'conflict'
+              }
+              aria-keyshortcuts="Control+Z Meta+Z"
+              data-raster-action="undo"
+              onClick={documentActions.undo}
+            />
+            <IconButton
+              label={messages.maps.editor.toolbar.redo}
+              tooltip={copy.toolbar.withShortcut(
+                messages.maps.editor.toolbar.redo,
+                messages.maps.editor.shortcuts.keys.redo,
+              )}
+              icon={<RedoIcon />}
+              disabled={
+                !ready ||
+                !documentState.canRedo ||
+                stroke.active ||
+                save.state === 'conflict'
+              }
+              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+              data-raster-action="redo"
+              onClick={documentActions.redo}
+            />
           </div>
 
           <div

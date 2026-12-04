@@ -82,6 +82,8 @@ function makeDocumentState(
     activeLayerStatus: 'editable',
     announcement: '',
     alert: '',
+    canUndo: false,
+    canRedo: false,
     ...overrides,
   };
 }
@@ -121,6 +123,8 @@ function makeDocumentActions(
     addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
+    undo: vi.fn(),
+    redo: vi.fn(),
     ...overrides,
   };
 }
