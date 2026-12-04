@@ -17,10 +17,11 @@ import {
   vi,
 } from 'vitest';
 
-import type {
-  RasterActiveLayerStatus,
-  RasterEditorActions,
-  RasterEditorState,
+import {
+  RASTER_BRUSH_PRESET,
+  type RasterActiveLayerStatus,
+  type RasterEditorActions,
+  type RasterEditorState,
 } from '@/renderer/hooks/use-raster-editor';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
@@ -176,7 +177,8 @@ function makeState(
       points: [],
       finished: false,
     },
-    stroke: { active: false, layerId: null, points: [] },
+    stroke: { active: false, layerId: null, brush: null, points: [] },
+    brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
     announcement: '',
@@ -190,6 +192,9 @@ function makeDocumentActions(
 ): RasterEditorActions {
   return {
     setActiveLayer: vi.fn(),
+    setBrushSize: vi.fn(),
+    setBrushColor: vi.fn(),
+    setBrushOpacity: vi.fn(),
     setLayerVisible: vi.fn(),
     setLayerLocked: vi.fn(),
     setLayerOpacity: vi.fn(),
@@ -1218,6 +1223,112 @@ describe('editor raster: página con salida y conflicto', () => {
   });
 });
 
+describe('editor raster: controles de pincel', () => {
+  const LABEL = messages.maps.editor.label;
+
+  it('expone tamaño, color y opacidad accesibles dentro del grupo de pincel', () => {
+    const { container } = renderView();
+
+    const size = screen.getByRole('slider', { name: LABEL.sizeLabel });
+    const opacity = screen.getByRole('slider', {
+      name: COPY.layers.opacityShort,
+    });
+    const color = screen.getByLabelText(LABEL.colorLabel);
+    const group = container.querySelector('[data-raster-brush="true"]');
+
+    expect(size).toHaveAttribute('data-raster-brush', 'size');
+    expect(opacity).toHaveAttribute('data-raster-brush', 'opacity');
+    expect(color).toHaveAttribute('type', 'color');
+    expect(color).toHaveAttribute('data-raster-brush', 'color');
+    expect(group).toContainElement(size);
+    expect(group).toContainElement(opacity);
+    expect(group).toContainElement(color);
+
+    // Sin trazo activo los controles reflejan el preset.
+    expect((size as HTMLInputElement).value).toBe('24');
+    expect((opacity as HTMLInputElement).value).toBe('80');
+    expect((color as HTMLInputElement).value).toBe('#2e5b45');
+  });
+
+  it('despacha tamaño, opacidad y color a las acciones del documento', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    fireEvent.change(screen.getByRole('slider', { name: LABEL.sizeLabel }), {
+      target: { value: '48' },
+    });
+    expect(actions.setBrushSize).toHaveBeenCalledWith(48);
+
+    fireEvent.change(
+      screen.getByRole('slider', { name: COPY.layers.opacityShort }),
+      { target: { value: '35' } },
+    );
+    expect(actions.setBrushOpacity).toHaveBeenCalledWith(0.35);
+
+    fireEvent.change(screen.getByLabelText(LABEL.colorLabel), {
+      target: { value: '#ff8800' },
+    });
+    expect(actions.setBrushColor).toHaveBeenCalledWith('#ff8800');
+  });
+
+  it('la previsualización usa la instantánea del trazo, no la configuración actual', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        brush: {
+          ...RASTER_BRUSH_PRESET,
+          size: 90,
+          color: '#ff0000',
+          opacity: 0.1,
+        },
+        stroke: {
+          active: true,
+          layerId: 'terrain',
+          brush: RASTER_BRUSH_PRESET,
+          points: [{ x: 100, y: 100 }],
+        },
+      }),
+    });
+
+    const overlay = container.querySelector('[data-raster-stroke="overlay"]');
+
+    expect(overlay).toHaveAttribute('data-raster-stroke-size', '24');
+    expect(overlay).toHaveAttribute('data-raster-stroke-color', '#2e5b45');
+    expect(overlay).toHaveAttribute('data-raster-stroke-opacity', '0.8');
+  });
+
+  it('sin trazo activo los controles muestran la configuración actual', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        brush: {
+          ...RASTER_BRUSH_PRESET,
+          size: 48,
+          color: '#ff8800',
+          opacity: 0.35,
+        },
+      }),
+    });
+
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
+    expect(
+      (screen.getByRole('slider', { name: LABEL.sizeLabel }) as HTMLInputElement)
+        .value,
+    ).toBe('48');
+    expect(
+      (
+        screen.getByRole('slider', {
+          name: COPY.layers.opacityShort,
+        }) as HTMLInputElement
+      ).value,
+    ).toBe('35');
+    expect(
+      (screen.getByLabelText(LABEL.colorLabel) as HTMLInputElement).value,
+    ).toBe('#ff8800');
+  });
+});
+
 describe('editor raster: trazo', () => {
   const camera = fitCamera(SIZE, VIEWPORT);
 
@@ -1957,6 +2068,7 @@ describe('editor raster: trazo', () => {
         stroke: {
           active: true,
           layerId: 'terrain',
+          brush: RASTER_BRUSH_PRESET,
           points: [{ x: 100, y: 100 }],
         },
       }),
@@ -1979,6 +2091,7 @@ describe('editor raster: trazo', () => {
         stroke: {
           active: true,
           layerId: 'water',
+          brush: RASTER_BRUSH_PRESET,
           points: [
             { x: 100, y: 100 },
             { x: 200, y: 150 },

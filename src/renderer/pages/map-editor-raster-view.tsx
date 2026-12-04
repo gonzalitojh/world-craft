@@ -21,7 +21,6 @@ import {
 import type { MapDetail } from '../../shared/contracts/maps';
 import type { MapV4Point } from '../../shared/maps/document-v4';
 import {
-  RASTER_BRUSH_PRESET,
   type RasterEditorActions,
   type RasterEditorState,
 } from '../hooks/use-raster-editor';
@@ -152,12 +151,14 @@ export function MapEditorRasterView({
   const { messages, formats } = useI18n();
   const copy = messages.maps.raster;
   const editorMeasure = messages.maps.editor.measure;
+  const editorLabel = messages.maps.editor.label;
   const {
     document: mapDocument,
     save,
     conflictRevision,
     measure,
     stroke,
+    brush,
     activeLayerId,
     activeLayerStatus,
     announcement,
@@ -239,8 +240,9 @@ export function MapEditorRasterView({
   const strokePolyline = strokeScreenPoints
     .map((point) => `${point.x},${point.y}`)
     .join(' ');
-  const strokeRadius = (RASTER_BRUSH_PRESET.size * camera.scale) / 2;
-  const strokeWidth = RASTER_BRUSH_PRESET.size * camera.scale;
+  const previewBrush = stroke.brush ?? brush;
+  const strokeRadius = (previewBrush.size * camera.scale) / 2;
+  const strokeWidth = previewBrush.size * camera.scale;
   const strokeVisible = stroke.active && strokeScreenPoints.length > 0;
   const strokeDot =
     strokeScreenPoints.length === 1 ? strokeScreenPoints[0] : undefined;
@@ -942,6 +944,75 @@ export function MapEditorRasterView({
           <div
             className="wc-raster-editor__toolbar-group"
             role="group"
+            aria-label={messages.maps.editor.toolbar.drawGroup}
+            data-raster-brush="true"
+          >
+            <label>
+              <span>{editorLabel.sizeLabel}</span>
+              <input
+                type="range"
+                min={0.5}
+                max={1024}
+                step={0.5}
+                value={brush.size}
+                aria-label={editorLabel.sizeLabel}
+                aria-valuetext={editorLabel.sizeValue(
+                  formats.formatNumber(brush.size),
+                )}
+                data-raster-brush="size"
+                disabled={!ready}
+                onChange={(event) => {
+                  documentActions.setBrushSize(Number(event.target.value));
+                }}
+              />
+              <span aria-hidden="true">
+                {editorLabel.sizeValue(formats.formatNumber(brush.size))}
+              </span>
+            </label>
+            <label>
+              <span>{editorLabel.colorLabel}</span>
+              <input
+                type="color"
+                value={brush.color}
+                aria-label={editorLabel.colorLabel}
+                data-raster-brush="color"
+                disabled={!ready}
+                onChange={(event) => {
+                  documentActions.setBrushColor(event.target.value);
+                }}
+              />
+            </label>
+            <label>
+              <span>{copy.layers.opacityShort}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round(brush.opacity * 100)}
+                aria-label={copy.layers.opacityShort}
+                aria-valuetext={copy.layers.opacityValue(
+                  formats.formatNumber(Math.round(brush.opacity * 100)),
+                )}
+                data-raster-brush="opacity"
+                disabled={!ready}
+                onChange={(event) => {
+                  documentActions.setBrushOpacity(
+                    Number(event.target.value) / 100,
+                  );
+                }}
+              />
+              <span aria-hidden="true">
+                {copy.layers.opacityValue(
+                  formats.formatNumber(Math.round(brush.opacity * 100)),
+                )}
+              </span>
+            </label>
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
             aria-label={copy.toolbar.viewGroup}
           >
             <IconButton
@@ -1175,6 +1246,9 @@ export function MapEditorRasterView({
                     className="wc-raster-editor__measure"
                     data-raster-stroke="overlay"
                     data-raster-stroke-points={stroke.points.length}
+                    data-raster-stroke-size={String(previewBrush.size)}
+                    data-raster-stroke-color={previewBrush.color}
+                    data-raster-stroke-opacity={String(previewBrush.opacity)}
                     aria-hidden="true"
                   >
                     {strokeDot !== undefined ? (
@@ -1182,15 +1256,15 @@ export function MapEditorRasterView({
                         cx={strokeDot.x}
                         cy={strokeDot.y}
                         r={strokeRadius}
-                        fill={RASTER_BRUSH_PRESET.color}
-                        fillOpacity={RASTER_BRUSH_PRESET.opacity}
+                        fill={previewBrush.color}
+                        fillOpacity={previewBrush.opacity}
                       />
                     ) : (
                       <polyline
                         points={strokePolyline}
                         fill="none"
-                        stroke={RASTER_BRUSH_PRESET.color}
-                        strokeOpacity={RASTER_BRUSH_PRESET.opacity}
+                        stroke={previewBrush.color}
+                        strokeOpacity={previewBrush.opacity}
                         strokeWidth={strokeWidth}
                         strokeLinecap="round"
                         strokeLinejoin="round"

@@ -805,9 +805,190 @@ describe('trazo de pincel', () => {
     expect(result.current.state.stroke).toEqual({
       active: false,
       layerId: null,
+      brush: null,
       points: [],
     });
     expect(result.current.state.document).toBe(document);
     expect(result.current.state.save.dirty).toBe(false);
+  });
+});
+
+describe('configuración del pincel', () => {
+  it('arranca con el preset y cambiarlo no ensucia el guardado', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+
+    expect(result.current.state.brush).toEqual(RASTER_BRUSH_PRESET);
+
+    act(() => {
+      result.current.actions.setBrushSize(48);
+      result.current.actions.setBrushColor('#ff8800');
+      result.current.actions.setBrushOpacity(0.35);
+    });
+
+    expect(result.current.state.brush).toEqual({
+      ...RASTER_BRUSH_PRESET,
+      size: 48,
+      color: '#ff8800',
+      opacity: 0.35,
+    });
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('actualiza tamaño y opacidad redondeando a 3 decimales y acepta los límites', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(12.34567);
+      result.current.actions.setBrushOpacity(0.123456);
+    });
+
+    expect(result.current.state.brush.size).toBe(12.346);
+    expect(result.current.state.brush.opacity).toBe(0.123);
+
+    act(() => {
+      result.current.actions.setBrushSize(0.5);
+      result.current.actions.setBrushOpacity(0);
+    });
+
+    expect(result.current.state.brush.size).toBe(0.5);
+    expect(result.current.state.brush.opacity).toBe(0);
+
+    act(() => {
+      result.current.actions.setBrushSize(1024);
+      result.current.actions.setBrushOpacity(1);
+    });
+
+    expect(result.current.state.brush.size).toBe(1024);
+    expect(result.current.state.brush.opacity).toBe(1);
+  });
+
+  it('normaliza el color a minúsculas y recorta los espacios', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushColor('  #AABBCC  ');
+    });
+
+    expect(result.current.state.brush.color).toBe('#aabbcc');
+  });
+
+  it('ignora entradas inválidas de tamaño, opacidad y color', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      for (const size of [0, -1, 1025, Number.NaN, Number.POSITIVE_INFINITY]) {
+        result.current.actions.setBrushSize(size);
+      }
+
+      for (const opacity of [-0.1, 1.1, Number.NaN]) {
+        result.current.actions.setBrushOpacity(opacity);
+      }
+
+      for (const color of ['rojo', '#abc', '#GGGGGG']) {
+        result.current.actions.setBrushColor(color);
+      }
+    });
+
+    expect(result.current.state.brush).toEqual(RASTER_BRUSH_PRESET);
+  });
+
+  it('confirma con la instantánea del inicio del gesto y el siguiente trazo usa la configuración nueva', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    act(() => {
+      result.current.actions.setBrushSize(64);
+      result.current.actions.setBrushColor('#ff0000');
+      result.current.actions.setBrushOpacity(0.2);
+    });
+
+    // La configuración cambia en sesión, pero el trazo conserva la suya.
+    expect(result.current.state.stroke.brush).toEqual(RASTER_BRUSH_PRESET);
+
+    act(() => {
+      result.current.actions.addStrokePoint({ x: 30, y: 40 });
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    const first = result.current.state.document.operations[0];
+
+    if (first === undefined || first.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    expect(first).toMatchObject({
+      layerId: 'terrain',
+      ...RASTER_BRUSH_PRESET,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 50, y: 60 });
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    const second = result.current.state.document.operations[1];
+
+    if (second === undefined || second.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    expect(second).toMatchObject({
+      size: 64,
+      color: '#ff0000',
+      opacity: 0.2,
+    });
+  });
+
+  it('un trazo con configuración válida crea la operación en la capa capturada', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(48);
+      result.current.actions.setBrushColor('#123456');
+      result.current.actions.setBrushOpacity(0.5);
+    });
+    act(() => {
+      result.current.actions.beginStroke({ x: 12, y: 14 });
+    });
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    const operation = result.current.state.document.operations[0];
+
+    if (operation === undefined || operation.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    expect(operation).toMatchObject({
+      kind: 'brush',
+      layerId: 'terrain',
+      size: 48,
+      color: '#123456',
+      opacity: 0.5,
+    });
   });
 });

@@ -4,9 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
-import type {
-  RasterEditorActions,
-  RasterEditorState,
+import {
+  RASTER_BRUSH_PRESET,
+  type RasterEditorActions,
+  type RasterEditorState,
 } from '@/renderer/hooks/use-raster-editor';
 import {
   MapEditorRasterView,
@@ -75,7 +76,8 @@ function makeDocumentState(
       points: [],
       finished: false,
     },
-    stroke: { active: false, layerId: null, points: [] },
+    stroke: { active: false, layerId: null, brush: null, points: [] },
+    brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
     announcement: '',
@@ -89,6 +91,9 @@ function makeDocumentActions(
 ): RasterEditorActions {
   return {
     setActiveLayer: vi.fn(),
+    setBrushSize: vi.fn(),
+    setBrushColor: vi.fn(),
+    setBrushOpacity: vi.fn(),
     setLayerVisible: vi.fn(),
     setLayerLocked: vi.fn(),
     setLayerOpacity: vi.fn(),

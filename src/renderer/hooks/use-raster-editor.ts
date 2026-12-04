@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
 import {
+  MAP_DOCUMENT_V4_COORDINATE_DECIMALS,
   MAP_DOCUMENT_V4_LIMITS,
   type MapDocumentV4,
   type MapV4LayerId,
@@ -75,24 +76,55 @@ export interface RasterStrokeState {
   readonly active: boolean;
   /** Capa capturada al iniciar el trazo; `null` si no hay trazo. */
   readonly layerId: MapV4LayerId | null;
+  /** Instantánea del pincel capturada al iniciar el trazo; `null` si no hay trazo. */
+  readonly brush: RasterBrushConfig | null;
   readonly points: readonly MapV4Point[];
 }
 
 const EMPTY_STROKE: RasterStrokeState = Object.freeze({
   active: false,
   layerId: null,
+  brush: null,
   points: Object.freeze([]),
 });
 
-/** Preset fijo del primer pincel (#208); color y tamaño editables llegan después. */
-export const RASTER_BRUSH_PRESET = {
+/** Configuración efímera del pincel. Se inicializa con RASTER_BRUSH_PRESET. */
+export interface RasterBrushConfig {
+  readonly size: number;
+  readonly opacity: number;
+  readonly roughness: number;
+  readonly density: number;
+  readonly color: string;
+  readonly variant: number;
+}
+
+/** Cota inferior del tamaño del pincel (el esquema v4 no exporta estas cotas). */
+const RASTER_BRUSH_SIZE_MIN = 0.5;
+/** Cota superior del tamaño del pincel. */
+const RASTER_BRUSH_SIZE_MAX = 1_024;
+/** Patrón de color `#rrggbb`, igual que el esquema v4. */
+const RASTER_BRUSH_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
+/** Redondea a 3 decimales igual que el esquema v4. */
+function roundRasterBrushValue(value: number): number {
+  const factor = 10 ** MAP_DOCUMENT_V4_COORDINATE_DECIMALS;
+  const rounded = Math.round(value * factor) / factor;
+
+  return rounded === 0 ? 0 : rounded;
+}
+
+/**
+ * Preset del pincel. Tamaño, color y opacidad son editables en sesión;
+ * rugosidad y densidad se mantienen fijas en el preset.
+ */
+export const RASTER_BRUSH_PRESET: RasterBrushConfig = {
   size: 24,
   opacity: 0.8,
   roughness: 0.3,
   density: 0.5,
   color: '#2e5b45',
   variant: 0,
-} as const;
+};
 
 /** Capa activa inicial de una sesión del editor raster. */
 export const INITIAL_RASTER_ACTIVE_LAYER_ID: MapV4LayerId = 'terrain';
@@ -177,6 +209,8 @@ export interface RasterEditorState {
   readonly conflictRevision: number | null;
   readonly measure: RasterMeasureState;
   readonly stroke: RasterStrokeState;
+  /** Configuración actual del pincel. Solo de sesión. */
+  readonly brush: RasterBrushConfig;
   /** Capa que recibirá las próximas acciones de dibujo. Solo de sesión. */
   readonly activeLayerId: MapV4LayerId;
   /** Editabilidad derivada de la capa activa según el documento actual. */
@@ -189,6 +223,12 @@ export interface RasterEditorState {
 export interface RasterEditorActions {
   /** Selecciona la capa activa sin modificar el documento ni el autoguardado. */
   readonly setActiveLayer: (layerId: MapV4LayerId) => void;
+  /** Ajusta el tamaño del pincel, validado y redondeado. Solo de sesión. */
+  readonly setBrushSize: (size: number) => void;
+  /** Ajusta el color del pincel, validado y normalizado. Solo de sesión. */
+  readonly setBrushColor: (color: string) => void;
+  /** Ajusta la opacidad del pincel, validada y redondeada. Solo de sesión. */
+  readonly setBrushOpacity: (opacity: number) => void;
   readonly setLayerVisible: (layerId: MapV4LayerId, visible: boolean) => void;
   readonly setLayerLocked: (layerId: MapV4LayerId, locked: boolean) => void;
   readonly setLayerOpacity: (layerId: MapV4LayerId, opacity: number) => void;
@@ -248,6 +288,7 @@ export function useRasterEditor({
   const mountedRef = useRef(true);
   const measureRef = useRef<RasterMeasureState>(EMPTY_MEASURE);
   const strokeRef = useRef<RasterStrokeState>(EMPTY_STROKE);
+  const brushRef = useRef<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const manualSaveRef = useRef(false);
   const lastSaveStateRef = useRef<MapAutosaveSnapshot['state']>('idle');
   const lastOpacityAnnouncementRef = useRef<string | null>(null);
@@ -266,6 +307,7 @@ export function useRasterEditor({
   const [measure, setMeasureState] =
     useState<RasterMeasureState>(EMPTY_MEASURE);
   const [stroke, setStrokeState] = useState<RasterStrokeState>(EMPTY_STROKE);
+  const [brush, setBrushState] = useState<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const [activeLayerId, setActiveLayerId] = useState<MapV4LayerId>(
     INITIAL_RASTER_ACTIVE_LAYER_ID,
   );
@@ -496,6 +538,66 @@ export function useRasterEditor({
   const setActiveLayer = useCallback((layerId: MapV4LayerId): void => {
     setActiveLayerId(layerId);
   }, []);
+
+  const setBrush = useCallback((next: RasterBrushConfig): void => {
+    brushRef.current = next;
+    setBrushState(next);
+  }, []);
+
+  const setBrushSize = useCallback(
+    (size: number): void => {
+      if (
+        !Number.isFinite(size) ||
+        size < RASTER_BRUSH_SIZE_MIN ||
+        size > RASTER_BRUSH_SIZE_MAX
+      ) {
+        return;
+      }
+
+      const rounded = roundRasterBrushValue(size);
+
+      if (rounded === brushRef.current.size) {
+        return;
+      }
+
+      setBrush({ ...brushRef.current, size: rounded });
+    },
+    [setBrush],
+  );
+
+  const setBrushColor = useCallback(
+    (color: string): void => {
+      const normalized = color.trim().toLowerCase();
+
+      if (!RASTER_BRUSH_COLOR_PATTERN.test(normalized)) {
+        return;
+      }
+
+      if (normalized === brushRef.current.color) {
+        return;
+      }
+
+      setBrush({ ...brushRef.current, color: normalized });
+    },
+    [setBrush],
+  );
+
+  const setBrushOpacity = useCallback(
+    (opacity: number): void => {
+      if (!Number.isFinite(opacity) || opacity < 0 || opacity > 1) {
+        return;
+      }
+
+      const rounded = roundRasterBrushValue(opacity);
+
+      if (rounded === brushRef.current.opacity) {
+        return;
+      }
+
+      setBrush({ ...brushRef.current, opacity: rounded });
+    },
+    [setBrush],
+  );
 
   const setLayerVisible = useCallback(
     (layerId: MapV4LayerId, visible: boolean): void => {
@@ -970,6 +1072,7 @@ export function useRasterEditor({
       setStroke({
         active: true,
         layerId: activeLayerId,
+        brush: { ...brushRef.current },
         points: [{ x: point.x, y: point.y }],
       });
     },
@@ -1037,6 +1140,7 @@ export function useRasterEditor({
     setStroke(EMPTY_STROKE);
 
     const layerId = current.layerId;
+    const brushSnapshot = current.brush;
     const layer = documentRef.current.layers.find(
       (entry) => entry.id === layerId,
     );
@@ -1049,12 +1153,17 @@ export function useRasterEditor({
       return;
     }
 
+    // Por seguridad: sin instantánea no hay parámetros con los que crear el trazo.
+    if (brushSnapshot === null) {
+      return;
+    }
+
     const created = createMapV4Operation(
       {
         kind: 'brush',
         layerId,
         points: current.points,
-        ...RASTER_BRUSH_PRESET,
+        ...brushSnapshot,
       },
       createRasterStrokeId,
     );
@@ -1083,6 +1192,7 @@ export function useRasterEditor({
       conflictRevision,
       measure,
       stroke,
+      brush,
       activeLayerId,
       activeLayerStatus,
       announcement,
@@ -1090,6 +1200,9 @@ export function useRasterEditor({
     },
     actions: {
       setActiveLayer,
+      setBrushSize,
+      setBrushColor,
+      setBrushOpacity,
       setLayerVisible,
       setLayerLocked,
       setLayerOpacity,
