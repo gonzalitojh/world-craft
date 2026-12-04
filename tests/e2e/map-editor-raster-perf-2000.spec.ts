@@ -290,6 +290,9 @@ async function measurePan(page: Page, pass: number): Promise<ProbeSample> {
     y: box.y + box.height * 0.5,
   };
 
+  // Espacio + arrastre: mide el paneo sin pintar sobre la capa activa.
+  await rasterSurface(page).focus();
+  await page.keyboard.down('Space');
   await startProbes(page);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -303,6 +306,7 @@ async function measurePan(page: Page, pass: number): Promise<ProbeSample> {
   }
 
   await page.mouse.up();
+  await page.keyboard.up('Space');
 
   return stopProbes(page);
 }

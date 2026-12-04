@@ -143,8 +143,8 @@ test('editor raster: crear v4, abrir, vacío, cámara, rejilla, pantalla complet
     .click();
   await expect(root).toHaveAttribute('data-zoom', '1.000');
 
-  // Paneo con arrastre izquierdo al 100 %: el papel cambia de posición y el
-  // zoom se mantiene. A encuadre completo no hay margen de paneo por diseño.
+  // Paneo con espacio + arrastre izquierdo al 100 %: el papel cambia de
+  // posición y el zoom se mantiene. El arrastre izquierdo sin espacio pinta.
   const zoomAfterActualSize = await root.getAttribute('data-zoom');
   const before = await paperBox(page);
   const surfaceBox = await surface(page).boundingBox();
@@ -158,10 +158,13 @@ test('editor raster: crear v4, abrir, vacío, cámara, rejilla, pantalla complet
     y: surfaceBox.y + surfaceBox.height / 2,
   };
 
+  await surface(page).focus();
+  await page.keyboard.down('Space');
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 60, start.y + 40, { steps: 6 });
   await page.mouse.up();
+  await page.keyboard.up('Space');
 
   const after = await paperBox(page);
 
@@ -212,7 +215,7 @@ test('editor raster: crear v4, abrir, vacío, cámara, rejilla, pantalla complet
   ).toBeFocused();
   await expect(root).toHaveAttribute('data-raster-status', 'empty');
 
-  // Volver a la lista sin diálogo de descarte (el raster aún no edita datos).
+  // Volver a la lista sin diálogo de descarte (no hay cambios pendientes).
   await page
     .getByRole('button', { name: messages.maps.editor.back })
     .first()

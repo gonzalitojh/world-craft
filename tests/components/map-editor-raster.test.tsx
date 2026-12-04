@@ -75,6 +75,7 @@ function makeDocumentState(
       points: [],
       finished: false,
     },
+    stroke: { active: false, layerId: null, points: [] },
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
     announcement: '',
@@ -110,6 +111,10 @@ function makeDocumentActions(
     addMeasurePoint: vi.fn(),
     finishMeasure: vi.fn(),
     clearMeasure: vi.fn(),
+    beginStroke: vi.fn(),
+    addStrokePoint: vi.fn(),
+    commitStroke: vi.fn(),
+    cancelStroke: vi.fn(),
     ...overrides,
   };
 }
@@ -305,7 +310,7 @@ describe('editor raster: controles de cámara', () => {
     expect(actions.fit).toHaveBeenCalledTimes(1);
   });
 
-  it('arrastrar y rodar mueven la cámara con el puntero', () => {
+  it('arrastrar con el botón central y rodar mueven la cámara con el puntero', () => {
     const actions = makeActions();
 
     renderView({ actions });
@@ -313,8 +318,9 @@ describe('editor raster: controles de cámara', () => {
       name: COPY.canvasLabel('Costa raster'),
     });
 
+    // El botón izquierdo pinta; el paneo por arrastre vive en el botón central.
     fireEvent.pointerDown(surface, {
-      button: 0,
+      button: 1,
       pointerId: 1,
       clientX: 100,
       clientY: 100,

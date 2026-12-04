@@ -29,7 +29,7 @@ import {
   type MapEditorRasterViewProps,
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
-import { fitCamera } from '@/renderer/raster/camera';
+import { fitCamera, screenToDocument } from '@/renderer/raster/camera';
 import {
   useRasterViewport,
   type UseRasterViewportOptions,
@@ -175,6 +175,7 @@ function makeState(
       points: [],
       finished: false,
     },
+    stroke: { active: false, layerId: null, points: [] },
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
     announcement: '',
@@ -210,6 +211,10 @@ function makeDocumentActions(
     addMeasurePoint: vi.fn(),
     finishMeasure: vi.fn(),
     clearMeasure: vi.fn(),
+    beginStroke: vi.fn(),
+    addStrokePoint: vi.fn(),
+    commitStroke: vi.fn(),
+    cancelStroke: vi.fn(),
     ...overrides,
   };
 }
@@ -1208,5 +1213,241 @@ describe('editor raster: página con salida y conflicto', () => {
         name: messages.maps.editor.conflict.title,
       }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('editor raster: trazo', () => {
+  const camera = fitCamera(SIZE, VIEWPORT);
+
+  function strokeSurface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  it('pinta con el botón izquierdo y confirma al soltar sin panear', () => {
+    const actions = makeDocumentActions();
+    const cameraActions = makeCameraActions();
+
+    renderView({ documentActions: actions, actions: cameraActions });
+
+    const surface = strokeSurface();
+    const down = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+    const move = screenToDocument(camera, VIEWPORT, { x: 420, y: 270 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginStroke).toHaveBeenCalledTimes(1);
+    expect(actions.beginStroke).toHaveBeenCalledWith(down);
+
+    fireEvent.pointerMove(surface, {
+      pointerId: 7,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    expect(actions.addStrokePoint).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoint).toHaveBeenCalledWith(move);
+
+    fireEvent.pointerUp(surface, { pointerId: 7 });
+
+    expect(actions.commitStroke).toHaveBeenCalledTimes(1);
+    expect(cameraActions.pan).not.toHaveBeenCalled();
+
+    // La liberación de captura posterior al soltar no cancela el trazo ya
+    // confirmado.
+    fireEvent.lostPointerCapture(surface, { pointerId: 7 });
+    expect(actions.cancelStroke).not.toHaveBeenCalled();
+  });
+
+  it('ignora un segundo puntero durante el trazo y confirma solo con el original', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 1,
+      clientX: 300,
+      clientY: 200,
+    });
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 2,
+      clientX: 320,
+      clientY: 220,
+    });
+
+    expect(actions.beginStroke).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerUp(surface, { pointerId: 2 });
+    expect(actions.commitStroke).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(surface, { pointerId: 1 });
+    expect(actions.commitStroke).toHaveBeenCalledTimes(1);
+  });
+
+  it('con Medir activo el clic izquierdo mide y no pinta', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    fireEvent.pointerDown(strokeSurface(), {
+      button: 0,
+      pointerId: 3,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.addMeasurePoint).toHaveBeenCalledTimes(1);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('panea con espacio+izquierdo y con el botón central sin pintar', () => {
+    const actions = makeDocumentActions();
+    const cameraActions = makeCameraActions();
+
+    renderView({ documentActions: actions, actions: cameraActions });
+
+    const surface = strokeSurface();
+
+    surface.focus();
+
+    fireEvent.keyDown(surface, { code: 'Space' });
+    expect(surface).toHaveAttribute('data-space-pan', 'true');
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 4,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 4,
+      clientX: 240,
+      clientY: 220,
+    });
+    fireEvent.pointerUp(surface, { pointerId: 4 });
+    fireEvent.keyUp(surface, { code: 'Space' });
+
+    expect(cameraActions.pan).toHaveBeenCalledWith(40, 20);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(surface, {
+      button: 1,
+      pointerId: 5,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 5,
+      clientX: 210,
+      clientY: 215,
+    });
+    fireEvent.pointerUp(surface, { pointerId: 5 });
+
+    expect(cameraActions.pan).toHaveBeenLastCalledWith(10, 15);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('cancela el trazo con pointercancel o al perder la captura', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    const surface = strokeSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 8,
+      clientX: 300,
+      clientY: 200,
+    });
+    fireEvent.pointerCancel(surface, { pointerId: 8 });
+
+    expect(actions.cancelStroke).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 9,
+      clientX: 300,
+      clientY: 200,
+    });
+    fireEvent.lostPointerCapture(surface, { pointerId: 9 });
+
+    expect(actions.cancelStroke).toHaveBeenCalledTimes(2);
+    expect(actions.commitStroke).not.toHaveBeenCalled();
+  });
+
+  it('dibuja un círculo con un punto y expone la raíz activa', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        stroke: {
+          active: true,
+          layerId: 'terrain',
+          points: [{ x: 100, y: 100 }],
+        },
+      }),
+    });
+
+    const root = screen.getByTestId('raster-editor');
+    const overlay = container.querySelector('[data-raster-stroke="overlay"]');
+
+    expect(root).toHaveAttribute('data-stroke-active', 'true');
+    expect(root).toHaveAttribute('data-stroke-layer', 'terrain');
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveAttribute('data-raster-stroke-points', '1');
+    expect(overlay?.querySelector('circle')).not.toBeNull();
+    expect(overlay?.querySelector('polyline')).toBeNull();
+  });
+
+  it('dibuja una polilínea con dos puntos', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        stroke: {
+          active: true,
+          layerId: 'water',
+          points: [
+            { x: 100, y: 100 },
+            { x: 200, y: 150 },
+          ],
+        },
+      }),
+    });
+
+    const overlay = container.querySelector('[data-raster-stroke="overlay"]');
+
+    expect(overlay).toHaveAttribute('data-raster-stroke-points', '2');
+    expect(overlay?.querySelector('polyline')).not.toBeNull();
+    expect(overlay?.querySelector('circle')).toBeNull();
+  });
+
+  it('sin trazo activo no hay previsualización', () => {
+    const { container } = renderView();
+
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-stroke-active',
+      'false',
+    );
   });
 });

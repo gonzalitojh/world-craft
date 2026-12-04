@@ -9,11 +9,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
-import type {
-  MapDocumentV4,
-  MapV4LayerId,
-  MapV4Point,
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  type MapDocumentV4,
+  type MapV4LayerId,
+  type MapV4Point,
 } from '../../shared/maps/document-v4';
+import {
+  addMapV4Operation,
+  createMapV4Operation,
+} from '../../shared/maps/operations-v4';
 import type { MapStyle } from '../../shared/maps/style';
 import { useI18n } from '../i18n/provider';
 import {
@@ -63,10 +68,31 @@ const EMPTY_MEASURE: RasterMeasureState = Object.freeze({
  * próximas acciones de dibujo no pueden aplicarse.
  */
 export type RasterActiveLayerStatus =
-  | 'editable'
-  | 'hidden'
-  | 'locked'
-  | 'hidden-locked';
+  'editable' | 'hidden' | 'locked' | 'hidden-locked';
+
+/** Estado efímero del trazo de pincel. */
+export interface RasterStrokeState {
+  readonly active: boolean;
+  /** Capa capturada al iniciar el trazo; `null` si no hay trazo. */
+  readonly layerId: MapV4LayerId | null;
+  readonly points: readonly MapV4Point[];
+}
+
+const EMPTY_STROKE: RasterStrokeState = Object.freeze({
+  active: false,
+  layerId: null,
+  points: Object.freeze([]),
+});
+
+/** Preset fijo del primer pincel (#208); color y tamaño editables llegan después. */
+export const RASTER_BRUSH_PRESET = {
+  size: 24,
+  opacity: 0.8,
+  roughness: 0.3,
+  density: 0.5,
+  color: '#2e5b45',
+  variant: 0,
+} as const;
 
 /** Capa activa inicial de una sesión del editor raster. */
 export const INITIAL_RASTER_ACTIVE_LAYER_ID: MapV4LayerId = 'terrain';
@@ -100,6 +126,38 @@ function resolveActiveLayerStatus(
   return 'editable';
 }
 
+/** Acota las capas que admiten pincel en el esquema v4. */
+function isBrushLayerId(layerId: MapV4LayerId): layerId is 'terrain' | 'water' {
+  return layerId === 'terrain' || layerId === 'water';
+}
+
+/** Comprueba que un punto es finito y cae dentro del canvas. */
+function isCanvasPoint(
+  point: MapV4Point,
+  width: number,
+  height: number,
+): boolean {
+  return (
+    Number.isFinite(point.x) &&
+    Number.isFinite(point.y) &&
+    point.x >= 0 &&
+    point.y >= 0 &&
+    point.x <= width &&
+    point.y <= height
+  );
+}
+
+/** ID opaco para operaciones creadas al confirmar un trazo. */
+function createRasterStrokeId(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+
+  if (random !== undefined) {
+    return random;
+  }
+
+  return `wc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /** Opciones del hook. */
 export interface UseRasterEditorOptions {
   readonly worldId: string;
@@ -118,6 +176,7 @@ export interface RasterEditorState {
   readonly save: MapAutosaveSnapshot;
   readonly conflictRevision: number | null;
   readonly measure: RasterMeasureState;
+  readonly stroke: RasterStrokeState;
   /** Capa que recibirá las próximas acciones de dibujo. Solo de sesión. */
   readonly activeLayerId: MapV4LayerId;
   /** Editabilidad derivada de la capa activa según el documento actual. */
@@ -150,6 +209,10 @@ export interface RasterEditorActions {
   readonly addMeasurePoint: (point: MapV4Point) => void;
   readonly finishMeasure: () => void;
   readonly clearMeasure: () => void;
+  readonly beginStroke: (point: MapV4Point) => void;
+  readonly addStrokePoint: (point: MapV4Point) => void;
+  readonly commitStroke: () => void;
+  readonly cancelStroke: () => void;
 }
 
 /** Superficie que consume la página raster. */
@@ -177,6 +240,7 @@ export function useRasterEditor({
   const onNotifyRef = useRef(onNotify);
   const mountedRef = useRef(true);
   const measureRef = useRef<RasterMeasureState>(EMPTY_MEASURE);
+  const strokeRef = useRef<RasterStrokeState>(EMPTY_STROKE);
   const manualSaveRef = useRef(false);
   const lastSaveStateRef = useRef<MapAutosaveSnapshot['state']>('idle');
   const lastOpacityAnnouncementRef = useRef<string | null>(null);
@@ -194,6 +258,7 @@ export function useRasterEditor({
   const [conflictRevision, setConflictRevision] = useState<number | null>(null);
   const [measure, setMeasureState] =
     useState<RasterMeasureState>(EMPTY_MEASURE);
+  const [stroke, setStrokeState] = useState<RasterStrokeState>(EMPTY_STROKE);
   const [activeLayerId, setActiveLayerId] = useState<MapV4LayerId>(
     INITIAL_RASTER_ACTIVE_LAYER_ID,
   );
@@ -240,6 +305,10 @@ export function useRasterEditor({
   useEffect(() => {
     measureRef.current = measure;
   }, [measure]);
+
+  useEffect(() => {
+    strokeRef.current = stroke;
+  }, [stroke]);
 
   const announce = useCallback((message: string): void => {
     setAnnouncement(message);
@@ -376,6 +445,9 @@ export function useRasterEditor({
 
     documentRef.current = initialDocument;
     setDocumentState(initialDocument);
+    // Un documento nuevo invalida cualquier trazo en curso.
+    strokeRef.current = EMPTY_STROKE;
+    setStrokeState(EMPTY_STROKE);
 
     if (snapshot?.revision !== initialRevision) {
       autosaveRef.current?.markSaved(initialRevision);
@@ -644,6 +716,8 @@ export function useRasterEditor({
         styleRef.current = detail.style;
         measureRef.current = EMPTY_MEASURE;
         setMeasureState(EMPTY_MEASURE);
+        strokeRef.current = EMPTY_STROKE;
+        setStrokeState(EMPTY_STROKE);
         autosaveRef.current?.markSaved(detail.revision);
         announce(announcementText);
       } catch {
@@ -860,12 +934,133 @@ export function useRasterEditor({
     announce(messagesRef.current.maps.raster.measure.cleared);
   }, [announce, setMeasure]);
 
+  const setStroke = useCallback((next: RasterStrokeState): void => {
+    strokeRef.current = next;
+    setStrokeState(next);
+  }, []);
+
+  const beginStroke = useCallback(
+    (point: MapV4Point): void => {
+      const current = strokeRef.current;
+
+      if (current.active || !isBrushLayerId(activeLayerId)) {
+        return;
+      }
+
+      const canvas = documentRef.current.canvas;
+
+      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+        return;
+      }
+
+      if (
+        resolveActiveLayerStatus(documentRef.current, activeLayerId) !==
+        'editable'
+      ) {
+        return;
+      }
+
+      setStroke({
+        active: true,
+        layerId: activeLayerId,
+        points: [{ x: point.x, y: point.y }],
+      });
+    },
+    [activeLayerId, setStroke],
+  );
+
+  const addStrokePoint = useCallback(
+    (point: MapV4Point): void => {
+      const current = strokeRef.current;
+      const canvas = documentRef.current.canvas;
+
+      if (
+        !current.active ||
+        !isCanvasPoint(point, canvas.width, canvas.height)
+      ) {
+        return;
+      }
+
+      if (
+        current.points.length >= MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation
+      ) {
+        return;
+      }
+
+      const last = current.points[current.points.length - 1];
+
+      if (
+        last !== undefined &&
+        Math.hypot(point.x - last.x, point.y - last.y) < 0.5
+      ) {
+        return;
+      }
+
+      setStroke({
+        ...current,
+        points: [...current.points, { x: point.x, y: point.y }],
+      });
+    },
+    [setStroke],
+  );
+
+  const commitStroke = useCallback((): void => {
+    const current = strokeRef.current;
+
+    if (!current.active || current.layerId === null) {
+      return;
+    }
+
+    // El gesto termina siempre, aunque la validación acabe descartándolo.
+    setStroke(EMPTY_STROKE);
+
+    const layerId = current.layerId;
+    const layer = documentRef.current.layers.find(
+      (entry) => entry.id === layerId,
+    );
+
+    if (
+      layer === undefined ||
+      !isBrushLayerId(layerId) ||
+      resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable'
+    ) {
+      return;
+    }
+
+    const created = createMapV4Operation(
+      {
+        kind: 'brush',
+        layerId,
+        points: current.points,
+        ...RASTER_BRUSH_PRESET,
+      },
+      createRasterStrokeId,
+    );
+
+    if (!created.ok) {
+      return;
+    }
+
+    const added = addMapV4Operation(documentRef.current, created.operation);
+
+    if (!added.ok) {
+      return;
+    }
+
+    applyDocument(added.document);
+  }, [applyDocument, setStroke]);
+
+  const cancelStroke = useCallback((): void => {
+    setStroke(EMPTY_STROKE);
+  }, [setStroke]);
+
   return {
     state: {
       document: documentState,
       save,
       conflictRevision,
       measure,
+      stroke,
       activeLayerId,
       activeLayerStatus,
       announcement,
@@ -889,6 +1084,10 @@ export function useRasterEditor({
       addMeasurePoint,
       finishMeasure,
       clearMeasure,
+      beginStroke,
+      addStrokePoint,
+      commitStroke,
+      cancelStroke,
     },
   };
 }

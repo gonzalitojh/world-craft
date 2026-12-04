@@ -20,9 +20,10 @@ import {
 
 import type { MapDetail } from '../../shared/contracts/maps';
 import type { MapV4Point } from '../../shared/maps/document-v4';
-import type {
-  RasterEditorActions,
-  RasterEditorState,
+import {
+  RASTER_BRUSH_PRESET,
+  type RasterEditorActions,
+  type RasterEditorState,
 } from '../hooks/use-raster-editor';
 import { useFullscreen } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
@@ -156,6 +157,7 @@ export function MapEditorRasterView({
     save,
     conflictRevision,
     measure,
+    stroke,
     activeLayerId,
     activeLayerStatus,
     announcement,
@@ -171,6 +173,7 @@ export function MapEditorRasterView({
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
+  const strokePointerRef = useRef<number | null>(null);
   const helpId = useId();
   const summaryId = useId();
   const actualSizeHintId = useId();
@@ -227,6 +230,17 @@ export function MapEditorRasterView({
   const measurePolyline = measureScreenPoints
     .map((point) => `${point.x},${point.y}`)
     .join(' ');
+  const strokeScreenPoints = stroke.points.map((point) =>
+    documentToScreen(camera, viewport, point),
+  );
+  const strokePolyline = strokeScreenPoints
+    .map((point) => `${point.x},${point.y}`)
+    .join(' ');
+  const strokeRadius = (RASTER_BRUSH_PRESET.size * camera.scale) / 2;
+  const strokeWidth = RASTER_BRUSH_PRESET.size * camera.scale;
+  const strokeVisible = stroke.active && strokeScreenPoints.length > 0;
+  const strokeDot =
+    strokeScreenPoints.length === 1 ? strokeScreenPoints[0] : undefined;
   const cursorDocument = measureCursor ?? {
     x: size.width / 2,
     y: size.height / 2,
@@ -443,23 +457,37 @@ export function MapEditorRasterView({
     };
   }, [actions, ready]);
 
+  const pointerToDocument = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): MapV4Point => {
+    const rect = event.currentTarget.getBoundingClientRect();
+
+    return screenToDocument(camera, viewport, {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    });
+  };
+
   const handlePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
-    if (!movable || (event.button !== 0 && event.button !== 1)) {
+    // Un gesto a la vez: con trazo o paneo en curso se ignoran nuevos pulsos.
+    if (
+      !movable ||
+      strokePointerRef.current !== null ||
+      panOriginRef.current !== null ||
+      (event.button !== 0 && event.button !== 1)
+    ) {
       return;
     }
 
     const panWithButton = event.button === 1 || spacePressed;
 
     // Con Medir activo, el clic izquierdo añade un punto sobre el papel y no
-    // inicia paneo; el botón central y el espacio siguen moviendo la vista.
+    // inicia paneo ni trazo; el botón central y el espacio siguen moviendo la
+    // vista.
     if (measureActive && event.button === 0 && !panWithButton) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      const point = screenToDocument(camera, viewport, {
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-      });
+      const point = pointerToDocument(event);
 
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -468,6 +496,20 @@ export function MapEditorRasterView({
         setMeasureCursor(point);
         documentActions.addMeasurePoint(point);
       }
+
+      return;
+    }
+
+    // Clic izquierdo sin Medir ni espacio: pintar. La captura mantiene el
+    // trazo aunque el puntero salga de la superficie.
+    if (event.button === 0 && !panWithButton) {
+      const point = pointerToDocument(event);
+
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+      strokePointerRef.current = event.pointerId;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      documentActions.beginStroke(point);
 
       return;
     }
@@ -484,12 +526,17 @@ export function MapEditorRasterView({
   ): void => {
     const origin = panOriginRef.current;
 
-    if (origin === null) {
+    // El paneo en curso tiene prioridad sobre cualquier trazo.
+    if (origin !== null) {
+      actions.pan(event.clientX - origin.x, event.clientY - origin.y);
+      panOriginRef.current = { x: event.clientX, y: event.clientY };
+
       return;
     }
 
-    actions.pan(event.clientX - origin.x, event.clientY - origin.y);
-    panOriginRef.current = { x: event.clientX, y: event.clientY };
+    if (strokePointerRef.current === event.pointerId) {
+      documentActions.addStrokePoint(pointerToDocument(event));
+    }
   };
 
   const endPan = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -498,6 +545,44 @@ export function MapEditorRasterView({
 
     if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
       event.currentTarget.releasePointerCapture?.(event.pointerId);
+    }
+  };
+
+  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (strokePointerRef.current === event.pointerId) {
+      // La ref se limpia antes de liberar la captura para que el
+      // `lostpointercapture` posterior no cancele el trazo ya confirmado.
+      strokePointerRef.current = null;
+      documentActions.commitStroke();
+
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
+        event.currentTarget.releasePointerCapture?.(event.pointerId);
+      }
+
+      return;
+    }
+
+    endPan(event);
+  };
+
+  const handlePointerCancel = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): void => {
+    if (strokePointerRef.current === event.pointerId) {
+      strokePointerRef.current = null;
+      documentActions.cancelStroke();
+    }
+
+    endPan(event);
+  };
+
+  const handleLostPointerCapture = (
+    event: ReactPointerEvent<HTMLDivElement>,
+  ): void => {
+    // Perder la captura significa perder el gesto: el trazo se descarta.
+    if (strokePointerRef.current === event.pointerId) {
+      strokePointerRef.current = null;
+      documentActions.cancelStroke();
     }
   };
 
@@ -647,6 +732,8 @@ export function MapEditorRasterView({
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
+      data-stroke-active={stroke.active ? 'true' : 'false'}
+      data-stroke-layer={stroke.layerId ?? undefined}
       data-fullscreen={fullscreen.mode === null ? 'false' : 'true'}
       data-fullscreen-mode={fullscreen.mode ?? undefined}
       data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
@@ -951,8 +1038,9 @@ export function MapEditorRasterView({
                 data-measure-surface={measureActive ? 'true' : 'false'}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
-                onPointerUp={endPan}
-                onPointerCancel={endPan}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerCancel}
+                onLostPointerCapture={handleLostPointerCapture}
                 onPointerLeave={() => {
                   if (panOriginRef.current === null) {
                     setPanning(false);
@@ -994,6 +1082,35 @@ export function MapEditorRasterView({
                   data-testid="raster-editor-operations"
                   aria-hidden="true"
                 />
+
+                {strokeVisible ? (
+                  <svg
+                    className="wc-raster-editor__measure"
+                    data-raster-stroke="overlay"
+                    data-raster-stroke-points={stroke.points.length}
+                    aria-hidden="true"
+                  >
+                    {strokeDot !== undefined ? (
+                      <circle
+                        cx={strokeDot.x}
+                        cy={strokeDot.y}
+                        r={strokeRadius}
+                        fill={RASTER_BRUSH_PRESET.color}
+                        fillOpacity={RASTER_BRUSH_PRESET.opacity}
+                      />
+                    ) : (
+                      <polyline
+                        points={strokePolyline}
+                        fill="none"
+                        stroke={RASTER_BRUSH_PRESET.color}
+                        strokeOpacity={RASTER_BRUSH_PRESET.opacity}
+                        strokeWidth={strokeWidth}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+                  </svg>
+                ) : null}
 
                 {measureActive ? (
                   <svg

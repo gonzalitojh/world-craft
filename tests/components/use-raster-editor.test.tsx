@@ -3,14 +3,20 @@ import type { PropsWithChildren, ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/renderer/i18n/provider';
-import { useRasterEditor } from '@/renderer/hooks/use-raster-editor';
+import {
+  RASTER_BRUSH_PRESET,
+  useRasterEditor,
+} from '@/renderer/hooks/use-raster-editor';
 import type { MapAutosaveSnapshot } from '@/renderer/maps/editor/autosave';
 import type { MapDetail } from '@/shared/contracts/maps';
 import {
+  MAP_DOCUMENT_V4_CANVAS_PRESET,
+  MAP_DOCUMENT_V4_LIMITS,
   MAP_DOCUMENT_V4_LAYER_IDS,
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
 } from '@/shared/maps/document-v4';
+import { hashMapString } from '@/shared/maps/deterministic';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const BASE_DOCUMENT = createEmptyMapDocumentV4();
@@ -312,5 +318,265 @@ describe('hook del editor raster', () => {
     rerender(next);
 
     expect(result.current.state.document.canvas.metersPerPixel).toBe(2);
+  });
+});
+
+describe('trazo de pincel', () => {
+  function documentWithTerrain(
+    terrain: Partial<{ visible: boolean; locked: boolean }>,
+  ) {
+    return createEmptyMapDocumentV4({
+      layers: createDefaultMapV4Layers().map((layer) =>
+        layer.id === 'terrain' ? { ...layer, ...terrain } : layer,
+      ),
+    });
+  }
+
+  it('confirma una única operación brush con el preset y puntos normalizados', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const initialDocument = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10.12345, y: 20.67891 });
+    });
+    act(() => {
+      result.current.actions.addStrokePoint({ x: 30.9999, y: 40.0004 });
+    });
+
+    expect(result.current.state.stroke.active).toBe(true);
+    expect(result.current.state.stroke.layerId).toBe('terrain');
+    // El gesto no modifica el documento ni ensucia el guardado.
+    expect(result.current.state.document).toBe(initialDocument);
+    expect(result.current.state.save.dirty).toBe(false);
+
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+
+    const operation = operations[0];
+
+    if (operation === undefined || operation.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    expect(operation).toMatchObject({
+      kind: 'brush',
+      layerId: 'terrain',
+      ...RASTER_BRUSH_PRESET,
+    });
+    expect(operation.points).toEqual([
+      { x: 10.123, y: 20.679 },
+      { x: 31, y: 40 },
+    ]);
+    expect(operation.seed).toBe(hashMapString(operation.id));
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
+  });
+
+  it('no inicia trazo con terrain oculto ni bloqueado', () => {
+    const hidden = renderHook(
+      () =>
+        useRasterEditor(
+          options({ initialDocument: documentWithTerrain({ visible: false }) }),
+        ),
+      { wrapper },
+    );
+
+    act(() => {
+      hidden.result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    expect(hidden.result.current.state.stroke.active).toBe(false);
+    hidden.unmount();
+
+    const locked = renderHook(
+      () =>
+        useRasterEditor(
+          options({ initialDocument: documentWithTerrain({ locked: true }) }),
+        ),
+      { wrapper },
+    );
+
+    act(() => {
+      locked.result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    expect(locked.result.current.state.stroke.active).toBe(false);
+    locked.unmount();
+  });
+
+  it('no inicia trazo en una capa que no admite pincel', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('relief');
+    });
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+  });
+
+  it('no confirma si la capa capturada se bloquea u oculta durante el gesto', () => {
+    const locked = renderHook(() => useRasterEditor(options()), { wrapper });
+
+    act(() => {
+      locked.result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    act(() => {
+      locked.result.current.actions.setLayerLocked('terrain', true);
+    });
+    act(() => {
+      locked.result.current.actions.commitStroke();
+    });
+
+    expect(locked.result.current.state.stroke.active).toBe(false);
+    expect(locked.result.current.state.document.operations).toHaveLength(0);
+    locked.unmount();
+
+    const hidden = renderHook(() => useRasterEditor(options()), { wrapper });
+
+    act(() => {
+      hidden.result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    act(() => {
+      hidden.result.current.actions.setLayerVisible('terrain', false);
+    });
+    act(() => {
+      hidden.result.current.actions.commitStroke();
+    });
+
+    expect(hidden.result.current.state.stroke.active).toBe(false);
+    expect(hidden.result.current.state.document.operations).toHaveLength(0);
+    hidden.unmount();
+  });
+
+  it('guarda en la capa capturada aunque cambie la capa activa', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 12, y: 14 });
+    });
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    const operation = result.current.state.document.operations[0];
+
+    if (operation === undefined || operation.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    expect(operation.layerId).toBe('terrain');
+    expect(result.current.state.activeLayerId).toBe('water');
+  });
+
+  it(
+    'rechaza puntos inválidos y no añade más allá del máximo por operación',
+    () => {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.beginStroke({ x: -1, y: 10 });
+      });
+      expect(result.current.state.stroke.active).toBe(false);
+
+      act(() => {
+        result.current.actions.beginStroke({ x: Number.NaN, y: 10 });
+      });
+      expect(result.current.state.stroke.active).toBe(false);
+
+      act(() => {
+        result.current.actions.beginStroke({ x: 1, y: 1 });
+      });
+      act(() => {
+        result.current.actions.addStrokePoint({ x: 2_100, y: 10 });
+      });
+      act(() => {
+        result.current.actions.addStrokePoint({
+          x: Number.POSITIVE_INFINITY,
+          y: 10,
+        });
+      });
+
+      expect(result.current.state.stroke.points).toEqual([{ x: 1, y: 1 }]);
+
+      act(() => {
+        for (
+          let index = 1;
+          index <= MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation;
+          index += 1
+        ) {
+          result.current.actions.addStrokePoint({
+            x: index % MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+            y: Math.floor(index / MAP_DOCUMENT_V4_CANVAS_PRESET.width),
+          });
+        }
+      });
+
+      expect(result.current.state.stroke.points).toHaveLength(
+        MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+      );
+
+      act(() => {
+        result.current.actions.commitStroke();
+      });
+
+      const operation = result.current.state.document.operations[0];
+
+      if (operation === undefined || operation.kind !== 'brush') {
+        throw new Error('La operación confirmada no es un trazo de pincel.');
+      }
+
+      expect(operation.points).toHaveLength(
+        MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+      );
+    },
+    // El bucle encadena 4 096 actualizaciones de estado del trazo.
+    30_000,
+  );
+
+  it('cancelStroke descarta el trazo sin tocar el documento ni ensuciar el guardado', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+      result.current.actions.addStrokePoint({ x: 40, y: 50 });
+    });
+
+    expect(result.current.state.stroke.active).toBe(true);
+
+    act(() => {
+      result.current.actions.cancelStroke();
+    });
+
+    expect(result.current.state.stroke).toEqual({
+      active: false,
+      layerId: null,
+      points: [],
+    });
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.save.dirty).toBe(false);
   });
 });
