@@ -550,7 +550,23 @@ describe('renderer de operaciones: composición por capas', () => {
     expect(brushCalls[0]?.style.globalAlpha).toBe(0.6);
 
     // La capa bloqueada sí pinta; las ocultas no pintan ni crean pincel.
-    expect(offscreens).toHaveLength(1);
+    // Solo hay una capa brush visible: su canvas de cache (`[0]`) y el buffer
+    // reutilizable de operación (`[1]`).
+    expect(offscreens).toHaveLength(2);
+
+    const brushLayer = offscreens[0];
+    const brushBuffer = offscreens[1];
+
+    if (brushLayer === undefined || brushBuffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
+    }
+
+    // La composición buffer → capa usa la opacidad de la operación; la de capa
+    // (0.6) solo se aplica en el blit final sobre el contexto principal.
+    const bufferCompositions = callsOf(brushLayer.context, 'drawImage');
+
+    expect(bufferCompositions).toHaveLength(1);
+    expect(bufferCompositions[0]?.style.globalAlpha).toBeCloseTo(0.8, 9);
     expect(callsOf(context, 'arc')).toHaveLength(0);
     expect(
       callsOf(context, 'stroke').some(
@@ -592,7 +608,7 @@ describe('renderer de operaciones: composición por capas', () => {
 });
 
 describe('renderer de operaciones: pincel', () => {
-  it('compone los dabs de mapBrushDabs con operation.opacity × dab.alpha', () => {
+  it('compone cada operación brush con operation.opacity una sola vez', () => {
     const operation = brushOperation({ opacity: 0.5 });
     const dabs = mapBrushDabs(operation);
     const document = documentWith(
@@ -604,14 +620,17 @@ describe('renderer de operaciones: pincel', () => {
     renderer.resize(1_000, 600, 1);
     renderer.draw(sceneWith(document));
 
-    const offscreen = offscreens[0];
+    // `[0]` es el canvas de la capa y `[1]` el buffer reutilizable donde se
+    // pintan los dabs de la operación.
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
 
-    if (offscreen === undefined) {
-      throw new Error('El pincel no creó su canvas offscreen.');
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
     }
 
-    const arcs = callsOf(offscreen.context, 'arc');
-    const fills = callsOf(offscreen.context, 'fill');
+    const arcs = callsOf(buffer.context, 'arc');
+    const fills = callsOf(buffer.context, 'fill');
 
     expect(arcs).toHaveLength(dabs.length);
     expect(fills).toHaveLength(dabs.length);
@@ -619,16 +638,28 @@ describe('renderer de operaciones: pincel', () => {
     dabs.forEach((dab, index) => {
       expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
       expect(fills[index]?.style.fillStyle).toBe(operation.color);
-      // La opacidad de la capa no se cuece en el offscreen: solo la de la
-      // operación y la variación del dab.
+      // El buffer solo cuece la variación del dab: la opacidad de la operación
+      // se aplica una única vez al componerlo sobre la capa.
       expect(fills[index]?.style.globalAlpha).toBeCloseTo(
-        Math.min(1, Math.max(0, operation.opacity * dab.alpha)),
+        Math.min(1, Math.max(0, dab.alpha)),
         9,
       );
     });
 
-    // El blit aplica la opacidad de la capa.
-    expect(callsOf(context, 'drawImage')[0]?.style.globalAlpha).toBe(0.4);
+    // Exactamente un volcado del buffer sobre la capa, con la opacidad de la
+    // operación (no la de capa, que va en el blit final).
+    const compositions = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(compositions).toHaveLength(1);
+    expect(compositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[0]?.style.globalAlpha).toBeCloseTo(0.5, 9);
+
+    // El blit de la capa sigue aplicando su propia opacidad.
+    const layerBlits = callsOf(context, 'drawImage');
+
+    expect(layerBlits).toHaveLength(1);
+    expect(layerBlits[0]?.args).toEqual([layerCanvas.canvas, 0, 0]);
+    expect(layerBlits[0]?.style.globalAlpha).toBe(0.4);
   });
 
   it('reutiliza el offscreen con la misma referencia de operations y lo reconstruye al cambiar', () => {
@@ -640,20 +671,21 @@ describe('renderer de operaciones: pincel', () => {
     renderer.resize(1_000, 600, 1);
     renderer.draw(sceneWith(document));
 
-    const offscreen = offscreens[0];
+    const buffer = offscreens[1];
 
-    if (offscreen === undefined) {
-      throw new Error('El pincel no creó su canvas offscreen.');
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
     }
 
-    const offscreenContext = offscreen.context;
+    const offscreenCount = offscreens.length;
+    const bufferContext = buffer.context;
 
-    expect(callsOf(offscreenContext, 'arc')).toHaveLength(dabs.length);
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(dabs.length);
 
-    offscreenContext.reset();
+    bufferContext.reset();
     renderer.draw(sceneWith(document));
 
-    expect(callsOf(offscreenContext, 'arc')).toHaveLength(0);
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(0);
 
     // Otra referencia de array fuerza reconstrucción aunque el contenido sea
     // equivalente: el cache se invalida por identidad.
@@ -664,7 +696,10 @@ describe('renderer de operaciones: pincel', () => {
 
     renderer.draw(sceneWith(nextDocument));
 
-    expect(callsOf(offscreenContext, 'arc')).toHaveLength(dabs.length);
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(dabs.length);
+    // Ni el canvas de capa ni el buffer se recrean: no aparecen offscreens
+    // extra al reutilizar.
+    expect(offscreens).toHaveLength(offscreenCount);
   });
 
   it('acumula dos operaciones brush de la misma capa y no reconstruye el cache', () => {
@@ -672,6 +707,7 @@ describe('renderer de operaciones: pincel', () => {
       id: 'brush-a',
       seed: 101,
       color: '#112233',
+      opacity: 0.5,
       points: [
         { x: 100, y: 200 },
         { x: 180, y: 210 },
@@ -681,6 +717,7 @@ describe('renderer de operaciones: pincel', () => {
       id: 'brush-b',
       seed: 202,
       color: '#445566',
+      opacity: 0.9,
       points: [
         { x: 400, y: 500 },
         { x: 480, y: 510 },
@@ -694,17 +731,18 @@ describe('renderer de operaciones: pincel', () => {
     renderer.resize(1_000, 600, 1);
     renderer.draw(sceneWith(document));
 
-    const offscreen = offscreens[0];
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
 
-    if (offscreen === undefined) {
-      throw new Error('El pincel no creó su canvas offscreen.');
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
     }
 
-    const offscreenContext = offscreen.context;
-    const arcs = callsOf(offscreenContext, 'arc');
-    const fills = callsOf(offscreenContext, 'fill');
+    const bufferContext = buffer.context;
+    const arcs = callsOf(bufferContext, 'arc');
+    const fills = callsOf(bufferContext, 'fill');
 
-    // El cache de la capa acumula las dabs de las dos operaciones, en orden.
+    // El buffer acumula las dabs de las dos operaciones, en orden.
     expect(arcs).toHaveLength(firstDabs.length + secondDabs.length);
 
     [...firstDabs, ...secondDabs].forEach((dab, index) => {
@@ -721,14 +759,236 @@ describe('renderer de operaciones: pincel', () => {
         .every((fill) => fill.style.fillStyle === second.color),
     ).toBe(true);
 
+    // El buffer se limpia y reencuadra antes de cada operación, de modo que
+    // una operación no contamina a la siguiente.
+    expect(callsOf(bufferContext, 'clearRect')).toHaveLength(2);
+    expect(
+      callsOf(bufferContext, 'setTransform').length,
+    ).toBeGreaterThanOrEqual(2);
+
+    // La capa compone cada operación una vez con su propia opacidad: no se
+    // multiplican entre sí ni con dab.alpha.
+    const compositions = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(compositions).toHaveLength(2);
+    expect(compositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[0]?.style.globalAlpha).toBeCloseTo(0.5, 9);
+    expect(compositions[1]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[1]?.style.globalAlpha).toBeCloseTo(0.9, 9);
+
     const totalArcs = arcs.length;
 
-    offscreenContext.reset();
+    bufferContext.reset();
     renderer.draw(sceneWith(document));
 
     // La misma referencia de operations reutiliza el offscreen: no repinta dabs.
     expect(totalArcs).toBeGreaterThan(0);
-    expect(callsOf(offscreenContext, 'arc')).toHaveLength(0);
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(0);
+  });
+
+  it('comparte el buffer entre terrain y water sin contaminación', () => {
+    const terrain = brushOperation({
+      id: 'brush-terrain',
+      layerId: 'terrain',
+      seed: 111,
+      color: '#224466',
+      opacity: 0.6,
+    });
+    const water = brushOperation({
+      id: 'brush-water',
+      layerId: 'water',
+      seed: 222,
+      color: '#337799',
+      opacity: 0.35,
+    });
+    const terrainDabs = mapBrushDabs(terrain);
+    const waterDabs = mapBrushDabs(water);
+    const document = documentWith([terrain, water]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    // Orden canónico de capas: cache de terrain, buffer compartido y cache de
+    // water. No se crea un segundo buffer.
+    expect(offscreens).toHaveLength(3);
+
+    const terrainLayer = offscreens[0];
+    const buffer = offscreens[1];
+    const waterLayer = offscreens[2];
+
+    if (
+      terrainLayer === undefined ||
+      buffer === undefined ||
+      waterLayer === undefined
+    ) {
+      throw new Error('Las capas brush no crearon sus offscreens.');
+    }
+
+    const bufferContext = buffer.context;
+    const fills = callsOf(bufferContext, 'fill');
+
+    // Un único buffer pinta las dabs de ambas operaciones, en orden, y se
+    // limpia antes de cada una.
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(
+      terrainDabs.length + waterDabs.length,
+    );
+    expect(callsOf(bufferContext, 'clearRect')).toHaveLength(2);
+    expect(
+      fills
+        .slice(0, terrainDabs.length)
+        .every((fill) => fill.style.fillStyle === terrain.color),
+    ).toBe(true);
+    expect(
+      fills
+        .slice(terrainDabs.length)
+        .every((fill) => fill.style.fillStyle === water.color),
+    ).toBe(true);
+
+    // La capa water solo compone su operación, una vez y con su opacidad.
+    const waterCompositions = callsOf(waterLayer.context, 'drawImage');
+
+    expect(waterCompositions).toHaveLength(1);
+    expect(waterCompositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(waterCompositions[0]?.style.globalAlpha).toBeCloseTo(0.35, 9);
+
+    // La capa terrain compone la suya con su propia opacidad.
+    const terrainCompositions = callsOf(terrainLayer.context, 'drawImage');
+
+    expect(terrainCompositions).toHaveLength(1);
+    expect(terrainCompositions[0]?.style.globalAlpha).toBeCloseTo(0.6, 9);
+  });
+
+  it('invalida el cache del pincel al cambiar el tamaño del documento', () => {
+    const operation = brushOperation();
+    const dabs = mapBrushDabs(operation);
+    const document = documentWith([operation]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
+    }
+
+    expect([layerCanvas.canvas.width, layerCanvas.canvas.height]).toEqual([
+      2_048, 1_152,
+    ]);
+
+    buffer.context.reset();
+
+    // Misma referencia de operations, pero otro tamaño del documento: el cast
+    // salta los tipos literales del preset de canvas.
+    const resized: MapDocumentV4 = {
+      ...document,
+      canvas: { ...document.canvas, width: 1_024, height: 576 },
+    } as MapDocumentV4;
+
+    renderer.draw(sceneWith(resized));
+
+    // El tamaño forma parte de la clave del cache: se repintan los dabs...
+    expect(callsOf(buffer.context, 'arc')).toHaveLength(dabs.length);
+    // ...y el canvas de capa se ajusta al nuevo tamaño.
+    expect([layerCanvas.canvas.width, layerCanvas.canvas.height]).toEqual([
+      1_024, 576,
+    ]);
+  });
+
+  it('cambiar solo la opacidad de capa no reconstruye el cache', () => {
+    const operation = brushOperation();
+    const document = documentWith([operation]);
+    const { renderer, context, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    buffer.context.reset();
+    context.reset();
+
+    // Misma referencia de operations; solo cambian las capas.
+    const retinted: MapDocumentV4 = {
+      ...document,
+      layers: buildLayers(MAP_DOCUMENT_V4_LAYER_IDS, {
+        terrain: { opacity: 0.2 },
+      }),
+    };
+
+    renderer.draw(sceneWith(retinted));
+
+    // La opacidad de capa no forma parte de la clave del cache: no se
+    // reconstruyen los dabs.
+    expect(callsOf(buffer.context, 'arc')).toHaveLength(0);
+
+    // Pero el blit final adopta la nueva opacidad de capa.
+    const blits = callsOf(context, 'drawImage');
+
+    expect(blits).toHaveLength(1);
+    expect(blits[0]?.style.globalAlpha).toBeCloseTo(0.2, 9);
+  });
+
+  it('compone una sola vez los dabs solapados de un autocruce', () => {
+    const operation = brushOperation({
+      points: [
+        { x: 100, y: 200 },
+        { x: 400, y: 200 },
+        { x: 100, y: 200 },
+      ],
+      density: 1,
+    });
+    const dabs = mapBrushDabs(operation);
+    const document = documentWith([operation]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
+    }
+
+    const fills = callsOf(buffer.context, 'fill');
+
+    // El trazo se solapa consigo mismo: hay muchos dabs y se repintan.
+    expect(dabs.length).toBeGreaterThan(operation.points.length);
+    expect(fills).toHaveLength(dabs.length);
+
+    // Cada dab cuece solo su alfa (≤ 1), nunca la opacidad de la operación.
+    fills.forEach((fill, index) => {
+      const dab = dabs[index];
+
+      if (dab === undefined) {
+        throw new Error('Falta el dab de la prueba.');
+      }
+
+      expect(fill.style.globalAlpha).toBeCloseTo(
+        Math.min(1, Math.max(0, dab.alpha)),
+        9,
+      );
+      expect(fill.style.globalAlpha).toBeLessThanOrEqual(1);
+    });
+
+    // Aunque los dabs se solapen, el buffer se vuelca una única vez sobre la
+    // capa con la opacidad de la operación.
+    const compositions = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(compositions).toHaveLength(1);
+    expect(compositions[0]?.style.globalAlpha).toBeCloseTo(
+      operation.opacity,
+      9,
+    );
   });
 });
 
@@ -893,10 +1153,13 @@ describe('renderer de operaciones: dispose', () => {
     renderer.resize(100, 100, 1);
     renderer.draw(sceneWith(documentWith([brushOperation()])));
 
-    const offscreen = offscreens[0];
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
 
-    expect(offscreen).toBeDefined();
-    expect(offscreen?.canvas.width).toBe(2_048);
+    expect(layerCanvas).toBeDefined();
+    expect(buffer).toBeDefined();
+    expect(layerCanvas?.canvas.width).toBe(2_048);
+    expect(buffer?.canvas.width).toBe(2_048);
 
     renderer.dispose();
     context.reset();
@@ -906,6 +1169,10 @@ describe('renderer de operaciones: dispose', () => {
 
     expect(context.calls).toHaveLength(0);
     expect([canvas.width, canvas.height]).toEqual([100, 100]);
-    expect([offscreen?.canvas.width, offscreen?.canvas.height]).toEqual([0, 0]);
+    // Se liberan los dos canvas offscreen: el cache de capa y el buffer.
+    expect([layerCanvas?.canvas.width, layerCanvas?.canvas.height]).toEqual([
+      0, 0,
+    ]);
+    expect([buffer?.canvas.width, buffer?.canvas.height]).toEqual([0, 0]);
   });
 });

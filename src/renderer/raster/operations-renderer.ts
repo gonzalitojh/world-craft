@@ -10,6 +10,11 @@
  * resolución del documento: durante el paneo y el zoom cada fotograma solo
  * hace un `drawImage` por capa brush. El resto de operaciones se dibuja directo
  * con recorte al papel y descarte de las que quedan fuera del viewport.
+ *
+ * Cada operación brush se pinta primero en un buffer intermedio transparente y
+ * se compone sobre el cache de la capa con la opacidad de la operación aplicada
+ * una sola vez. Así los dabs solapados y los autocruces de un trazo no acumulan
+ * esa opacidad y el pincel no se ve como cuentas.
  */
 import type {
   MapDocumentV4,
@@ -70,6 +75,15 @@ interface VisibleDocumentRect {
   readonly top: number;
   readonly right: number;
   readonly bottom: number;
+}
+
+/**
+ * Buffer reutilizable del tamaño del documento donde se compone una operación
+ * brush antes de volcarla sobre el cache de su capa.
+ */
+interface BrushOperationBuffer {
+  readonly canvas: HTMLCanvasElement;
+  readonly context: CanvasRenderingContext2D;
 }
 
 /** Canvas offscreen con los dabs ya compuestos de una capa de pincel. */
@@ -397,6 +411,7 @@ export function createRasterOperationsRenderer(
 
   const brushCaches = new Map<RasterBrushLayerId, BrushLayerCache>();
   const surface = { ratio: 1 };
+  let operationBuffer: BrushOperationBuffer | null = null;
   let disposed = false;
 
   /** Libera el canvas offscreen de una capa, si existe. */
@@ -413,11 +428,64 @@ export function createRasterOperationsRenderer(
   };
 
   /**
+   * Devuelve el buffer de operación reutilizable, creándolo en el primer uso y
+   * redimensionándolo si cambia el tamaño del documento.
+   *
+   * Devuelve `null` si no se puede crear el canvas o su contexto 2D, igual que
+   * el cache de capa.
+   */
+  const ensureOperationBuffer = (
+    width: number,
+    height: number,
+  ): BrushOperationBuffer | null => {
+    if (operationBuffer === null) {
+      let createdCanvas: HTMLCanvasElement;
+
+      try {
+        createdCanvas = createOffscreenCanvas();
+      } catch {
+        return null;
+      }
+
+      let createdContext: CanvasRenderingContext2D | null;
+
+      try {
+        createdContext = createdCanvas.getContext('2d');
+      } catch {
+        createdContext = null;
+      }
+
+      if (createdContext === null) {
+        return null;
+      }
+
+      operationBuffer = {
+        canvas: createdCanvas,
+        context: createdContext,
+      };
+    }
+
+    const buffer = operationBuffer;
+
+    if (buffer.canvas.width !== width) {
+      buffer.canvas.width = width;
+    }
+    if (buffer.canvas.height !== height) {
+      buffer.canvas.height = height;
+    }
+
+    return buffer;
+  };
+
+  /**
    * Devuelve el cache de una capa brush, reconstruyéndolo solo si cambia la
    * referencia de `document.operations` o el tamaño del documento.
    *
-   * La opacidad de la capa no se cuece aquí: se aplica al blit para que mover
-   * el control de opacidad no obligue a repintar miles de dabs.
+   * Cada operación se pinta en el buffer común y se compone aquí con
+   * `operation.opacity` una única vez, de modo que dabs solapados y autocruces
+   * no acumulan esa opacidad. La opacidad de la capa sigue sin cocerse: se
+   * aplica al blit para que mover su control no obligue a repintar miles de
+   * dabs.
    */
   const ensureBrushCache = (
     layerId: RasterBrushLayerId,
@@ -482,14 +550,27 @@ export function createRasterOperationsRenderer(
     offscreenContext.globalAlpha = 1;
 
     for (const operation of brushOperations) {
-      offscreenContext.fillStyle = operation.color;
+      const buffer = ensureOperationBuffer(width, height);
+
+      if (buffer === null) {
+        return null;
+      }
+
+      buffer.context.setTransform(1, 0, 0, 1, 0, 0);
+      buffer.context.clearRect(0, 0, width, height);
+      buffer.context.globalAlpha = 1;
+      buffer.context.fillStyle = operation.color;
 
       for (const dab of mapBrushDabs(operation)) {
-        offscreenContext.globalAlpha = clampUnit(operation.opacity * dab.alpha);
-        offscreenContext.beginPath();
-        offscreenContext.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
-        offscreenContext.fill();
+        buffer.context.globalAlpha = clampUnit(dab.alpha);
+        buffer.context.beginPath();
+        buffer.context.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
+        buffer.context.fill();
       }
+
+      buffer.context.globalAlpha = 1;
+      offscreenContext.globalAlpha = clampUnit(operation.opacity);
+      offscreenContext.drawImage(buffer.canvas, 0, 0);
     }
 
     offscreenContext.globalAlpha = 1;
@@ -653,6 +734,12 @@ export function createRasterOperationsRenderer(
       }
 
       brushCaches.clear();
+
+      if (operationBuffer !== null) {
+        operationBuffer.canvas.width = 0;
+        operationBuffer.canvas.height = 0;
+        operationBuffer = null;
+      }
     },
   };
 }
