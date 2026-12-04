@@ -85,8 +85,16 @@ export function hashMapString(value: string): number {
   return hash >>> 0;
 }
 
-/** Número máximo de dabs por operación para acotar tiempo y memoria. */
-export const MAP_V4_BRUSH_MAX_DABS = 512;
+/**
+ * Número máximo de dabs por operación para acotar tiempo y memoria.
+ *
+ * Se alinea con el máximo de puntos por operación: un trazo con muchos puntos y
+ * un recorrido largo necesita más dabs para mantener la continuidad sin truncar
+ * el tramo central. Con 4096 dabs, incluso un trazo de decenas de miles de
+ * píxeles conserva un espaciado menor que el diámetro del pincel.
+ */
+export const MAP_V4_BRUSH_MAX_DABS =
+  MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation;
 
 /** Un dab circular del pincel en coordenadas del documento. */
 export interface MapBrushDab {

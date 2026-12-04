@@ -130,8 +130,11 @@ describe('hash de cadenas de mapas', () => {
 });
 
 describe('dabs deterministas del pincel', () => {
-  it('expone el tope de 512 dabs y un alias equivalente', () => {
-    expect(MAP_V4_BRUSH_MAX_DABS).toBe(512);
+  it('expone el tope de dabs derivado de los límites del documento', () => {
+    expect(MAP_V4_BRUSH_MAX_DABS).toBe(
+      MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+    );
+    expect(MAP_V4_BRUSH_MAX_DABS).toBe(4_096);
     expect(mapBrushDabsV4).toBe(mapBrushDabs);
   });
 
@@ -212,7 +215,7 @@ describe('dabs deterministas del pincel', () => {
     expect(dense.length).toBeGreaterThan(sparse.length);
   });
 
-  it('acota un trazo largo al tope de 512 dabs', () => {
+  it('acota un trazo largo al tope de 4096 dabs', () => {
     const dabs = mapBrushDabs(
       brushOperation({
         points: [
@@ -225,9 +228,60 @@ describe('dabs deterministas del pincel', () => {
       }),
     );
 
-    expect(dabs.length).toBeGreaterThan(0);
-    expect(dabs.length).toBeLessThanOrEqual(MAP_V4_BRUSH_MAX_DABS);
+    // desiredSpacing = 0,5 → ceil(2048 / 0,5) = 4096 intervalos, topados a 4095.
+    expect(dabs).toHaveLength(MAP_V4_BRUSH_MAX_DABS);
     expect(dabs.at(-1)).toMatchObject({ x: 2_048, y: 0 });
+  });
+
+  it('no deja huecos visibles en un trazo largo realista', () => {
+    const totalLength = 15_798;
+    const segments = 505;
+    const baseRadius = 12;
+
+    const points = Array.from({ length: segments + 1 }, (_, index) => ({
+      x: (totalLength * index) / segments,
+      y: 0,
+    }));
+
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points,
+        size: 24,
+        density: 0.5,
+        roughness: 0,
+        seed: 17,
+      }),
+    );
+
+    // desiredSpacing = min(12 * 0.2 / 0.5, 12 * 0.5) = 4.8.
+    const intervals = Math.ceil(totalLength / 4.8);
+    const expectedSpacing = totalLength / intervals;
+
+    // El tope antiguo de 512 dejaba huecos de ~30,9 px (> diámetro 24).
+    expect(dabs.length).toBeGreaterThan(512);
+    expect(dabs).toHaveLength(intervals + 1);
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
+    expect(dabs.at(-1)).toEqual({
+      x: totalLength,
+      y: 0,
+      radius: baseRadius,
+      alpha: 1,
+    });
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+      // Huecos uniformes y menores que el diámetro: sin separación visible.
+      expect(Math.abs(gap - expectedSpacing)).toBeLessThanOrEqual(1e-6);
+      expect(gap).toBeLessThanOrEqual(2 * baseRadius);
+    }
   });
 
   it('reparte dabs uniformes en una recta sin duplicar el inicio', () => {
@@ -482,7 +536,7 @@ describe('dabs deterministas del pincel', () => {
   });
 
   it('reconcilia el tope de dabs con el máximo de puntos por operación', () => {
-    expect(MAP_V4_BRUSH_MAX_DABS).toBeLessThanOrEqual(
+    expect(MAP_V4_BRUSH_MAX_DABS).toBe(
       MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
     );
   });
