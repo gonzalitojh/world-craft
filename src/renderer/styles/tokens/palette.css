@@ -16,7 +16,7 @@
  * todos en componentes. Los valores con alfa (sombras y velo) también viven
  * aquí para que no haya colores fuera de esta capa. Los contrastes de cada
  * pareja real se verifican en `tests/unit/design-tokens.test.ts` y se
- * documentan en `docs/diseno/sistema-de-diseno.md` §4.5.
+ * documentan en la issue de diseño correspondiente.
  *
  * Sin recursos remotos: este archivo solo contiene valores. Las fuentes y sus
  * licencias viven en `styles/fonts.css` y en los activos versionados.

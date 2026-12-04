@@ -10,8 +10,8 @@
  * resuelven con `--bg`, `--fg` y `--surface*`, sin roles de papel ni tinta.
  * Los overrides van agrupados y con una sola fuente de verdad por regla. Al
  * añadir un rol nuevo hay que comprobar los dos temas y actualizar la tabla de
- * contraste de `docs/diseno/sistema-de-diseno.md` §4.5; los ratios se calculan
- * en `tests/unit/design-tokens.test.ts` con WCAG 2.2 (sRGB).
+ * contraste documentada en la issue de diseño; los ratios se calculan en
+ * `tests/unit/design-tokens.test.ts` con WCAG 2.2 (sRGB).
  *
  * Regla de uso: `--bg`, `--surface*`, `--accent-surface`, `--selection`,
  * `--overlay` y los `--*-surface` son fondos; `--fg`, `--muted`, `--accent*`,

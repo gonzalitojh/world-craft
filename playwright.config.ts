@@ -9,9 +9,9 @@ import { defineConfig } from '@playwright/test';
  * porque cada instancia bloquea su propio `userData` y las pruebas comparten la
  * pantalla del runner.
  *
- * No forman parte de la CI de cada PR (ver `docs/calidad/plan-de-pruebas.md`):
- * el spec afectado se ejecuta antes de `review` y la suite completa una vez por
- * lote antes de fusionar en `dev` (ADR 0037), y en la build de release de M5.
+ * No forman parte de la CI de cada PR: el spec afectado se ejecuta antes de
+ * `review` y la suite completa una vez por lote antes de fusionar en `dev`, y en
+ * la build de release de M5.
  */
 export default defineConfig({
   testDir: './tests/e2e',

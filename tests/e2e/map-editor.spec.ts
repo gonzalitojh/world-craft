@@ -1615,7 +1615,7 @@ test('conflicto: el banner compacto a 1024×700 no supera 64 px y conserva el li
   expect(metrics.bannerScrollWidth).toBeLessThanOrEqual(
     metrics.bannerClientWidth,
   );
-  // Excepción documentada (`docs/diseno/mapas-issue-154.md` §17): a 1024×700
+  // Excepción documentada en la issue #154: a 1024×700
   // el lienzo no puede llegar a 480 px; el mínimo duro del contrato es 18 rem y
   // el banner no puede costar más que su propia altura.
   expect(metrics.canvasHeight, 'altura del lienzo').toBeGreaterThanOrEqual(288);

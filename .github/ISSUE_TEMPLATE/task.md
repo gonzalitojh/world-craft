@@ -1,34 +1,28 @@
 ---
 name: Tarea
-about: Issue para el flujo SDD de World Craft
+about: Issue del proyecto
 title: ""
-labels: "status: todo"
 assignees: ""
 ---
 
-Código de plan: `M0-XX` · Fase M0 · Depende de: —
+## Contexto y Objetivo
 
-## Contexto
+<Qué problema existe y qué resultado se espera.>
 
-<Qué problema existe y por qué importa.>
+## Decisiones Técnicas
 
-## Alcance
+- <Enfoque elegido y por qué.>
+- <Contratos, tipos, endpoints o estados involucrados.>
 
-- <Cambio incluido.>
-- <Cambio incluido.>
+## Alcance (Archivos objetivo)
 
-## Variante recomendada
-
-`variant: high` — <justificación breve según `docs/variantes-modelo.md`.>
-
-Añade exactamente un label `variant: default`, `variant: low`,
-`variant: high` o `variant: max`. La sección y el label deben coincidir.
+- `ruta/al/archivo1` — <cambio concreto.>
+- `ruta/al/archivo2` — <cambio concreto.>
 
 ## Criterios de aceptación
 
 - [ ] <Criterio verificable.>
-- [ ] <Criterio verificable.>
 
-## Notas
+## Notas para QA / Edge Cases
 
-<Dependencias, decisiones pendientes o riesgos.>
+<Casos límite, dependencias o riesgos.>

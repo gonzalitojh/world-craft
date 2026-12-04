@@ -100,8 +100,8 @@ primera versión estable.
 - Documentación del pivote a escritorio: plan, arquitectura Electron, modelo
   SQLite, migraciones, copias y recuperación, continuidad, sistema de diseño,
   internacionalización, plan de pruebas y ADRs 0001–0015.
-- Inventario del pivote en [`docs/cambio-a-escritorio.md`](docs/cambio-a-escritorio.md):
-  archivos eliminados y cuentas externas que hay que cerrar.
+- Inventario del pivote: archivos eliminados y cuentas externas que hay que
+  cerrar.
 - Tooling mínimo de calidad para el repositorio de escritorio: TypeScript
   estricto, ESLint, Prettier, Vitest, CI y Dependabot.
 - Scaffold de escritorio con Electron, electron-vite, React y TypeScript estricto
@@ -514,7 +514,7 @@ primera versión estable.
   `world.json` con el contenido vivo y `assets/<uuidv7>.webp`. Solo viaja
   contenido vivo de mundos vivos, siempre con assets; fuera papelera,
   actividad, búsqueda, preferencias, miniaturas y bloques futuros. Documentado
-  en [`docs/formato-de-exportacion.md`](docs/formato-de-exportacion.md).
+  en la issue correspondiente.
 - Transferencia en segundo plano y transaccional (#78): un `utilityProcess`
   dedicado lee y escribe el ZIP, valida JSON y procesa imágenes; el proceso
   principal ejecuta la transacción de importación y renombra los assets antes
@@ -635,9 +635,8 @@ primera versión estable.
   features), SVG propio y PNG, métricas e informe JSON/Markdown, y el canal
   acotado `mapsSpike:saveExport` en `userData/data/spike-maps`. Se añaden las
   licencias de MapLibre y Terra Draw a `resources/licenses/` y a
-  `THIRD-PARTY-NOTICES.md`. El veredicto es GO con límites
-  ([ADR 0033](docs/adr/0033-spike-mapas-m2-01.md)); el editor de mapas sigue
-  pendiente en M2-02. La suite queda en 852 unitarias (5 omitidas), 308 de
+  `THIRD-PARTY-NOTICES.md`. El veredicto es GO con límites; el editor de mapas
+  sigue pendiente en M2-02. La suite queda en 852 unitarias (5 omitidas), 308 de
   componentes y 265 de integración (1 omitida), más 6 E2E del laboratorio.
 - Migración `0010_maps` (#153): crea `maps` con `document`, `style`, `bounds`,
   `thumbnail_asset_id`, `revision`, `feature_count`, timestamps, `deleted_at`,
@@ -782,11 +781,8 @@ primera versión estable.
 - World Craft pasa de aplicación web a **aplicación de escritorio Windows** con
   persistencia local. El renderer no accede a Node; la base de datos es SQLite y
   los assets viven en `app.getPath('userData')`.
-- El proceso SDD, las etiquetas, los hitos y las variantes de modelo se adaptan
-  al trabajo de escritorio; los subagentes heredan el modelo de la sesión.
-- `sdd-master` queda fijado como agente primario por defecto en `opencode.jsonc`
-  (`default_agent`), de modo que una sesión nueva entra directamente en el flujo
-  SDD.
+- El agente primario por defecto se configura en `opencode.jsonc`, de modo que
+  una sesión nueva entra directamente en el flujo de trabajo del proyecto.
 - La Definition of Done sustituye el responsive web por la ventana de escritorio
   a 1024, 1280 y 1600 px, y añade preservación de datos y seguridad Electron.
 - El aviso de modo seguro incorpora «Restaurar copia.» y mantiene abrir la

@@ -25,9 +25,8 @@ el instalador se genera y se prueba en local, y la publicación oficial, la
 actualización real contra GitHub Releases, los marcadores de mapa y la escritura
 llegan con las fases siguientes.
 
-El inventario de lo eliminado y las cuentas externas que hay que cerrar están en
-[`docs/cambio-a-escritorio.md`](docs/cambio-a-escritorio.md). El plan aprobado,
-en [`docs/plan-desarrollo.md`](docs/plan-desarrollo.md).
+El alcance, las decisiones técnicas y el contexto de cada cambio viven en las
+issues de GitHub del repositorio.
 
 ## Stack de escritorio
 
@@ -51,9 +50,8 @@ en [`docs/plan-desarrollo.md`](docs/plan-desarrollo.md).
 | Actualizaciones | electron-updater 6.8.11 + GitHub Releases | Implementado (#68) como comprobación manual; auto-check y ajustes en M1, release real en M5 |
 
 El renderer no accede a Node, al sistema de archivos ni a SQLite: usa una API
-tipada expuesta por el preload. Los detalles están en
-[`docs/arquitectura.md`](docs/arquitectura.md) y en los
-[ADRs](docs/adr/README.md).
+tipada expuesta por el preload. Los detalles de arquitectura y las decisiones
+técnicas se registran en las issues de GitHub.
 
 ## Requisitos
 
@@ -154,11 +152,8 @@ release pública llega con M5.
   desde el aviso de modo seguro ya funcionan; la interfaz de Ajustes llega en M1.
 - Los datos se pueden exportar e importar en un formato abierto: un mundo
   completo, incluidas sus imágenes, se guarda en un ZIP `world-craft-world` v1 y
-  se importa como mundo nuevo. El formato está documentado en
-  [`docs/formato-de-exportacion.md`](docs/formato-de-exportacion.md).
-
-El detalle está en [`docs/persistencia.md`](docs/persistencia.md) y
-[`docs/continuidad.md`](docs/continuidad.md).
+  se importa como mundo nuevo. El formato se define en los contratos y pruebas
+  de `src/shared/`.
 
 ## Estructura del repositorio
 
@@ -185,11 +180,6 @@ release/          Instalador, blockmap, latest.yml y SHA256SUMS (ignorada)
 tests/unit/       Pruebas unitarias del scaffold, IPC, seguridad, datos, diseño,
                   empaquetado, actualizador e instancia única
 tests/integration/ Pruebas con bases SQLite temporales y preservación
-docs/             Plan, proceso, arquitectura, persistencia, diseño y ADRs
-  adr/            Decisiones de arquitectura y producto
-  base-de-datos/  Esquema SQLite y migraciones
-  calidad/        Plan de pruebas
-tasks/            Task files del flujo SDD
 scripts/          check-build, check-native, verify-package, checksums, iconos,
                   licencias, verify-install y utilidades
 .github/          CI, Dependabot y plantillas de issue y PR
@@ -211,31 +201,8 @@ servicios de assets y de copias ya viven en `src/main/assets/` y
 
 ## Documentación
 
-- [`AGENTS.md`](AGENTS.md): reglas obligatorias y Definition of Done.
-- [`docs/proceso-sdd.md`](docs/proceso-sdd.md): flujo SDD, puertas y publicación
-  local-first.
-- [`docs/plan-desarrollo.md`](docs/plan-desarrollo.md): plan aprobado y alcance.
-- [`docs/arquitectura.md`](docs/arquitectura.md): procesos de Electron, IPC,
-  datos y empaquetado.
-- [`docs/persistencia.md`](docs/persistencia.md): SQLite, `userData`, assets,
-  copias y restauración.
-- [`docs/formato-de-exportacion.md`](docs/formato-de-exportacion.md): estructura
-  del ZIP de un mundo, manifiesto, `world.json`, checksums y límites.
-- [`docs/base-de-datos/esquema.md`](docs/base-de-datos/esquema.md) y
-  [`docs/base-de-datos/migraciones.md`](docs/base-de-datos/migraciones.md):
-  modelo y migraciones.
-- [`docs/continuidad.md`](docs/continuidad.md): escenarios de pérdida y
-  recuperación.
-- [`docs/diseno/sistema-de-diseno.md`](docs/diseno/sistema-de-diseno.md): tokens,
-  temas y componentes de escritorio.
-- [`docs/internacionalizacion.md`](docs/internacionalizacion.md): catálogo
-  tipado y formatos.
-- [`docs/calidad/plan-de-pruebas.md`](docs/calidad/plan-de-pruebas.md): pruebas,
-  datos, IPC, UI y rendimiento.
-- [`docs/manual-de-usuario.md`](docs/manual-de-usuario.md): manual en
-  construcción; las funciones aún no implementadas figuran como previstas.
-- [`docs/cambio-a-escritorio.md`](docs/cambio-a-escritorio.md): inventario del
-  pivote y cuentas a cerrar.
-- [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md) y
-  [`CHANGELOG.md`](CHANGELOG.md).
+- [`AGENTS.md`](AGENTS.md): reglas globales del proyecto.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): ramas, commits, calidad y seguridad.
+- [`SECURITY.md`](SECURITY.md): reporte privado de vulnerabilidades.
+- [`CHANGELOG.md`](CHANGELOG.md): historial de versiones.
 - [`LICENSE`](LICENSE): licencia MIT.
