@@ -1026,6 +1026,16 @@ export async function measureContrast(
   });
 }
 
+/**
+ * Reindexado de los controles vivos que instala `auditFocus` en la página.
+ *
+ * Se guarda en `window` porque cada `page.evaluate` es independiente, y se
+ * vuelve a ejecutar tras cada Tab para asignar el índice al DOM actual.
+ */
+interface AuditReindexScope {
+  __wcAuditReindex?: () => { index: number; label: string }[];
+}
+
 export async function auditFocus(page: Page): Promise<AuditFocusResult> {
   const global = await page.evaluate(() => {
     const positive = [
@@ -1047,125 +1057,148 @@ export async function auditFocus(page: Page): Promise<AuditFocusResult> {
     };
   });
 
+  // Instala el reindexado de los controles vivos. Se vuelve a ejecutar tras
+  // cada Tab: React puede sustituir el nodo enfocado y el reemplazo no
+  // conserva el `data-wc-audit-index` que asignó el recorrido inicial.
+  await page.evaluate(() => {
+    const scope = window as unknown as AuditReindexScope;
+
+    scope.__wcAuditReindex = () => {
+      for (const element of document.querySelectorAll(
+        '[data-wc-audit-index]',
+      )) {
+        element.removeAttribute('data-wc-audit-index');
+      }
+
+      const hasHiddenAncestor = (element: HTMLElement): boolean => {
+        let current: HTMLElement | null = element;
+
+        while (current !== null) {
+          if (
+            current.hasAttribute('hidden') ||
+            current.hasAttribute('inert') ||
+            current.getAttribute('aria-hidden') === 'true'
+          ) {
+            return true;
+          }
+
+          if (
+            current.tagName === 'DIALOG' &&
+            !(current as HTMLDialogElement).open
+          ) {
+            return true;
+          }
+
+          const style = getComputedStyle(current);
+
+          if (style.display === 'none' || style.visibility === 'hidden') {
+            return true;
+          }
+
+          current = current.parentElement;
+        }
+
+        return false;
+      };
+
+      const raw = [
+        ...document.querySelectorAll<HTMLElement>(
+          'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"], summary',
+        ),
+      ].filter((element) => {
+        if (element.tabIndex < 0) {
+          return false;
+        }
+
+        if (
+          element instanceof HTMLInputElement &&
+          (element.disabled || element.type === 'hidden')
+        ) {
+          return false;
+        }
+
+        if (
+          'disabled' in element &&
+          (element as HTMLButtonElement).disabled === true
+        ) {
+          return false;
+        }
+
+        if (hasHiddenAncestor(element)) {
+          return false;
+        }
+
+        return element.getClientRects().length > 0;
+      });
+
+      // En un grupo de radios solo entra en el orden de tabulación el marcado
+      // (o el primero si ninguno lo está).
+      const radioGroups = new Map<string, HTMLInputElement[]>();
+
+      for (const element of raw) {
+        if (
+          element instanceof HTMLInputElement &&
+          element.type === 'radio' &&
+          element.name.length > 0
+        ) {
+          const key = `${element.name}|${element.form?.id ?? ''}`;
+          radioGroups.set(key, [...(radioGroups.get(key) ?? []), element]);
+        }
+      }
+
+      const skipped = new Set<HTMLInputElement>();
+
+      for (const group of radioGroups.values()) {
+        const focusable = group.find((radio) => radio.checked) ?? group[0];
+
+        for (const radio of group) {
+          if (radio !== focusable) {
+            skipped.add(radio);
+          }
+        }
+      }
+
+      const tabbable = raw.filter(
+        (element) => !skipped.has(element as HTMLInputElement),
+      );
+
+      const describe = (element: HTMLElement): string => {
+        const aria =
+          element.getAttribute('aria-label') ??
+          element.getAttribute('aria-labelledby') ??
+          '';
+        const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+        const placeholder = element.getAttribute('placeholder') ?? '';
+        const name =
+          aria.length > 0
+            ? aria
+            : text.length > 0
+              ? text
+              : placeholder.length > 0
+                ? placeholder
+                : (element.getAttribute('name') ?? element.id);
+
+        return `${element.tagName.toLowerCase()}${
+          element.id.length > 0 ? `#${element.id}` : ''
+        }${name.length > 0 ? ` «${name.slice(0, 48)}»` : ''}`;
+      };
+
+      return tabbable.map((element, index) => {
+        element.setAttribute('data-wc-audit-index', String(index));
+
+        return { index, label: describe(element) };
+      });
+    };
+  });
+
   const candidates = await page.evaluate(() => {
-    const hasHiddenAncestor = (element: HTMLElement): boolean => {
-      let current: HTMLElement | null = element;
+    const scope = window as unknown as AuditReindexScope;
 
-      while (current !== null) {
-        if (
-          current.hasAttribute('hidden') ||
-          current.hasAttribute('inert') ||
-          current.getAttribute('aria-hidden') === 'true'
-        ) {
-          return true;
-        }
-
-        if (
-          current.tagName === 'DIALOG' &&
-          !(current as HTMLDialogElement).open
-        ) {
-          return true;
-        }
-
-        const style = getComputedStyle(current);
-
-        if (style.display === 'none' || style.visibility === 'hidden') {
-          return true;
-        }
-
-        current = current.parentElement;
-      }
-
-      return false;
-    };
-
-    const raw = [
-      ...document.querySelectorAll<HTMLElement>(
-        'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"], summary',
-      ),
-    ].filter((element) => {
-      if (element.tabIndex < 0) {
-        return false;
-      }
-
-      if (
-        element instanceof HTMLInputElement &&
-        (element.disabled || element.type === 'hidden')
-      ) {
-        return false;
-      }
-
-      if (
-        'disabled' in element &&
-        (element as HTMLButtonElement).disabled === true
-      ) {
-        return false;
-      }
-
-      if (hasHiddenAncestor(element)) {
-        return false;
-      }
-
-      return element.getClientRects().length > 0;
-    });
-
-    // En un grupo de radios solo entra en el orden de tabulación el marcado
-    // (o el primero si ninguno lo está).
-    const radioGroups = new Map<string, HTMLInputElement[]>();
-
-    for (const element of raw) {
-      if (
-        element instanceof HTMLInputElement &&
-        element.type === 'radio' &&
-        element.name.length > 0
-      ) {
-        const key = `${element.name}|${element.form?.id ?? ''}`;
-        radioGroups.set(key, [...(radioGroups.get(key) ?? []), element]);
-      }
+    if (scope.__wcAuditReindex === undefined) {
+      throw new Error('No se instaló el reindexado de la auditoría de foco.');
     }
 
-    const skipped = new Set<HTMLInputElement>();
-
-    for (const group of radioGroups.values()) {
-      const focusable = group.find((radio) => radio.checked) ?? group[0];
-
-      for (const radio of group) {
-        if (radio !== focusable) {
-          skipped.add(radio);
-        }
-      }
-    }
-
-    const tabbable = raw.filter(
-      (element) => !skipped.has(element as HTMLInputElement),
-    );
-
-    const describe = (element: HTMLElement): string => {
-      const aria =
-        element.getAttribute('aria-label') ??
-        element.getAttribute('aria-labelledby') ??
-        '';
-      const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim();
-      const placeholder = element.getAttribute('placeholder') ?? '';
-      const name =
-        aria.length > 0
-          ? aria
-          : text.length > 0
-            ? text
-            : placeholder.length > 0
-              ? placeholder
-              : (element.getAttribute('name') ?? element.id);
-
-      return `${element.tagName.toLowerCase()}${
-        element.id.length > 0 ? `#${element.id}` : ''
-      }${name.length > 0 ? ` «${name.slice(0, 48)}»` : ''}`;
-    };
-
-    return tabbable.map((element, index) => {
-      element.setAttribute('data-wc-audit-index', String(index));
-
-      return { index, label: describe(element) };
-    });
+    return scope.__wcAuditReindex();
   });
 
   // Origen secuencial fiable: `body` recibe foco y se retira el tabindex antes
@@ -1198,6 +1231,16 @@ export async function auditFocus(page: Page): Promise<AuditFocusResult> {
     }
 
     const stop = await page.evaluate(() => {
+      const scope = window as unknown as AuditReindexScope;
+
+      if (scope.__wcAuditReindex === undefined) {
+        throw new Error('No se instaló el reindexado de la auditoría de foco.');
+      }
+
+      // Reindexa el DOM vivo justo antes de leer el foco para que un control
+      // sustituido por React siga teniendo su índice y su posición.
+      scope.__wcAuditReindex();
+
       const active = document.activeElement;
       const element = active instanceof HTMLElement ? active : null;
 
@@ -1269,6 +1312,8 @@ export async function auditFocus(page: Page): Promise<AuditFocusResult> {
     for (const element of document.querySelectorAll('[data-wc-audit-index]')) {
       element.removeAttribute('data-wc-audit-index');
     }
+
+    delete (window as unknown as AuditReindexScope).__wcAuditReindex;
   });
 
   const failures = stops
