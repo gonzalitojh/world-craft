@@ -1,7 +1,7 @@
 # CI de escritorio (issue #69). La caché de pnpm la gestiona
 # .github/actions/setup con `cache: pnpm`; en un repo público los runners
 # estándar no consumen minutos facturables. El detalle de límites y de la build
-# de Windows de M5 está en docs/calidad/plan-de-pruebas.md, sección 6.
+# de Windows de M5 está en el propio workflow.
 name: CI
 
 on:

@@ -8,7 +8,7 @@
  *
  * La tabla virtual FTS5, el vocabulario, las vistas y los triggers no se
  * representan aquí porque Drizzle Kit no los modela: viven en la migración
- * `0006_search` y se documentan en `docs/base-de-datos/esquema.md`. Los tipos
+ * `0006_search` y se documentan en la issue correspondiente. Los tipos
  * `map`, `manuscript` y `scene` quedan reservados en el CHECK para sus
  * migraciones de M2.
  */

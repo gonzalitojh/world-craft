@@ -1,37 +1,25 @@
 # Contribuir a World Craft
 
-Este documento resume cómo se trabaja en el repositorio. El proceso canónico,
-las puertas y la Definition of Done completa están en
-[`docs/proceso-sdd.md`](docs/proceso-sdd.md) y [`AGENTS.md`](AGENTS.md); si hay
-discrepancia, mandan esos documentos.
+Este documento resume cómo se trabaja en el repositorio. Las reglas
+obligatorias están en [`AGENTS.md`](AGENTS.md); si hay discrepancia, manda
+`AGENTS.md`.
 
 ## Issue-first
 
 - Toda funcionalidad, corrección o decisión nace de una issue.
 - Cada issue usa una plantilla de `.github/ISSUE_TEMPLATE/` e incluye contexto,
-  alcance, dependencias, criterios de aceptación verificables y una variante de
-  modelo recomendada.
-- Cada issue lleva exactamente un `type:`, un `status:`, un `priority:`, un
-  `size:`, al menos un `area:`, un hito y exactamente un `variant: *`.
-- Una issue, un task file: `tasks/task-issue-<N>.json`.
-- Si falta una decisión, la issue se marca `needs-decision` y el trabajo se
-  detiene hasta que se resuelva.
+  alcance, decisiones técnicas y criterios de aceptación verificables.
+- Si falta una decisión, el trabajo se detiene hasta que se resuelva en la
+  propia issue.
 
 ## Ramas
 
-Formato: `<tipo>/issue-<N>-<slug>`, en kebab-case y con el número de la issue.
+Se trabaja siempre en local sobre la rama `dev`.
 
-| Tipo | Uso |
-|---|---|
-| `feature` | Funcionalidad nueva. |
-| `fix` | Corrección de un error. |
-| `docs` | Documentación. |
-| `chore` | Mantenimiento, configuración o infraestructura. |
-| `refactor` | Reestructuración sin cambio funcional. |
-| `test` | Pruebas y calidad. |
+- `main`: versión estable. Solo la promueve el propietario cuando corresponde.
+- `dev`: rama de integración.
 
-Las ramas se crean desde `dev` actualizado. Nunca se trabaja ni se hace push
-directo sobre `main` o `dev`.
+Nunca se trabaja ni se hace push directo sobre `main`.
 
 ## Commits
 
@@ -46,7 +34,7 @@ Se usa [Conventional Commits](https://www.conventionalcommits.org/):
 - `style:` formato sin cambio de comportamiento.
 - `content:` contenido editorial, plantillas o datos.
 
-Ejemplo: `docs: documentar el flujo de publicación local-first`.
+Ejemplo: `chore: actualizar la configuración de agentes`.
 
 ## Datos y migraciones
 
@@ -66,9 +54,7 @@ Ejemplo: `docs: documentar el flujo de publicación local-first`.
   repositorio ni en la carpeta de instalación.
 - Las operaciones destructivas exigen confirmación explícita y dejan una copia
   recuperable.
-- Un cambio de modelo actualiza
-  [`docs/base-de-datos/esquema.md`](docs/base-de-datos/esquema.md),
-  [`docs/base-de-datos/migraciones.md`](docs/base-de-datos/migraciones.md) y la
+- Un cambio de modelo incluye pruebas de migración, preservación y
   exportación/importación portable.
 
 ## Pull Requests
@@ -77,29 +63,19 @@ Ejemplo: `docs: documentar el flujo de publicación local-first`.
 - Se rellena `.github/pull_request_template.md`.
 - **No se usan keywords de cierre** (`Closes #N`, `Fixes #N`): la issue se cierra
   al fusionar la PR, no al crearla.
-- El publisher trabaja en modo **local-first**: prepara rama, commit y diff, y no
-  hace push ni abre la PR sin confirmación explícita.
-- La PR incluye resumen, cambios, pruebas ejecutadas y documentación afectada.
+- El trabajo termina en local sobre `dev`; el push solo se hace tras una
+  petición explícita del usuario.
+- La PR incluye resumen, cambios y pruebas ejecutadas.
 - Solo el propietario promueve `dev` a `main` cuando la versión es estable.
 
-## Changelog y documentación
+## Changelog
 
-- **Changelog.** [`CHANGELOG.md`](CHANGELOG.md) sigue Keep a Changelog y
-  Semantic Versioning. Cada PR con un cambio relevante añade su entrada en
-  «Sin publicar», dentro de `Añadido`, `Cambiado`, `Obsoleto`, `Eliminado`,
-  `Corregido` o `Seguridad`.
-- **Arquitectura.** [`docs/arquitectura.md`](docs/arquitectura.md) describe
-  procesos, módulos, IPC, datos y empaquetado; se actualiza cuando cambian.
-- **Persistencia.** [`docs/persistencia.md`](docs/persistencia.md) y
-  [`docs/base-de-datos/`](docs/base-de-datos/esquema.md) se actualizan con
-  cualquier cambio de datos, copias o recuperación.
-- **Manual.** [`docs/manual-de-usuario.md`](docs/manual-de-usuario.md) se
-  actualiza con cualquier cambio visible para la persona usuaria, en la misma
-  tarea (regla 4 de `AGENTS.md`). Mientras una función no exista, figura como
-  **prevista**.
-- **ADRs.** Una decisión arquitectónica o de producto relevante se registra en
-  [`docs/adr/`](docs/adr/README.md) y en
-  [`docs/registro-decisiones.md`](docs/registro-decisiones.md).
+- [`CHANGELOG.md`](CHANGELOG.md) sigue Keep a Changelog y Semantic Versioning.
+  Cada PR con un cambio relevante añade su entrada en «Sin publicar», dentro de
+  `Añadido`, `Cambiado`, `Obsoleto`, `Eliminado`, `Corregido` o `Seguridad`.
+- No se generan archivos de documentación ni ADRs en el repositorio salvo que
+  una issue lo pida explícitamente: el contexto y las decisiones viven en la
+  issue.
 
 ## Calidad y Definition of Done
 
@@ -108,7 +84,7 @@ Antes de dar una tarea por terminada se comprueba la Definition of Done de
 
 - Criterios de aceptación cumplidos.
 - Typecheck, lint, tests y build en verde.
-- QA y revisión de seguridad superadas.
+- QA superada.
 - Ventana comprobada a 1024, 1280 y 1600 px, sin scroll horizontal de página, si
   hay UI.
 - Los dos temas (Claro y Oscuro) con contraste AA, si hay UI.
@@ -116,9 +92,7 @@ Antes de dar una tarea por terminada se comprueba la Definition of Done de
   `prefers-reduced-motion`.
 - Datos preservados: migración, reinicio y actualización no borran nada.
 - Seguridad Electron revisada: aislamiento, IPC validado y CSP.
-- Manual de usuario actualizado si el cambio es visible, y ADR si hay una
-  decisión relevante.
-- Task file actualizado con estados, QA, seguridad y documentación.
+- Sin archivos de documentación ni ADRs creados salvo petición expresa.
 
 ## Comandos de calidad
 
@@ -154,9 +128,7 @@ un instalador**. `pnpm start` compila y abre el build de producción (se puede
 omitir la compilación con `--skipBuild`). `pnpm test:e2e` compila antes y abre
 la aplicación real con Playwright Electron en Windows usando un `userData`
 temporal en `os.tmpdir()`: no toca los datos del usuario y no se ejecuta en la
-CI de cada PR. El spec afectado se lanza en local antes de `review`; la suite
-completa, una vez por lote antes de fusionar en `dev` (ADR 0037) y en la release
-de M5.
+CI de cada PR. La suite completa se ejecuta en local antes de fusionar en `dev`.
 
 - `lint`, `typecheck`, `test` y `build` son **required checks**: una PR no se
   fusiona si fallan. `build` ejecuta `pnpm db:check`, `pnpm build` y
@@ -169,8 +141,7 @@ de M5.
 - `gitleaks` y `audit` también se ejecutan en la CI, sin bloquear; se revisan en
   la puerta de seguridad.
 - La caché de pnpm la gestiona `.github/actions/setup`; los límites gratuitos y
-  la build de Windows de M5 se documentan en
-  [`docs/calidad/plan-de-pruebas.md`](docs/calidad/plan-de-pruebas.md), §6.1.
+  la build de Windows de M5 se documentan en el workflow de CI.
 - En PowerShell, si la política de ejecución bloquea `pnpm.ps1`, usa `pnpm.cmd`
   (por ejemplo `pnpm.cmd typecheck`).
 - Para corregir el formato: `pnpm format`. En Windows, `format:check` puede fallar
@@ -192,8 +163,8 @@ de M5.
   artefactos. La release completa se hace en M5.
 - La versión debe coincidir entre `package.json`, `APP_VERSION`, `latest.yml` y
   `ProductVersion`; el test de identidad lo comprueba.
-- El instalador se distribuye sin firma (ADR 0015). No se añaden certificados de
-  prueba ni claves al repositorio.
+- El instalador se distribuye sin firma. No se añaden certificados de prueba ni
+  claves al repositorio.
 
 ## Dependencias
 
@@ -227,7 +198,7 @@ de M5.
 - Las vulnerabilidades se reportan de forma privada según
   [`SECURITY.md`](SECURITY.md).
 
-### Invariantes que no se relajan sin un ADR
+### Invariantes de seguridad que no se relajan
 
 - `contextIsolation`, `sandbox`, `nodeIntegration: false` y `webSecurity: true`
   en todas las ventanas; el renderer nunca recibe Node ni `ipcRenderer`.
@@ -244,11 +215,12 @@ de M5.
 
 ```bash
 git fetch origin --prune
-git checkout -b docs/issue-<N>-<slug> origin/dev
+git checkout dev
+git pull --ff-only origin dev
 git status --short
 git diff
 git add <archivo1> <archivo2>
-git commit -m "docs: descripción breve"
+git commit -m "chore: descripción breve"
 ```
 
 Nunca se usa `git add .`: se añaden rutas explícitas. El push y la PR se hacen

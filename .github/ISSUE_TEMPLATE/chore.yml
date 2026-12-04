@@ -35,7 +35,7 @@ body:
     attributes:
       label: Variante recomendada
       description: "Indica la variante y añade exactamente un label variant: default, variant: low, variant: high o variant: max. La sección y el label deben coincidir."
-      placeholder: "variant: low — justificación breve según docs/variantes-modelo.md."
+      placeholder: "variant: low — justificación breve."
     validations:
       required: true
   - type: textarea

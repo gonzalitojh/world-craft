@@ -16,7 +16,6 @@ drizzle/
 # La documentación y el proceso tienen formato editorial escrito a mano
 # (líneas a 80 columnas); Prettier no los reescribe.
 *.md
-tasks/
 .opencode/
 
 # Plantillas y configuración previas a la adopción de Prettier: se mantienen
