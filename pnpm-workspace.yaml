@@ -43,5 +43,19 @@ minimumReleaseAgeExclude:
 # `eslint`) aceptan `^7.0.x`, así que se fuerza la última 7.x para no subir los
 # padres. Retirar este override cuando electron-builder y eslint dependan de
 # `cross-spawn >=7.1.0` por sí mismos.
+#
+# `tar@7.5.23` acumula 19 avisos HIGH (GHSA-25mm-r35j-6hgm, GHSA-mhqm-9wj8-w7r4,
+# GHSA-jmj2-9c5q-vw73, etc.); casi todos exigen `8.0.0`/`8.0.2` y el resto ya
+# cayó en `7.5.24`. Es una dependencia **transitiva de desarrollo** de
+# electron-builder (`app-builder-lib`) y `node-gyp`, nunca entra en el runtime
+# empaquetado. `app-builder-lib` solo usa `create`/`extract` con `file`,
+# compatibles con 8. `node-gyp@12.4.0` usa `pipeline(tar.extract(...))` en
+# `lib/install.js` al descargar headers, incompatible con tar 8; en este repo no
+# es alcanzable porque el empaquetado no recompila nativos (`npmRebuild` y
+# `nodeGypRebuild` desactivados) y pnpm 12 solo autoriza los scripts de
+# `electron` y `esbuild`. Se fija `8.0.5` (publicada hace más de 24 h) para
+# respetar la política de antigüedad. Retirar este override cuando
+# electron-builder y node-gyp dependan de `tar >=8.0.2` por sí mismos.
 overrides:
   cross-spawn: 7.1.2
+  tar: 8.0.5
