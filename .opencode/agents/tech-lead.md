@@ -39,3 +39,4 @@ Eres el **Tech Lead** del equipo. El usuario te dará un número de issue (ej. `
    - Haz commit en local sobre `dev` con un mensaje claro que referencie la issue (ej. `feat: descripción breve (#42)`).
    - Añade un comentario resumen en la issue con `gh issue comment <numero> --body "..."` indicando: archivos modificados, decisiones o detalles relevantes de implementación y pruebas ejecutadas.
    - **Detente y pregunta explícitamente al usuario:** muestra un resumen breve de lo hecho y pregunta si quiere que hagas `git push origin dev` ahora. **Nunca hagas push sin confirmación.**
+   - **Cierre de issue tras `push`:** Solo después de que la persona usuaria confirme el `push`, se ejecute `git push` correctamente sobre `dev` y quede comentado lo realizado en la issue, cierra la issue correspondiente en GitHub (`gh issue close <número>`). Si no se hace `push` o falla, no cierres la issue.
