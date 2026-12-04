@@ -1,0 +1,18 @@
+# Normaliza los finales de línea a LF en todo el árbol de trabajo.
+# `text=auto` deja que Git distinga texto de binario y normaliza solo el
+# texto; `eol=lf` fija LF en disco en Windows y Unix para que Prettier
+# (`format:check`) y CI lean los mismos bytes.
+* text=auto eol=lf
+
+# Binarios: sin normalización de EOL ni diffs de texto.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
