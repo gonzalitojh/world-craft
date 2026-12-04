@@ -6,6 +6,7 @@ import sharp from 'sharp';
 
 import { es as messages } from '../../../src/renderer/messages/es';
 import type { MapDetail } from '../../../src/shared/contracts/maps';
+import type { AnyMapDocument } from '../../../src/shared/maps/document-dispatch';
 import {
   MAP_DOCUMENT_FORMAT,
   MAP_DOCUMENT_VERSION,
@@ -53,9 +54,9 @@ export interface MapScope {
   readonly revision: number;
 }
 
-/** Entrada de `seedDocument`. */
+/** Entrada de `seedDocument`; admite documentos v3 y v4. */
 export interface SeedDocumentInput {
-  readonly document: MapDocument;
+  readonly document: AnyMapDocument;
   readonly style?: MapStyle;
   readonly mapName?: string;
 }

@@ -130,6 +130,7 @@ function renderView(
         conflictBanner={null}
         onResolveConflict={vi.fn()}
         setCanvasRef={vi.fn()}
+        setOperationsCanvasRef={vi.fn()}
         setContainerRef={vi.fn()}
         onBack={vi.fn()}
         {...overrides}
@@ -205,6 +206,7 @@ describe('editor raster: estados', () => {
           conflictBanner={null}
           onResolveConflict={vi.fn()}
           setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
           setContainerRef={vi.fn()}
           onBack={vi.fn()}
         />
@@ -356,5 +358,32 @@ describe('editor raster: pantalla completa', () => {
 
     expect(root).toHaveAttribute('data-fullscreen', 'false');
     expect(toggle).toHaveFocus();
+  });
+});
+
+describe('editor raster: overlay de operaciones', () => {
+  it('monta el canvas de operaciones después del papel y conserva el WebGL', () => {
+    renderView();
+
+    const root = screen.getByTestId('raster-editor');
+    const overlay = screen.getByTestId('raster-editor-operations');
+    const webglCanvas = screen.getByTestId('raster-editor-canvas');
+    const paper = root.querySelector('.wc-raster-editor__paper');
+
+    expect(overlay).toHaveAttribute('aria-hidden', 'true');
+    expect(overlay).toHaveClass('wc-raster-editor__canvas');
+    expect(overlay).toHaveClass('wc-raster-editor__operations');
+    expect(webglCanvas).toBeInTheDocument();
+    expect(paper).not.toBeNull();
+
+    if (paper === null) {
+      throw new Error('El papel raster no está en el DOM.');
+    }
+
+    const relation = paper.compareDocumentPosition(overlay);
+
+    // El overlay se monta después del papel para quedar por encima en el
+    // apilado DOM, igual que en la vista real.
+    expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 });

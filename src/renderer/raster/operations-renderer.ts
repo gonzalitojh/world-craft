@@ -1,0 +1,658 @@
+/**
+ * Renderer Canvas2D de operaciones del editor raster v4 (#204).
+ *
+ * Pinta las operaciones del documento sobre un canvas transparente: el fondo,
+ * el borde y la rejilla siguen en la capa DOM. El motor no conoce React ni IPC
+ * y queda detrás de una interfaz pequeña para que el hook pueda sustituirlo en
+ * pruebas y para que un contexto no disponible no se propague a la vista.
+ *
+ * Los trazos de pincel se cachean por capa en un canvas fuera del DOM a la
+ * resolución del documento: durante el paneo y el zoom cada fotograma solo
+ * hace un `drawImage` por capa brush. El resto de operaciones se dibuja directo
+ * con recorte al papel y descarte de las que quedan fuera del viewport.
+ */
+import type {
+  MapDocumentV4,
+  MapV4BrushOperation,
+  MapV4LabelOperation,
+  MapV4Layer,
+  MapV4LayerId,
+  MapV4Operation,
+  MapV4PathOperation,
+  MapV4StampOperation,
+} from '../../shared/maps/document-v4';
+import {
+  createMapRandom,
+  mapBrushDabs,
+  type MapRandom,
+} from '../../shared/maps/deterministic';
+import {
+  MAP_V4_LABEL_HALO_PADDING_FACTOR,
+  MAP_V4_LABEL_ICON_SIZE_FACTOR,
+  operationBoundsV4,
+  type MapV4Rect,
+} from '../../shared/maps/geometry-v4';
+import {
+  paperRect,
+  screenToDocument,
+  type RasterCamera,
+  type RasterViewport,
+} from './camera';
+import { RASTER_MAX_DPR } from './webgl2-renderer';
+
+/** Escena que dibuja el renderer en cada fotograma. */
+export interface RasterOperationsScene {
+  readonly camera: RasterCamera;
+  readonly viewport: RasterViewport;
+  readonly document: MapDocumentV4;
+}
+
+/** Renderer de operaciones; `null` si no hay contexto 2D. */
+export interface RasterOperationsRenderer {
+  /** Ajusta el búfer al tamaño CSS y al DPR efectivo (máximo 2). */
+  resize(cssWidth: number, cssHeight: number, dpr: number): void;
+  draw(scene: RasterOperationsScene): void;
+  dispose(): void;
+}
+
+/** Dependencias inyectables del renderer. */
+export interface RasterOperationsRendererDeps {
+  /** Fábrica de canvas offscreen inyectable para pruebas. */
+  readonly createCanvas?: () => HTMLCanvasElement;
+}
+
+/** Capas que admiten operaciones de pincel. */
+type RasterBrushLayerId = MapV4BrushOperation['layerId'];
+
+/** Rectángulo visible del documento, en sus propias coordenadas. */
+interface VisibleDocumentRect {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** Canvas offscreen con los dabs ya compuestos de una capa de pincel. */
+interface BrushLayerCache {
+  readonly canvas: HTMLCanvasElement;
+  readonly context: CanvasRenderingContext2D;
+  /** Referencia de operaciones con la que se construyó el cache. */
+  readonly operations: readonly MapV4Operation[];
+  readonly width: number;
+  readonly height: number;
+}
+
+const TWO_PI = Math.PI * 2;
+
+/** Color de tinta del sello de bosque. */
+const FOREST_INK = '#4c6b45';
+
+/** Color de tinta del sello de montaña. */
+const MOUNTAIN_INK = '#6f6152';
+
+/** Grosor de los trazos del sello en unidades normalizadas (`size = 1`). */
+const STAMP_LINE_WIDTH = 0.06;
+
+/** Familia tipográfica de las anotaciones. */
+const LABEL_FONT_FAMILY = "system-ui, 'Segoe UI', -apple-system, sans-serif";
+
+/** Acota un valor a `[0, 1]`; cualquier valor no finito cae a 0. */
+function clampUnit(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  return Math.min(1, Math.max(0, value));
+}
+
+/** Indica si una capa admite operaciones de pincel. */
+function isBrushLayer(layerId: MapV4LayerId): layerId is RasterBrushLayerId {
+  return layerId === 'terrain' || layerId === 'water';
+}
+
+/** Comprueba si un bbox se solapa con el rectángulo visible del documento. */
+function intersectsVisible(
+  bounds: MapV4Rect,
+  visible: VisibleDocumentRect,
+): boolean {
+  return (
+    bounds.x <= visible.right &&
+    bounds.x + bounds.width >= visible.left &&
+    bounds.y <= visible.bottom &&
+    bounds.y + bounds.height >= visible.top
+  );
+}
+
+/** Dibuja varias copas de bosque legibles dentro del sello unitario. */
+function drawForestShape(
+  context: CanvasRenderingContext2D,
+  random: MapRandom,
+): void {
+  const canopies = random.int(3, 5);
+
+  for (let index = 0; index < canopies; index += 1) {
+    const centerX = random.float(-0.26, 0.26);
+    const centerY = random.float(-0.18, 0.2);
+    const height = random.float(0.3, 0.46);
+    const halfWidth = height * random.float(0.34, 0.44);
+
+    context.beginPath();
+    context.moveTo(centerX, centerY - height / 2);
+    context.lineTo(centerX - halfWidth, centerY + height / 2);
+    context.lineTo(centerX + halfWidth, centerY + height / 2);
+    context.closePath();
+    context.stroke();
+  }
+}
+
+/** Dibuja un triángulo de montaña con una cresta que rompe la silueta. */
+function drawMountainShape(
+  context: CanvasRenderingContext2D,
+  random: MapRandom,
+): void {
+  const apexX = random.float(-0.06, 0.06);
+  const peakY = random.float(-0.38, -0.26);
+  const baseY = 0.32;
+  const leftX = random.float(-0.46, -0.36);
+  const rightX = random.float(0.36, 0.46);
+
+  context.beginPath();
+  context.moveTo(leftX, baseY);
+  context.lineTo(apexX, peakY);
+  context.lineTo(rightX, baseY);
+  context.closePath();
+  context.stroke();
+
+  const ridgeX = apexX + random.float(-0.16, 0.16);
+  const ridgeY = baseY - (baseY - peakY) * random.float(0.18, 0.32);
+
+  context.beginPath();
+  context.moveTo(apexX, peakY);
+  context.lineTo(ridgeX, ridgeY);
+  context.lineTo(ridgeX + random.float(-0.12, 0.12), baseY);
+  context.stroke();
+}
+
+/** Rectángulo del viewport en coordenadas del documento; `null` si no es finito. */
+function visibleDocumentRect(
+  camera: RasterCamera,
+  viewport: RasterViewport,
+): VisibleDocumentRect | null {
+  const topLeft = screenToDocument(camera, viewport, { x: 0, y: 0 });
+  const bottomRight = screenToDocument(camera, viewport, {
+    x: viewport.width,
+    y: viewport.height,
+  });
+
+  if (
+    !Number.isFinite(topLeft.x) ||
+    !Number.isFinite(topLeft.y) ||
+    !Number.isFinite(bottomRight.x) ||
+    !Number.isFinite(bottomRight.y)
+  ) {
+    return null;
+  }
+
+  return {
+    left: Math.min(topLeft.x, bottomRight.x),
+    top: Math.min(topLeft.y, bottomRight.y),
+    right: Math.max(topLeft.x, bottomRight.x),
+    bottom: Math.max(topLeft.y, bottomRight.y),
+  };
+}
+
+/** Dibuja un sello de bosque o montaña con la semilla de la operación. */
+function drawStampOperation(
+  context: CanvasRenderingContext2D,
+  operation: MapV4StampOperation,
+  visible: VisibleDocumentRect,
+): void {
+  if (!intersectsVisible(operationBoundsV4(operation), visible)) {
+    return;
+  }
+
+  if (!Number.isFinite(operation.size) || operation.size <= 0) {
+    return;
+  }
+
+  const random = createMapRandom(operation.seed);
+
+  context.save();
+
+  try {
+    context.translate(operation.x, operation.y);
+    context.rotate(operation.rotation);
+    context.scale(operation.size, operation.size);
+    context.strokeStyle =
+      operation.stamp === 'forest' ? FOREST_INK : MOUNTAIN_INK;
+    context.lineWidth = STAMP_LINE_WIDTH;
+    context.lineJoin = 'round';
+    context.lineCap = 'round';
+
+    if (operation.stamp === 'forest') {
+      drawForestShape(context, random);
+    } else {
+      drawMountainShape(context, random);
+    }
+  } finally {
+    context.restore();
+  }
+}
+
+/** Dibuja un camino; con un único punto pinta un disco del ancho del trazo. */
+function drawPathOperation(
+  context: CanvasRenderingContext2D,
+  operation: MapV4PathOperation,
+  visible: VisibleDocumentRect,
+): void {
+  if (!intersectsVisible(operationBoundsV4(operation), visible)) {
+    return;
+  }
+
+  const first = operation.points[0];
+
+  if (
+    first === undefined ||
+    !Number.isFinite(operation.width) ||
+    operation.width <= 0
+  ) {
+    return;
+  }
+
+  context.strokeStyle = operation.color;
+  context.fillStyle = operation.color;
+  context.lineWidth = operation.width;
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+
+  if (operation.points.length === 1) {
+    context.beginPath();
+    context.arc(first.x, first.y, operation.width / 2, 0, TWO_PI);
+    context.fill();
+    return;
+  }
+
+  context.beginPath();
+  context.moveTo(first.x, first.y);
+
+  for (let index = 1; index < operation.points.length; index += 1) {
+    const point = operation.points[index];
+
+    if (point !== undefined) {
+      context.lineTo(point.x, point.y);
+    }
+  }
+
+  context.stroke();
+}
+
+/**
+ * Dibuja una anotación centrada en su ancla.
+ *
+ * El halo, si existe, se pinta como trazo antes del relleno. El margen usa el
+ * tamaño original de la operación, igual que el bbox de `geometry-v4`.
+ */
+function drawLabelOperation(
+  context: CanvasRenderingContext2D,
+  operation: MapV4LabelOperation,
+  visible: VisibleDocumentRect,
+): void {
+  if (!intersectsVisible(operationBoundsV4(operation), visible)) {
+    return;
+  }
+
+  const fontSize =
+    operation.role === 'icon'
+      ? operation.size * MAP_V4_LABEL_ICON_SIZE_FACTOR
+      : operation.size;
+
+  if (!Number.isFinite(fontSize) || fontSize <= 0) {
+    return;
+  }
+
+  context.save();
+
+  try {
+    context.font = `${fontSize}px ${LABEL_FONT_FAMILY}`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+
+    if (operation.halo !== null) {
+      context.strokeStyle = operation.halo;
+      context.lineWidth = Math.max(
+        1,
+        operation.size * MAP_V4_LABEL_HALO_PADDING_FACTOR,
+      );
+      context.lineJoin = 'round';
+      context.strokeText(operation.text, operation.x, operation.y);
+    }
+
+    context.fillStyle = operation.color;
+    context.fillText(operation.text, operation.x, operation.y);
+  } finally {
+    context.restore();
+  }
+}
+
+/** Dibuja una operación directa; el pincel vive en su cache por capa. */
+function drawOperation(
+  context: CanvasRenderingContext2D,
+  operation: MapV4Operation,
+  visible: VisibleDocumentRect,
+): void {
+  switch (operation.kind) {
+    case 'brush':
+      return;
+    case 'stamp':
+      drawStampOperation(context, operation, visible);
+      return;
+    case 'path':
+      drawPathOperation(context, operation, visible);
+      return;
+    case 'label':
+      drawLabelOperation(context, operation, visible);
+      return;
+    default: {
+      const exhaustive: never = operation;
+
+      throw new Error(`Operación desconocida: ${String(exhaustive)}`);
+    }
+  }
+}
+
+/**
+ * Crea el renderer sobre un canvas existente.
+ *
+ * Devuelve `null` si el canvas no ofrece un contexto 2D. Nunca lanza por datos
+ * del usuario: la escena se valida a través del documento v4.
+ */
+export function createRasterOperationsRenderer(
+  canvas: HTMLCanvasElement,
+  deps?: RasterOperationsRendererDeps,
+): RasterOperationsRenderer | null {
+  let createdContext: CanvasRenderingContext2D | null;
+
+  try {
+    createdContext = canvas.getContext('2d');
+  } catch {
+    return null;
+  }
+
+  if (createdContext === null) {
+    return null;
+  }
+
+  const context = createdContext;
+  const createOffscreenCanvas =
+    deps?.createCanvas ??
+    ((): HTMLCanvasElement => {
+      const ownerDocument = canvas.ownerDocument;
+
+      if (ownerDocument !== null) {
+        return ownerDocument.createElement('canvas');
+      }
+
+      return document.createElement('canvas');
+    });
+
+  const brushCaches = new Map<RasterBrushLayerId, BrushLayerCache>();
+  const surface = { ratio: 1 };
+  let disposed = false;
+
+  /** Libera el canvas offscreen de una capa, si existe. */
+  const discardBrushCache = (layerId: RasterBrushLayerId): void => {
+    const cache = brushCaches.get(layerId);
+
+    if (cache === undefined) {
+      return;
+    }
+
+    cache.canvas.width = 0;
+    cache.canvas.height = 0;
+    brushCaches.delete(layerId);
+  };
+
+  /**
+   * Devuelve el cache de una capa brush, reconstruyéndolo solo si cambia la
+   * referencia de `document.operations` o el tamaño del documento.
+   *
+   * La opacidad de la capa no se cuece aquí: se aplica al blit para que mover
+   * el control de opacidad no obligue a repintar miles de dabs.
+   */
+  const ensureBrushCache = (
+    layerId: RasterBrushLayerId,
+    document: MapDocumentV4,
+  ): HTMLCanvasElement | null => {
+    const width = document.canvas.width;
+    const height = document.canvas.height;
+    const existing = brushCaches.get(layerId);
+
+    if (
+      existing !== undefined &&
+      existing.operations === document.operations &&
+      existing.width === width &&
+      existing.height === height
+    ) {
+      return existing.canvas;
+    }
+
+    const brushOperations = document.operations.filter(
+      (operation): operation is MapV4BrushOperation =>
+        operation.kind === 'brush' && operation.layerId === layerId,
+    );
+
+    if (brushOperations.length === 0) {
+      discardBrushCache(layerId);
+      return null;
+    }
+
+    let offscreen: HTMLCanvasElement;
+    let offscreenContext: CanvasRenderingContext2D | null;
+
+    if (existing === undefined) {
+      try {
+        offscreen = createOffscreenCanvas();
+      } catch {
+        return null;
+      }
+
+      try {
+        offscreenContext = offscreen.getContext('2d');
+      } catch {
+        offscreenContext = null;
+      }
+    } else {
+      offscreen = existing.canvas;
+      offscreenContext = existing.context;
+    }
+
+    if (offscreenContext === null) {
+      return null;
+    }
+
+    if (offscreen.width !== width) {
+      offscreen.width = width;
+    }
+    if (offscreen.height !== height) {
+      offscreen.height = height;
+    }
+
+    offscreenContext.setTransform(1, 0, 0, 1, 0, 0);
+    offscreenContext.clearRect(0, 0, width, height);
+    offscreenContext.globalAlpha = 1;
+
+    for (const operation of brushOperations) {
+      offscreenContext.fillStyle = operation.color;
+
+      for (const dab of mapBrushDabs(operation)) {
+        offscreenContext.globalAlpha = clampUnit(operation.opacity * dab.alpha);
+        offscreenContext.beginPath();
+        offscreenContext.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
+        offscreenContext.fill();
+      }
+    }
+
+    offscreenContext.globalAlpha = 1;
+
+    brushCaches.set(layerId, {
+      canvas: offscreen,
+      context: offscreenContext,
+      operations: document.operations,
+      width,
+      height,
+    });
+
+    return offscreen;
+  };
+
+  /** Pinta una capa de operaciones directas (sellos, caminos y etiquetas). */
+  const drawDirectLayer = (
+    layer: MapV4Layer,
+    document: MapDocumentV4,
+    visible: VisibleDocumentRect,
+  ): void => {
+    for (const operation of document.operations) {
+      if (operation.layerId === layer.id) {
+        drawOperation(context, operation, visible);
+      }
+    }
+  };
+
+  return {
+    resize(cssWidth, cssHeight, dpr) {
+      if (disposed) {
+        return;
+      }
+
+      if (
+        !Number.isFinite(cssWidth) ||
+        !Number.isFinite(cssHeight) ||
+        cssWidth <= 0 ||
+        cssHeight <= 0
+      ) {
+        return;
+      }
+
+      const ratio = Math.min(
+        RASTER_MAX_DPR,
+        Math.max(1, Number.isFinite(dpr) && dpr > 0 ? dpr : 1),
+      );
+      const width = Math.round(cssWidth * ratio);
+      const height = Math.round(cssHeight * ratio);
+
+      if (
+        !Number.isFinite(width) ||
+        !Number.isFinite(height) ||
+        width <= 0 ||
+        height <= 0
+      ) {
+        return;
+      }
+
+      if (canvas.width !== width) {
+        canvas.width = width;
+      }
+      if (canvas.height !== height) {
+        canvas.height = height;
+      }
+
+      surface.ratio = ratio;
+    },
+    draw(scene) {
+      if (disposed) {
+        return;
+      }
+
+      const { camera, viewport, document } = scene;
+      const ratio = surface.ratio;
+
+      // El lienzo es transparente: cada fotograma parte de cero con la
+      // identidad, sin el recorte del fotograma anterior (que se restaura al
+      // final).
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.globalAlpha = 1;
+      context.clearRect(0, 0, canvas.width, canvas.height);
+
+      const paper = paperRect(camera, viewport, document.canvas);
+
+      if (
+        !Number.isFinite(paper.left) ||
+        !Number.isFinite(paper.top) ||
+        !Number.isFinite(paper.width) ||
+        !Number.isFinite(paper.height) ||
+        paper.width <= 0 ||
+        paper.height <= 0 ||
+        !Number.isFinite(camera.scale) ||
+        camera.scale <= 0
+      ) {
+        return;
+      }
+
+      context.save();
+
+      try {
+        // El recorte se define en píxeles del búfer (identidad) y se conserva
+        // al cambiar a la transformación del documento.
+        context.beginPath();
+        context.rect(
+          paper.left * ratio,
+          paper.top * ratio,
+          paper.width * ratio,
+          paper.height * ratio,
+        );
+        context.clip();
+        context.setTransform(
+          ratio * camera.scale,
+          0,
+          0,
+          ratio * camera.scale,
+          ratio * (viewport.width / 2 - camera.centerX * camera.scale),
+          ratio * (viewport.height / 2 - camera.centerY * camera.scale),
+        );
+
+        const visible = visibleDocumentRect(camera, viewport);
+
+        if (visible === null) {
+          return;
+        }
+
+        for (const layer of document.layers) {
+          if (layer.visible === false) {
+            continue;
+          }
+
+          context.globalAlpha = clampUnit(layer.opacity);
+
+          if (isBrushLayer(layer.id)) {
+            const brushCanvas = ensureBrushCache(layer.id, document);
+
+            if (brushCanvas !== null) {
+              context.drawImage(brushCanvas, 0, 0);
+            }
+
+            continue;
+          }
+
+          drawDirectLayer(layer, document, visible);
+        }
+      } finally {
+        context.globalAlpha = 1;
+        context.restore();
+      }
+    },
+    dispose() {
+      if (disposed) {
+        return;
+      }
+
+      disposed = true;
+
+      for (const cache of brushCaches.values()) {
+        cache.canvas.width = 0;
+        cache.canvas.height = 0;
+      }
+
+      brushCaches.clear();
+    },
+  };
+}

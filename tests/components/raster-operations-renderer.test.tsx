@@ -1,0 +1,911 @@
+/**
+ * Renderer Canvas2D de operaciones v4 (#204).
+ *
+ * La suite de componentes usa jsdom, pero no hay canvas real: los dobles de
+ * `HTMLCanvasElement`/`CanvasRenderingContext2D` graban en orden cada método y
+ * una foto de los estilos en el momento de la llamada, de modo que se puede
+ * comprobar qué se pinta, en qué orden y con qué alfa sin rasterizar píxeles.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  createRasterOperationsRenderer,
+  type RasterOperationsRenderer,
+  type RasterOperationsScene,
+} from '@/renderer/raster/operations-renderer';
+import {
+  type RasterCamera,
+  type RasterViewport,
+} from '@/renderer/raster/camera';
+import { mapBrushDabs } from '@/shared/maps/deterministic';
+import {
+  MAP_DOCUMENT_V4_LAYER_IDS,
+  createEmptyMapDocumentV4,
+  type MapDocumentV4,
+  type MapV4BrushOperation,
+  type MapV4LabelOperation,
+  type MapV4Layer,
+  type MapV4LayerId,
+  type MapV4Operation,
+  type MapV4PathOperation,
+  type MapV4StampOperation,
+} from '@/shared/maps/document-v4';
+
+const VIEWPORT: RasterViewport = { width: 1_000, height: 600 };
+
+/** Cámara que deja todo el lienzo dentro del viewport a escala 0,5. */
+const FIT_CAMERA: RasterCamera = { centerX: 1_024, centerY: 576, scale: 0.5 };
+
+const LABEL_FONT_FAMILY = "system-ui, 'Segoe UI', -apple-system, sans-serif";
+
+const TWO_PI = Math.PI * 2;
+
+type StyleState = {
+  globalAlpha: number;
+  fillStyle: string;
+  strokeStyle: string;
+  lineWidth: number;
+  font: string;
+  textAlign: CanvasTextAlign;
+  textBaseline: CanvasTextBaseline;
+  lineJoin: CanvasLineJoin;
+  lineCap: CanvasLineCap;
+};
+
+type StyleProperty = keyof StyleState;
+
+const STYLE_PROPERTIES: readonly StyleProperty[] = [
+  'globalAlpha',
+  'fillStyle',
+  'strokeStyle',
+  'lineWidth',
+  'font',
+  'textAlign',
+  'textBaseline',
+  'lineJoin',
+  'lineCap',
+];
+
+interface RecordedCall {
+  readonly method: string;
+  readonly args: readonly unknown[];
+  readonly style: Readonly<StyleState>;
+}
+
+interface RecordedWrite {
+  readonly property: StyleProperty;
+  readonly value: unknown;
+}
+
+type RecordingContext = CanvasRenderingContext2D & {
+  readonly calls: RecordedCall[];
+  readonly writes: RecordedWrite[];
+  reset(): void;
+};
+
+function defaultStyle(): StyleState {
+  return {
+    globalAlpha: 1,
+    fillStyle: '#000000',
+    strokeStyle: '#000000',
+    lineWidth: 1,
+    font: '10px sans-serif',
+    textAlign: 'start',
+    textBaseline: 'alphabetic',
+    lineJoin: 'miter',
+    lineCap: 'butt',
+  };
+}
+
+/**
+ * Contexto grabador: métodos en orden y estilos con pila de `save`/`restore`
+ * como el contexto real. No modela la matriz de transformación porque los
+ * argumentos se comparan en coordenadas del documento; basta con registrar las
+ * llamadas.
+ */
+function createRecordingContext(): RecordingContext {
+  const calls: RecordedCall[] = [];
+  const writes: RecordedWrite[] = [];
+  const style = defaultStyle();
+  const stack: StyleState[] = [];
+  const target: Record<string, unknown> = {};
+
+  const record = (method: string, args: readonly unknown[]): void => {
+    calls.push({ method, args, style: { ...style } });
+  };
+
+  for (const property of STYLE_PROPERTIES) {
+    Object.defineProperty(target, property, {
+      enumerable: true,
+      configurable: true,
+      get: () => style[property],
+      set: (value: never) => {
+        style[property] = value;
+        writes.push({ property, value });
+      },
+    });
+  }
+
+  const methods: Record<string, (...args: never[]) => void> = {
+    save: () => {
+      record('save', []);
+      stack.push({ ...style });
+    },
+    restore: () => {
+      record('restore', []);
+      const previous = stack.pop();
+
+      if (previous !== undefined) {
+        Object.assign(style, previous);
+      }
+    },
+    translate: (...args) => record('translate', args),
+    rotate: (...args) => record('rotate', args),
+    scale: (...args) => record('scale', args),
+    setTransform: (...args) => record('setTransform', args),
+    clearRect: (...args) => record('clearRect', args),
+    beginPath: (...args) => record('beginPath', args),
+    rect: (...args) => record('rect', args),
+    clip: (...args) => record('clip', args),
+    drawImage: (...args) => record('drawImage', args),
+    arc: (...args) => record('arc', args),
+    fill: (...args) => record('fill', args),
+    stroke: (...args) => record('stroke', args),
+    fillText: (...args) => record('fillText', args),
+    strokeText: (...args) => record('strokeText', args),
+    moveTo: (...args) => record('moveTo', args),
+    lineTo: (...args) => record('lineTo', args),
+    closePath: (...args) => record('closePath', args),
+  };
+
+  for (const [name, implementation] of Object.entries(methods)) {
+    target[name] = implementation;
+  }
+
+  target['calls'] = calls;
+  target['writes'] = writes;
+  target['reset'] = (): void => {
+    calls.length = 0;
+    writes.length = 0;
+  };
+
+  return target as unknown as RecordingContext;
+}
+
+interface CanvasDouble {
+  readonly canvas: HTMLCanvasElement;
+  readonly context: RecordingContext;
+}
+
+function createCanvasDouble(): CanvasDouble {
+  const context = createRecordingContext();
+  const canvas = {
+    width: 0,
+    height: 0,
+    ownerDocument: null,
+    getContext: (kind: string): CanvasRenderingContext2D | null =>
+      kind === '2d' ? context : null,
+  } as unknown as HTMLCanvasElement;
+
+  return { canvas, context };
+}
+
+function createNullContextCanvas(): HTMLCanvasElement {
+  return {
+    width: 0,
+    height: 0,
+    ownerDocument: null,
+    getContext: () => null,
+  } as unknown as HTMLCanvasElement;
+}
+
+function createThrowingCanvas(): HTMLCanvasElement {
+  return {
+    width: 0,
+    height: 0,
+    ownerDocument: null,
+    getContext: () => {
+      throw new Error('contexto no disponible');
+    },
+  } as unknown as HTMLCanvasElement;
+}
+
+interface Harness {
+  readonly renderer: RasterOperationsRenderer;
+  readonly canvas: HTMLCanvasElement;
+  readonly context: RecordingContext;
+  readonly offscreens: readonly CanvasDouble[];
+}
+
+function createHarness(): Harness {
+  const main = createCanvasDouble();
+  const offscreens: CanvasDouble[] = [];
+  const renderer = createRasterOperationsRenderer(main.canvas, {
+    createCanvas: () => {
+      const offscreen = createCanvasDouble();
+
+      offscreens.push(offscreen);
+
+      return offscreen.canvas;
+    },
+  });
+
+  if (renderer === null) {
+    throw new Error(
+      'El renderer Canvas2D no se creó en el doble de la prueba.',
+    );
+  }
+
+  return {
+    renderer,
+    canvas: main.canvas,
+    context: main.context,
+    offscreens,
+  };
+}
+
+function callsOf(
+  context: RecordingContext,
+  method: string,
+): readonly RecordedCall[] {
+  return context.calls.filter((call) => call.method === method);
+}
+
+function callIndex(
+  context: RecordingContext,
+  method: string,
+  predicate?: (call: RecordedCall) => boolean,
+): number {
+  return context.calls.findIndex(
+    (call) => call.method === method && (predicate?.(call) ?? true),
+  );
+}
+
+function buildLayers(
+  order: readonly MapV4LayerId[] = MAP_DOCUMENT_V4_LAYER_IDS,
+  overrides: Partial<
+    Record<MapV4LayerId, Partial<Omit<MapV4Layer, 'id'>>>
+  > = {},
+): readonly MapV4Layer[] {
+  return order.map((id) => ({
+    id,
+    visible: overrides[id]?.visible ?? true,
+    locked: overrides[id]?.locked ?? false,
+    opacity: overrides[id]?.opacity ?? 1,
+  }));
+}
+
+function reorder(
+  first: MapV4LayerId,
+  second: MapV4LayerId,
+): readonly MapV4LayerId[] {
+  return [
+    first,
+    second,
+    ...MAP_DOCUMENT_V4_LAYER_IDS.filter((id) => id !== first && id !== second),
+  ];
+}
+
+function documentWith(
+  operations: readonly MapV4Operation[],
+  layers: readonly MapV4Layer[] = buildLayers(),
+): MapDocumentV4 {
+  return createEmptyMapDocumentV4({ operations, layers });
+}
+
+function brushOperation(
+  overrides: Partial<MapV4BrushOperation> = {},
+): MapV4BrushOperation {
+  return {
+    kind: 'brush',
+    id: 'brush-1',
+    layerId: 'terrain',
+    seed: 11,
+    points: [
+      { x: 100, y: 200 },
+      { x: 200, y: 220 },
+    ],
+    size: 20,
+    opacity: 0.8,
+    roughness: 0.3,
+    density: 0.7,
+    color: '#336699',
+    variant: 1,
+    ...overrides,
+  };
+}
+
+function stampOperation(
+  overrides: Partial<MapV4StampOperation> = {},
+): MapV4StampOperation {
+  return {
+    kind: 'stamp',
+    id: 'stamp-1',
+    layerId: 'relief',
+    seed: 21,
+    stamp: 'mountain',
+    x: 700,
+    y: 400,
+    size: 80,
+    rotation: 0,
+    variant: 0,
+    ...overrides,
+  };
+}
+
+function pathOperation(
+  overrides: Partial<MapV4PathOperation> = {},
+): MapV4PathOperation {
+  return {
+    kind: 'path',
+    id: 'path-1',
+    layerId: 'routes',
+    seed: 31,
+    points: [
+      { x: 100, y: 400 },
+      { x: 300, y: 420 },
+      { x: 500, y: 410 },
+    ],
+    width: 8,
+    color: '#884422',
+    rank: 'primary',
+    ...overrides,
+  };
+}
+
+function labelOperation(
+  overrides: Partial<MapV4LabelOperation> = {},
+): MapV4LabelOperation {
+  return {
+    kind: 'label',
+    id: 'label-1',
+    layerId: 'annotations',
+    seed: 41,
+    text: 'Puerto',
+    x: 700,
+    y: 400,
+    size: 24,
+    color: '#223344',
+    role: 'label',
+    halo: null,
+    ...overrides,
+  };
+}
+
+function sceneWith(
+  document: MapDocumentV4,
+  camera: RasterCamera = FIT_CAMERA,
+  viewport: RasterViewport = VIEWPORT,
+): RasterOperationsScene {
+  return { camera, viewport, document };
+}
+
+describe('renderer de operaciones: creación', () => {
+  it('devuelve null si el contexto 2D no existe', () => {
+    expect(
+      createRasterOperationsRenderer(createNullContextCanvas()),
+    ).toBeNull();
+  });
+
+  it('devuelve null si obtener el contexto lanza', () => {
+    expect(createRasterOperationsRenderer(createThrowingCanvas())).toBeNull();
+  });
+});
+
+describe('renderer de operaciones: resize', () => {
+  it('ajusta el búfer a CSS × DPR y acota el DPR a 2', () => {
+    const { renderer, canvas } = createHarness();
+
+    renderer.resize(400, 300, 1);
+    expect([canvas.width, canvas.height]).toEqual([400, 300]);
+
+    renderer.resize(400, 300, 2);
+    expect([canvas.width, canvas.height]).toEqual([800, 600]);
+
+    renderer.resize(400, 300, 3);
+    expect([canvas.width, canvas.height]).toEqual([800, 600]);
+
+    renderer.resize(400, 300, 0);
+    expect([canvas.width, canvas.height]).toEqual([400, 300]);
+
+    renderer.resize(400, 300, Number.NaN);
+    expect([canvas.width, canvas.height]).toEqual([400, 300]);
+  });
+
+  it('ignora tamaños o DPR no válidos sin tocar el búfer', () => {
+    const { renderer, canvas } = createHarness();
+
+    renderer.resize(400, 300, 1);
+
+    for (const [width, height, dpr] of [
+      [0, 300, 2],
+      [400, 0, 2],
+      [-10, 300, 2],
+      [400, -1, 2],
+      [Number.NaN, 300, 2],
+      [400, Number.POSITIVE_INFINITY, 2],
+    ] as const) {
+      renderer.resize(width, height, dpr);
+    }
+
+    expect([canvas.width, canvas.height]).toEqual([400, 300]);
+  });
+});
+
+describe('renderer de operaciones: limpieza y transformación', () => {
+  it('limpia todo el búfer aunque el documento no tenga operaciones', () => {
+    const { renderer, canvas, context } = createHarness();
+
+    renderer.resize(320, 240, 2);
+    renderer.draw(sceneWith(documentWith([])));
+
+    const clears = callsOf(context, 'clearRect');
+
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.args).toEqual([0, 0, canvas.width, canvas.height]);
+    expect(callsOf(context, 'fill')).toHaveLength(0);
+    expect(callsOf(context, 'fillText')).toHaveLength(0);
+    expect(callsOf(context, 'drawImage')).toHaveLength(0);
+  });
+
+  it('recorta al papel y aplica la transformación de cámara con el DPR', () => {
+    const { renderer, context } = createHarness();
+    const camera: RasterCamera = { centerX: 1_024, centerY: 576, scale: 2 };
+
+    renderer.resize(1_000, 600, 2);
+    renderer.draw(sceneWith(documentWith([]), camera));
+
+    const rects = callsOf(context, 'rect');
+    const transforms = callsOf(context, 'setTransform');
+    const clips = callsOf(context, 'clip');
+
+    // Papel: izquierda 500 − 1024·2, arriba 300 − 576·2, 2048·2 × 1152·2.
+    expect(rects).toHaveLength(1);
+    expect(rects[0]?.args).toEqual([-3_096, -1_704, 8_192, 4_608]);
+    expect(clips).toHaveLength(1);
+    expect(transforms).toHaveLength(2);
+    expect(transforms[0]?.args).toEqual([1, 0, 0, 1, 0, 0]);
+    expect(transforms[1]?.args).toEqual([4, 0, 0, 4, -3_096, -1_704]);
+  });
+});
+
+describe('renderer de operaciones: composición por capas', () => {
+  it('respeta orden Z, oculta solo visible === false, dibuja bloqueadas y aplica opacidad', () => {
+    const document = documentWith(
+      [
+        labelOperation({ id: 'label-1' }),
+        pathOperation({ id: 'path-1' }),
+        stampOperation({ id: 'stamp-1' }),
+        stampOperation({
+          id: 'stamp-forest-hidden',
+          layerId: 'vegetation',
+          stamp: 'forest',
+          seed: 22,
+        }),
+        brushOperation({ id: 'brush-terrain' }),
+        brushOperation({
+          id: 'brush-water',
+          layerId: 'water',
+          seed: 12,
+          color: '#225588',
+        }),
+      ],
+      // Orden explícito para que el orden de las llamadas sea inequívoco:
+      // etiqueta → camino → sello → pincel; vegetación y agua ocultas.
+      buildLayers(
+        ['annotations', 'routes', 'relief', 'vegetation', 'terrain', 'water'],
+        {
+          annotations: { opacity: 0.5 },
+          routes: { opacity: 0.75, locked: true },
+          relief: { opacity: 0.65 },
+          vegetation: { visible: false },
+          water: { visible: false },
+          terrain: { opacity: 0.6 },
+        },
+      ),
+    );
+    const { renderer, context, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const labelCall = callsOf(context, 'fillText')[0];
+    const pathCall = callsOf(context, 'stroke').find(
+      (call) => call.style.strokeStyle === '#884422',
+    );
+    const stampCall = callsOf(context, 'stroke').find(
+      (call) => call.style.strokeStyle === '#6f6152',
+    );
+    const brushCalls = callsOf(context, 'drawImage');
+
+    // El label anuncia, luego el camino y después el sello; el pincel de agua
+    // oculto no crea siquiera su canvas offscreen.
+    expect(labelCall).toBeDefined();
+    expect(pathCall).toBeDefined();
+    expect(stampCall).toBeDefined();
+    expect(brushCalls).toHaveLength(1);
+    expect(
+      callIndex(context, 'fillText'),
+      'orden: etiqueta antes que camino',
+    ).toBeLessThan(
+      callIndex(
+        context,
+        'stroke',
+        (call) => call.style.strokeStyle === '#884422',
+      ),
+    );
+    expect(
+      callIndex(
+        context,
+        'stroke',
+        (call) => call.style.strokeStyle === '#884422',
+      ),
+      'orden: camino antes que pincel',
+    ).toBeLessThan(callIndex(context, 'drawImage'));
+
+    // La opacidad de capa llega a stamp/path/label y al blit del pincel.
+    expect(labelCall?.style.globalAlpha).toBe(0.5);
+    expect(pathCall?.style.globalAlpha).toBe(0.75);
+    expect(stampCall?.style.globalAlpha).toBe(0.65);
+    expect(brushCalls[0]?.style.globalAlpha).toBe(0.6);
+
+    // La capa bloqueada sí pinta; las ocultas no pintan ni crean pincel.
+    expect(offscreens).toHaveLength(1);
+    expect(callsOf(context, 'arc')).toHaveLength(0);
+    expect(
+      callsOf(context, 'stroke').some(
+        (call) => call.style.strokeStyle === '#4c6b45',
+      ),
+      'el sello de la capa de vegetación oculta no debe pintarse',
+    ).toBe(false);
+  });
+
+  it('invierte el orden de pintado al cambiar el orden de document.layers', () => {
+    const operations = [
+      labelOperation({ id: 'label-1' }),
+      pathOperation({ id: 'path-1' }),
+    ];
+    const annotationsFirst = documentWith(
+      operations,
+      buildLayers(reorder('annotations', 'routes')),
+    );
+    const routesFirst = documentWith(
+      operations,
+      buildLayers(reorder('routes', 'annotations')),
+    );
+
+    const first = createHarness();
+    const second = createHarness();
+
+    first.renderer.resize(1_000, 600, 1);
+    first.renderer.draw(sceneWith(annotationsFirst));
+    second.renderer.resize(1_000, 600, 1);
+    second.renderer.draw(sceneWith(routesFirst));
+
+    expect(callIndex(first.context, 'fillText')).toBeLessThan(
+      callIndex(first.context, 'stroke'),
+    );
+    expect(callIndex(second.context, 'stroke')).toBeLessThan(
+      callIndex(second.context, 'fillText'),
+    );
+  });
+});
+
+describe('renderer de operaciones: pincel', () => {
+  it('compone los dabs de mapBrushDabs con operation.opacity × dab.alpha', () => {
+    const operation = brushOperation({ opacity: 0.5 });
+    const dabs = mapBrushDabs(operation);
+    const document = documentWith(
+      [operation],
+      buildLayers(MAP_DOCUMENT_V4_LAYER_IDS, { terrain: { opacity: 0.4 } }),
+    );
+    const { renderer, context, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const offscreen = offscreens[0];
+
+    if (offscreen === undefined) {
+      throw new Error('El pincel no creó su canvas offscreen.');
+    }
+
+    const arcs = callsOf(offscreen.context, 'arc');
+    const fills = callsOf(offscreen.context, 'fill');
+
+    expect(arcs).toHaveLength(dabs.length);
+    expect(fills).toHaveLength(dabs.length);
+
+    dabs.forEach((dab, index) => {
+      expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
+      expect(fills[index]?.style.fillStyle).toBe(operation.color);
+      // La opacidad de la capa no se cuece en el offscreen: solo la de la
+      // operación y la variación del dab.
+      expect(fills[index]?.style.globalAlpha).toBeCloseTo(
+        Math.min(1, Math.max(0, operation.opacity * dab.alpha)),
+        9,
+      );
+    });
+
+    // El blit aplica la opacidad de la capa.
+    expect(callsOf(context, 'drawImage')[0]?.style.globalAlpha).toBe(0.4);
+  });
+
+  it('reutiliza el offscreen con la misma referencia de operations y lo reconstruye al cambiar', () => {
+    const operation = brushOperation();
+    const document = documentWith([operation]);
+    const dabs = mapBrushDabs(operation);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const offscreen = offscreens[0];
+
+    if (offscreen === undefined) {
+      throw new Error('El pincel no creó su canvas offscreen.');
+    }
+
+    const offscreenContext = offscreen.context;
+
+    expect(callsOf(offscreenContext, 'arc')).toHaveLength(dabs.length);
+
+    offscreenContext.reset();
+    renderer.draw(sceneWith(document));
+
+    expect(callsOf(offscreenContext, 'arc')).toHaveLength(0);
+
+    // Otra referencia de array fuerza reconstrucción aunque el contenido sea
+    // equivalente: el cache se invalida por identidad.
+    const nextDocument: MapDocumentV4 = {
+      ...document,
+      operations: [...document.operations],
+    };
+
+    renderer.draw(sceneWith(nextDocument));
+
+    expect(callsOf(offscreenContext, 'arc')).toHaveLength(dabs.length);
+  });
+
+  it('acumula dos operaciones brush de la misma capa y no reconstruye el cache', () => {
+    const first = brushOperation({
+      id: 'brush-a',
+      seed: 101,
+      color: '#112233',
+      points: [
+        { x: 100, y: 200 },
+        { x: 180, y: 210 },
+      ],
+    });
+    const second = brushOperation({
+      id: 'brush-b',
+      seed: 202,
+      color: '#445566',
+      points: [
+        { x: 400, y: 500 },
+        { x: 480, y: 510 },
+      ],
+    });
+    const firstDabs = mapBrushDabs(first);
+    const secondDabs = mapBrushDabs(second);
+    const document = documentWith([first, second]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const offscreen = offscreens[0];
+
+    if (offscreen === undefined) {
+      throw new Error('El pincel no creó su canvas offscreen.');
+    }
+
+    const offscreenContext = offscreen.context;
+    const arcs = callsOf(offscreenContext, 'arc');
+    const fills = callsOf(offscreenContext, 'fill');
+
+    // El cache de la capa acumula las dabs de las dos operaciones, en orden.
+    expect(arcs).toHaveLength(firstDabs.length + secondDabs.length);
+
+    [...firstDabs, ...secondDabs].forEach((dab, index) => {
+      expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
+    });
+    expect(
+      fills
+        .slice(0, firstDabs.length)
+        .every((fill) => fill.style.fillStyle === first.color),
+    ).toBe(true);
+    expect(
+      fills
+        .slice(firstDabs.length)
+        .every((fill) => fill.style.fillStyle === second.color),
+    ).toBe(true);
+
+    const totalArcs = arcs.length;
+
+    offscreenContext.reset();
+    renderer.draw(sceneWith(document));
+
+    // La misma referencia de operations reutiliza el offscreen: no repinta dabs.
+    expect(totalArcs).toBeGreaterThan(0);
+    expect(callsOf(offscreenContext, 'arc')).toHaveLength(0);
+  });
+});
+
+describe('renderer de operaciones: sellos deterministas', () => {
+  function drawStamp(seed: number, stamp: 'forest' | 'mountain'): Harness {
+    const document = documentWith([
+      stampOperation({
+        seed,
+        stamp,
+        layerId: stamp === 'forest' ? 'vegetation' : 'relief',
+      }),
+    ]);
+    const harness = createHarness();
+
+    harness.renderer.resize(1_000, 600, 1);
+    harness.renderer.draw(sceneWith(document));
+
+    return harness;
+  }
+
+  function stampSequence(seed: number, stamp: 'forest' | 'mountain') {
+    return drawStamp(seed, stamp)
+      .context.calls.filter((call) => call.method !== 'clearRect')
+      .map((call) => [call.method, call.args] as const);
+  }
+
+  it('pinta montaña y bosque con su tinta', () => {
+    const mountain = callsOf(drawStamp(21, 'mountain').context, 'stroke');
+    const forest = callsOf(drawStamp(22, 'forest').context, 'stroke');
+
+    expect(mountain.length).toBeGreaterThan(0);
+    expect(forest.length).toBeGreaterThan(0);
+    expect(mountain.every((call) => call.style.strokeStyle === '#6f6152')).toBe(
+      true,
+    );
+    expect(forest.every((call) => call.style.strokeStyle === '#4c6b45')).toBe(
+      true,
+    );
+  });
+
+  it('con la misma semilla repite exactamente la secuencia de llamadas', () => {
+    expect(stampSequence(77, 'mountain')).toEqual(
+      stampSequence(77, 'mountain'),
+    );
+    expect(stampSequence(78, 'forest')).toEqual(stampSequence(78, 'forest'));
+  });
+});
+
+describe('renderer de operaciones: caminos', () => {
+  it('pinta una polilínea con moveTo/lineTo y trazo', () => {
+    const operation = pathOperation();
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const moveTos = callsOf(context, 'moveTo');
+    const lineTos = callsOf(context, 'lineTo');
+    const strokes = callsOf(context, 'stroke');
+
+    expect(moveTos[0]?.args).toEqual([100, 400]);
+    expect(lineTos.map((call) => call.args)).toEqual([
+      [300, 420],
+      [500, 410],
+    ]);
+    expect(strokes).toHaveLength(1);
+    expect(strokes[0]?.style.strokeStyle).toBe(operation.color);
+    expect(strokes[0]?.style.lineWidth).toBe(operation.width);
+    expect(strokes[0]?.style.lineJoin).toBe('round');
+    expect(strokes[0]?.style.lineCap).toBe('round');
+    expect(callsOf(context, 'fill')).toHaveLength(0);
+  });
+
+  it('con un solo punto pinta un disco del ancho del trazo', () => {
+    const operation = pathOperation({
+      points: [{ x: 700, y: 400 }],
+      width: 10,
+    });
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const arcs = callsOf(context, 'arc');
+
+    expect(arcs).toHaveLength(1);
+    expect(arcs[0]?.args).toEqual([700, 400, 5, 0, TWO_PI]);
+    expect(callsOf(context, 'fill')).toHaveLength(1);
+    expect(callsOf(context, 'stroke')).toHaveLength(0);
+  });
+});
+
+describe('renderer de operaciones: anotaciones', () => {
+  it('usa la fuente y el tamaño del rol label, y pinta el halo antes del relleno', () => {
+    const operation = labelOperation({ halo: '#ffffff', size: 24 });
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const strokeTexts = callsOf(context, 'strokeText');
+    const fillTexts = callsOf(context, 'fillText');
+
+    expect(strokeTexts).toHaveLength(1);
+    expect(fillTexts).toHaveLength(1);
+    expect(strokeTexts[0]?.args).toEqual(['Puerto', 700, 400]);
+    expect(fillTexts[0]?.args).toEqual(['Puerto', 700, 400]);
+    expect(callIndex(context, 'strokeText')).toBeLessThan(
+      callIndex(context, 'fillText'),
+    );
+
+    const fill = fillTexts[0];
+
+    expect(fill?.style.font).toBe(`24px ${LABEL_FONT_FAMILY}`);
+    expect(fill?.style.textAlign).toBe('center');
+    expect(fill?.style.textBaseline).toBe('middle');
+    expect(fill?.style.fillStyle).toBe(operation.color);
+    expect(strokeTexts[0]?.style.strokeStyle).toBe('#ffffff');
+    expect(strokeTexts[0]?.style.lineWidth).toBeCloseTo(2.88, 9);
+  });
+
+  it('con rol icon escala la fuente y sin halo no llama a strokeText', () => {
+    const operation = labelOperation({
+      role: 'icon',
+      halo: null,
+      size: 20,
+    });
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const fillTexts = callsOf(context, 'fillText');
+
+    expect(fillTexts).toHaveLength(1);
+    expect(fillTexts[0]?.style.font).toBe(`22px ${LABEL_FONT_FAMILY}`);
+    expect(callsOf(context, 'strokeText')).toHaveLength(0);
+  });
+});
+
+describe('renderer de operaciones: descarte fuera del viewport', () => {
+  it('no genera llamadas de dibujo para una operación fuera de la vista', () => {
+    const operation = stampOperation({ x: 10, y: 10, size: 8 });
+    const camera: RasterCamera = { centerX: 1_024, centerY: 576, scale: 2 };
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation]), camera));
+
+    expect(callsOf(context, 'translate')).toHaveLength(0);
+    expect(callsOf(context, 'moveTo')).toHaveLength(0);
+    expect(callsOf(context, 'lineTo')).toHaveLength(0);
+    expect(callsOf(context, 'stroke')).toHaveLength(0);
+    expect(callsOf(context, 'fillText')).toHaveLength(0);
+  });
+});
+
+describe('renderer de operaciones: dispose', () => {
+  it('deja draw/resize como no-op y libera los offscreen', () => {
+    const { renderer, canvas, context, offscreens } = createHarness();
+
+    renderer.resize(100, 100, 1);
+    renderer.draw(sceneWith(documentWith([brushOperation()])));
+
+    const offscreen = offscreens[0];
+
+    expect(offscreen).toBeDefined();
+    expect(offscreen?.canvas.width).toBe(2_048);
+
+    renderer.dispose();
+    context.reset();
+
+    renderer.draw(sceneWith(documentWith([brushOperation()])));
+    renderer.resize(200, 200, 2);
+
+    expect(context.calls).toHaveLength(0);
+    expect([canvas.width, canvas.height]).toEqual([100, 100]);
+    expect([offscreen?.canvas.width, offscreen?.canvas.height]).toEqual([0, 0]);
+  });
+});

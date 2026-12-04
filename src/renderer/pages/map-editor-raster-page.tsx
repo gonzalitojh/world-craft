@@ -152,6 +152,7 @@ export function MapEditorRasterPage({
           setDismissedConflictRevision(null);
         }}
         setCanvasRef={viewport.setCanvasRef}
+        setOperationsCanvasRef={viewport.setOperationsCanvasRef}
         setContainerRef={viewport.setContainerRef}
         onBack={handleBack}
       />

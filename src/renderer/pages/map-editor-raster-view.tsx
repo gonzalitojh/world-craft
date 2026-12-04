@@ -98,6 +98,8 @@ export interface MapEditorRasterViewProps {
   /** Vuelve a mostrar el banner tras «Seguir editando». */
   readonly onResolveConflict: () => void;
   readonly setCanvasRef: (node: HTMLCanvasElement | null) => void;
+  /** Overlay Canvas2D de operaciones; se monta sobre el papel y la rejilla. */
+  readonly setOperationsCanvasRef: (node: HTMLCanvasElement | null) => void;
   readonly setContainerRef: (node: HTMLDivElement | null) => void;
   readonly onBack: () => void;
 }
@@ -142,6 +144,7 @@ export function MapEditorRasterView({
   conflictBanner,
   onResolveConflict,
   setCanvasRef,
+  setOperationsCanvasRef,
   setContainerRef,
   onBack,
 }: MapEditorRasterViewProps) {
@@ -982,6 +985,13 @@ export function MapEditorRasterView({
                     />
                   ) : null}
                 </div>
+
+                <canvas
+                  ref={setOperationsCanvasRef}
+                  className="wc-raster-editor__canvas wc-raster-editor__operations"
+                  data-testid="raster-editor-operations"
+                  aria-hidden="true"
+                />
 
                 {measureActive ? (
                   <svg

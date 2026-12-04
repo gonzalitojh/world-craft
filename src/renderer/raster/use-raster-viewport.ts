@@ -4,7 +4,7 @@
  * Conecta la cámara pura con el canvas WebGL2: mide la superficie con
  * `ResizeObserver`, encuadra en el primer tamaño útil, conserva el centro al
  * redimensionar y publica un estado claro cuando WebGL2 falta o se pierde el
- * contexto.
+ * contexto. Gestiona además el overlay Canvas2D de operaciones (#204).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -21,6 +21,10 @@ import {
   type RasterPoint,
   type RasterViewport,
 } from './camera';
+import {
+  createRasterOperationsRenderer,
+  type RasterOperationsRenderer,
+} from './operations-renderer';
 import {
   createRasterWebglRenderer,
   probeWebgl2,
@@ -49,6 +53,10 @@ export interface UseRasterViewportOptions {
   readonly createRenderer?: (
     canvas: HTMLCanvasElement,
   ) => RasterWebglRenderer | null;
+  /** Fábrica inyectable del overlay Canvas2D de operaciones. */
+  readonly createOperationsRenderer?: (
+    canvas: HTMLCanvasElement,
+  ) => RasterOperationsRenderer | null;
 }
 
 export interface RasterViewportState {
@@ -57,6 +65,7 @@ export interface RasterViewportState {
   readonly viewport: RasterViewport;
   readonly actions: RasterViewportActions;
   readonly setCanvasRef: (node: HTMLCanvasElement | null) => void;
+  readonly setOperationsCanvasRef: (node: HTMLCanvasElement | null) => void;
   readonly setContainerRef: (node: HTMLDivElement | null) => void;
 }
 
@@ -72,10 +81,13 @@ export function useRasterViewport({
   document,
   probe = probeWebgl2,
   createRenderer = createRasterWebglRenderer,
+  createOperationsRenderer: createOperations = createRasterOperationsRenderer,
 }: UseRasterViewportOptions): RasterViewportState {
   const [canvasElement, setCanvasElement] = useState<HTMLCanvasElement | null>(
     null,
   );
+  const [operationsCanvasElement, setOperationsCanvasElement] =
+    useState<HTMLCanvasElement | null>(null);
   const [containerElement, setContainerElement] =
     useState<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<RasterViewportStatus>('loading');
@@ -84,6 +96,7 @@ export function useRasterViewport({
     fitCamera(document.canvas, INITIAL_VIEWPORT),
   );
   const rendererRef = useRef<RasterWebglRenderer | null>(null);
+  const operationsRendererRef = useRef<RasterOperationsRenderer | null>(null);
   const cameraRef = useRef(camera);
   const viewportRef = useRef(viewport);
   const initializedRef = useRef(false);
@@ -234,6 +247,11 @@ export function useRasterViewport({
       setCamera(nextCamera);
       cameraRef.current = nextCamera;
       rendererRef.current?.resize(width, height, window.devicePixelRatio);
+      operationsRendererRef.current?.resize(
+        width,
+        height,
+        window.devicePixelRatio,
+      );
     };
 
     const observer = new ResizeObserver((entries) => {
@@ -258,9 +276,41 @@ export function useRasterViewport({
     };
   }, [containerElement, document.canvas]);
 
+  // Overlay Canvas2D de operaciones, montado sobre el canvas WebGL2. Es
+  // opcional: si la fábrica devuelve null, el editor sigue sin overlay y no es
+  // un error. Se declara antes del efecto de pintado para que el ref esté
+  // poblado en el primer repintado.
+  useEffect(() => {
+    if (operationsCanvasElement === null) {
+      return;
+    }
+
+    const renderer = createOperations(operationsCanvasElement);
+
+    operationsRendererRef.current = renderer;
+
+    if (renderer === null) {
+      return;
+    }
+
+    const currentViewport = viewportRef.current;
+
+    renderer.resize(
+      currentViewport.width,
+      currentViewport.height,
+      window.devicePixelRatio,
+    );
+
+    return () => {
+      renderer.dispose();
+      operationsRendererRef.current = null;
+    };
+  }, [operationsCanvasElement, createOperations]);
+
   // Pintado del papel tras cada cambio de cámara, tamaño o estado, y también
   // cuando el documento vivo cambia (operaciones, capas, escala…). Repintar no
-  // recrea el contexto WebGL2 ni reinicializa la cámara.
+  // recrea el contexto WebGL2 ni reinicializa la cámara. `operationsCanvasElement`
+  // entra en las dependencias para que el primer pintado acompase al overlay.
   useEffect(() => {
     if (status !== 'ready' || viewport.width <= 0 || viewport.height <= 0) {
       return;
@@ -272,9 +322,12 @@ export function useRasterViewport({
       paper: paperRect(camera, viewport, document.canvas),
       background: document.canvas.background,
     });
-  }, [camera, document, status, viewport]);
+    operationsRendererRef.current?.draw({ camera, viewport, document });
+  }, [camera, document, operationsCanvasElement, status, viewport]);
 
-  // Reacciona a cambios de DPR (mover la ventana entre monitores).
+  // Reacciona a cambios de DPR (mover la ventana entre monitores). El documento
+  // entero es una dependencia: el overlay de operaciones debe repintarse con la
+  // versión viva y no con la del primer montaje.
   useEffect(() => {
     const handleResize = (): void => {
       const current = viewportRef.current;
@@ -288,11 +341,21 @@ export function useRasterViewport({
         current.height,
         window.devicePixelRatio,
       );
+      operationsRendererRef.current?.resize(
+        current.width,
+        current.height,
+        window.devicePixelRatio,
+      );
       rendererRef.current?.draw({
         viewportWidth: current.width,
         viewportHeight: current.height,
         paper: paperRect(cameraRef.current, current, document.canvas),
         background: document.canvas.background,
+      });
+      operationsRendererRef.current?.draw({
+        camera: cameraRef.current,
+        viewport: current,
+        document,
       });
     };
 
@@ -301,7 +364,7 @@ export function useRasterViewport({
     return () => {
       window.removeEventListener('resize', handleResize);
     };
-  }, [document.canvas]);
+  }, [document]);
 
   const fit = useCallback((): void => {
     updateCamera(() => fitCamera(document.canvas, viewportRef.current));
@@ -375,6 +438,13 @@ export function useRasterViewport({
     setCanvasElement(node);
   }, []);
 
+  const setOperationsCanvasRef = useCallback(
+    (node: HTMLCanvasElement | null): void => {
+      setOperationsCanvasElement(node);
+    },
+    [],
+  );
+
   const setContainerRef = useCallback((node: HTMLDivElement | null): void => {
     setContainerElement(node);
   }, []);
@@ -396,6 +466,7 @@ export function useRasterViewport({
       recheck,
     },
     setCanvasRef,
+    setOperationsCanvasRef,
     setContainerRef,
   };
 }

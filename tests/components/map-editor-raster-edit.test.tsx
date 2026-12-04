@@ -62,6 +62,7 @@ vi.mock('@/renderer/raster/use-raster-viewport', () => ({
         recheck: vi.fn(),
       },
       setCanvasRef: vi.fn(),
+      setOperationsCanvasRef: vi.fn(),
       setContainerRef: vi.fn(),
     };
   }),
@@ -177,6 +178,7 @@ function renderView(
         conflictBanner={null}
         onResolveConflict={vi.fn()}
         setCanvasRef={vi.fn()}
+        setOperationsCanvasRef={vi.fn()}
         setContainerRef={vi.fn()}
         onBack={vi.fn()}
         {...overrides}
@@ -660,6 +662,7 @@ describe('editor raster: medida', () => {
           conflictBanner={null}
           onResolveConflict={vi.fn()}
           setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
           setContainerRef={vi.fn()}
           onBack={vi.fn()}
         />

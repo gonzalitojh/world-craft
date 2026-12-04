@@ -1,12 +1,17 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { RasterOperationsRenderer } from '@/renderer/raster/operations-renderer';
 import { useRasterViewport } from '@/renderer/raster/use-raster-viewport';
 import type { RasterWebglRenderer } from '@/renderer/raster/webgl2-renderer';
 import {
   createEmptyMapDocumentV4,
   type MapDocumentV4,
 } from '@/shared/maps/document-v4';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const DOCUMENT = createEmptyMapDocumentV4();
 
@@ -23,6 +28,45 @@ function makeRenderer(): RasterWebglRenderer {
     draw: vi.fn(),
     dispose: vi.fn(),
   };
+}
+
+function makeOperationsRenderer(): RasterOperationsRenderer {
+  return {
+    resize: vi.fn(),
+    draw: vi.fn(),
+    dispose: vi.fn(),
+  };
+}
+
+function stubResizeObserver(): {
+  readonly callback: () => ResizeObserverCallback | null;
+} {
+  let resizeCallback: ResizeObserverCallback | null = null;
+
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback;
+      }
+
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+
+  return { callback: () => resizeCallback };
+}
+
+function resizeEntry(
+  width: number,
+  height: number,
+): readonly ResizeObserverEntry[] {
+  return [
+    {
+      contentRect: { width, height },
+    } as ResizeObserverEntry,
+  ];
 }
 
 function makeContainer(): HTMLDivElement {
@@ -155,5 +199,279 @@ describe('viewport raster: documento vivo', () => {
 
     unmount();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('viewport raster: overlay Canvas2D de operaciones', () => {
+  it('crea el overlay al montar y lo redimensiona con viewport y DPR', async () => {
+    stubResizeObserver();
+    const renderer = makeRenderer();
+    const operations = makeOperationsRenderer();
+    const createOperationsRenderer = vi.fn(() => operations);
+    const canvas = document.createElement('canvas');
+    const operationsCanvas = document.createElement('canvas');
+    const container = makeContainer();
+
+    const { result, unmount } = renderHook(() =>
+      useRasterViewport({
+        document: DOCUMENT,
+        probe: vi.fn(() => true),
+        createRenderer: vi.fn(() => renderer),
+        createOperationsRenderer,
+      }),
+    );
+
+    act(() => {
+      result.current.setCanvasRef(canvas);
+      result.current.setOperationsCanvasRef(operationsCanvas);
+      result.current.setContainerRef(container);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+      expect(result.current.viewport).toEqual({ width: 1_000, height: 600 });
+    });
+
+    expect(createOperationsRenderer).toHaveBeenCalledTimes(1);
+    expect(createOperationsRenderer).toHaveBeenCalledWith(operationsCanvas);
+    expect(operations.resize).toHaveBeenCalledTimes(1);
+    expect(operations.resize).toHaveBeenCalledWith(
+      1_000,
+      600,
+      window.devicePixelRatio,
+    );
+
+    await waitFor(() => {
+      expect(operations.draw).toHaveBeenCalled();
+    });
+    expect(operations.draw).toHaveBeenLastCalledWith({
+      camera: result.current.camera,
+      viewport: { width: 1_000, height: 600 },
+      document: DOCUMENT,
+    });
+
+    unmount();
+  });
+
+  it('repinta el overlay al cambiar el documento y la cámara', async () => {
+    stubResizeObserver();
+    const operations = makeOperationsRenderer();
+    const operationsDraw = vi.mocked(operations.draw);
+    const createOperationsRenderer = vi.fn(() => operations);
+    const canvas = document.createElement('canvas');
+    const operationsCanvas = document.createElement('canvas');
+    const container = makeContainer();
+
+    const { result, rerender, unmount } = renderHook(
+      ({ document }: { document: MapDocumentV4 }) =>
+        useRasterViewport({
+          document,
+          probe: vi.fn(() => true),
+          createRenderer: vi.fn(() => makeRenderer()),
+          createOperationsRenderer,
+        }),
+      { initialProps: { document: DOCUMENT } },
+    );
+
+    act(() => {
+      result.current.setCanvasRef(canvas);
+      result.current.setOperationsCanvasRef(operationsCanvas);
+      result.current.setContainerRef(container);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+      expect(result.current.viewport).toEqual({ width: 1_000, height: 600 });
+    });
+    await waitFor(() => {
+      expect(operationsDraw).toHaveBeenCalled();
+    });
+
+    const cameraBefore = result.current.camera;
+
+    operationsDraw.mockClear();
+    rerender({ document: UPDATED_DOCUMENT });
+
+    expect(operationsDraw).toHaveBeenCalledTimes(1);
+    expect(operationsDraw).toHaveBeenLastCalledWith({
+      camera: cameraBefore,
+      viewport: { width: 1_000, height: 600 },
+      document: UPDATED_DOCUMENT,
+    });
+
+    // A encuadre completo el papel cabe en el viewport y el centro está fijado;
+    // al 100 % hay margen real de paneo.
+    act(() => {
+      result.current.actions.actualSize();
+    });
+
+    const cameraBeforePan = result.current.camera;
+
+    operationsDraw.mockClear();
+    act(() => {
+      result.current.actions.pan(40, 20);
+    });
+
+    expect(result.current.camera.centerX).not.toBe(cameraBeforePan.centerX);
+    expect(operationsDraw).toHaveBeenCalledTimes(1);
+    expect(operationsDraw).toHaveBeenLastCalledWith({
+      camera: result.current.camera,
+      viewport: { width: 1_000, height: 600 },
+      document: UPDATED_DOCUMENT,
+    });
+
+    unmount();
+  });
+
+  it('redimensiona y repinta el overlay con el contenedor y el evento resize del DPR', async () => {
+    const observer = stubResizeObserver();
+    const operations = makeOperationsRenderer();
+    const operationsResize = vi.mocked(operations.resize);
+    const operationsDraw = vi.mocked(operations.draw);
+    const createOperationsRenderer = vi.fn(() => operations);
+    const canvas = document.createElement('canvas');
+    const operationsCanvas = document.createElement('canvas');
+    const container = makeContainer();
+
+    const { result, unmount } = renderHook(() =>
+      useRasterViewport({
+        document: DOCUMENT,
+        probe: vi.fn(() => true),
+        createRenderer: vi.fn(() => makeRenderer()),
+        createOperationsRenderer,
+      }),
+    );
+
+    act(() => {
+      result.current.setCanvasRef(canvas);
+      result.current.setOperationsCanvasRef(operationsCanvas);
+      result.current.setContainerRef(container);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+      expect(result.current.viewport).toEqual({ width: 1_000, height: 600 });
+    });
+
+    const callback = observer.callback();
+
+    expect(callback).not.toBeNull();
+
+    act(() => {
+      callback?.(resizeEntry(800, 500), {} as ResizeObserver);
+    });
+
+    await waitFor(() => {
+      expect(result.current.viewport).toEqual({ width: 800, height: 500 });
+    });
+    expect(operationsResize).toHaveBeenLastCalledWith(
+      800,
+      500,
+      window.devicePixelRatio,
+    );
+
+    operationsDraw.mockClear();
+    vi.stubGlobal('devicePixelRatio', 2);
+
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    expect(operationsResize).toHaveBeenLastCalledWith(800, 500, 2);
+    expect(operationsDraw).toHaveBeenCalledTimes(1);
+    expect(operationsDraw).toHaveBeenLastCalledWith({
+      camera: result.current.camera,
+      viewport: { width: 800, height: 500 },
+      document: DOCUMENT,
+    });
+
+    unmount();
+  });
+
+  it('al desmontar libera el overlay y deja de repintar', async () => {
+    stubResizeObserver();
+    const operations = makeOperationsRenderer();
+    const operationsDraw = vi.mocked(operations.draw);
+    const operationsResize = vi.mocked(operations.resize);
+    const createOperationsRenderer = vi.fn(() => operations);
+    const canvas = document.createElement('canvas');
+    const operationsCanvas = document.createElement('canvas');
+    const container = makeContainer();
+
+    const { result, unmount } = renderHook(() =>
+      useRasterViewport({
+        document: DOCUMENT,
+        probe: vi.fn(() => true),
+        createRenderer: vi.fn(() => makeRenderer()),
+        createOperationsRenderer,
+      }),
+    );
+
+    act(() => {
+      result.current.setCanvasRef(canvas);
+      result.current.setOperationsCanvasRef(operationsCanvas);
+      result.current.setContainerRef(container);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+      expect(operationsDraw).toHaveBeenCalled();
+    });
+
+    unmount();
+
+    expect(operations.dispose).toHaveBeenCalledTimes(1);
+
+    const drawCalls = operationsDraw.mock.calls.length;
+    const resizeCalls = operationsResize.mock.calls.length;
+
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+
+    expect(operationsDraw).toHaveBeenCalledTimes(drawCalls);
+    expect(operationsResize).toHaveBeenCalledTimes(resizeCalls);
+  });
+
+  it('si la fábrica devuelve null el hook sigue funcionando sin overlay', async () => {
+    stubResizeObserver();
+    const renderer = makeRenderer();
+    const createOperationsRenderer = vi.fn(() => null);
+    const canvas = document.createElement('canvas');
+    const operationsCanvas = document.createElement('canvas');
+    const container = makeContainer();
+
+    const { result, unmount } = renderHook(() =>
+      useRasterViewport({
+        document: DOCUMENT,
+        probe: vi.fn(() => true),
+        createRenderer: vi.fn(() => renderer),
+        createOperationsRenderer,
+      }),
+    );
+
+    act(() => {
+      result.current.setCanvasRef(canvas);
+      result.current.setOperationsCanvasRef(operationsCanvas);
+      result.current.setContainerRef(container);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+      expect(result.current.viewport).toEqual({ width: 1_000, height: 600 });
+    });
+
+    expect(createOperationsRenderer).toHaveBeenCalledWith(operationsCanvas);
+
+    const scaleBefore = result.current.camera.scale;
+
+    act(() => {
+      result.current.actions.zoomIn();
+    });
+
+    expect(result.current.camera.scale).toBeGreaterThan(scaleBefore);
+    expect(renderer.draw).toHaveBeenCalled();
+
+    unmount();
   });
 });
