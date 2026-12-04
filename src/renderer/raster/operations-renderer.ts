@@ -11,10 +11,10 @@
  * hace un `drawImage` por capa brush. El resto de operaciones se dibuja directo
  * con recorte al papel y descarte de las que quedan fuera del viewport.
  *
- * Cada operación brush se pinta primero en un buffer intermedio transparente y
- * se compone sobre el cache de la capa con la opacidad de la operación aplicada
- * una sola vez. Así los dabs solapados y los autocruces de un trazo no acumulan
- * esa opacidad y el pincel no se ve como cuentas.
+ * Las operaciones brush de cada capa se agrupan por color y opacidad exactos.
+ * Cada grupo se pinta primero en un buffer intermedio transparente y se compone
+ * sobre el cache de la capa una sola vez: los trazos del mismo color y opacidad
+ * no acumulan alfa al cruzarse. Grupos distintos sí se componen en orden.
  */
 import type {
   MapDocumentV4,
@@ -78,12 +78,19 @@ interface VisibleDocumentRect {
 }
 
 /**
- * Buffer reutilizable del tamaño del documento donde se compone una operación
- * brush antes de volcarla sobre el cache de su capa.
+ * Buffer reutilizable del tamaño del documento donde se compone un grupo de
+ * pintura (color y opacidad) antes de volcarlo sobre el cache de su capa.
  */
-interface BrushOperationBuffer {
+interface BrushPaintBuffer {
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D;
+}
+
+/** Operaciones de pincel que comparten exactamente color y opacidad. */
+interface BrushPaintGroup {
+  readonly color: string;
+  readonly opacity: number;
+  readonly operations: MapV4BrushOperation[];
 }
 
 /** Canvas offscreen con los dabs ya compuestos de una capa de pincel. */
@@ -411,7 +418,7 @@ export function createRasterOperationsRenderer(
 
   const brushCaches = new Map<RasterBrushLayerId, BrushLayerCache>();
   const surface = { ratio: 1 };
-  let operationBuffer: BrushOperationBuffer | null = null;
+  let paintBuffer: BrushPaintBuffer | null = null;
   let disposed = false;
 
   /** Libera el canvas offscreen de una capa, si existe. */
@@ -428,17 +435,17 @@ export function createRasterOperationsRenderer(
   };
 
   /**
-   * Devuelve el buffer de operación reutilizable, creándolo en el primer uso y
-   * redimensionándolo si cambia el tamaño del documento.
+   * Devuelve el buffer de grupo de pintura reutilizable, creándolo en el primer
+   * uso y redimensionándolo si cambia el tamaño del documento.
    *
    * Devuelve `null` si no se puede crear el canvas o su contexto 2D, igual que
    * el cache de capa.
    */
-  const ensureOperationBuffer = (
+  const ensurePaintBuffer = (
     width: number,
     height: number,
-  ): BrushOperationBuffer | null => {
-    if (operationBuffer === null) {
+  ): BrushPaintBuffer | null => {
+    if (paintBuffer === null) {
       let createdCanvas: HTMLCanvasElement;
 
       try {
@@ -459,13 +466,13 @@ export function createRasterOperationsRenderer(
         return null;
       }
 
-      operationBuffer = {
+      paintBuffer = {
         canvas: createdCanvas,
         context: createdContext,
       };
     }
 
-    const buffer = operationBuffer;
+    const buffer = paintBuffer;
 
     if (buffer.canvas.width !== width) {
       buffer.canvas.width = width;
@@ -481,11 +488,12 @@ export function createRasterOperationsRenderer(
    * Devuelve el cache de una capa brush, reconstruyéndolo solo si cambia la
    * referencia de `document.operations` o el tamaño del documento.
    *
-   * Cada operación se pinta en el buffer común y se compone aquí con
-   * `operation.opacity` una única vez, de modo que dabs solapados y autocruces
-   * no acumulan esa opacidad. La opacidad de la capa sigue sin cocerse: se
-   * aplica al blit para que mover su control no obligue a repintar miles de
-   * dabs.
+   * Las operaciones se agrupan por color y opacidad exactos. Cada grupo se
+   * pinta en el buffer común y se compone una sola vez, evitando que trazos del
+   * mismo color y opacidad acumulen alfa al cruzarse. Los grupos distintos se
+   * componen por orden de primera aparición. La opacidad de capa sigue sin
+   * cocerse: se aplica al blit para que mover su control no obligue a repintar
+   * miles de dabs.
    */
   const ensureBrushCache = (
     layerId: RasterBrushLayerId,
@@ -549,8 +557,26 @@ export function createRasterOperationsRenderer(
     offscreenContext.clearRect(0, 0, width, height);
     offscreenContext.globalAlpha = 1;
 
+    const groups = new Map<string, BrushPaintGroup>();
+
     for (const operation of brushOperations) {
-      const buffer = ensureOperationBuffer(width, height);
+      const opacity = clampUnit(operation.opacity);
+      const key = `${operation.color}\u0000${opacity}`;
+      const group = groups.get(key);
+
+      if (group === undefined) {
+        groups.set(key, {
+          color: operation.color,
+          opacity,
+          operations: [operation],
+        });
+      } else {
+        group.operations.push(operation);
+      }
+    }
+
+    for (const group of groups.values()) {
+      const buffer = ensurePaintBuffer(width, height);
 
       if (buffer === null) {
         return null;
@@ -559,17 +585,19 @@ export function createRasterOperationsRenderer(
       buffer.context.setTransform(1, 0, 0, 1, 0, 0);
       buffer.context.clearRect(0, 0, width, height);
       buffer.context.globalAlpha = 1;
-      buffer.context.fillStyle = operation.color;
+      buffer.context.fillStyle = group.color;
 
-      for (const dab of mapBrushDabs(operation)) {
-        buffer.context.globalAlpha = clampUnit(dab.alpha);
-        buffer.context.beginPath();
-        buffer.context.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
-        buffer.context.fill();
+      for (const operation of group.operations) {
+        for (const dab of mapBrushDabs(operation)) {
+          buffer.context.globalAlpha = clampUnit(dab.alpha);
+          buffer.context.beginPath();
+          buffer.context.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
+          buffer.context.fill();
+        }
       }
 
       buffer.context.globalAlpha = 1;
-      offscreenContext.globalAlpha = clampUnit(operation.opacity);
+      offscreenContext.globalAlpha = group.opacity;
       offscreenContext.drawImage(buffer.canvas, 0, 0);
     }
 
@@ -735,10 +763,10 @@ export function createRasterOperationsRenderer(
 
       brushCaches.clear();
 
-      if (operationBuffer !== null) {
-        operationBuffer.canvas.width = 0;
-        operationBuffer.canvas.height = 0;
-        operationBuffer = null;
+      if (paintBuffer !== null) {
+        paintBuffer.canvas.width = 0;
+        paintBuffer.canvas.height = 0;
+        paintBuffer = null;
       }
     },
   };

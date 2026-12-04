@@ -608,7 +608,7 @@ describe('renderer de operaciones: composición por capas', () => {
 });
 
 describe('renderer de operaciones: pincel', () => {
-  it('compone cada operación brush con operation.opacity una sola vez', () => {
+  it('compone cada grupo de pintura con su opacidad una sola vez', () => {
     const operation = brushOperation({ opacity: 0.5 });
     const dabs = mapBrushDabs(operation);
     const document = documentWith(
@@ -638,16 +638,16 @@ describe('renderer de operaciones: pincel', () => {
     dabs.forEach((dab, index) => {
       expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
       expect(fills[index]?.style.fillStyle).toBe(operation.color);
-      // El buffer solo cuece la variación del dab: la opacidad de la operación
-      // se aplica una única vez al componerlo sobre la capa.
+      // El buffer solo cuece la variación del dab: la opacidad del grupo se
+      // aplica una única vez al componerlo sobre la capa.
       expect(fills[index]?.style.globalAlpha).toBeCloseTo(
         Math.min(1, Math.max(0, dab.alpha)),
         9,
       );
     });
 
-    // Exactamente un volcado del buffer sobre la capa, con la opacidad de la
-    // operación (no la de capa, que va en el blit final).
+    // Exactamente un volcado del buffer sobre la capa, con la opacidad del
+    // grupo (no la de capa, que va en el blit final).
     const compositions = callsOf(layerCanvas.context, 'drawImage');
 
     expect(compositions).toHaveLength(1);
@@ -759,15 +759,15 @@ describe('renderer de operaciones: pincel', () => {
         .every((fill) => fill.style.fillStyle === second.color),
     ).toBe(true);
 
-    // El buffer se limpia y reencuadra antes de cada operación, de modo que
-    // una operación no contamina a la siguiente.
+    // El buffer se limpia y reencuadra antes de cada grupo de pintura, de modo
+    // que un grupo no contamina al siguiente.
     expect(callsOf(bufferContext, 'clearRect')).toHaveLength(2);
     expect(
       callsOf(bufferContext, 'setTransform').length,
     ).toBeGreaterThanOrEqual(2);
 
-    // La capa compone cada operación una vez con su propia opacidad: no se
-    // multiplican entre sí ni con dab.alpha.
+    // La capa compone cada grupo una vez con su opacidad: no se multiplican
+    // entre sí ni con dab.alpha.
     const compositions = callsOf(layerCanvas.context, 'drawImage');
 
     expect(compositions).toHaveLength(2);
@@ -784,6 +784,194 @@ describe('renderer de operaciones: pincel', () => {
     // La misma referencia de operations reutiliza el offscreen: no repinta dabs.
     expect(totalArcs).toBeGreaterThan(0);
     expect(callsOf(bufferContext, 'arc')).toHaveLength(0);
+  });
+
+  it('funde en una sola composición las operaciones del mismo color y opacidad', () => {
+    const horizontal = brushOperation({
+      id: 'brush-horizontal',
+      seed: 303,
+      color: '#336699',
+      opacity: 0.8,
+      points: [
+        { x: 300, y: 576 },
+        { x: 700, y: 576 },
+      ],
+    });
+    const vertical = brushOperation({
+      id: 'brush-vertical',
+      seed: 404,
+      color: '#336699',
+      opacity: 0.8,
+      points: [
+        { x: 500, y: 300 },
+        { x: 500, y: 800 },
+      ],
+    });
+    const horizontalDabs = mapBrushDabs(horizontal);
+    const verticalDabs = mapBrushDabs(vertical);
+    const document = documentWith([horizontal, vertical]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
+    }
+
+    const bufferContext = buffer.context;
+
+    // Mismo color y misma opacidad: un solo grupo. Las dabs de ambas
+    // operaciones se pintan seguidas sobre un buffer que se limpia una vez.
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(
+      horizontalDabs.length + verticalDabs.length,
+    );
+    expect(callsOf(bufferContext, 'clearRect')).toHaveLength(1);
+    expect(
+      callsOf(bufferContext, 'fill').every(
+        (fill) => fill.style.fillStyle === horizontal.color,
+      ),
+    ).toBe(true);
+
+    // El cruce se compone una sola vez: un único drawImage con la opacidad
+    // del grupo, sin acumular alfa.
+    const compositions = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(compositions).toHaveLength(1);
+    expect(compositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[0]?.style.globalAlpha).toBeCloseTo(0.8, 9);
+  });
+
+  it('compone un grupo por color y opacidad en orden de primera aparición', () => {
+    const first = brushOperation({
+      id: 'brush-a',
+      seed: 501,
+      color: '#111111',
+      opacity: 0.5,
+      points: [
+        { x: 200, y: 300 },
+        { x: 400, y: 320 },
+      ],
+    });
+    const second = brushOperation({
+      id: 'brush-b',
+      seed: 502,
+      color: '#222222',
+      opacity: 0.9,
+      points: [
+        { x: 200, y: 600 },
+        { x: 400, y: 580 },
+      ],
+    });
+    const repeated = brushOperation({
+      id: 'brush-a-again',
+      seed: 503,
+      color: '#111111',
+      opacity: 0.5,
+      points: [
+        { x: 600, y: 300 },
+        { x: 800, y: 320 },
+      ],
+    });
+    const firstDabs = mapBrushDabs(first);
+    const repeatedDabs = mapBrushDabs(repeated);
+    const secondDabs = mapBrushDabs(second);
+    const document = documentWith([first, second, repeated]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
+    }
+
+    const bufferContext = buffer.context;
+    const arcs = callsOf(bufferContext, 'arc');
+    const fills = callsOf(bufferContext, 'fill');
+    const firstGroupLength = firstDabs.length + repeatedDabs.length;
+
+    // Dos grupos: A+A' (por primera aparición) y después B. El buffer se
+    // limpia una vez por grupo y pinta las dabs de A, A' y B en ese orden.
+    expect(callsOf(bufferContext, 'clearRect')).toHaveLength(2);
+    expect(arcs).toHaveLength(firstGroupLength + secondDabs.length);
+
+    [...firstDabs, ...repeatedDabs, ...secondDabs].forEach((dab, index) => {
+      expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
+    });
+    expect(
+      fills
+        .slice(0, firstGroupLength)
+        .every((fill) => fill.style.fillStyle === first.color),
+    ).toBe(true);
+    expect(
+      fills
+        .slice(firstGroupLength)
+        .every((fill) => fill.style.fillStyle === second.color),
+    ).toBe(true);
+
+    // Una composición por grupo, en orden de primera aparición y con la
+    // opacidad de cada grupo.
+    const compositions = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(compositions).toHaveLength(2);
+    expect(compositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[0]?.style.globalAlpha).toBeCloseTo(0.5, 9);
+    expect(compositions[1]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[1]?.style.globalAlpha).toBeCloseTo(0.9, 9);
+  });
+
+  it('separa en dos grupos las operaciones del mismo color con distinta opacidad', () => {
+    const faint = brushOperation({
+      id: 'brush-faint',
+      seed: 601,
+      color: '#336699',
+      opacity: 0.5,
+      points: [
+        { x: 200, y: 400 },
+        { x: 500, y: 400 },
+      ],
+    });
+    const strong = brushOperation({
+      id: 'brush-strong',
+      seed: 602,
+      color: '#336699',
+      opacity: 0.8,
+      points: [
+        { x: 200, y: 500 },
+        { x: 500, y: 500 },
+      ],
+    });
+    const document = documentWith([faint, strong]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó su canvas y buffer offscreen.');
+    }
+
+    // La opacidad forma parte de la clave: aunque el color coincida, hay dos
+    // grupos y dos composiciones con su opacidad respectiva.
+    expect(callsOf(buffer.context, 'clearRect')).toHaveLength(2);
+
+    const compositions = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(compositions).toHaveLength(2);
+    expect(compositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[0]?.style.globalAlpha).toBeCloseTo(0.5, 9);
+    expect(compositions[1]?.args).toEqual([buffer.canvas, 0, 0]);
+    expect(compositions[1]?.style.globalAlpha).toBeCloseTo(0.8, 9);
   });
 
   it('comparte el buffer entre terrain y water sin contaminación', () => {
@@ -829,7 +1017,7 @@ describe('renderer de operaciones: pincel', () => {
     const fills = callsOf(bufferContext, 'fill');
 
     // Un único buffer pinta las dabs de ambas operaciones, en orden, y se
-    // limpia antes de cada una.
+    // limpia antes de cada grupo de pintura (uno por operación aquí).
     expect(callsOf(bufferContext, 'arc')).toHaveLength(
       terrainDabs.length + waterDabs.length,
     );
@@ -845,14 +1033,14 @@ describe('renderer de operaciones: pincel', () => {
         .every((fill) => fill.style.fillStyle === water.color),
     ).toBe(true);
 
-    // La capa water solo compone su operación, una vez y con su opacidad.
+    // La capa water solo compone su grupo, una vez y con su opacidad.
     const waterCompositions = callsOf(waterLayer.context, 'drawImage');
 
     expect(waterCompositions).toHaveLength(1);
     expect(waterCompositions[0]?.args).toEqual([buffer.canvas, 0, 0]);
     expect(waterCompositions[0]?.style.globalAlpha).toBeCloseTo(0.35, 9);
 
-    // La capa terrain compone la suya con su propia opacidad.
+    // La capa terrain compone el suyo con su propia opacidad.
     const terrainCompositions = callsOf(terrainLayer.context, 'drawImage');
 
     expect(terrainCompositions).toHaveLength(1);
