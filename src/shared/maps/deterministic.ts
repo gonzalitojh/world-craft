@@ -15,7 +15,11 @@
  * `Math.hypot`/`Math.sqrt`, que pueden diferir en el último bit entre motores
  * JavaScript. Donde importa, los tests usan tolerancia 1e-9.
  */
-import type { MapV4BrushOperation, MapV4Point } from './document-v4';
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  type MapV4BrushOperation,
+  type MapV4Point,
+} from './document-v4';
 
 /** Generador pseudoaleatorio determinista. */
 export interface MapRandom {
@@ -107,14 +111,21 @@ function clamp(value: number, min: number, max: number): number {
 /**
  * Dabs deterministas de un trazo libre.
  *
- * La separación parte del radio del pincel y se divide por `density` (más
- * densidad, más dabs); la longitud total impone un suelo para no superar
- * `MAP_V4_BRUSH_MAX_DABS`. La rugosidad usa el PRNG de la operación para
- * desplazar el centro y variar radio y alfa. El primer y el último dab son
- * exactos y sin jitter para que el trazo empiece y termine donde se dibujó.
+ * Los dabs se reparten sobre la **longitud de arco acumulada** de toda la
+ * polilínea con un espaciado uniforme: no hay fase que se reinicie en cada
+ * segmento ni se duplica el primer punto. El espaciado parte del radio del
+ * pincel y se divide por `density` (más densidad, más dabs). El primer dab es
+ * exacto en `points[0]` y el último exacto en el extremo final, ambos sin
+ * jitter, de modo que el trazo empieza y termina donde se dibujó.
  *
- * `alpha` es el factor de variación por dab; la opacidad de la operación la
- * aplica el motor al componer la capa.
+ * El tope `MAP_V4_BRUSH_MAX_DABS` se reconcilia con
+ * `MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation` ampliando el espaciado de
+ * forma uniforme, nunca truncando el tramo central: si se alcanza el tope, el
+ * trazo sigue cubriendo la polilínea completa con menos dabs.
+ *
+ * La rugosidad usa el PRNG de la operación para desplazar el centro y variar
+ * radio y alfa de los dabs intermedios. `alpha` es el factor de variación por
+ * dab; la opacidad de la operación la aplica el motor al componer la capa.
  */
 export function mapBrushDabs(
   operation: MapV4BrushOperation,
@@ -134,38 +145,49 @@ export function mapBrushDabs(
     return [{ x: first.x, y: first.y, radius: baseRadius, alpha: 1 }];
   }
 
-  let totalLength = 0;
+  const cumulative: number[] = [0];
 
   for (let index = 1; index < points.length; index += 1) {
     const previous = points[index - 1];
     const current = points[index];
 
-    if (previous !== undefined && current !== undefined) {
-      totalLength += distance(previous, current);
-    }
+    const previousLength = cumulative[index - 1] ?? 0;
+    const step =
+      previous !== undefined && current !== undefined
+        ? distance(previous, current)
+        : 0;
+
+    cumulative[index] = previousLength + step;
   }
 
-  const spacing = Math.max(
-    0.5,
-    (baseRadius * 0.45) / density,
-    totalLength / MAP_V4_BRUSH_MAX_DABS,
+  const totalLength = cumulative[cumulative.length - 1] ?? 0;
+
+  if (totalLength === 0) {
+    return [{ x: first.x, y: first.y, radius: baseRadius, alpha: 1 }];
+  }
+
+  const desiredSpacing = Math.max(0.5, (baseRadius * 0.45) / density);
+  const maxIntervals = Math.min(
+    MAP_V4_BRUSH_MAX_DABS - 1,
+    MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation - 1,
   );
+  const intervals = Math.min(
+    maxIntervals,
+    Math.max(1, Math.ceil(totalLength / desiredSpacing)),
+  );
+
   const random = createMapRandom(operation.seed);
-  const dabs: MapBrushDab[] = [];
-  const intermediateLimit = MAP_V4_BRUSH_MAX_DABS - 1;
-  let saturated = false;
+  const dabs: MapBrushDab[] = [
+    { x: first.x, y: first.y, radius: baseRadius, alpha: 1 },
+  ];
 
-  const pushDab = (point: MapV4Point, jitter: boolean): boolean => {
-    if (dabs.length >= intermediateLimit) {
-      return false;
-    }
-
+  const pushIntermediate = (point: MapV4Point): void => {
     let x = point.x;
     let y = point.y;
     let radius = baseRadius;
     let alpha = 1;
 
-    if (jitter && roughness > 0) {
+    if (roughness > 0) {
       const jitterRadius = baseRadius * roughness * 0.4;
       x += random.float(-jitterRadius, jitterRadius);
       y += random.float(-jitterRadius, jitterRadius);
@@ -174,57 +196,60 @@ export function mapBrushDabs(
     }
 
     dabs.push({ x, y, radius: Math.max(0.5, radius), alpha });
-    return true;
   };
 
-  if (!pushDab(first, false)) {
-    return dabs;
-  }
+  // Cursor de dos punteros: los `target` crecen con `index`, así que el
+  // segmento solo avanza hacia delante (una sola pasada sobre `points`).
+  let cursor = 0;
 
-  for (let index = 1; index < points.length; index += 1) {
-    const start = points[index - 1];
-    const end = points[index];
+  for (let index = 1; index < intervals; index += 1) {
+    const target = (totalLength * index) / intervals;
 
-    if (start === undefined || end === undefined) {
+    while (
+      cursor < points.length - 2 &&
+      (cumulative[cursor + 1] ?? 0) < target
+    ) {
+      cursor += 1;
+    }
+
+    // Segmentos de longitud cero (puntos duplicados): avanzar sin dividir.
+    while (
+      cursor < points.length - 2 &&
+      (cumulative[cursor + 1] ?? 0) - (cumulative[cursor] ?? 0) <= 0
+    ) {
+      cursor += 1;
+    }
+
+    const start = points[cursor];
+    const end = points[cursor + 1];
+    const startLength = cumulative[cursor];
+    const endLength = cumulative[cursor + 1];
+
+    if (
+      start === undefined ||
+      end === undefined ||
+      startLength === undefined ||
+      endLength === undefined
+    ) {
       continue;
     }
 
-    const length = distance(start, end);
-    const steps = Math.max(1, Math.ceil(length / spacing));
+    const segmentLength = endLength - startLength;
+    const t =
+      segmentLength > 0
+        ? clamp((target - startLength) / segmentLength, 0, 1)
+        : 0;
 
-    for (let step = 0; step < steps; step += 1) {
-      const t = step / steps;
-      const point = {
-        x: start.x + (end.x - start.x) * t,
-        y: start.y + (end.y - start.y) * t,
-      };
-
-      if (!pushDab(point, true)) {
-        saturated = true;
-        break;
-      }
-    }
-
-    if (saturated) {
-      break;
-    }
+    pushIntermediate({
+      x: start.x + (end.x - start.x) * t,
+      y: start.y + (end.y - start.y) * t,
+    });
   }
 
   const last = points[points.length - 1];
 
   if (last !== undefined) {
-    const finalDab: MapBrushDab = {
-      x: last.x,
-      y: last.y,
-      radius: baseRadius,
-      alpha: 1,
-    };
-
-    if (dabs.length < MAP_V4_BRUSH_MAX_DABS) {
-      dabs.push(finalDab);
-    } else {
-      dabs[MAP_V4_BRUSH_MAX_DABS - 1] = finalDab;
-    }
+    dabs.push({ x: last.x, y: last.y, radius: baseRadius, alpha: 1 });
   }
 
   return dabs;

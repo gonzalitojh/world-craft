@@ -7,7 +7,10 @@ import {
   mapBrushDabs,
   mapBrushDabsV4,
 } from '@/shared/maps/deterministic';
-import type { MapV4BrushOperation } from '@/shared/maps/document-v4';
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  type MapV4BrushOperation,
+} from '@/shared/maps/document-v4';
 
 /** Primeros valores de Mulberry32 con semilla 1234 (vector dorado). */
 const GOLDEN_SEED_1234 = [
@@ -225,5 +228,235 @@ describe('dabs deterministas del pincel', () => {
     expect(dabs.length).toBeGreaterThan(0);
     expect(dabs.length).toBeLessThanOrEqual(MAP_V4_BRUSH_MAX_DABS);
     expect(dabs.at(-1)).toMatchObject({ x: 2_048, y: 0 });
+  });
+
+  it('reparte dabs uniformes en una recta sin duplicar el inicio', () => {
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points: [
+          { x: 0, y: 0 },
+          { x: 1_000, y: 0 },
+        ],
+        size: 20,
+        density: 1,
+        roughness: 0,
+        seed: 7,
+      }),
+    );
+
+    // radio = 20 / 2 = 10; espaciado = 10 * 0.45 / 1 = 4.5.
+    const baseRadius = 10;
+    const desiredSpacing = 4.5;
+    const intervals = Math.ceil(1_000 / desiredSpacing);
+
+    expect(dabs).toHaveLength(intervals + 1);
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
+    expect(dabs.at(-1)).toEqual({
+      x: 1_000,
+      y: 0,
+      radius: baseRadius,
+      alpha: 1,
+    });
+
+    // El espaciado real es la longitud total dividida entre los intervalos.
+    const spacing = 1_000 / intervals;
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+      expect(Math.abs(gap - spacing)).toBeLessThanOrEqual(1e-9);
+    }
+
+    // El primer punto aparece una sola vez: no se duplica el dab inicial.
+    const atOrigin = dabs.filter((dab) => dab.x === 0 && dab.y === 0);
+    expect(atOrigin).toHaveLength(1);
+    expect(dabs[1]).not.toEqual(dabs[0]);
+  });
+
+  it('mantiene la continuidad en una polilínea con vértice', () => {
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points: [
+          { x: 0, y: 0 },
+          { x: 500, y: 0 },
+          { x: 500, y: 500 },
+        ],
+        size: 60,
+        density: 1,
+        roughness: 0,
+      }),
+    );
+
+    // radio = 30; espaciado = 30 * 0.45 / 1 = 13.5.
+    const baseRadius = 30;
+    const desiredSpacing = 13.5;
+
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
+    expect(dabs.at(-1)).toEqual({
+      x: 500,
+      y: 500,
+      radius: baseRadius,
+      alpha: 1,
+    });
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+      expect(gap).toBeLessThanOrEqual(desiredSpacing + 1e-9);
+    }
+
+    // El origen aparece una sola vez: el muestreo antiguo duplicaba el inicio.
+    const atOrigin = dabs.filter((dab) => dab.x === 0 && dab.y === 0);
+    expect(atOrigin).toHaveLength(1);
+  });
+
+  it('no añade dabs extra en un punto duplicado interior', () => {
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points: [
+          { x: 0, y: 0 },
+          { x: 100, y: 0 },
+          { x: 100, y: 0 },
+          { x: 200, y: 0 },
+        ],
+        size: 20,
+        density: 1,
+        roughness: 0,
+        seed: 11,
+      }),
+    );
+
+    // radio = 10; espaciado deseado = 4.5; total = 200 → 45 intervalos.
+    const baseRadius = 10;
+    const intervals = Math.ceil(200 / 4.5);
+    const spacing = 200 / intervals;
+
+    expect(intervals).toBe(45);
+    expect(dabs).toHaveLength(intervals + 1);
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
+    expect(dabs.at(-1)).toEqual({
+      x: 200,
+      y: 0,
+      radius: baseRadius,
+      alpha: 1,
+    });
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      expect(current.x).toBeGreaterThanOrEqual(previous.x);
+      expect(Math.abs(current.y)).toBeLessThanOrEqual(1e-9);
+      expect(Math.abs(current.x - previous.x - spacing)).toBeLessThanOrEqual(
+        1e-9,
+      );
+    }
+  });
+
+  it('acota al tope sin truncar el tramo central y cubre la recta completa', () => {
+    const points = Array.from({ length: 4_096 }, (_, index) => ({
+      x: index,
+      y: 0,
+    }));
+
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points,
+        size: 1,
+        density: 1,
+        roughness: 0,
+      }),
+    );
+
+    expect(dabs).toHaveLength(MAP_V4_BRUSH_MAX_DABS);
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: 0.5, alpha: 1 });
+    expect(dabs.at(-1)).toEqual({ x: 4_095, y: 0, radius: 0.5, alpha: 1 });
+
+    // Cobertura uniforme completa: ningún hueco supera el espaciado ampliado.
+    const maxGap = 4_095 / (MAP_V4_BRUSH_MAX_DABS - 1);
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      expect(current.x).toBeGreaterThanOrEqual(previous.x);
+      expect(Math.abs(current.y)).toBeLessThanOrEqual(1e-9);
+      expect(current.x - previous.x).toBeLessThanOrEqual(maxGap + 1e-6);
+    }
+  });
+
+  it('reconcilia el tope de dabs con el máximo de puntos por operación', () => {
+    expect(MAP_V4_BRUSH_MAX_DABS).toBeLessThanOrEqual(
+      MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+    );
+  });
+
+  it('devuelve un único dab para puntos duplicados de longitud cero', () => {
+    const dabs = mapBrushDabs(
+      brushOperation({
+        points: [
+          { x: 10, y: 10 },
+          { x: 10, y: 10 },
+          { x: 10, y: 10 },
+        ],
+        size: 40,
+        roughness: 1,
+      }),
+    );
+
+    expect(dabs).toEqual([{ x: 10, y: 10, radius: 20, alpha: 1 }]);
+  });
+
+  it('mantiene exactos los extremos con rugosidad y acota los intermedios', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 300, y: 100 },
+      { x: 700, y: 500 },
+    ] as const;
+    const baseRadius = 25;
+
+    const dabs = mapBrushDabs(
+      brushOperation({ points, size: 50, roughness: 1, seed: 5 }),
+    );
+
+    expect(dabs[0]).toEqual({ x: 0, y: 0, radius: baseRadius, alpha: 1 });
+
+    const last = points[2];
+    expect(dabs.at(-1)).toEqual({
+      x: last.x,
+      y: last.y,
+      radius: baseRadius,
+      alpha: 1,
+    });
+
+    expect(dabs.length).toBeGreaterThan(2);
+
+    for (const dab of dabs.slice(1, -1)) {
+      expect(dab.radius).toBeGreaterThanOrEqual(0.5);
+      expect(dab.alpha).toBeGreaterThan(0);
+      expect(dab.alpha).toBeLessThanOrEqual(1);
+    }
   });
 });
