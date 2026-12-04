@@ -1,7 +1,7 @@
 ---
 description: Subagente rápido de solo lectura para localizar archivos, símbolos, dependencias y patrones existentes en el repositorio.
 mode: subagent
-model: claude-haiku-5-5
+model: opencode-go/claude-haiku-5-5
 permission:
   edit: deny
   bash: deny

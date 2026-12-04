@@ -1,7 +1,7 @@
 ---
 description: Agente primario de producto y arquitectura. Transforma ideas en issues atómicas en GitHub (1-2 archivos) con decisiones técnicas documentadas en la propia issue.
 mode: primary
-model: gpt-6-luna-decision
+model: opencode-go/gpt-6-luna-decision
 permission:
   edit: deny
   bash:

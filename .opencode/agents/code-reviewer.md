@@ -1,7 +1,7 @@
 ---
 description: Subagente auditor de calidad en modo solo lectura. Revisa el diff frente a la issue y AGENTS.md antes de dar por cerrada la tarea.
 mode: subagent
-model: gemini-decision-1
+model: opencode-go/gemini-decision-1
 permission:
   edit: deny
   bash:

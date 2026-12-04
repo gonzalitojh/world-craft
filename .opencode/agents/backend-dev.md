@@ -1,7 +1,7 @@
 ---
 description: Subagente especializado en implementar lógica de negocio, APIs, servicios y acceso a datos siguiendo estándares de calidad.
 mode: subagent
-model: deepseek-v4-pro
+model: opencode-go/deepseek-v4-pro
 permission:
   bash:
     "*": deny

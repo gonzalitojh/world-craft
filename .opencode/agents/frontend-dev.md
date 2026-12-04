@@ -1,7 +1,7 @@
 ---
 description: Subagente especializado en implementar interfaz de usuario, componentes, estado y estilos siguiendo las convenciones del proyecto.
 mode: subagent
-model: gpt-6-luna
+model: opencode-go/gpt-6-luna
 permission:
   bash:
     "*": deny
