@@ -156,6 +156,8 @@ export function MapEditorRasterView({
     save,
     conflictRevision,
     measure,
+    activeLayerId,
+    activeLayerStatus,
     announcement,
     alert,
   } = documentState;
@@ -1176,6 +1178,9 @@ export function MapEditorRasterView({
           <RasterLayersPanel
             layers={mapDocument.layers}
             canvas={mapDocument.canvas}
+            activeLayerId={activeLayerId}
+            activeLayerStatus={activeLayerStatus}
+            onSelectLayer={documentActions.setActiveLayer}
             onToggleVisible={documentActions.setLayerVisible}
             onToggleLocked={documentActions.setLayerLocked}
             onOpacityChange={documentActions.setLayerOpacity}

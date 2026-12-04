@@ -2,10 +2,11 @@
  * Panel de capas y escala del editor raster v4 (#191).
  *
  * Presenta las seis capas canónicas en orden de pintado inverso (la primera
- * fila queda encima). No crea, renombra ni borra capas: solo visibilidad,
- * bloqueo, opacidad y orden. El estado nunca depende solo del color: cada fila
- * lleva texto, atributos `data-*` y nombres accesibles. La sección de escala
- * edita `canvas.metersPerPixel` y resume el tamaño del lienzo en el mapa.
+ * fila queda encima). No crea, renombra ni borra capas: solo selección,
+ * visibilidad, bloqueo, opacidad y orden. El estado nunca depende solo del
+ * color: cada fila lleva texto, atributos `data-*` y nombres accesibles. La
+ * sección de escala edita `canvas.metersPerPixel` y resume el tamaño del
+ * lienzo en el mapa.
  */
 import { useId, useState } from 'react';
 import type { KeyboardEvent } from 'react';
@@ -15,6 +16,7 @@ import type {
   MapV4LayerId,
   MapV4Canvas,
 } from '../../../shared/maps/document-v4';
+import type { RasterActiveLayerStatus } from '../../hooks/use-raster-editor';
 import { useI18n } from '../../i18n/provider';
 import {
   formatScaleBarValue,
@@ -32,6 +34,11 @@ import { EyeIcon, EyeOffIcon, LockIcon, UnlockIcon } from './map-icons';
 export interface RasterLayersPanelProps {
   readonly layers: readonly MapV4Layer[];
   readonly canvas: MapV4Canvas;
+  /** Capa que recibirá las próximas acciones de dibujo. */
+  readonly activeLayerId: MapV4LayerId;
+  /** Editabilidad derivada de la capa activa según el documento actual. */
+  readonly activeLayerStatus: RasterActiveLayerStatus;
+  readonly onSelectLayer: (layerId: MapV4LayerId) => void;
   readonly onToggleVisible: (layerId: MapV4LayerId, visible: boolean) => void;
   readonly onToggleLocked: (layerId: MapV4LayerId, locked: boolean) => void;
   readonly onOpacityChange: (layerId: MapV4LayerId, opacity: number) => void;
@@ -88,6 +95,9 @@ function formatCanvasSize(
 export function RasterLayersPanel({
   layers,
   canvas,
+  activeLayerId,
+  activeLayerStatus,
+  onSelectLayer,
   onToggleVisible,
   onToggleLocked,
   onOpacityChange,
@@ -202,17 +212,39 @@ export function RasterLayersPanel({
             const percent = formats.formatNumber(
               Math.round(layer.opacity * 100),
             );
-            const stateLabel = !layer.visible
-              ? copy.layers.hidden
-              : layer.locked
-                ? copy.layers.locked
-                : null;
+            const active = layer.id === activeLayerId;
+            // Los indicadores salen del documento; `activeLayerStatus` solo
+            // decide si la capa activa puede recibir dibujo.
+            const hidden = !layer.visible;
+            const locked = layer.locked;
+            const statusId = `wc-raster-layer-status-${layer.id}`;
+            const stateLabels: string[] = [];
+
+            if (active) {
+              stateLabels.push(copy.layers.active);
+            }
+
+            if (hidden) {
+              stateLabels.push(copy.layers.hidden);
+            }
+
+            if (locked) {
+              stateLabels.push(copy.layers.locked);
+            }
+
+            if (active && activeLayerStatus !== 'editable') {
+              stateLabels.push(copy.layers.notEditable);
+            }
+
+            const stateLabel =
+              stateLabels.length === 0 ? null : stateLabels.join(' · ');
 
             return (
               <li
                 key={layer.id}
                 className="wc-raster-editor__layer"
                 data-layer-id={layer.id}
+                data-active={active ? 'true' : 'false'}
                 data-visible={layer.visible ? 'true' : 'false'}
                 data-locked={layer.locked ? 'true' : 'false'}
                 onKeyDown={(event) => {
@@ -238,7 +270,20 @@ export function RasterLayersPanel({
                       onToggleVisible(layer.id, !layer.visible);
                     }}
                   />
-                  <span className="wc-raster-editor__layer-name">{name}</span>
+                  <button
+                    type="button"
+                    className="wc-raster-editor__layer-select"
+                    aria-label={copy.layers.selectNamed(name)}
+                    aria-pressed={active}
+                    aria-describedby={
+                      active && stateLabel !== null ? statusId : undefined
+                    }
+                    onClick={() => {
+                      onSelectLayer(layer.id);
+                    }}
+                  >
+                    <span className="wc-raster-editor__layer-name">{name}</span>
+                  </button>
                   <IconButton
                     size="sm"
                     label={
@@ -284,17 +329,18 @@ export function RasterLayersPanel({
                     </Button>
                   </div>
                 </div>
+                {stateLabel === null ? null : (
+                  <span
+                    className="wc-raster-editor__layer-state"
+                    id={statusId}
+                    data-layer-state={stateLabel}
+                  >
+                    {stateLabel}
+                  </span>
+                )}
                 <div className="wc-raster-editor__layer-opacity">
                   <span className="wc-raster-editor__layer-opacity-label">
                     {copy.layers.opacityShort}
-                    {stateLabel === null ? null : (
-                      <span
-                        className="wc-raster-editor__layer-state"
-                        data-layer-state={stateLabel}
-                      >
-                        {stateLabel}
-                      </span>
-                    )}
                   </span>
                   <input
                     type="range"

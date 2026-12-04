@@ -373,11 +373,16 @@
   border-radius: var(--radius-sm);
 }
 
-.wc-raster-editor__layer:hover {
+.wc-raster-editor__layer[data-active='true'] {
+  background-color: var(--accent-surface);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.wc-raster-editor__layer[data-active='false']:hover {
   background-color: var(--surface-raised);
 }
 
-.wc-raster-editor__layer[data-visible='false'] {
+.wc-raster-editor__layer[data-visible='false'][data-active='false'] {
   border-inline-start: 1px dashed var(--border-strong);
 }
 
@@ -387,6 +392,27 @@
   gap: var(--space-1);
   min-width: 0;
   padding-inline: 2px;
+}
+
+/* Botón de selección "invisible": el nombre de la capa es el control. */
+.wc-raster-editor__layer-select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wc-raster-editor__layer-select:hover .wc-raster-editor__layer-name,
+.wc-raster-editor__layer-select:focus-visible .wc-raster-editor__layer-name {
+  text-decoration: underline;
 }
 
 .wc-raster-editor__layer-name {
@@ -400,11 +426,14 @@
 }
 
 .wc-raster-editor__layer-state {
-  flex: 0 0 auto;
+  display: block;
+  min-width: 0;
+  padding: 0 2px var(--space-1);
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .wc-raster-editor__layer-move {

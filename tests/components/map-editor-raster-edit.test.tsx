@@ -17,6 +17,7 @@ import {
 } from 'vitest';
 
 import type {
+  RasterActiveLayerStatus,
   RasterEditorActions,
   RasterEditorState,
 } from '@/renderer/hooks/use-raster-editor';
@@ -35,13 +36,49 @@ import {
 } from '@/renderer/raster/use-raster-viewport';
 import type { MapDetail } from '@/shared/contracts/maps';
 import type { WorldDetail } from '@/shared/contracts/worlds';
-import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import type {
+  MapDocumentV4,
+  MapV4Layer,
+  MapV4LayerId,
+} from '@/shared/maps/document-v4';
+import {
+  createDefaultMapV4Layers,
+  createEmptyMapDocumentV4,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const COPY = messages.maps.raster;
 const DOCUMENT = createEmptyMapDocumentV4();
 const SIZE = DOCUMENT.canvas;
 const VIEWPORT = { width: 1_000, height: 600 };
+
+interface ActiveStatusCase {
+  readonly description: string;
+  readonly layer: Partial<MapV4Layer>;
+  readonly status: RasterActiveLayerStatus;
+  readonly labels: readonly string[];
+}
+
+const ACTIVE_STATUS_CASES: readonly ActiveStatusCase[] = [
+  {
+    description: 'oculta',
+    layer: { visible: false },
+    status: 'hidden',
+    labels: [COPY.layers.hidden],
+  },
+  {
+    description: 'bloqueada',
+    layer: { locked: true },
+    status: 'locked',
+    labels: [COPY.layers.locked],
+  },
+  {
+    description: 'oculta y bloqueada',
+    layer: { visible: false, locked: true },
+    status: 'hidden-locked',
+    labels: [COPY.layers.hidden, COPY.layers.locked],
+  },
+];
 
 vi.mock('@/renderer/raster/use-raster-viewport', () => ({
   useRasterViewport: vi.fn((options: UseRasterViewportOptions) => {
@@ -90,6 +127,18 @@ function makeDetail(overrides: Partial<MapDetail> = {}): MapDetail {
 
 function makeWorld(): WorldDetail {
   return { id: 'world-1' } as WorldDetail;
+}
+
+function makeDocumentWithLayers(
+  changes: Partial<Record<MapV4LayerId, Partial<MapV4Layer>>> = {},
+): MapDocumentV4 {
+  return createEmptyMapDocumentV4({
+    layers: createDefaultMapV4Layers().map((layer) => {
+      const change = changes[layer.id];
+
+      return change === undefined ? layer : { ...layer, ...change };
+    }),
+  });
 }
 
 function makeCameraActions(
@@ -266,6 +315,111 @@ describe('editor raster: panel de capas', () => {
 
     fireEvent.keyDown(moveDown, { key: 'ArrowUp', altKey: true });
     expect(actions.moveLayer).toHaveBeenCalledWith('routes', 'up');
+  });
+
+  it('marca la capa activa y permite seleccionar otra con clic y teclado', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    const { container } = renderView({ documentActions: actions });
+    const terrain = container.querySelector(
+      '[data-layer-id="terrain"]',
+    ) as HTMLElement;
+    const water = container.querySelector(
+      '[data-layer-id="water"]',
+    ) as HTMLElement;
+    const terrainSelect = within(terrain).getByRole('button', {
+      name: COPY.layers.selectNamed('Terreno'),
+    });
+    const waterSelect = within(water).getByRole('button', {
+      name: COPY.layers.selectNamed('Agua'),
+    });
+
+    expect(terrain).toHaveAttribute('data-active', 'true');
+    expect(terrainSelect).toHaveAttribute('aria-pressed', 'true');
+    expect(terrainSelect).toHaveAttribute(
+      'aria-describedby',
+      'wc-raster-layer-status-terrain',
+    );
+    expect(terrain).toHaveTextContent(COPY.layers.active);
+    expect(water).toHaveAttribute('data-active', 'false');
+    expect(waterSelect).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(waterSelect);
+    expect(actions.setActiveLayer).toHaveBeenCalledWith('water');
+
+    // Teclado: Enter y Espacio sobre el botón de selección enfocado.
+    await user.keyboard('{Enter}');
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+
+    const routes = container.querySelector(
+      '[data-layer-id="routes"]',
+    ) as HTMLElement;
+    const routesSelect = within(routes).getByRole('button', {
+      name: COPY.layers.selectNamed('Caminos'),
+    });
+
+    routesSelect.focus();
+    await user.keyboard(' ');
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('routes');
+  });
+
+  it.each(ACTIVE_STATUS_CASES)(
+    'describe la capa activa $description sin deshabilitar su selección',
+    ({ layer, status, labels }) => {
+      const actions = makeDocumentActions();
+      const { container } = renderView({
+        documentActions: actions,
+        documentState: makeState({
+          document: makeDocumentWithLayers({ terrain: layer }),
+          activeLayerStatus: status,
+        }),
+      });
+      const row = container.querySelector(
+        '[data-layer-id="terrain"]',
+      ) as HTMLElement;
+      const select = within(row).getByRole('button', {
+        name: COPY.layers.selectNamed('Terreno'),
+      });
+      const stateText = row.querySelector('[data-layer-state]') as HTMLElement;
+
+      expect(row).toHaveTextContent(COPY.layers.active);
+      expect(row).toHaveTextContent(COPY.layers.notEditable);
+
+      for (const label of labels) {
+        expect(row).toHaveTextContent(label);
+      }
+
+      expect(stateText.id).toBe('wc-raster-layer-status-terrain');
+      expect(select).toBeEnabled();
+      expect(select).toHaveAttribute('aria-pressed', 'true');
+      expect(select).toHaveAttribute('aria-describedby', stateText.id);
+      expect(select).toHaveAccessibleDescription(
+        new RegExp(COPY.layers.notEditable),
+      );
+
+      // Seleccionar la capa activa no altera su visibilidad, bloqueo ni opacidad.
+      fireEvent.click(select);
+      expect(actions.setActiveLayer).toHaveBeenCalledWith('terrain');
+      expect(actions.setLayerVisible).not.toHaveBeenCalled();
+      expect(actions.setLayerLocked).not.toHaveBeenCalled();
+      expect(actions.setLayerOpacity).not.toHaveBeenCalled();
+    },
+  );
+
+  it('mantiene la capa activa al reordenar las filas', () => {
+    const reordered = [...createDefaultMapV4Layers()].reverse();
+    const { container } = renderView({
+      documentState: makeState({
+        document: createEmptyMapDocumentV4({ layers: reordered }),
+      }),
+    });
+    const activeRows = container.querySelectorAll(
+      '.wc-raster-editor__layer[data-active="true"]',
+    );
+
+    expect(activeRows).toHaveLength(1);
+    expect(activeRows[0]).toHaveAttribute('data-layer-id', 'terrain');
   });
 });
 

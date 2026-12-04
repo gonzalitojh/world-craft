@@ -638,6 +638,7 @@ export const es = {
         },
         showNamed: (name: string): string => `Mostrar la capa «${name}»`,
         hideNamed: (name: string): string => `Ocultar la capa «${name}»`,
+        selectNamed: (name: string): string => `Seleccionar la capa «${name}»`,
         lockNamed: (name: string): string => `Bloquear la capa «${name}»`,
         unlockNamed: (name: string): string => `Desbloquear la capa «${name}»`,
         moveUpNamed: (name: string): string =>
@@ -646,6 +647,8 @@ export const es = {
           `Bajar la capa «${name}» hacia el fondo`,
         hidden: 'Oculta',
         locked: 'Bloqueada',
+        active: 'Activa',
+        notEditable: 'No disponible para dibujar',
         opacityShort: 'Opacidad',
         opacityLabel: (name: string): string => `Opacidad de «${name}»`,
         opacityValue: (percent: string): string => `${percent} %`,
