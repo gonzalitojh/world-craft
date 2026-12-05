@@ -16,6 +16,7 @@ import {
   type MapV4LayerId,
   type MapV4Operation,
   type MapV4Point,
+  type MapV4StampKind,
 } from '../../shared/maps/document-v4';
 import {
   addMapV4Operation,
@@ -131,6 +132,13 @@ export const RASTER_BRUSH_PRESET: RasterBrushConfig = {
   variant: 0,
 };
 
+/** Preset del sello. Tamaño, rotación y variante fijos para toda la sesión. */
+const RASTER_STAMP_PRESET = {
+  size: 64,
+  rotation: 0,
+  variant: 0,
+} as const;
+
 /** Capa activa inicial de una sesión del editor raster. */
 export const INITIAL_RASTER_ACTIVE_LAYER_ID: MapV4LayerId = 'terrain';
 
@@ -168,6 +176,11 @@ function isBrushLayerId(layerId: MapV4LayerId): layerId is 'terrain' | 'water' {
   return layerId === 'terrain' || layerId === 'water';
 }
 
+/** Capa destino de cada sello: bosque sobre vegetación, montaña sobre relieve. */
+function resolveStampLayerId(kind: MapV4StampKind): 'vegetation' | 'relief' {
+  return kind === 'forest' ? 'vegetation' : 'relief';
+}
+
 /** Comprueba que un punto es finito y cae dentro del canvas. */
 function isCanvasPoint(
   point: MapV4Point,
@@ -184,8 +197,8 @@ function isCanvasPoint(
   );
 }
 
-/** ID opaco para operaciones creadas al confirmar un trazo. */
-function createRasterStrokeId(): string {
+/** ID opaco para operaciones creadas en la sesión (trazos y sellos). */
+function createRasterOperationId(): string {
   const random = globalThis.crypto?.randomUUID?.();
 
   if (random !== undefined) {
@@ -269,6 +282,8 @@ export interface RasterEditorActions {
   readonly addStrokePoints: (points: readonly MapV4Point[]) => void;
   readonly commitStroke: () => void;
   readonly cancelStroke: () => void;
+  /** Coloca un sello de bosque o montaña en la capa compatible. */
+  readonly placeStamp: (kind: MapV4StampKind, point: MapV4Point) => void;
   /** Deshace la última operación confirmada de la sesión. */
   readonly undo: () => void;
   /** Rehace la última operación deshecha de la sesión. */
@@ -1219,7 +1234,7 @@ export function useRasterEditor({
         points: current.points,
         ...brushSnapshot,
       },
-      createRasterStrokeId,
+      createRasterOperationId,
     );
 
     if (!created.ok) {
@@ -1243,6 +1258,57 @@ export function useRasterEditor({
   const cancelStroke = useCallback((): void => {
     setStroke(EMPTY_STROKE);
   }, [setStroke]);
+
+  const placeStamp = useCallback(
+    (kind: MapV4StampKind, point: MapV4Point): void => {
+      if (kind !== 'forest' && kind !== 'mountain') {
+        return;
+      }
+
+      const layerId = resolveStampLayerId(kind);
+      const canvas = documentRef.current.canvas;
+
+      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+        return;
+      }
+
+      if (
+        resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable'
+      ) {
+        return;
+      }
+
+      const created = createMapV4Operation(
+        {
+          kind: 'stamp',
+          layerId,
+          stamp: kind,
+          x: point.x,
+          y: point.y,
+          size: RASTER_STAMP_PRESET.size,
+          rotation: RASTER_STAMP_PRESET.rotation,
+          variant: RASTER_STAMP_PRESET.variant,
+        },
+        createRasterOperationId,
+      );
+
+      if (!created.ok) {
+        return;
+      }
+
+      const added = addMapV4Operation(documentRef.current, created.operation);
+
+      if (!added.ok) {
+        return;
+      }
+
+      pushUndoOperation(created.operation);
+      redoStackRef.current = [];
+      syncHistoryFlags();
+      applyDocument(added.document);
+    },
+    [applyDocument, pushUndoOperation, syncHistoryFlags],
+  );
 
   const undo = useCallback((): void => {
     // Con un trazo activo no se toca el historial.
@@ -1370,6 +1436,7 @@ export function useRasterEditor({
       addStrokePoints,
       commitStroke,
       cancelStroke,
+      placeStamp,
       undo,
       redo,
     },

@@ -17,6 +17,7 @@ import {
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
   type MapDocumentV4,
+  type MapV4LayerId,
   type MapV4Point,
 } from '@/shared/maps/document-v4';
 import { hashMapString } from '@/shared/maps/deterministic';
@@ -1295,5 +1296,330 @@ describe('deshacer y rehacer', () => {
     expect(result.current.state.document).toBe(next);
     expect(result.current.state.canUndo).toBe(false);
     expect(result.current.state.canRedo).toBe(false);
+  });
+});
+
+describe('sellos', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'worldCraft', {
+      configurable: true,
+      value: {
+        maps: {
+          save: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
+          })),
+          get: vi.fn(async () => ({
+            ok: true,
+            data: makeSavedDetail(2),
+          })),
+          create: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'created', map: makeSavedDetail(1) },
+          })),
+        },
+      },
+    });
+  });
+
+  /** Documento con una capa concreta oculta y/o bloqueada. */
+  function documentWithLayer(
+    layerId: MapV4LayerId,
+    overrides: Partial<{ visible: boolean; locked: boolean }>,
+  ): MapDocumentV4 {
+    return createEmptyMapDocumentV4({
+      layers: createDefaultMapV4Layers().map((layer) =>
+        layer.id === layerId ? { ...layer, ...overrides } : layer,
+      ),
+    });
+  }
+
+  it('coloca un sello de bosque en vegetation con el preset fijo', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const initialDocument = result.current.state.document;
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 120, y: 240 });
+    });
+
+    expect(result.current.state.document).not.toBe(initialDocument);
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+
+    const operation = operations[0];
+
+    if (operation === undefined || operation.kind !== 'stamp') {
+      throw new Error('La operación creada no es un sello.');
+    }
+
+    expect(operation).toMatchObject({
+      kind: 'stamp',
+      layerId: 'vegetation',
+      stamp: 'forest',
+      x: 120,
+      y: 240,
+      size: 64,
+      rotation: 0,
+      variant: 0,
+    });
+    expect(operation.seed).toBe(hashMapString(operation.id));
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
+  });
+
+  it('coloca un sello de montaña en relief con el preset fijo', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeStamp('mountain', { x: 300, y: 400 });
+    });
+
+    const operation = result.current.state.document.operations[0];
+
+    if (operation === undefined || operation.kind !== 'stamp') {
+      throw new Error('La operación creada no es un sello.');
+    }
+
+    expect(operation).toMatchObject({
+      kind: 'stamp',
+      layerId: 'relief',
+      stamp: 'mountain',
+      x: 300,
+      y: 400,
+      size: 64,
+      rotation: 0,
+      variant: 0,
+    });
+    expect(operation.seed).toBe(hashMapString(operation.id));
+  });
+
+  it('no coloca el sello si la capa destino está oculta, bloqueada o ambas', () => {
+    for (const overrides of [
+      { visible: false },
+      { locked: true },
+      { visible: false, locked: true },
+    ]) {
+      const document = documentWithLayer('vegetation', overrides);
+      const { result, unmount } = renderHook(
+        () => useRasterEditor(options({ initialDocument: document })),
+        { wrapper },
+      );
+
+      act(() => {
+        result.current.actions.placeStamp('forest', { x: 10, y: 10 });
+      });
+
+      // Sin efectos: misma referencia de documento y sin historial ni guardado.
+      expect(result.current.state.document).toBe(document);
+      expect(result.current.state.document.operations).toHaveLength(0);
+      expect(result.current.state.canUndo).toBe(false);
+      expect(result.current.state.canRedo).toBe(false);
+      expect(result.current.state.save.dirty).toBe(false);
+      unmount();
+    }
+  });
+
+  it('la guarda usa la capa destino del sello, no la capa activa', () => {
+    const document = documentWithLayer('relief', { locked: true });
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument: document })),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.actions.setActiveLayer('relief');
+    });
+    act(() => {
+      result.current.actions.placeStamp('mountain', { x: 10, y: 10 });
+    });
+
+    // Relief bloqueado rechaza la montaña aunque sea la capa activa.
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toHaveLength(0);
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 20, y: 20 });
+    });
+
+    // Vegetation editable acepta el bosque aunque relief siga siendo la activa.
+    const operation = result.current.state.document.operations[0];
+
+    if (operation === undefined || operation.kind !== 'stamp') {
+      throw new Error('La operación creada no es un sello.');
+    }
+
+    expect(operation.layerId).toBe('vegetation');
+    expect(result.current.state.activeLayerId).toBe('relief');
+    expect(result.current.state.canUndo).toBe(true);
+  });
+
+  it('ignora puntos fuera del canvas sin tocar el documento ni el historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+    const { width, height } = MAP_DOCUMENT_V4_CANVAS_PRESET;
+
+    act(() => {
+      for (const point of [
+        { x: -1, y: 10 },
+        { x: width + 1, y: 10 },
+        { x: 10, y: -1 },
+        { x: 10, y: height + 1 },
+        { x: Number.NaN, y: 10 },
+        { x: 10, y: Number.POSITIVE_INFINITY },
+        { x: Number.NEGATIVE_INFINITY, y: 10 },
+      ]) {
+        result.current.actions.placeStamp('forest', point);
+      }
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canUndo).toBe(false);
+    expect(result.current.state.canRedo).toBe(false);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('ignora un tipo de sello desconocido', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.placeStamp('river' as never, { x: 10, y: 10 });
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canUndo).toBe(false);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('deshacer elimina el sello y rehacer lo restaura', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 10, y: 10 });
+    });
+
+    const operation = result.current.state.document.operations[0];
+
+    expect(operation).toBeDefined();
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canUndo).toBe(false);
+    expect(result.current.state.canRedo).toBe(true);
+    expect(result.current.state.announcement).toBe('Cambio deshecho.');
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    const restored = result.current.state.document.operations;
+
+    expect(restored).toEqual([operation]);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+    expect(result.current.state.announcement).toBe('Cambio rehecho.');
+  });
+
+  it('un sello tras deshacer vacía la pila de rehacer', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 10, y: 10 });
+      result.current.actions.placeStamp('mountain', { x: 100, y: 100 });
+    });
+
+    const first = result.current.state.document.operations[0];
+
+    act(() => {
+      result.current.actions.undo();
+    });
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 300, y: 300 });
+    });
+
+    expect(result.current.state.canRedo).toBe(false);
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(2);
+    expect(operations[0]?.id).toBe(first?.id);
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    // Rehacer ya no tiene nada que restaurar.
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canRedo).toBe(false);
+  });
+
+  it('autoguarda el documento con el sello tras el debounce', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.placeStamp('forest', { x: 64, y: 64 });
+      });
+
+      expect(window.worldCraft.maps.save).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_200);
+      });
+
+      expect(window.worldCraft.maps.save).toHaveBeenCalledTimes(1);
+      expect(result.current.state.save.state).toBe('saved');
+      expect(
+        vi.mocked(window.worldCraft.maps.save).mock.calls[0]?.[0],
+      ).toMatchObject({
+        bounds: null,
+        baseRevision: 1,
+        document: {
+          operations: [
+            expect.objectContaining({
+              kind: 'stamp',
+              layerId: 'vegetation',
+              stamp: 'forest',
+              x: 64,
+              y: 64,
+            }),
+          ],
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
