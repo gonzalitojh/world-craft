@@ -1,7 +1,8 @@
 ---
 description: Subagente encargado de escribir o actualizar pruebas y ejecutar la suite de tests, linter y comprobación de tipos.
 mode: subagent
-model: opencode-go/glm-5.3-flash
+# model: opencode-go/glm-5.3-flash # Modelo de Opencode Go
+model: opencode/hy4-flash-free # Modelo gratuito
 permission:
   bash:
     "*": allow

@@ -1,7 +1,8 @@
 ---
 description: Subagente rápido de solo lectura para localizar archivos, símbolos, dependencias y patrones existentes en el repositorio.
 mode: subagent
-model: opencode-go/qwen3.8-flash
+# model: opencode-go/qwen3.8-flash # Modelo de Opencode Go
+model: opencode/hy4-flash-free # Modelo gratuito
 permission:
   edit: deny
   bash: deny

@@ -1,7 +1,8 @@
 ---
 description: Subagente especializado en implementar interfaz de usuario, componentes, estado y estilos siguiendo las convenciones del proyecto.
 mode: subagent
-model: opencode-go/glm-5.3-flash
+# model: opencode-go/glm-5.3-flash # Modelo de Opencode Go
+model: opencode/mimo-v2.6-flash-free # Modelo gratuito
 permission:
   bash:
     "*": deny

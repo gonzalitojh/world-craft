@@ -1,7 +1,8 @@
 ---
 description: Subagente auditor de calidad en modo solo lectura. Revisa el diff frente a la issue y AGENTS.md antes de dar por cerrada la tarea.
 mode: subagent
-model: opencode-go/deepseek-v4.1-flash
+# model: opencode-go/deepseek-v4.1-flash # Modelo de Opencode Go
+model: opencode/deepseek-v4.1-flash-free # Modelo gratuito
 permission:
   edit: deny
   bash:

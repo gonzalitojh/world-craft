@@ -1,7 +1,8 @@
 ---
 description: Agente primario de ejecución. Recibe el número de issue de GitHub, coordina al equipo de subagentes sobre dev, documenta el resultado en un comentario de la issue y pregunta antes de hacer push a dev.
 mode: primary
-model: opencode-go/deepseek-v4.1-flash
+# model: opencode-go/deepseek-v4.1-flash # Modelo de Opencode Go
+model: opencode/deepseek-v4.1-flash-free # Modelo gratuito
 permission:
   bash:
     "*": allow
