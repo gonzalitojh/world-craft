@@ -224,6 +224,7 @@ function makeDocumentActions(
     addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
+    placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     ...overrides,
@@ -1317,8 +1318,11 @@ describe('editor raster: controles de pincel', () => {
       container.querySelector('[data-raster-stroke="overlay"]'),
     ).toBeNull();
     expect(
-      (screen.getByRole('slider', { name: LABEL.sizeLabel }) as HTMLInputElement)
-        .value,
+      (
+        screen.getByRole('slider', {
+          name: LABEL.sizeLabel,
+        }) as HTMLInputElement
+      ).value,
     ).toBe('48');
     expect(
       (
@@ -2326,5 +2330,233 @@ describe('editor raster: deshacer y rehacer', () => {
     // Fuera del diálogo/menu el atajo vuelve a despacharse.
     fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
     expect(actions.undo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('editor raster: sellos', () => {
+  const camera = fitCamera(SIZE, VIEWPORT);
+
+  function stampSurface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  function selectStamp(label: string): void {
+    fireEvent.click(screen.getByRole('button', { name: label }));
+  }
+
+  const STAMP_CASES: readonly {
+    kind: 'forest' | 'mountain';
+    label: string;
+    layerId: 'vegetation' | 'relief';
+  }[] = [
+    { kind: 'forest', label: COPY.toolbar.forest, layerId: 'vegetation' },
+    { kind: 'mountain', label: COPY.toolbar.mountain, layerId: 'relief' },
+  ];
+
+  it.each(STAMP_CASES)(
+    'el sello $kind coloca en $layerId con clic izquierdo dentro del papel',
+    ({ kind, label, layerId }) => {
+      const actions = makeDocumentActions();
+
+      renderView({ documentActions: actions });
+      selectStamp(label);
+
+      expect(actions.setActiveLayer).toHaveBeenCalledWith(layerId);
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-stamp-kind',
+        kind,
+      );
+
+      const surface = stampSurface();
+      const point = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+
+      fireEvent.pointerDown(surface, {
+        button: 0,
+        pointerId: 1,
+        clientX: 400,
+        clientY: 250,
+      });
+
+      expect(actions.placeStamp).toHaveBeenCalledTimes(1);
+      expect(actions.placeStamp).toHaveBeenCalledWith(kind, point);
+      expect(actions.beginStroke).not.toHaveBeenCalled();
+      expect(actions.setLayerVisible).not.toHaveBeenCalled();
+      expect(actions.setLayerLocked).not.toHaveBeenCalled();
+      expect(surface).toHaveAttribute('data-panning', 'false');
+    },
+  );
+
+  const BLOCKED_CASES: readonly {
+    description: string;
+    label: string;
+    doc: MapDocumentV4;
+  }[] = [
+    {
+      description: 'vegetation oculta',
+      label: COPY.toolbar.forest,
+      doc: makeDocumentWithLayers({ vegetation: { visible: false } }),
+    },
+    {
+      description: 'relief bloqueada',
+      label: COPY.toolbar.mountain,
+      doc: makeDocumentWithLayers({ relief: { locked: true } }),
+    },
+  ];
+
+  it.each(BLOCKED_CASES)(
+    'con $description no coloca el sello ni altera la capa',
+    ({ label, doc }) => {
+      const actions = makeDocumentActions();
+
+      renderView({
+        documentState: makeState({ document: doc }),
+        documentActions: actions,
+      });
+      selectStamp(label);
+
+      fireEvent.pointerDown(stampSurface(), {
+        button: 0,
+        pointerId: 1,
+        clientX: 400,
+        clientY: 250,
+      });
+
+      expect(actions.placeStamp).not.toHaveBeenCalled();
+      expect(actions.beginStroke).not.toHaveBeenCalled();
+      expect(actions.setLayerVisible).not.toHaveBeenCalled();
+      expect(actions.setLayerLocked).not.toHaveBeenCalled();
+    },
+  );
+
+  it('ignora el clic fuera del papel con un sello activo', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+    selectStamp(COPY.toolbar.forest);
+
+    fireEvent.pointerDown(stampSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 100_000,
+      clientY: 100_000,
+    });
+
+    expect(actions.placeStamp).not.toHaveBeenCalled();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('con sello activo el botón central y espacio+arrastre siguen paneando', () => {
+    const actions = makeDocumentActions();
+    const cameraActions = makeCameraActions();
+
+    renderView({ documentActions: actions, actions: cameraActions });
+    selectStamp(COPY.toolbar.forest);
+
+    const surface = stampSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 1,
+      pointerId: 4,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 4,
+      clientX: 240,
+      clientY: 220,
+    });
+    fireEvent.pointerUp(surface, { pointerId: 4 });
+
+    expect(cameraActions.pan).toHaveBeenCalledWith(40, 20);
+    expect(actions.placeStamp).not.toHaveBeenCalled();
+
+    surface.focus();
+    fireEvent.keyDown(surface, { code: 'Space' });
+    expect(surface).toHaveAttribute('data-space-pan', 'true');
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 5,
+      clientX: 200,
+      clientY: 200,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 5,
+      clientX: 210,
+      clientY: 215,
+    });
+    fireEvent.pointerUp(surface, { pointerId: 5 });
+    fireEvent.keyUp(surface, { code: 'Space' });
+
+    expect(cameraActions.pan).toHaveBeenLastCalledWith(10, 15);
+    expect(actions.placeStamp).not.toHaveBeenCalled();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('Medir tiene prioridad sobre el sello seleccionado', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    // El sello queda seleccionado en el estado local de la vista aunque la
+    // prop `measure.active` siga en true (toggleMeasure es un mock).
+    selectStamp(COPY.toolbar.forest);
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-stamp-kind',
+      'forest',
+    );
+
+    fireEvent.pointerDown(stampSurface(), {
+      button: 0,
+      pointerId: 3,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.addMeasurePoint).toHaveBeenCalledTimes(1);
+    expect(actions.placeStamp).not.toHaveBeenCalled();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('al deseleccionar el sello el clic izquierdo vuelve a iniciar trazo', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    const forest = screen.getByRole('button', { name: COPY.toolbar.forest });
+
+    fireEvent.click(forest);
+    fireEvent.click(forest);
+
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('raster-editor')).not.toHaveAttribute(
+      'data-stamp-kind',
+    );
+
+    const point = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+
+    fireEvent.pointerDown(stampSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginStroke).toHaveBeenCalledTimes(1);
+    expect(actions.beginStroke).toHaveBeenCalledWith(point);
+    expect(actions.placeStamp).not.toHaveBeenCalled();
   });
 });

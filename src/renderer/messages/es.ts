@@ -619,6 +619,9 @@ export const es = {
         exitFullscreen: 'Salir de pantalla completa',
         save: 'Guardar ahora',
         measure: 'Medir',
+        stampGroup: 'Herramientas de sello',
+        forest: 'Bosque',
+        mountain: 'Montaña',
         withShortcut: (label: string, keys: string): string =>
           `${label} · ${keys}`,
       },

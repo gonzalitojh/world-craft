@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -16,7 +22,10 @@ import {
 } from '@/renderer/pages/map-editor-raster-view';
 import { fitCamera } from '@/renderer/raster/camera';
 import type { MapDetail } from '@/shared/contracts/maps';
-import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import {
+  createEmptyMapDocumentV4,
+  type MapV4LayerId,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const COPY = messages.maps.raster;
@@ -123,6 +132,7 @@ function makeDocumentActions(
     addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
+    placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     ...overrides,
@@ -404,5 +414,225 @@ describe('editor raster: overlay de operaciones', () => {
     // El overlay se monta después del papel para quedar por encima en el
     // apilado DOM, igual que en la vista real.
     expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+});
+
+describe('editor raster: sellos', () => {
+  /**
+   * Renderiza la vista con acciones simuladas y permite sincronizar la capa
+   * activa con un rerender: en el editor real, `setActiveLayer` actualiza la
+   * prop `activeLayerId` desde el hook, pero aquí el mock no lo hace y la
+   * restauración solo ocurre si la capa activa sigue siendo la del sello.
+   */
+  function renderStampView(initialState: Partial<RasterEditorState> = {}) {
+    const actions = makeDocumentActions();
+    const viewport = { width: 1_000, height: 600 };
+    const camera = fitCamera(SIZE, viewport);
+    const view = (state: Partial<RasterEditorState>) => (
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="ready"
+          camera={camera}
+          viewport={viewport}
+          actions={makeActions()}
+          documentState={makeDocumentState(state)}
+          documentActions={actions}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>
+    );
+    const result = render(view(initialState));
+
+    return {
+      actions,
+      syncActiveLayer: (activeLayerId: MapV4LayerId): void => {
+        result.rerender(view({ ...initialState, activeLayerId }));
+      },
+    };
+  }
+
+  it('expone Bosque y Montaña en el grupo de sellos con selección exclusiva', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    const group = screen.getByRole('group', { name: COPY.toolbar.stampGroup });
+    const forest = within(group).getByRole('button', {
+      name: COPY.toolbar.forest,
+    });
+    const mountain = within(group).getByRole('button', {
+      name: COPY.toolbar.mountain,
+    });
+    const root = screen.getByTestId('raster-editor');
+
+    expect(forest).toHaveAttribute('data-raster-action', 'stamp-forest');
+    expect(mountain).toHaveAttribute('data-raster-action', 'stamp-mountain');
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
+    expect(mountain).toHaveAttribute('aria-pressed', 'false');
+    expect(root).not.toHaveAttribute('data-stamp-kind');
+
+    await user.click(forest);
+
+    expect(forest).toHaveAttribute('aria-pressed', 'true');
+    expect(mountain).toHaveAttribute('aria-pressed', 'false');
+    expect(root).toHaveAttribute('data-stamp-kind', 'forest');
+
+    await user.click(mountain);
+
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
+    expect(mountain).toHaveAttribute('aria-pressed', 'true');
+    expect(root).toHaveAttribute('data-stamp-kind', 'mountain');
+  });
+
+  it('seleccionar un sello activa su capa y al deseleccionar restaura la previa', async () => {
+    const user = userEvent.setup();
+    const { actions, syncActiveLayer } = renderStampView();
+
+    const forest = screen.getByRole('button', { name: COPY.toolbar.forest });
+    const root = screen.getByTestId('raster-editor');
+
+    await user.click(forest);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(1, 'vegetation');
+
+    // El hook habría activado vegetation; se simula antes de deseleccionar.
+    syncActiveLayer('vegetation');
+
+    await user.click(forest);
+
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
+    expect(root).not.toHaveAttribute('data-stamp-kind');
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'terrain');
+  });
+
+  it('restaura la capa previa aunque no fuera terrain', async () => {
+    const user = userEvent.setup();
+    const { actions, syncActiveLayer } = renderStampView({
+      activeLayerId: 'water',
+    });
+
+    const forest = screen.getByRole('button', { name: COPY.toolbar.forest });
+
+    await user.click(forest);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(1, 'vegetation');
+
+    syncActiveLayer('vegetation');
+    await user.click(forest);
+
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'water');
+  });
+
+  it('pulsar Medir con un sello activo restaura la capa previa', async () => {
+    const user = userEvent.setup();
+    const { actions, syncActiveLayer } = renderStampView();
+
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+    syncActiveLayer('vegetation');
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.toolbar.measure }),
+    );
+
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'terrain');
+    expect(screen.getByTestId('raster-editor')).not.toHaveAttribute(
+      'data-stamp-kind',
+    );
+
+    // La restauración ocurre antes de despachar el alternado de Medir.
+    const restoreOrder =
+      vi.mocked(actions.setActiveLayer).mock.invocationCallOrder[1] ?? 0;
+    const measureOrder =
+      vi.mocked(actions.toggleMeasure).mock.invocationCallOrder[0] ?? 0;
+
+    expect(restoreOrder).toBeLessThan(measureOrder);
+  });
+
+  it('la tecla M con un sello activo también restaura la capa previa', async () => {
+    const user = userEvent.setup();
+    const { actions, syncActiveLayer } = renderStampView();
+
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+    syncActiveLayer('vegetation');
+
+    fireEvent.keyDown(window, { key: 'm' });
+
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'terrain');
+  });
+
+  it('cambiar de bosque a montaña no recaptura la capa previa', async () => {
+    const user = userEvent.setup();
+    const { actions, syncActiveLayer } = renderStampView();
+
+    const forest = screen.getByRole('button', { name: COPY.toolbar.forest });
+    const mountain = screen.getByRole('button', {
+      name: COPY.toolbar.mountain,
+    });
+
+    await user.click(forest);
+    syncActiveLayer('vegetation');
+    await user.click(mountain);
+
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(1, 'vegetation');
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'relief');
+
+    syncActiveLayer('relief');
+    await user.click(mountain);
+
+    // Se restaura terrain, la capa previa original, no vegetation.
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(3);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(3, 'terrain');
+  });
+
+  it('no pisa la capa activa si el usuario la cambió durante el modo sello', async () => {
+    const user = userEvent.setup();
+    const { actions, syncActiveLayer } = renderStampView();
+
+    const forest = screen.getByRole('button', { name: COPY.toolbar.forest });
+
+    await user.click(forest);
+    // El usuario selecciona water manualmente con el sello activo.
+    syncActiveLayer('water');
+
+    await user.click(forest);
+
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(1);
+  });
+
+  it('con Medir activo, seleccionar un sello desactiva la medida', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeDocumentState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    const forest = screen.getByRole('button', { name: COPY.toolbar.forest });
+
+    await user.click(forest);
+
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(actions.setActiveLayer).toHaveBeenCalledWith('vegetation');
+    expect(forest).toHaveAttribute('aria-pressed', 'true');
   });
 });

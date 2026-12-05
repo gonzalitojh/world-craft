@@ -19,7 +19,11 @@ import {
 } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
-import type { MapV4Point } from '../../shared/maps/document-v4';
+import type {
+  MapV4LayerId,
+  MapV4Point,
+  MapV4StampKind,
+} from '../../shared/maps/document-v4';
 import {
   type RasterEditorActions,
   type RasterEditorState,
@@ -135,6 +139,10 @@ function isInsideDocument(
   );
 }
 
+function resolveStampLayer(kind: MapV4StampKind): 'vegetation' | 'relief' {
+  return kind === 'forest' ? 'vegetation' : 'relief';
+}
+
 export function MapEditorRasterView({
   detail,
   status,
@@ -171,6 +179,7 @@ export function MapEditorRasterView({
   const [localAnnouncement, setLocalAnnouncement] = useState('');
   const [panning, setPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
+  const [stampKind, setStampKind] = useState<MapV4StampKind | null>(null);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -178,6 +187,7 @@ export function MapEditorRasterView({
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
+  const stampPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const strokeQueueRef = useRef<MapV4Point[]>([]);
   const strokeFrameRef = useRef<number | null>(null);
   const helpId = useId();
@@ -285,7 +295,23 @@ export function MapEditorRasterView({
     announce(next ? copy.announce.gridOn : copy.announce.gridOff);
   };
 
+  const leaveStampMode = useCallback((): void => {
+    if (
+      stampKind !== null &&
+      activeLayerId === resolveStampLayer(stampKind) &&
+      stampPreviousLayerRef.current !== null
+    ) {
+      // El pincel solo pinta en terrain/water; por eso se restaura
+      // la capa que estaba activa antes del sello.
+      documentActions.setActiveLayer(stampPreviousLayerRef.current);
+    }
+
+    stampPreviousLayerRef.current = null;
+    setStampKind(null);
+  }, [activeLayerId, documentActions, stampKind]);
+
   const toggleMeasure = useCallback((): void => {
+    leaveStampMode();
     documentActions.toggleMeasure();
 
     // El teclado de la mira necesita el foco en el lienzo; se respeta el foco
@@ -293,7 +319,26 @@ export function MapEditorRasterView({
     if (!isEditableTarget(window.document.activeElement)) {
       focusSurface();
     }
-  }, [documentActions, focusSurface]);
+  }, [documentActions, focusSurface, leaveStampMode]);
+
+  const toggleStamp = (kind: MapV4StampKind): void => {
+    if (stampKind === kind) {
+      leaveStampMode();
+
+      return;
+    }
+
+    if (measure.active) {
+      toggleMeasure();
+    }
+
+    if (stampKind === null) {
+      stampPreviousLayerRef.current = activeLayerId;
+    }
+
+    setStampKind(kind);
+    documentActions.setActiveLayer(resolveStampLayer(kind));
+  };
 
   const moveMeasureCursor = useCallback(
     (deltaX: number, deltaY: number): void => {
@@ -609,6 +654,29 @@ export function MapEditorRasterView({
       return;
     }
 
+    if (stampKind !== null && event.button === 0 && !panWithButton) {
+      const point = pointerToDocument(event);
+
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+
+      if (isInsideDocument(point, size)) {
+        const layerId = resolveStampLayer(stampKind);
+        const layer = mapDocument.layers.find((entry) => entry.id === layerId);
+
+        // No se crea una operación sobre una capa oculta o bloqueada.
+        if (
+          layer !== undefined &&
+          layer.visible === true &&
+          layer.locked === false
+        ) {
+          documentActions.placeStamp(stampKind, point);
+        }
+      }
+
+      return;
+    }
+
     // Clic izquierdo sin Medir ni espacio: pintar. La captura mantiene el
     // trazo aunque el puntero salga de la superficie.
     if (event.button === 0 && !panWithButton) {
@@ -843,6 +911,7 @@ export function MapEditorRasterView({
       data-empty={status === 'empty' ? 'true' : 'false'}
       data-save-state={save.state}
       data-conflict={conflictRevision === null ? 'false' : 'true'}
+      data-stamp-kind={stampKind ?? undefined}
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
@@ -964,6 +1033,35 @@ export function MapEditorRasterView({
                 ))}
               </div>
             ) : null}
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
+            aria-label={copy.toolbar.stampGroup}
+          >
+            <Button
+              variant={stampKind === 'forest' ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={stampKind === 'forest'}
+              disabled={!ready}
+              data-raster-action="stamp-forest"
+              data-stamp-kind="forest"
+              onClick={() => toggleStamp('forest')}
+            >
+              {copy.toolbar.forest}
+            </Button>
+            <Button
+              variant={stampKind === 'mountain' ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={stampKind === 'mountain'}
+              disabled={!ready}
+              data-raster-action="stamp-mountain"
+              data-stamp-kind="mountain"
+              onClick={() => toggleStamp('mountain')}
+            >
+              {copy.toolbar.mountain}
+            </Button>
           </div>
 
           <div
