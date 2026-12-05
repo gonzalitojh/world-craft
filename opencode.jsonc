@@ -17,5 +17,30 @@
       // Siempre pedir confirmación explícita antes de hacer push a dev
       "git push*": "ask"
     }
+  },
+  // Bloque de modelos gratuitos para cuando se acaba la cuota de Opencode Go.
+  // Comentar cuando vuelva a haber cuota disponible.
+  "agent": {
+    "product-architect": {
+      "model": "opencode/subq-savant-1.4-free"
+    },
+    "tech-lead": {
+      "model": "opencode/deepseek-v4.1-flash-free"
+    },
+    "explorer": {
+      "model": "opencode/hy4-flash-free"
+    },
+    "backend-dev": {
+      "model": "opencode/deepseek-v4.1-flash-free"
+    },
+    "frontend-dev": {
+      "model": "opencode/mimo-v2.6-flash-free"
+    },
+    "qa-tester": {
+      "model": "opencode/hy4-flash-free"
+    },
+    "code-reviewer": {
+      "model": "opencode/deepseek-v4.1-flash-free"
+    }
   }
 }
