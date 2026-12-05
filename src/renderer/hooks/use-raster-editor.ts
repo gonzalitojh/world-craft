@@ -91,6 +91,29 @@ const EMPTY_STROKE: RasterStrokeState = Object.freeze({
   points: Object.freeze([]),
 });
 
+/**
+ * Estado efímero del borrador de caminos.
+ *
+ * El color y el ancho se capturan al iniciar el borrador para que la
+ * previsualización y la operación confirmada sean exactamente iguales aunque
+ * el pincel cambie mientras se añaden puntos.
+ */
+export interface RasterPathState {
+  readonly active: boolean;
+  readonly points: readonly MapV4Point[];
+  /** Color del pincel capturado al iniciar; `null` si no hay borrador. */
+  readonly color: string | null;
+  /** Ancho derivado del pincel y acotado a v4; `null` si no hay borrador. */
+  readonly width: number | null;
+}
+
+const EMPTY_PATH: RasterPathState = Object.freeze({
+  active: false,
+  points: Object.freeze([]),
+  color: null,
+  width: null,
+});
+
 /** Configuración efímera del pincel. Se inicializa con RASTER_BRUSH_PRESET. */
 export interface RasterBrushConfig {
   readonly size: number;
@@ -110,6 +133,11 @@ const RASTER_BRUSH_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
 /** Límite de operaciones que conserva el historial de deshacer/rehacer. */
 const RASTER_HISTORY_LIMIT = 100;
+
+/** Cota inferior del ancho de un camino según el esquema v4. */
+const RASTER_PATH_WIDTH_MIN = 0.5;
+/** Cota superior del ancho de un camino según el esquema v4. */
+const RASTER_PATH_WIDTH_MAX = 512;
 
 /** Redondea a 3 decimales igual que el esquema v4. */
 function roundRasterBrushValue(value: number): number {
@@ -197,7 +225,19 @@ function isCanvasPoint(
   );
 }
 
-/** ID opaco para operaciones creadas en la sesión (trazos y sellos). */
+/** Deriva el ancho de un camino del tamaño del pincel, acotado al rango v4. */
+function resolvePathWidth(size: number): number {
+  if (!Number.isFinite(size)) {
+    return RASTER_PATH_WIDTH_MIN;
+  }
+
+  return Math.min(
+    RASTER_PATH_WIDTH_MAX,
+    Math.max(RASTER_PATH_WIDTH_MIN, roundRasterBrushValue(size)),
+  );
+}
+
+/** ID opaco para operaciones creadas en la sesión (trazos, sellos y caminos). */
 function createRasterOperationId(): string {
   const random = globalThis.crypto?.randomUUID?.();
 
@@ -227,6 +267,8 @@ export interface RasterEditorState {
   readonly conflictRevision: number | null;
   readonly measure: RasterMeasureState;
   readonly stroke: RasterStrokeState;
+  /** Borrador efímero de caminos. Solo de sesión. */
+  readonly path: RasterPathState;
   /** Configuración actual del pincel. Solo de sesión. */
   readonly brush: RasterBrushConfig;
   /** Capa que recibirá las próximas acciones de dibujo. Solo de sesión. */
@@ -282,6 +324,20 @@ export interface RasterEditorActions {
   readonly addStrokePoints: (points: readonly MapV4Point[]) => void;
   readonly commitStroke: () => void;
   readonly cancelStroke: () => void;
+  /**
+   * Inicia un borrador de camino sobre la capa routes y la selecciona, sin
+   * cambiar su visibilidad ni su bloqueo.
+   */
+  readonly startPath: () => void;
+  /** Añade un punto al borrador si la capa routes sigue editable. */
+  readonly addPathPoint: (point: MapV4Point) => void;
+  /**
+   * Confirma el borrador: crea la operación path con dos o más puntos y
+   * activa el autoguardado y el historial. Con menos puntos no hace nada.
+   */
+  readonly commitPath: () => void;
+  /** Cancela el borrador sin persistirlo y restaura la capa anterior. */
+  readonly cancelPath: () => void;
   /** Coloca un sello de bosque o montaña en la capa compatible. */
   readonly placeStamp: (kind: MapV4StampKind, point: MapV4Point) => void;
   /** Deshace la última operación confirmada de la sesión. */
@@ -316,6 +372,8 @@ export function useRasterEditor({
   const mountedRef = useRef(true);
   const measureRef = useRef<RasterMeasureState>(EMPTY_MEASURE);
   const strokeRef = useRef<RasterStrokeState>(EMPTY_STROKE);
+  const pathRef = useRef<RasterPathState>(EMPTY_PATH);
+  const pathPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const brushRef = useRef<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const manualSaveRef = useRef(false);
   const lastSaveStateRef = useRef<MapAutosaveSnapshot['state']>('idle');
@@ -337,10 +395,13 @@ export function useRasterEditor({
   const [measure, setMeasureState] =
     useState<RasterMeasureState>(EMPTY_MEASURE);
   const [stroke, setStrokeState] = useState<RasterStrokeState>(EMPTY_STROKE);
-  const [brush, setBrushState] = useState<RasterBrushConfig>(RASTER_BRUSH_PRESET);
+  const [pathState, setPathState] = useState<RasterPathState>(EMPTY_PATH);
+  const [brush, setBrushState] =
+    useState<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const [activeLayerId, setActiveLayerId] = useState<MapV4LayerId>(
     INITIAL_RASTER_ACTIVE_LAYER_ID,
   );
+  const activeLayerIdRef = useRef<MapV4LayerId>(INITIAL_RASTER_ACTIVE_LAYER_ID);
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
   const [historyFlags, setHistoryFlags] = useState({
@@ -444,6 +505,26 @@ export function useRasterEditor({
     redoStackRef.current = [];
     syncHistoryFlags();
   }, [syncHistoryFlags]);
+
+  const setPath = useCallback((next: RasterPathState): void => {
+    pathRef.current = next;
+    setPathState(next);
+  }, []);
+
+  /**
+   * Descarta el borrador de caminos sin restaurar la capa anterior.
+   *
+   * Se usa cuando la capa deja de ser editable: el usuario ya eligió otro
+   * estado y no procede devolverle la capa que tenía antes del borrador.
+   */
+  const discardPathDraft = useCallback((): void => {
+    if (!pathRef.current.active) {
+      return;
+    }
+
+    pathPreviousLayerRef.current = null;
+    setPath(EMPTY_PATH);
+  }, [setPath]);
 
   const handleAutosaveState = useCallback(
     (snapshot: MapAutosaveSnapshot): void => {
@@ -559,9 +640,12 @@ export function useRasterEditor({
 
     documentRef.current = initialDocument;
     setDocumentState(initialDocument);
-    // Un documento nuevo invalida cualquier trazo en curso.
+    // Un documento nuevo invalida cualquier trazo o borrador en curso.
     strokeRef.current = EMPTY_STROKE;
     setStrokeState(EMPTY_STROKE);
+    pathRef.current = EMPTY_PATH;
+    setPathState(EMPTY_PATH);
+    pathPreviousLayerRef.current = null;
     // El historial pertenece a la sesión del documento anterior: se descarta.
     resetHistory();
 
@@ -602,9 +686,19 @@ export function useRasterEditor({
     [],
   );
 
-  const setActiveLayer = useCallback((layerId: MapV4LayerId): void => {
-    setActiveLayerId(layerId);
-  }, []);
+  const setActiveLayer = useCallback(
+    (layerId: MapV4LayerId): void => {
+      // El ref se actualiza al instante: acciones del mismo lote (cambiar de
+      // capa y empezar un camino) leen el valor recién elegido.
+      activeLayerIdRef.current = layerId;
+      setActiveLayerId(layerId);
+
+      if (layerId !== 'routes') {
+        discardPathDraft();
+      }
+    },
+    [discardPathDraft],
+  );
 
   const setBrush = useCallback((next: RasterBrushConfig): void => {
     brushRef.current = next;
@@ -677,6 +771,10 @@ export function useRasterEditor({
 
       applyDocument(next);
 
+      if (layerId === 'routes' && !visible) {
+        discardPathDraft();
+      }
+
       const layers = messagesRef.current.maps.raster.layers;
 
       announce(
@@ -685,7 +783,7 @@ export function useRasterEditor({
           : layers.announcedHidden(layerName(layerId)),
       );
     },
-    [announce, applyDocument, layerName],
+    [announce, applyDocument, discardPathDraft, layerName],
   );
 
   const setLayerLocked = useCallback(
@@ -699,6 +797,10 @@ export function useRasterEditor({
 
       applyDocument(next);
 
+      if (layerId === 'routes' && locked) {
+        discardPathDraft();
+      }
+
       const layers = messagesRef.current.maps.raster.layers;
 
       announce(
@@ -707,7 +809,7 @@ export function useRasterEditor({
           : layers.announcedUnlocked(layerName(layerId)),
       );
     },
-    [announce, applyDocument, layerName],
+    [announce, applyDocument, discardPathDraft, layerName],
   );
 
   const setLayerOpacity = useCallback(
@@ -1259,6 +1361,146 @@ export function useRasterEditor({
     setStroke(EMPTY_STROKE);
   }, [setStroke]);
 
+  const restorePathLayer = useCallback((): void => {
+    const previous = pathPreviousLayerRef.current;
+
+    pathPreviousLayerRef.current = null;
+
+    if (previous !== null) {
+      setActiveLayer(previous);
+    }
+  }, [setActiveLayer]);
+
+  const startPath = useCallback((): void => {
+    if (pathRef.current.active) {
+      return;
+    }
+
+    // La capa routes oculta o bloqueada no se edita: el modo no arranca.
+    if (
+      resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable'
+    ) {
+      return;
+    }
+
+    pathPreviousLayerRef.current = activeLayerIdRef.current;
+    setPath({
+      active: true,
+      points: [],
+      color: brushRef.current.color,
+      width: resolvePathWidth(brushRef.current.size),
+    });
+    setActiveLayer('routes');
+  }, [setActiveLayer, setPath]);
+
+  const addPathPoint = useCallback(
+    (point: MapV4Point): void => {
+      const current = pathRef.current;
+
+      if (!current.active) {
+        return;
+      }
+
+      const canvas = documentRef.current.canvas;
+
+      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+        return;
+      }
+
+      if (
+        resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable'
+      ) {
+        return;
+      }
+
+      if (
+        current.points.length >= MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation
+      ) {
+        return;
+      }
+
+      const last = current.points[current.points.length - 1];
+
+      if (
+        last !== undefined &&
+        Math.hypot(point.x - last.x, point.y - last.y) < 0.5
+      ) {
+        return;
+      }
+
+      setPath({
+        ...current,
+        points: [...current.points, { x: point.x, y: point.y }],
+      });
+    },
+    [setPath],
+  );
+
+  const commitPath = useCallback((): void => {
+    const current = pathRef.current;
+
+    if (!current.active || current.color === null || current.width === null) {
+      return;
+    }
+
+    // Con menos de dos puntos el borrador sigue vivo: aún puede completarse.
+    if (current.points.length < 2) {
+      return;
+    }
+
+    setPath(EMPTY_PATH);
+    restorePathLayer();
+
+    // Si la capa dejó de ser editable durante el borrador, no se persiste.
+    if (
+      resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable'
+    ) {
+      return;
+    }
+
+    const created = createMapV4Operation(
+      {
+        kind: 'path',
+        layerId: 'routes',
+        points: current.points,
+        width: current.width,
+        color: current.color,
+        rank: 'primary',
+      },
+      createRasterOperationId,
+    );
+
+    if (!created.ok) {
+      return;
+    }
+
+    const added = addMapV4Operation(documentRef.current, created.operation);
+
+    if (!added.ok) {
+      return;
+    }
+
+    pushUndoOperation(created.operation);
+    redoStackRef.current = [];
+    syncHistoryFlags();
+    applyDocument(added.document);
+  }, [
+    applyDocument,
+    pushUndoOperation,
+    restorePathLayer,
+    setPath,
+    syncHistoryFlags,
+  ]);
+
+  const cancelPath = useCallback((): void => {
+    if (!pathRef.current.active) {
+      return;
+    }
+
+    setPath(EMPTY_PATH);
+    restorePathLayer();
+  }, [restorePathLayer, setPath]);
+
   const placeStamp = useCallback(
     (kind: MapV4StampKind, point: MapV4Point): void => {
       if (kind !== 'forest' && kind !== 'mountain') {
@@ -1311,8 +1553,8 @@ export function useRasterEditor({
   );
 
   const undo = useCallback((): void => {
-    // Con un trazo activo no se toca el historial.
-    if (strokeRef.current.active) {
+    // Con un trazo o un borrador de caminos activo no se toca el historial.
+    if (strokeRef.current.active || pathRef.current.active) {
       return;
     }
 
@@ -1359,8 +1601,8 @@ export function useRasterEditor({
   }, [announce, applyDocument, syncHistoryFlags]);
 
   const redo = useCallback((): void => {
-    // Mismas guardas que undo: trazo activo o conflicto.
-    if (strokeRef.current.active) {
+    // Mismas guardas que undo: trazo o borrador de caminos activo, o conflicto.
+    if (strokeRef.current.active || pathRef.current.active) {
       return;
     }
 
@@ -1402,6 +1644,7 @@ export function useRasterEditor({
       conflictRevision,
       measure,
       stroke,
+      path: pathState,
       brush,
       activeLayerId,
       activeLayerStatus,
@@ -1436,6 +1679,10 @@ export function useRasterEditor({
       addStrokePoints,
       commitStroke,
       cancelStroke,
+      startPath,
+      addPathPoint,
+      commitPath,
+      cancelPath,
       placeStamp,
       undo,
       redo,

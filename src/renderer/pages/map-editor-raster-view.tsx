@@ -168,6 +168,7 @@ export function MapEditorRasterView({
     conflictRevision,
     measure,
     stroke,
+    path,
     brush,
     activeLayerId,
     activeLayerStatus,
@@ -258,6 +259,20 @@ export function MapEditorRasterView({
   const strokeVisible = stroke.active && strokeScreenPoints.length > 0;
   const strokeDot =
     strokeScreenPoints.length === 1 ? strokeScreenPoints[0] : undefined;
+  const pathActive = path.active;
+  const pathScreenPoints = path.points.map((point) =>
+    documentToScreen(camera, viewport, point),
+  );
+  const pathPolyline = pathScreenPoints
+    .map((point) => `${point.x},${point.y}`)
+    .join(' ');
+  const pathColor = path.color ?? brush.color;
+  const pathWidth = (path.width ?? brush.size) * camera.scale;
+  const routesLayer = mapDocument.layers.find((layer) => layer.id === 'routes');
+  const routesEditable =
+    routesLayer !== undefined &&
+    routesLayer.visible === true &&
+    routesLayer.locked === false;
   const cursorDocument = measureCursor ?? {
     x: size.width / 2,
     y: size.height / 2,
@@ -312,6 +327,12 @@ export function MapEditorRasterView({
 
   const toggleMeasure = useCallback((): void => {
     leaveStampMode();
+
+    // Medir y Caminos son excluyentes: activar uno cancela el otro.
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
     documentActions.toggleMeasure();
 
     // El teclado de la mira necesita el foco en el lienzo; se respeta el foco
@@ -319,7 +340,7 @@ export function MapEditorRasterView({
     if (!isEditableTarget(window.document.activeElement)) {
       focusSurface();
     }
-  }, [documentActions, focusSurface, leaveStampMode]);
+  }, [documentActions, focusSurface, leaveStampMode, pathActive]);
 
   const toggleStamp = (kind: MapV4StampKind): void => {
     if (stampKind === kind) {
@@ -332,6 +353,10 @@ export function MapEditorRasterView({
       toggleMeasure();
     }
 
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
     if (stampKind === null) {
       stampPreviousLayerRef.current = activeLayerId;
     }
@@ -339,6 +364,35 @@ export function MapEditorRasterView({
     setStampKind(kind);
     documentActions.setActiveLayer(resolveStampLayer(kind));
   };
+
+  const togglePath = useCallback((): void => {
+    if (pathActive) {
+      documentActions.cancelPath();
+
+      return;
+    }
+
+    leaveStampMode();
+
+    if (measure.active) {
+      toggleMeasure();
+    }
+
+    documentActions.startPath();
+
+    // El borrador captura nuevos puntos con clics: el lienzo debe tener foco
+    // para que Enter y Escape lleguen a la superficie.
+    if (!isEditableTarget(window.document.activeElement)) {
+      focusSurface();
+    }
+  }, [
+    documentActions,
+    focusSurface,
+    leaveStampMode,
+    measure.active,
+    pathActive,
+    toggleMeasure,
+  ]);
 
   const moveMeasureCursor = useCallback(
     (deltaX: number, deltaY: number): void => {
@@ -482,6 +536,13 @@ export function MapEditorRasterView({
         return;
       }
 
+      if (!modifier && !event.altKey && event.key === 'Escape' && pathActive) {
+        event.preventDefault();
+        documentActions.cancelPath();
+
+        return;
+      }
+
       if (
         !modifier &&
         !event.altKey &&
@@ -498,7 +559,7 @@ export function MapEditorRasterView({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [documentActions, measureActive, toggleMeasure]);
+  }, [documentActions, measureActive, pathActive, toggleMeasure]);
 
   // La rueda debe poder cancelar el scroll de la página: listener no pasivo.
   useEffect(() => {
@@ -654,6 +715,20 @@ export function MapEditorRasterView({
       return;
     }
 
+    if (pathActive && event.button === 0 && !panWithButton) {
+      const point = pointerToDocument(event);
+
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+
+      // La capa routes oculta o bloqueada no admite puntos nuevos.
+      if (isInsideDocument(point, size) && routesEditable) {
+        documentActions.addPathPoint(point);
+      }
+
+      return;
+    }
+
     if (stampKind !== null && event.button === 0 && !panWithButton) {
       const point = pointerToDocument(event);
 
@@ -748,6 +823,10 @@ export function MapEditorRasterView({
   const handlePointerCancel = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       strokePointerRef.current = null;
       discardStrokePoints();
@@ -773,6 +852,32 @@ export function MapEditorRasterView({
   ): void => {
     if (isEditableTarget(event.target)) {
       return;
+    }
+
+    if (pathActive) {
+      if (
+        event.key === 'Enter' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
+        event.preventDefault();
+        documentActions.commitPath();
+
+        return;
+      }
+
+      if (
+        event.key === 'Escape' &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
+        event.preventDefault();
+        documentActions.cancelPath();
+
+        return;
+      }
     }
 
     if (measureActive) {
@@ -912,6 +1017,8 @@ export function MapEditorRasterView({
       data-save-state={save.state}
       data-conflict={conflictRevision === null ? 'false' : 'true'}
       data-stamp-kind={stampKind ?? undefined}
+      data-path-active={pathActive ? 'true' : 'false'}
+      data-path-points={path.points.length}
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
@@ -1067,6 +1174,24 @@ export function MapEditorRasterView({
           <div
             className="wc-raster-editor__toolbar-group"
             role="group"
+            aria-label={copy.layers.names.routes}
+          >
+            <Button
+              variant={pathActive ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={pathActive}
+              disabled={!ready || !routesEditable}
+              aria-keyshortcuts="Enter Escape"
+              data-raster-action="path"
+              onClick={togglePath}
+            >
+              {messages.maps.editor.toolbar.line}
+            </Button>
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
             aria-label={messages.maps.editor.toolbar.historyGroup}
           >
             <IconButton
@@ -1080,6 +1205,7 @@ export function MapEditorRasterView({
                 !ready ||
                 !documentState.canUndo ||
                 stroke.active ||
+                pathActive ||
                 save.state === 'conflict'
               }
               aria-keyshortcuts="Control+Z Meta+Z"
@@ -1097,6 +1223,7 @@ export function MapEditorRasterView({
                 !ready ||
                 !documentState.canRedo ||
                 stroke.active ||
+                pathActive ||
                 save.state === 'conflict'
               }
               aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
@@ -1437,6 +1564,38 @@ export function MapEditorRasterView({
                   </svg>
                 ) : null}
 
+                {pathActive ? (
+                  <svg
+                    className="wc-raster-editor__measure"
+                    data-raster-path="overlay"
+                    data-raster-path-points={path.points.length}
+                    data-raster-path-color={pathColor}
+                    data-raster-path-width={String(path.width ?? '')}
+                    aria-hidden="true"
+                  >
+                    {pathScreenPoints.length >= 2 ? (
+                      <polyline
+                        points={pathPolyline}
+                        fill="none"
+                        stroke={pathColor}
+                        strokeWidth={pathWidth}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ) : null}
+                    {pathScreenPoints.map((point, index) => (
+                      <circle
+                        // El orden de los puntos es la identidad del borrador.
+                        key={index}
+                        cx={point.x}
+                        cy={point.y}
+                        r={Math.max(3, pathWidth / 2)}
+                        fill={pathColor}
+                      />
+                    ))}
+                  </svg>
+                ) : null}
+
                 {measureActive ? (
                   <svg
                     className="wc-raster-editor__measure"
@@ -1579,6 +1738,11 @@ export function MapEditorRasterView({
                   }
                 >
                   {measureReadout}
+                </span>
+              ) : null}
+              {pathActive ? (
+                <span role="status" data-raster-path-readout>
+                  {formats.plural(path.points.length, editorMeasure.points)}
                 </span>
               ) : null}
               {measure.finished ? (

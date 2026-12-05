@@ -31,7 +31,11 @@ import {
   type MapEditorRasterViewProps,
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
-import { fitCamera, screenToDocument } from '@/renderer/raster/camera';
+import {
+  fitCamera,
+  paperRect,
+  screenToDocument,
+} from '@/renderer/raster/camera';
 import {
   useRasterViewport,
   type UseRasterViewportOptions,
@@ -178,6 +182,7 @@ function makeState(
       finished: false,
     },
     stroke: { active: false, layerId: null, brush: null, points: [] },
+    path: { active: false, points: [], color: null, width: null },
     brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
@@ -224,6 +229,10 @@ function makeDocumentActions(
     addStrokePoints: vi.fn(),
     commitStroke: vi.fn(),
     cancelStroke: vi.fn(),
+    startPath: vi.fn(),
+    addPathPoint: vi.fn(),
+    commitPath: vi.fn(),
+    cancelPath: vi.fn(),
     placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
@@ -2558,5 +2567,294 @@ describe('editor raster: sellos', () => {
     expect(actions.beginStroke).toHaveBeenCalledTimes(1);
     expect(actions.beginStroke).toHaveBeenCalledWith(point);
     expect(actions.placeStamp).not.toHaveBeenCalled();
+  });
+});
+
+describe('editor raster: caminos', () => {
+  const camera = fitCamera(SIZE, VIEWPORT);
+  const LINE_LABEL = messages.maps.editor.toolbar.line;
+
+  function pathSurface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  function activePath(
+    overrides: Partial<RasterEditorState['path']> = {},
+  ): RasterEditorState['path'] {
+    return {
+      active: true,
+      points: [],
+      color: '#2e5b45',
+      width: 24,
+      ...overrides,
+    };
+  }
+
+  /** Punto de pantalla seguro fuera del papel. */
+  function surfacePointOutsidePaper(): { x: number; y: number } {
+    const paper = paperRect(camera, VIEWPORT, SIZE);
+
+    return {
+      x: Math.max(1, paper.left - 5),
+      y: Math.max(1, paper.top - 5),
+    };
+  }
+
+  it('el botón de caminos inicia el borrador sobre routes', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    const group = screen.getByRole('group', {
+      name: COPY.layers.names.routes,
+    });
+    const button = within(group).getByRole('button', { name: LINE_LABEL });
+
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(button);
+
+    expect(actions.startPath).toHaveBeenCalledTimes(1);
+    expect(actions.cancelPath).not.toHaveBeenCalled();
+    expect(actions.toggleMeasure).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { description: 'oculta', layer: { visible: false } },
+    { description: 'bloqueada', layer: { locked: true } },
+  ])(
+    'con routes $description el botón de caminos está deshabilitado',
+    ({ layer }) => {
+      renderView({
+        documentState: makeState({
+          document: makeDocumentWithLayers({ routes: layer }),
+        }),
+      });
+
+      expect(screen.getByRole('button', { name: LINE_LABEL })).toBeDisabled();
+    },
+  );
+
+  it('con el modo activo, clic izquierdo añade un punto y no pinta', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({ path: activePath() }),
+      documentActions: actions,
+    });
+
+    const surface = pathSurface();
+    const point = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.addPathPoint).toHaveBeenCalledTimes(1);
+    expect(actions.addPathPoint).toHaveBeenCalledWith(point);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+    expect(actions.placeStamp).not.toHaveBeenCalled();
+    expect(surface).toHaveAttribute('data-panning', 'false');
+  });
+
+  it('un clic fuera del papel no añade puntos de camino', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({ path: activePath() }),
+      documentActions: actions,
+    });
+
+    const outside = surfacePointOutsidePaper();
+
+    fireEvent.pointerDown(pathSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: outside.x,
+      clientY: outside.y,
+    });
+
+    expect(actions.addPathPoint).not.toHaveBeenCalled();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('con routes oculta el clic no añade puntos', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        document: makeDocumentWithLayers({ routes: { visible: false } }),
+        path: activePath(),
+      }),
+      documentActions: actions,
+    });
+
+    fireEvent.pointerDown(pathSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.addPathPoint).not.toHaveBeenCalled();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('Enter confirma el borrador y Escape lo cancela', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        path: activePath({
+          points: [
+            { x: 100, y: 100 },
+            { x: 300, y: 200 },
+          ],
+        }),
+      }),
+      documentActions: actions,
+    });
+
+    const surface = pathSurface();
+
+    fireEvent.keyDown(surface, { key: 'Enter' });
+
+    expect(actions.commitPath).toHaveBeenCalledTimes(1);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(surface, { key: 'Escape' });
+
+    expect(actions.cancelPath).toHaveBeenCalledTimes(1);
+  });
+
+  it('Escape global cancela el borrador aunque el foco esté en la banda', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({ path: activePath() }),
+      documentActions: actions,
+    });
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(actions.cancelPath).toHaveBeenCalledTimes(1);
+  });
+
+  it('pointercancel cancela el borrador sin persistirlo', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({ path: activePath() }),
+      documentActions: actions,
+    });
+
+    fireEvent.pointerCancel(pathSurface(), { pointerId: 1 });
+
+    expect(actions.cancelPath).toHaveBeenCalledTimes(1);
+    expect(actions.commitPath).not.toHaveBeenCalled();
+  });
+
+  it('previsualiza el camino con el color y el ancho capturados', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        path: activePath({
+          points: [
+            { x: 100, y: 100 },
+            { x: 300, y: 200 },
+          ],
+          color: '#112233',
+          width: 20,
+        }),
+      }),
+    });
+
+    const overlay = container.querySelector('[data-raster-path="overlay"]');
+
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveAttribute('data-raster-path-points', '2');
+
+    const polyline = overlay?.querySelector('polyline');
+
+    expect(polyline).toHaveAttribute('stroke', '#112233');
+    expect(Number(polyline?.getAttribute('stroke-width'))).toBeCloseTo(
+      20 * camera.scale,
+    );
+  });
+
+  it('con un solo punto no dibuja la polilínea del camino', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        path: activePath({ points: [{ x: 100, y: 100 }] }),
+      }),
+    });
+
+    const overlay = container.querySelector('[data-raster-path="overlay"]');
+
+    expect(overlay).not.toBeNull();
+    expect(overlay?.querySelector('polyline')).toBeNull();
+    expect(overlay?.querySelectorAll('circle')).toHaveLength(1);
+  });
+
+  it('sin el modo activo el clic sigue pintando con el pincel', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    const point = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+
+    fireEvent.pointerDown(pathSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginStroke).toHaveBeenCalledWith(point);
+    expect(actions.addPathPoint).not.toHaveBeenCalled();
+  });
+
+  it('con Medir activo el clic añade medida y no puntos de camino', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+      documentActions: actions,
+    });
+
+    fireEvent.pointerDown(pathSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.addMeasurePoint).toHaveBeenCalledTimes(1);
+    expect(actions.addPathPoint).not.toHaveBeenCalled();
+  });
+
+  it('activar un sello o Medir cancela el borrador de caminos', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({ path: activePath() }),
+      documentActions: actions,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+
+    expect(actions.cancelPath).toHaveBeenCalledTimes(1);
+    expect(actions.setActiveLayer).toHaveBeenCalledWith('vegetation');
   });
 });

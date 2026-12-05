@@ -1623,3 +1623,328 @@ describe('sellos', () => {
     }
   });
 });
+
+describe('caminos', () => {
+  /** Documento con la capa routes en el estado indicado. */
+  function documentWithRoutes(
+    overrides: Partial<{ visible: boolean; locked: boolean }>,
+  ): MapDocumentV4 {
+    return createEmptyMapDocumentV4({
+      layers: createDefaultMapV4Layers().map((layer) =>
+        layer.id === 'routes' ? { ...layer, ...overrides } : layer,
+      ),
+    });
+  }
+
+  it('inicia el borrador en routes y captura color y ancho del pincel', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushColor('#112233');
+      result.current.actions.setBrushSize(36);
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+    });
+
+    expect(result.current.state.path).toEqual({
+      active: true,
+      points: [],
+      color: '#112233',
+      width: 36,
+    });
+    expect(result.current.state.activeLayerId).toBe('routes');
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('acota el ancho del camino al rango v4', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(1_024);
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+    });
+
+    expect(result.current.state.path.width).toBe(512);
+  });
+
+  it('no inicia el borrador con routes oculta o bloqueada', () => {
+    for (const overrides of [
+      { visible: false },
+      { locked: true },
+      { visible: false, locked: true },
+    ]) {
+      const document = documentWithRoutes(overrides);
+      const { result, unmount } = renderHook(
+        () => useRasterEditor(options({ initialDocument: document })),
+        { wrapper },
+      );
+
+      act(() => {
+        result.current.actions.startPath();
+      });
+
+      expect(result.current.state.path.active).toBe(false);
+      expect(result.current.state.activeLayerId).toBe('terrain');
+
+      unmount();
+    }
+  });
+
+  it('ignora puntos fuera del canvas y duplicados', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+    });
+
+    act(() => {
+      result.current.actions.addPathPoint({ x: 100, y: 100 });
+      result.current.actions.addPathPoint({ x: 100, y: 100 });
+      result.current.actions.addPathPoint({ x: -10, y: 50 });
+      result.current.actions.addPathPoint({ x: 50, y: 9_999 });
+      result.current.actions.addPathPoint({ x: 200, y: 120 });
+    });
+
+    expect(result.current.state.path.points).toEqual([
+      { x: 100, y: 100 },
+      { x: 200, y: 120 },
+    ]);
+  });
+
+  it('no guarda puntos mientras routes deja de ser editable', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+      result.current.actions.addPathPoint({ x: 100, y: 100 });
+      result.current.actions.setLayerVisible('routes', false);
+    });
+
+    // Ocultar la capa cancela el borrador por completo.
+    expect(result.current.state.path.active).toBe(false);
+    expect(result.current.state.path.points).toHaveLength(0);
+  });
+
+  it('confirma un camino primario con el color y ancho capturados', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushColor('#112233');
+      result.current.actions.setBrushSize(30);
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+      result.current.actions.addPathPoint({ x: 10, y: 20 });
+      result.current.actions.addPathPoint({ x: 110, y: 220 });
+    });
+
+    expect(result.current.state.path.active).toBe(true);
+    expect(result.current.state.document.operations).toHaveLength(0);
+
+    act(() => {
+      result.current.actions.commitPath();
+    });
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+
+    const operation = operations[0];
+
+    if (operation === undefined || operation.kind !== 'path') {
+      throw new Error('La operación creada no es un camino.');
+    }
+
+    expect(operation).toMatchObject({
+      kind: 'path',
+      layerId: 'routes',
+      rank: 'primary',
+      color: '#112233',
+      width: 30,
+      points: [
+        { x: 10, y: 20 },
+        { x: 110, y: 220 },
+      ],
+    });
+    expect(operation.seed).toBe(hashMapString(operation.id));
+    expect(result.current.state.path.active).toBe(false);
+    // Confirmar devuelve la capa previa para no dejar el pincel sin destino.
+    expect(result.current.state.activeLayerId).toBe('terrain');
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
+  });
+
+  it('Enter con menos de dos puntos no crea la operación ni cierra el borrador', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+      result.current.actions.addPathPoint({ x: 10, y: 20 });
+    });
+
+    act(() => {
+      result.current.actions.commitPath();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.path.active).toBe(true);
+    expect(result.current.state.path.points).toHaveLength(1);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('cancelar descarta el borrador y restaura la capa anterior', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+      result.current.actions.startPath();
+      result.current.actions.addPathPoint({ x: 10, y: 20 });
+    });
+
+    expect(result.current.state.activeLayerId).toBe('routes');
+
+    act(() => {
+      result.current.actions.cancelPath();
+    });
+
+    expect(result.current.state.path.active).toBe(false);
+    expect(result.current.state.activeLayerId).toBe('water');
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('cambiar de capa durante el borrador lo cancela sin persistir', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.startPath();
+      result.current.actions.addPathPoint({ x: 10, y: 20 });
+      result.current.actions.addPathPoint({ x: 60, y: 80 });
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('terrain');
+    });
+
+    expect(result.current.state.path.active).toBe(false);
+    expect(result.current.state.path.points).toHaveLength(0);
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('deshacer con un borrador activo no toca el historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 10, y: 10 });
+    });
+
+    const before = result.current.state.document;
+
+    act(() => {
+      result.current.actions.startPath();
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document).toBe(before);
+    expect(result.current.state.canUndo).toBe(true);
+  });
+
+  it('un camino confirmado tras deshacer vacía la pila de rehacer', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 10, y: 10 });
+    });
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.startPath();
+      result.current.actions.addPathPoint({ x: 10, y: 20 });
+      result.current.actions.addPathPoint({ x: 60, y: 80 });
+      result.current.actions.commitPath();
+    });
+
+    expect(result.current.state.canRedo).toBe(false);
+    expect(result.current.state.document.operations).toHaveLength(1);
+  });
+
+  it('autoguarda el camino confirmado tras el debounce', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.startPath();
+        result.current.actions.addPathPoint({ x: 10, y: 20 });
+        result.current.actions.addPathPoint({ x: 60, y: 80 });
+        result.current.actions.commitPath();
+      });
+
+      expect(window.worldCraft.maps.save).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_200);
+      });
+
+      expect(window.worldCraft.maps.save).toHaveBeenCalledTimes(1);
+      expect(result.current.state.save.state).toBe('saved');
+      expect(
+        vi.mocked(window.worldCraft.maps.save).mock.calls[0]?.[0],
+      ).toMatchObject({
+        bounds: null,
+        baseRevision: 1,
+        document: {
+          operations: [
+            expect.objectContaining({
+              kind: 'path',
+              layerId: 'routes',
+              rank: 'primary',
+            }),
+          ],
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
