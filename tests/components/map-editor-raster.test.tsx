@@ -137,6 +137,7 @@ function makeDocumentActions(
     addPathPoint: vi.fn(),
     commitPath: vi.fn(),
     cancelPath: vi.fn(),
+    placeLabel: vi.fn(),
     placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),

@@ -1948,3 +1948,207 @@ describe('caminos', () => {
     }
   });
 });
+
+describe('etiquetas', () => {
+  /** Documento con la capa annotations en el estado indicado. */
+  function documentWithAnnotations(
+    overrides: Partial<{ visible: boolean; locked: boolean }>,
+  ): MapDocumentV4 {
+    return createEmptyMapDocumentV4({
+      layers: createDefaultMapV4Layers().map((layer) =>
+        layer.id === 'annotations' ? { ...layer, ...overrides } : layer,
+      ),
+    });
+  }
+
+  it('coloca una etiqueta validada con el color y el tamaño del pincel', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushColor('#112233');
+      result.current.actions.setBrushSize(36);
+    });
+
+    act(() => {
+      result.current.actions.placeLabel('  Hola   mundo\n ', {
+        x: 100,
+        y: 200,
+      });
+    });
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+
+    const operation = operations[0];
+
+    if (operation === undefined || operation.kind !== 'label') {
+      throw new Error('La operación creada no es una etiqueta.');
+    }
+
+    expect(operation).toMatchObject({
+      kind: 'label',
+      layerId: 'annotations',
+      text: 'Hola mundo',
+      x: 100,
+      y: 200,
+      size: 36,
+      color: '#112233',
+      role: 'label',
+      halo: null,
+    });
+    expect(operation.seed).toBe(hashMapString(operation.id));
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
+  });
+
+  it('acota el tamaño de la etiqueta al rango v4', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(1_024);
+      result.current.actions.placeLabel('Grande', { x: 10, y: 10 });
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(0.5);
+      result.current.actions.placeLabel('Pequeña', { x: 20, y: 20 });
+    });
+
+    const operations = result.current.state.document.operations;
+    const sizes = operations.map((operation) =>
+      operation.kind === 'label' ? operation.size : null,
+    );
+
+    expect(sizes).toEqual([512, 1]);
+  });
+
+  it('ignora texto vacío, texto demasiado largo y puntos fuera del canvas', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeLabel('   \n\t ', { x: 10, y: 10 });
+      result.current.actions.placeLabel(
+        'x'.repeat(MAP_DOCUMENT_V4_LIMITS.maxTextLength + 1),
+        { x: 10, y: 10 },
+      );
+      result.current.actions.placeLabel('Fuera', { x: -1, y: 10 });
+      result.current.actions.placeLabel('Fuera', {
+        x: 10,
+        y: MAP_DOCUMENT_V4_CANVAS_PRESET.height + 1,
+      });
+      result.current.actions.placeLabel('Infinito', {
+        x: Number.NaN,
+        y: 10,
+      });
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.save.dirty).toBe(false);
+  });
+
+  it('no crea etiquetas con annotations oculta o bloqueada', () => {
+    for (const overrides of [
+      { visible: false },
+      { locked: true },
+      { visible: false, locked: true },
+    ]) {
+      const document = documentWithAnnotations(overrides);
+      const { result, unmount } = renderHook(
+        () => useRasterEditor(options({ initialDocument: document })),
+        { wrapper },
+      );
+
+      act(() => {
+        result.current.actions.placeLabel('Sin capa', { x: 10, y: 10 });
+      });
+
+      expect(result.current.state.document.operations).toHaveLength(0);
+      // La herramienta no modifica las propiedades de la capa.
+      const annotations = result.current.state.document.layers.find(
+        (layer) => layer.id === 'annotations',
+      );
+
+      expect(annotations?.visible).toBe(overrides.visible ?? true);
+      expect(annotations?.locked).toBe(overrides.locked ?? false);
+
+      unmount();
+    }
+  });
+
+  it('permite colocar varias etiquetas con el mismo texto y deshacerlas', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeLabel('Aldea', { x: 100, y: 100 });
+      result.current.actions.placeLabel('Aldea', { x: 300, y: 200 });
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(2);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(1);
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(2);
+  });
+
+  it('autoguarda la etiqueta colocada tras el debounce', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.placeLabel('Puerto', { x: 10, y: 20 });
+      });
+
+      expect(window.worldCraft.maps.save).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_200);
+      });
+
+      expect(window.worldCraft.maps.save).toHaveBeenCalledTimes(1);
+      expect(result.current.state.save.state).toBe('saved');
+      expect(
+        vi.mocked(window.worldCraft.maps.save).mock.calls[0]?.[0],
+      ).toMatchObject({
+        bounds: null,
+        baseRevision: 1,
+        document: {
+          operations: [
+            expect.objectContaining({
+              kind: 'label',
+              layerId: 'annotations',
+              text: 'Puerto',
+            }),
+          ],
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

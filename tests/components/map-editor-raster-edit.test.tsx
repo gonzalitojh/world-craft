@@ -42,14 +42,13 @@ import {
 } from '@/renderer/raster/use-raster-viewport';
 import type { MapDetail } from '@/shared/contracts/maps';
 import type { WorldDetail } from '@/shared/contracts/worlds';
-import type {
-  MapDocumentV4,
-  MapV4Layer,
-  MapV4LayerId,
-} from '@/shared/maps/document-v4';
 import {
+  MAP_DOCUMENT_V4_LIMITS,
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
+  type MapDocumentV4,
+  type MapV4Layer,
+  type MapV4LayerId,
 } from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
@@ -233,6 +232,7 @@ function makeDocumentActions(
     addPathPoint: vi.fn(),
     commitPath: vi.fn(),
     cancelPath: vi.fn(),
+    placeLabel: vi.fn(),
     placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
@@ -2856,5 +2856,239 @@ describe('editor raster: caminos', () => {
 
     expect(actions.cancelPath).toHaveBeenCalledTimes(1);
     expect(actions.setActiveLayer).toHaveBeenCalledWith('vegetation');
+  });
+});
+
+describe('editor raster: etiquetas', () => {
+  const camera = fitCamera(SIZE, VIEWPORT);
+  const LABEL_COPY = messages.maps.editor.label;
+  const LABEL_TEXT = 'Puerto Norte';
+
+  function labelSurface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  function labelButton(): HTMLElement {
+    return screen.getByRole('button', { name: LABEL_COPY.title });
+  }
+
+  function activateLabelMode(): void {
+    fireEvent.click(labelButton());
+  }
+
+  /** Punto de pantalla seguro fuera del papel. */
+  function surfacePointOutsidePaper(): { x: number; y: number } {
+    const paper = paperRect(camera, VIEWPORT, SIZE);
+
+    return {
+      x: Math.max(1, paper.left - 5),
+      y: Math.max(1, paper.top - 5),
+    };
+  }
+
+  it('el botón Etiqueta activa el modo y selecciona annotations', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    expect(labelButton()).toHaveAttribute('aria-pressed', 'false');
+
+    activateLabelMode();
+
+    expect(labelButton()).toHaveAttribute('aria-pressed', 'true');
+    expect(actions.setActiveLayer).toHaveBeenCalledWith('annotations');
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('muestra un campo de texto accesible limitado al máximo v4', () => {
+    renderView();
+
+    activateLabelMode();
+
+    const input = screen.getByLabelText(LABEL_COPY.textLabel);
+
+    expect(input).toHaveAttribute(
+      'maxLength',
+      String(MAP_DOCUMENT_V4_LIMITS.maxTextLength),
+    );
+    expect(input).toHaveFocus();
+  });
+
+  it('escribir en el campo no dispara los atajos del lienzo', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    activateLabelMode();
+
+    const input = screen.getByLabelText(LABEL_COPY.textLabel);
+
+    fireEvent.keyDown(input, { key: 'm' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(actions.toggleMeasure).not.toHaveBeenCalled();
+    expect(labelButton()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('un clic con texto válido coloca la etiqueta y conserva el texto', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    activateLabelMode();
+
+    const input = screen.getByLabelText(LABEL_COPY.textLabel);
+
+    fireEvent.change(input, { target: { value: LABEL_TEXT } });
+
+    const point = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+
+    fireEvent.pointerDown(labelSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.placeLabel).toHaveBeenCalledTimes(1);
+    expect(actions.placeLabel).toHaveBeenCalledWith(LABEL_TEXT, point);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+    expect(actions.placeStamp).not.toHaveBeenCalled();
+    expect(input).toHaveValue(LABEL_TEXT);
+  });
+
+  it('un clic con texto vacío o solo espacios no crea etiqueta y avisa', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    activateLabelMode();
+
+    const input = screen.getByLabelText(LABEL_COPY.textLabel);
+
+    fireEvent.change(input, { target: { value: '   \n  ' } });
+    fireEvent.pointerDown(labelSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.placeLabel).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      LABEL_COPY.textRequired,
+    );
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveFocus();
+  });
+
+  it('un clic fuera del papel no coloca etiquetas', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    activateLabelMode();
+    fireEvent.change(screen.getByLabelText(LABEL_COPY.textLabel), {
+      target: { value: LABEL_TEXT },
+    });
+
+    const outside = surfacePointOutsidePaper();
+
+    fireEvent.pointerDown(labelSurface(), {
+      button: 0,
+      pointerId: 1,
+      clientX: outside.x,
+      clientY: outside.y,
+    });
+
+    expect(actions.placeLabel).not.toHaveBeenCalled();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { description: 'oculta', layer: { visible: false } },
+    { description: 'bloqueada', layer: { locked: true } },
+    {
+      description: 'oculta y bloqueada',
+      layer: { visible: false, locked: true },
+    },
+  ])(
+    'con annotations $description el clic no coloca etiquetas',
+    ({ layer }) => {
+      const actions = makeDocumentActions();
+
+      renderView({
+        documentState: makeState({
+          document: makeDocumentWithLayers({ annotations: layer }),
+        }),
+        documentActions: actions,
+      });
+
+      activateLabelMode();
+      fireEvent.change(screen.getByLabelText(LABEL_COPY.textLabel), {
+        target: { value: LABEL_TEXT },
+      });
+      fireEvent.pointerDown(labelSurface(), {
+        button: 0,
+        pointerId: 1,
+        clientX: 400,
+        clientY: 250,
+      });
+
+      expect(actions.placeLabel).not.toHaveBeenCalled();
+      expect(actions.beginStroke).not.toHaveBeenCalled();
+    },
+  );
+
+  it('activar Medir abandona el modo Etiqueta', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    activateLabelMode();
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.toolbar.measure }));
+
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-label-active',
+      'false',
+    );
+  });
+
+  it('activar un sello abandona el modo Etiqueta', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+
+    activateLabelMode();
+
+    fireEvent.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+
+    expect(actions.setActiveLayer).toHaveBeenCalledWith('vegetation');
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-label-active',
+      'false',
+    );
+  });
+
+  it('Escape sale del modo Etiqueta', () => {
+    renderView();
+
+    activateLabelMode();
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-label-active',
+      'true',
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-label-active',
+      'false',
+    );
   });
 });

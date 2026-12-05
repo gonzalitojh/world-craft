@@ -19,10 +19,12 @@ import {
 } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
-import type {
-  MapV4LayerId,
-  MapV4Point,
-  MapV4StampKind,
+import {
+  MAP_DOCUMENT_V4_LIMITS,
+  normalizeMapV4Text,
+  type MapV4LayerId,
+  type MapV4Point,
+  type MapV4StampKind,
 } from '../../shared/maps/document-v4';
 import {
   type RasterEditorActions,
@@ -181,20 +183,26 @@ export function MapEditorRasterView({
   const [panning, setPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
   const [stampKind, setStampKind] = useState<MapV4StampKind | null>(null);
+  const [labelMode, setLabelMode] = useState(false);
+  const [labelText, setLabelText] = useState('');
+  const [labelError, setLabelError] = useState(false);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
+  const labelInputRef = useRef<HTMLInputElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
   const stampPreviousLayerRef = useRef<MapV4LayerId | null>(null);
+  const labelPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const strokeQueueRef = useRef<MapV4Point[]>([]);
   const strokeFrameRef = useRef<number | null>(null);
   const helpId = useId();
   const summaryId = useId();
   const actualSizeHintId = useId();
   const saveConflictHintId = useId();
+  const labelErrorId = useId();
 
   const ready = status === 'ready' || status === 'empty';
   const size: RasterDocumentSize = mapDocument.canvas;
@@ -273,6 +281,13 @@ export function MapEditorRasterView({
     routesLayer !== undefined &&
     routesLayer.visible === true &&
     routesLayer.locked === false;
+  const annotationsLayer = mapDocument.layers.find(
+    (layer) => layer.id === 'annotations',
+  );
+  const annotationsEditable =
+    annotationsLayer !== undefined &&
+    annotationsLayer.visible === true &&
+    annotationsLayer.locked === false;
   const cursorDocument = measureCursor ?? {
     x: size.width / 2,
     y: size.height / 2,
@@ -325,7 +340,31 @@ export function MapEditorRasterView({
     setStampKind(null);
   }, [activeLayerId, documentActions, stampKind]);
 
+  const leaveLabelMode = useCallback((): void => {
+    if (
+      labelMode &&
+      activeLayerId === 'annotations' &&
+      labelPreviousLayerRef.current !== null
+    ) {
+      // Igual que los sellos: una etiqueta deja annotations activa, que no
+      // admite trazos de pincel; al salir se recupera la capa anterior.
+      documentActions.setActiveLayer(labelPreviousLayerRef.current);
+    }
+
+    labelPreviousLayerRef.current = null;
+    setLabelMode(false);
+  }, [activeLayerId, documentActions, labelMode]);
+
+  // El campo de texto es la entrada principal del modo Etiqueta: al activarlo
+  // se lleva el foco allí para poder escribir sin un clic extra.
+  useEffect(() => {
+    if (labelMode) {
+      labelInputRef.current?.focus();
+    }
+  }, [labelMode]);
+
   const toggleMeasure = useCallback((): void => {
+    leaveLabelMode();
     leaveStampMode();
 
     // Medir y Caminos son excluyentes: activar uno cancela el otro.
@@ -340,7 +379,13 @@ export function MapEditorRasterView({
     if (!isEditableTarget(window.document.activeElement)) {
       focusSurface();
     }
-  }, [documentActions, focusSurface, leaveStampMode, pathActive]);
+  }, [
+    documentActions,
+    focusSurface,
+    leaveLabelMode,
+    leaveStampMode,
+    pathActive,
+  ]);
 
   const toggleStamp = (kind: MapV4StampKind): void => {
     if (stampKind === kind) {
@@ -348,6 +393,15 @@ export function MapEditorRasterView({
 
       return;
     }
+
+    // Si se llega desde Etiqueta, la capa previa a la etiqueta es la que debe
+    // recuperarse al salir del sello, no la capa annotations forzada.
+    const baseLayer =
+      labelMode && labelPreviousLayerRef.current !== null
+        ? labelPreviousLayerRef.current
+        : activeLayerId;
+
+    leaveLabelMode();
 
     if (measure.active) {
       toggleMeasure();
@@ -358,7 +412,7 @@ export function MapEditorRasterView({
     }
 
     if (stampKind === null) {
-      stampPreviousLayerRef.current = activeLayerId;
+      stampPreviousLayerRef.current = baseLayer;
     }
 
     setStampKind(kind);
@@ -372,6 +426,7 @@ export function MapEditorRasterView({
       return;
     }
 
+    leaveLabelMode();
     leaveStampMode();
 
     if (measure.active) {
@@ -388,9 +443,53 @@ export function MapEditorRasterView({
   }, [
     documentActions,
     focusSurface,
+    leaveLabelMode,
     leaveStampMode,
     measure.active,
     pathActive,
+    toggleMeasure,
+  ]);
+
+  const toggleLabel = useCallback((): void => {
+    if (labelMode) {
+      leaveLabelMode();
+
+      return;
+    }
+
+    // La capa previa a la etiqueta se conserva para restaurarla al salir,
+    // aunque el modo se active desde un sello.
+    const baseLayer =
+      stampKind !== null && stampPreviousLayerRef.current !== null
+        ? stampPreviousLayerRef.current
+        : activeLayerId;
+
+    leaveStampMode();
+
+    if (measure.active) {
+      toggleMeasure();
+    }
+
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
+    labelPreviousLayerRef.current = baseLayer;
+    setLabelError(false);
+    setLabelMode(true);
+
+    // Se selecciona annotations sin cambiar su visibilidad ni su bloqueo: si
+    // está oculta o bloqueada, los clics no crearán operaciones.
+    documentActions.setActiveLayer('annotations');
+  }, [
+    activeLayerId,
+    documentActions,
+    labelMode,
+    leaveLabelMode,
+    leaveStampMode,
+    measure.active,
+    pathActive,
+    stampKind,
     toggleMeasure,
   ]);
 
@@ -536,6 +635,13 @@ export function MapEditorRasterView({
         return;
       }
 
+      if (!modifier && !event.altKey && event.key === 'Escape' && labelMode) {
+        event.preventDefault();
+        leaveLabelMode();
+
+        return;
+      }
+
       if (!modifier && !event.altKey && event.key === 'Escape' && pathActive) {
         event.preventDefault();
         documentActions.cancelPath();
@@ -559,7 +665,14 @@ export function MapEditorRasterView({
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [documentActions, measureActive, pathActive, toggleMeasure]);
+  }, [
+    documentActions,
+    labelMode,
+    leaveLabelMode,
+    measureActive,
+    pathActive,
+    toggleMeasure,
+  ]);
 
   // La rueda debe poder cancelar el scroll de la página: listener no pasivo.
   useEffect(() => {
@@ -724,6 +837,27 @@ export function MapEditorRasterView({
       // La capa routes oculta o bloqueada no admite puntos nuevos.
       if (isInsideDocument(point, size) && routesEditable) {
         documentActions.addPathPoint(point);
+      }
+
+      return;
+    }
+
+    if (labelMode && event.button === 0 && !panWithButton) {
+      const point = pointerToDocument(event);
+
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+
+      // Ni una capa annotations oculta o bloqueada ni un texto vacío crean la
+      // operación; tampoco se alteran la visibilidad ni el bloqueo.
+      if (isInsideDocument(point, size) && annotationsEditable) {
+        if (normalizeMapV4Text(labelText).length === 0) {
+          setLabelError(true);
+          labelInputRef.current?.focus();
+        } else {
+          documentActions.placeLabel(labelText, point);
+          announce(editorLabel.announcedAdded);
+        }
       }
 
       return;
@@ -1017,6 +1151,7 @@ export function MapEditorRasterView({
       data-save-state={save.state}
       data-conflict={conflictRevision === null ? 'false' : 'true'}
       data-stamp-kind={stampKind ?? undefined}
+      data-label-active={labelMode ? 'true' : 'false'}
       data-path-active={pathActive ? 'true' : 'false'}
       data-path-points={path.points.length}
       data-measure-active={measureActive ? 'true' : 'false'}
@@ -1187,6 +1322,50 @@ export function MapEditorRasterView({
             >
               {messages.maps.editor.toolbar.line}
             </Button>
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
+            aria-label={editorLabel.title}
+          >
+            <Button
+              variant={labelMode ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={labelMode}
+              disabled={!ready}
+              data-raster-action="label"
+              onClick={toggleLabel}
+            >
+              {editorLabel.title}
+            </Button>
+            {labelMode ? (
+              <label>
+                <span>{editorLabel.textLabel}</span>
+                <input
+                  ref={labelInputRef}
+                  type="text"
+                  value={labelText}
+                  // Nunca se interpreta como HTML: el texto se pinta con
+                  // `fillText` y el esquema lo normaliza a texto plano.
+                  maxLength={MAP_DOCUMENT_V4_LIMITS.maxTextLength}
+                  aria-label={editorLabel.textLabel}
+                  aria-invalid={labelError ? true : undefined}
+                  aria-describedby={labelError ? labelErrorId : undefined}
+                  data-raster-label="text"
+                  disabled={!ready}
+                  onChange={(event) => {
+                    setLabelText(event.target.value);
+                    setLabelError(false);
+                  }}
+                />
+              </label>
+            ) : null}
+            {labelMode && labelError ? (
+              <span role="alert" id={labelErrorId}>
+                {editorLabel.textRequired}
+              </span>
+            ) : null}
           </div>
 
           <div

@@ -139,6 +139,11 @@ const RASTER_PATH_WIDTH_MIN = 0.5;
 /** Cota superior del ancho de un camino según el esquema v4. */
 const RASTER_PATH_WIDTH_MAX = 512;
 
+/** Cota inferior del tamaño de una etiqueta según el esquema v4. */
+const RASTER_LABEL_SIZE_MIN = 1;
+/** Cota superior del tamaño de una etiqueta según el esquema v4. */
+const RASTER_LABEL_SIZE_MAX = 512;
+
 /** Redondea a 3 decimales igual que el esquema v4. */
 function roundRasterBrushValue(value: number): number {
   const factor = 10 ** MAP_DOCUMENT_V4_COORDINATE_DECIMALS;
@@ -234,6 +239,18 @@ function resolvePathWidth(size: number): number {
   return Math.min(
     RASTER_PATH_WIDTH_MAX,
     Math.max(RASTER_PATH_WIDTH_MIN, roundRasterBrushValue(size)),
+  );
+}
+
+/** Deriva el tamaño de una etiqueta del pincel, acotado al rango v4. */
+function resolveLabelSize(size: number): number {
+  if (!Number.isFinite(size)) {
+    return RASTER_LABEL_SIZE_MIN;
+  }
+
+  return Math.min(
+    RASTER_LABEL_SIZE_MAX,
+    Math.max(RASTER_LABEL_SIZE_MIN, roundRasterBrushValue(size)),
   );
 }
 
@@ -338,6 +355,12 @@ export interface RasterEditorActions {
   readonly commitPath: () => void;
   /** Cancela el borrador sin persistirlo y restaura la capa anterior. */
   readonly cancelPath: () => void;
+  /**
+   * Coloca una etiqueta v4 sobre annotations con el texto normalizado y el
+   * color y tamaño capturados del pincel. No altera la visibilidad ni el
+   * bloqueo de la capa.
+   */
+  readonly placeLabel: (text: string, point: MapV4Point) => void;
   /** Coloca un sello de bosque o montaña en la capa compatible. */
   readonly placeStamp: (kind: MapV4StampKind, point: MapV4Point) => void;
   /** Deshace la última operación confirmada de la sesión. */
@@ -1501,6 +1524,56 @@ export function useRasterEditor({
     restorePathLayer();
   }, [restorePathLayer, setPath]);
 
+  const placeLabel = useCallback(
+    (text: string, point: MapV4Point): void => {
+      const canvas = documentRef.current.canvas;
+
+      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+        return;
+      }
+
+      // Sin capa editable no se crea la operación, pero tampoco se tocan sus
+      // propiedades: mostrar o desbloquear annotations es decisión del usuario.
+      if (
+        resolveActiveLayerStatus(documentRef.current, 'annotations') !==
+        'editable'
+      ) {
+        return;
+      }
+
+      const created = createMapV4Operation(
+        {
+          kind: 'label',
+          layerId: 'annotations',
+          text,
+          x: point.x,
+          y: point.y,
+          size: resolveLabelSize(brushRef.current.size),
+          color: brushRef.current.color,
+          role: 'label',
+          halo: null,
+        },
+        createRasterOperationId,
+      );
+
+      if (!created.ok) {
+        return;
+      }
+
+      const added = addMapV4Operation(documentRef.current, created.operation);
+
+      if (!added.ok) {
+        return;
+      }
+
+      pushUndoOperation(created.operation);
+      redoStackRef.current = [];
+      syncHistoryFlags();
+      applyDocument(added.document);
+    },
+    [applyDocument, pushUndoOperation, syncHistoryFlags],
+  );
+
   const placeStamp = useCallback(
     (kind: MapV4StampKind, point: MapV4Point): void => {
       if (kind !== 'forest' && kind !== 'mountain') {
@@ -1683,6 +1756,7 @@ export function useRasterEditor({
       addPathPoint,
       commitPath,
       cancelPath,
+      placeLabel,
       placeStamp,
       undo,
       redo,
