@@ -17,13 +17,85 @@ import {
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
   type MapDocumentV4,
+  type MapV4BrushOperation,
   type MapV4LayerId,
+  type MapV4PathOperation,
   type MapV4Point,
+  type MapV4StampOperation,
 } from '@/shared/maps/document-v4';
 import { hashMapString } from '@/shared/maps/deterministic';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const BASE_DOCUMENT = createEmptyMapDocumentV4();
+
+/** Documento válido con trazos sintéticos para situar el consumo de cuotas. */
+function documentWithBrushOperations(count: number): MapDocumentV4 {
+  const operations: MapV4BrushOperation[] = Array.from(
+    { length: count },
+    (_, index) => ({
+      kind: 'brush',
+      id: `brush-${index}`,
+      layerId: 'terrain',
+      seed: index,
+      points: [
+        {
+          x: index % MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+          y: index % MAP_DOCUMENT_V4_CANVAS_PRESET.height,
+        },
+      ],
+      ...RASTER_BRUSH_PRESET,
+    }),
+  );
+
+  return createEmptyMapDocumentV4({ operations });
+}
+
+/** Documento válido con sellos sintéticos para situar la cuota de sellos. */
+function documentWithStampOperations(count: number): MapDocumentV4 {
+  const operations: MapV4StampOperation[] = Array.from(
+    { length: count },
+    (_, index) => ({
+      kind: 'stamp',
+      id: `stamp-${index}`,
+      layerId: 'vegetation',
+      seed: index,
+      stamp: 'forest',
+      x: index % MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+      y: index % MAP_DOCUMENT_V4_CANVAS_PRESET.height,
+      size: 64,
+      rotation: 0,
+      variant: 0,
+    }),
+  );
+
+  return createEmptyMapDocumentV4({ operations });
+}
+
+/** Documento con muchos puntos por camino para agotar la cuota de bytes. */
+function documentWithLongPaths(count: number): MapDocumentV4 {
+  const points: MapV4Point[] = Array.from(
+    { length: MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation },
+    (_, index) => ({
+      x: index % MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+      y: index % MAP_DOCUMENT_V4_CANVAS_PRESET.height,
+    }),
+  );
+  const operations: MapV4PathOperation[] = Array.from(
+    { length: count },
+    (_, index) => ({
+      kind: 'path',
+      id: `path-${index}`,
+      layerId: 'routes',
+      seed: index,
+      points,
+      width: 4,
+      color: '#2e5b45',
+      rank: 'primary',
+    }),
+  );
+
+  return createEmptyMapDocumentV4({ operations });
+}
 
 function wrapper({ children }: PropsWithChildren): ReactElement {
   return <I18nProvider locale="es">{children}</I18nProvider>;
@@ -2150,5 +2222,199 @@ describe('etiquetas', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('capacidad del documento', () => {
+  it('distingue ok, warning y full con la cuota más restrictiva', () => {
+    const warningCount = Math.ceil(
+      MAP_DOCUMENT_V4_LIMITS.maxBrushOperations * 0.9,
+    );
+    const cases = [
+      { count: 0, level: 'ok' as const },
+      { count: warningCount - 1, level: 'ok' as const },
+      { count: warningCount, level: 'warning' as const },
+      {
+        count: MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+        level: 'full' as const,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const initialDocument = documentWithBrushOperations(testCase.count);
+      const { result, unmount } = renderHook(
+        () => useRasterEditor(options({ initialDocument })),
+        { wrapper },
+      );
+
+      expect(result.current.state.capacity.level).toBe(testCase.level);
+
+      if (testCase.level !== 'ok') {
+        expect(result.current.state.capacity).toMatchObject({
+          quota: 'strokes',
+          used: testCase.count,
+          limit: MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+        });
+      }
+
+      unmount();
+    }
+  });
+
+  it('elige la cuota de bytes cuando es la más restrictiva', () => {
+    const initialDocument = documentWithLongPaths(130);
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument })),
+      { wrapper },
+    );
+
+    expect(result.current.state.capacity.quota).toBe('bytes');
+    expect(result.current.state.capacity.level).toBe('full');
+    expect(result.current.state.capacity.used).toBeGreaterThan(
+      MAP_DOCUMENT_V4_LIMITS.maxBytes,
+    );
+  });
+
+  it('permite seguir pintando en warning y recalcula al añadir el trazo', () => {
+    const warningCount = Math.ceil(
+      MAP_DOCUMENT_V4_LIMITS.maxBrushOperations * 0.9,
+    );
+    const initialDocument = documentWithBrushOperations(warningCount);
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument })),
+      { wrapper },
+    );
+
+    expect(result.current.state.capacity.level).toBe('warning');
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    act(() => {
+      result.current.actions.addStrokePoint({ x: 20, y: 20 });
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(
+      warningCount + 1,
+    );
+    expect(result.current.state.capacity).toMatchObject({
+      level: 'warning',
+      quota: 'strokes',
+      used: warningCount + 1,
+    });
+  });
+
+  it('con full bloquea trazos, sellos, etiquetas y caminos al abrir', () => {
+    const initialDocument = documentWithBrushOperations(
+      MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+    );
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument })),
+      { wrapper },
+    );
+    const initialOperations = result.current.state.document.operations.length;
+
+    expect(result.current.state.capacity.level).toBe('full');
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+      result.current.actions.placeStamp('forest', { x: 100, y: 100 });
+      result.current.actions.placeLabel('Puerto', { x: 100, y: 100 });
+      result.current.actions.startPath();
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+    expect(result.current.state.path.active).toBe(false);
+    expect(result.current.state.document.operations).toHaveLength(
+      initialOperations,
+    );
+  });
+
+  it('deshacer al alcanzar full devuelve warning y rehacer vuelve a full', () => {
+    const initialDocument = documentWithBrushOperations(
+      MAP_DOCUMENT_V4_LIMITS.maxBrushOperations - 1,
+    );
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument })),
+      { wrapper },
+    );
+
+    expect(result.current.state.capacity.level).toBe('warning');
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+    });
+    act(() => {
+      result.current.actions.addStrokePoint({ x: 20, y: 20 });
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    expect(result.current.state.capacity.level).toBe('full');
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.capacity.level).toBe('warning');
+    expect(result.current.state.capacity.used).toBe(
+      MAP_DOCUMENT_V4_LIMITS.maxBrushOperations - 1,
+    );
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.capacity.level).toBe('full');
+    expect(result.current.state.capacity.used).toBe(
+      MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+    );
+  });
+
+  it('si se agota la cuota durante un camino, commitPath descarta el borrador', () => {
+    const initialDocument = documentWithStampOperations(
+      MAP_DOCUMENT_V4_LIMITS.maxStampOperations - 1,
+    );
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument })),
+      { wrapper },
+    );
+
+    expect(result.current.state.capacity.level).toBe('warning');
+
+    act(() => {
+      result.current.actions.startPath();
+    });
+    act(() => {
+      result.current.actions.addPathPoint({ x: 10, y: 10 });
+      result.current.actions.addPathPoint({ x: 60, y: 60 });
+    });
+    expect(result.current.state.path.active).toBe(true);
+
+    // Un sello externo al borrador agota la cuota de sellos sin cancelarlo.
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 100, y: 100 });
+    });
+
+    expect(result.current.state.path.active).toBe(true);
+    expect(result.current.state.capacity.level).toBe('full');
+    const operations = result.current.state.document.operations;
+    expect(operations).toHaveLength(MAP_DOCUMENT_V4_LIMITS.maxStampOperations);
+
+    act(() => {
+      result.current.actions.commitPath();
+    });
+
+    expect(result.current.state.path.active).toBe(false);
+    expect(result.current.state.document.operations).toBe(operations);
+    expect(
+      result.current.state.document.operations.some(
+        (operation) => operation.kind === 'path',
+      ),
+    ).toBe(false);
   });
 });

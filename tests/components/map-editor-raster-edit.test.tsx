@@ -23,6 +23,7 @@ import {
   type RasterEditorActions,
   type RasterEditorState,
 } from '@/renderer/hooks/use-raster-editor';
+import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { MapEditorRasterPage } from '@/renderer/pages/map-editor-raster-page';
@@ -53,6 +54,7 @@ import {
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const COPY = messages.maps.raster;
+const FORMATS = createFormatters('es');
 const DOCUMENT = createEmptyMapDocumentV4();
 const SIZE = DOCUMENT.canvas;
 const VIEWPORT = { width: 1_000, height: 600 };
@@ -185,6 +187,13 @@ function makeState(
     brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
+    capacity: {
+      level: 'ok',
+      quota: 'operations',
+      used: 0,
+      limit: MAP_DOCUMENT_V4_LIMITS.maxOperations,
+      ratio: 0,
+    },
     announcement: '',
     alert: '',
     canUndo: false,
@@ -3090,5 +3099,128 @@ describe('editor raster: etiquetas', () => {
       'data-label-active',
       'false',
     );
+  });
+});
+
+describe('editor raster: capacidad del documento', () => {
+  const WARNING_CAPACITY: RasterEditorState['capacity'] = {
+    level: 'warning',
+    quota: 'strokes',
+    used: 4_500,
+    limit: MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+    ratio: 0.9,
+  };
+  const FULL_CAPACITY: RasterEditorState['capacity'] = {
+    level: 'full',
+    quota: 'strokes',
+    used: MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+    limit: MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+    ratio: 1,
+  };
+
+  it('muestra y anuncia el aviso con la cuota más restrictiva', () => {
+    const { container } = renderView({
+      documentState: makeState({ capacity: WARNING_CAPACITY }),
+    });
+    const root = screen.getByTestId('raster-editor');
+    const indicator = container.querySelector(
+      '[data-raster-capacity-indicator="warning"]',
+    );
+    const announcer = container.querySelector(
+      '[data-raster-capacity-announcer="warning"]',
+    );
+
+    expect(root).toHaveAttribute('data-raster-capacity', 'warning');
+    expect(root).toHaveAttribute('data-raster-capacity-quota', 'strokes');
+    expect(root).toHaveAttribute('data-raster-capacity-used', '4500');
+    expect(root).toHaveAttribute(
+      'data-raster-capacity-limit',
+      String(MAP_DOCUMENT_V4_LIMITS.maxBrushOperations),
+    );
+    expect(indicator).toHaveTextContent('trazos:');
+    expect(indicator).toHaveTextContent(
+      `${FORMATS.formatNumber(4_500)} / ${FORMATS.formatNumber(5_000)}`,
+    );
+    expect(indicator).toHaveTextContent('guardar puede fallar');
+    expect(announcer).toHaveTextContent(
+      `límite ${FORMATS.formatNumber(5_000)}`,
+    );
+    expect(announcer).toHaveTextContent('guardar puede fallar');
+    // El consumo no viaja en la región viva: así no se reanuncia cada trazo.
+    expect(announcer).not.toHaveTextContent(FORMATS.formatNumber(4_500));
+  });
+
+  it('con warning permite pintar y las altas siguen habilitadas', () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentState: makeState({ capacity: WARNING_CAPACITY }),
+      documentActions: actions,
+    });
+
+    expect(
+      screen.getByRole('button', { name: COPY.toolbar.forest }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.editor.toolbar.line,
+      }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: messages.maps.editor.label.title }),
+    ).toBeEnabled();
+
+    fireEvent.pointerDown(
+      screen.getByRole('group', { name: COPY.canvasLabel('Costa raster') }),
+      { button: 0, pointerId: 1, clientX: 400, clientY: 250 },
+    );
+
+    expect(actions.beginStroke).toHaveBeenCalledTimes(1);
+  });
+
+  it('con full deshabilita las altas y descarta el gesto de pintura', () => {
+    const actions = makeDocumentActions();
+    const { container } = renderView({
+      documentState: makeState({ capacity: FULL_CAPACITY }),
+      documentActions: actions,
+    });
+    const raf = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        callback(0);
+
+        return 0;
+      });
+
+    const root = screen.getByTestId('raster-editor');
+
+    expect(root).toHaveAttribute('data-raster-capacity', 'full');
+    expect(
+      screen.getByRole('button', { name: COPY.toolbar.forest }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: COPY.toolbar.mountain }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.editor.toolbar.line,
+      }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: messages.maps.editor.label.title }),
+    ).toBeDisabled();
+
+    fireEvent.pointerDown(
+      screen.getByRole('group', { name: COPY.canvasLabel('Costa raster') }),
+      { button: 0, pointerId: 1, clientX: 400, clientY: 250 },
+    );
+
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+    // El intento descartado vuelve a anunciar el aviso sin iniciar el trazo.
+    expect(
+      container.querySelector('#wc-raster-editor-announcer'),
+    ).toHaveTextContent('no se pueden crear más elementos');
+
+    raf.mockRestore();
   });
 });

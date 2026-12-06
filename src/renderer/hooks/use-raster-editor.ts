@@ -6,12 +6,14 @@
  * cámara: la vista le entrega puntos del documento ya convertidos. No importa
  * MapLibre ni Terra Draw.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
 import {
   MAP_DOCUMENT_V4_COORDINATE_DECIMALS,
   MAP_DOCUMENT_V4_LIMITS,
+  byteLength,
+  serializeMapDocumentV4Compact,
   type MapDocumentV4,
   type MapV4LayerId,
   type MapV4Operation,
@@ -133,6 +135,131 @@ const RASTER_BRUSH_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
 
 /** Límite de operaciones que conserva el historial de deshacer/rehacer. */
 const RASTER_HISTORY_LIMIT = 100;
+
+/** Cuota del documento v4 que puede agotarse durante la edición. */
+export type RasterCapacityQuota = 'operations' | 'strokes' | 'stamps' | 'bytes';
+
+/** Nivel preventivo de capacidad del documento. */
+export type RasterCapacityLevel = 'ok' | 'warning' | 'full';
+
+/** Capacidad derivada del documento actual y de las cuotas de v4. */
+export interface RasterCapacityState {
+  readonly level: RasterCapacityLevel;
+  /** Cuota más restrictiva en este momento. */
+  readonly quota: RasterCapacityQuota;
+  /** Consumo de la cuota más restrictiva, en su unidad. */
+  readonly used: number;
+  /** Techo de la cuota más restrictiva, en su unidad. */
+  readonly limit: number;
+  /** Proporción consumida de la cuota, entre 0 y 1 o superior si se supera. */
+  readonly ratio: number;
+}
+
+/** Umbral a partir del cual se avisa de que la cuota está cerca. */
+const RASTER_CAPACITY_WARNING_RATIO = 0.9;
+
+interface RasterCapacityReading {
+  readonly quota: RasterCapacityQuota;
+  readonly used: number;
+  readonly limit: number;
+}
+
+/**
+ * Caché por identidad del documento.
+ *
+ * Los documentos v4 son inmutables y cada edición crea uno nuevo, así que los
+ * guards pueden reutilizar el cálculo de la misma referencia sin serializar de
+ * nuevo el documento completo en cada gesto.
+ */
+const capacityCache = new WeakMap<MapDocumentV4, RasterCapacityState>();
+
+/**
+ * Deriva el consumo de las cuatro cuotas del documento v4.
+ *
+ * Usa las mismas constantes que la validación y mide los bytes con la
+ * serialización compacta, que es la forma exacta que comprueba el guardado.
+ * La cuota con mayor proporción consumida es la que determina el nivel.
+ */
+export function resolveRasterCapacity(
+  document: MapDocumentV4,
+): RasterCapacityState {
+  const cached = capacityCache.get(document);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  let strokeCount = 0;
+  let stampCount = 0;
+
+  for (const operation of document.operations) {
+    if (operation.kind === 'brush') {
+      strokeCount += 1;
+    } else if (operation.kind === 'stamp') {
+      stampCount += 1;
+    }
+  }
+
+  const readings: readonly [RasterCapacityReading, ...RasterCapacityReading[]] =
+    [
+      {
+        quota: 'operations',
+        used: document.operations.length,
+        limit: MAP_DOCUMENT_V4_LIMITS.maxOperations,
+      },
+      {
+        quota: 'strokes',
+        used: strokeCount,
+        limit: MAP_DOCUMENT_V4_LIMITS.maxBrushOperations,
+      },
+      {
+        quota: 'stamps',
+        used: stampCount,
+        limit: MAP_DOCUMENT_V4_LIMITS.maxStampOperations,
+      },
+      {
+        quota: 'bytes',
+        used: byteLength(serializeMapDocumentV4Compact(document)),
+        limit: MAP_DOCUMENT_V4_LIMITS.maxBytes,
+      },
+    ];
+
+  let mostRestrictive = readings[0];
+
+  for (const reading of readings) {
+    if (
+      reading.used / reading.limit >
+      mostRestrictive.used / mostRestrictive.limit
+    ) {
+      mostRestrictive = reading;
+    }
+  }
+
+  const ratio = mostRestrictive.used / mostRestrictive.limit;
+  const level: RasterCapacityLevel =
+    ratio >= 1
+      ? 'full'
+      : ratio >= RASTER_CAPACITY_WARNING_RATIO
+        ? 'warning'
+        : 'ok';
+
+  const capacity: RasterCapacityState = {
+    level,
+    quota: mostRestrictive.quota,
+    used: mostRestrictive.used,
+    limit: mostRestrictive.limit,
+    ratio,
+  };
+
+  capacityCache.set(document, capacity);
+
+  return capacity;
+}
+
+/** Indica si el documento ha agotado alguna cuota de v4. */
+function isRasterCapacityFull(document: MapDocumentV4): boolean {
+  return resolveRasterCapacity(document).level === 'full';
+}
 
 /** Cota inferior del ancho de un camino según el esquema v4. */
 const RASTER_PATH_WIDTH_MIN = 0.5;
@@ -292,6 +419,8 @@ export interface RasterEditorState {
   readonly activeLayerId: MapV4LayerId;
   /** Editabilidad derivada de la capa activa según el documento actual. */
   readonly activeLayerStatus: RasterActiveLayerStatus;
+  /** Margen restante frente a los límites duros del documento. */
+  readonly capacity: RasterCapacityState;
   readonly announcement: string;
   readonly alert: string;
   /** Indica si hay una operación que deshacer en la sesión. */
@@ -435,6 +564,10 @@ export function useRasterEditor({
   const activeLayerStatus = resolveActiveLayerStatus(
     documentState,
     activeLayerId,
+  );
+  const capacity = useMemo(
+    () => resolveRasterCapacity(documentState),
+    [documentState],
   );
 
   useEffect(() => {
@@ -1258,7 +1391,8 @@ export function useRasterEditor({
 
       if (
         resolveActiveLayerStatus(documentRef.current, activeLayerId) !==
-        'editable'
+          'editable' ||
+        isRasterCapacityFull(documentRef.current)
       ) {
         return;
       }
@@ -1401,7 +1535,8 @@ export function useRasterEditor({
 
     // La capa routes oculta o bloqueada no se edita: el modo no arranca.
     if (
-      resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable'
+      resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable' ||
+      isRasterCapacityFull(documentRef.current)
     ) {
       return;
     }
@@ -1471,6 +1606,14 @@ export function useRasterEditor({
       return;
     }
 
+    // Si se agotó alguna cuota, el borrador se descarta sin crear la operación.
+    if (isRasterCapacityFull(documentRef.current)) {
+      setPath(EMPTY_PATH);
+      restorePathLayer();
+
+      return;
+    }
+
     setPath(EMPTY_PATH);
     restorePathLayer();
 
@@ -1536,7 +1679,8 @@ export function useRasterEditor({
       // propiedades: mostrar o desbloquear annotations es decisión del usuario.
       if (
         resolveActiveLayerStatus(documentRef.current, 'annotations') !==
-        'editable'
+          'editable' ||
+        isRasterCapacityFull(documentRef.current)
       ) {
         return;
       }
@@ -1588,7 +1732,8 @@ export function useRasterEditor({
       }
 
       if (
-        resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable'
+        resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable' ||
+        isRasterCapacityFull(documentRef.current)
       ) {
         return;
       }
@@ -1721,6 +1866,7 @@ export function useRasterEditor({
       brush,
       activeLayerId,
       activeLayerStatus,
+      capacity,
       announcement,
       alert,
       canUndo: historyFlags.canUndo,

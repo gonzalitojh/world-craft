@@ -27,6 +27,7 @@ import {
   type MapV4StampKind,
 } from '../../shared/maps/document-v4';
 import {
+  type RasterCapacityQuota,
   type RasterEditorActions,
   type RasterEditorState,
 } from '../hooks/use-raster-editor';
@@ -119,6 +120,23 @@ const GRID_MAJOR_COLOR = 'rgba(34, 39, 35, 0.32)';
 const PAN_STEP = 40;
 const PAN_STEP_LARGE = 160;
 
+/**
+ * Etiquetas provisionales del aviso de capacidad.
+ *
+ * Esta rebanada no añade copy al catálogo: el texto se deriva de las cuotas
+ * compartidas de v4 y se localizará junto con el resto de mensajes de límites.
+ */
+const CAPACITY_QUOTA_LABELS: Record<RasterCapacityQuota, string> = {
+  operations: 'operaciones',
+  strokes: 'trazos',
+  stamps: 'sellos',
+  bytes: 'tamaño',
+};
+
+const CAPACITY_WARNING_SUFFIX = 'Te acercas al límite; guardar puede fallar.';
+const CAPACITY_FULL_SUFFIX =
+  'Límite alcanzado; no se pueden crear más elementos.';
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -174,6 +192,7 @@ export function MapEditorRasterView({
     brush,
     activeLayerId,
     activeLayerStatus,
+    capacity,
     announcement,
     alert,
   } = documentState;
@@ -295,6 +314,34 @@ export function MapEditorRasterView({
   const cursorScreen = documentToScreen(camera, viewport, cursorDocument);
   const conflictBannerVisible =
     conflictBanner !== undefined && conflictBanner !== null;
+  const capacityUsed =
+    capacity.quota === 'bytes'
+      ? formats.formatBytes(capacity.used)
+      : formats.formatNumber(capacity.used);
+  const capacityLimit =
+    capacity.quota === 'bytes'
+      ? formats.formatBytes(capacity.limit)
+      : formats.formatNumber(capacity.limit);
+  const capacityUsage = `${CAPACITY_QUOTA_LABELS[capacity.quota]}: ${capacityUsed} / ${capacityLimit}`;
+  const capacityNotice =
+    capacity.level === 'ok'
+      ? ''
+      : `${capacityUsage}. ${
+          capacity.level === 'full'
+            ? CAPACITY_FULL_SUFFIX
+            : CAPACITY_WARNING_SUFFIX
+        }`;
+  // El texto de la región viva no incluye el consumo: cambia solo al cambiar
+  // de nivel o de cuota, así que no reanuncia la capacidad tras cada trazo.
+  const capacityAnnouncement =
+    capacity.level === 'ok'
+      ? ''
+      : `${CAPACITY_QUOTA_LABELS[capacity.quota]}: límite ${capacityLimit}. ${
+          capacity.level === 'full'
+            ? CAPACITY_FULL_SUFFIX
+            : CAPACITY_WARNING_SUFFIX
+        }`;
+  const capacityFull = capacity.level === 'full';
 
   const focusSurface = useCallback((): void => {
     surfaceRef.current?.focus();
@@ -309,14 +356,14 @@ export function MapEditorRasterView({
     announce: setLocalAnnouncement,
   });
 
-  const announce = (message: string): void => {
+  const announce = useCallback((message: string): void => {
     // Dos mensajes iguales seguidos seguirían siendo válidos; se limpia antes
     // para que la región viva vuelva a leer el cambio.
     setLocalAnnouncement('');
     window.requestAnimationFrame(() => {
       setLocalAnnouncement(message);
     });
-  };
+  }, []);
 
   const toggleGrid = (): void => {
     const next = !gridVisible;
@@ -828,6 +875,16 @@ export function MapEditorRasterView({
       return;
     }
 
+    // Con una cuota agotada se descarta cualquier gesto que crearía una
+    // operación (trazo, sello, etiqueta o camino) sin corromper el documento.
+    // Medir sigue disponible porque no modifica el documento.
+    if (capacityFull && event.button === 0 && !panWithButton) {
+      event.preventDefault();
+      announce(capacityNotice);
+
+      return;
+    }
+
     if (pathActive && event.button === 0 && !panWithButton) {
       const point = pointerToDocument(event);
 
@@ -1157,6 +1214,10 @@ export function MapEditorRasterView({
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
+      data-raster-capacity={capacity.level}
+      data-raster-capacity-quota={capacity.quota}
+      data-raster-capacity-used={capacity.used}
+      data-raster-capacity-limit={capacity.limit}
       data-stroke-active={stroke.active ? 'true' : 'false'}
       data-stroke-layer={stroke.layerId ?? undefined}
       data-fullscreen={fullscreen.mode === null ? 'false' : 'true'}
@@ -1286,7 +1347,7 @@ export function MapEditorRasterView({
               variant={stampKind === 'forest' ? 'secondary' : 'ghost'}
               size="sm"
               aria-pressed={stampKind === 'forest'}
-              disabled={!ready}
+              disabled={!ready || capacityFull}
               data-raster-action="stamp-forest"
               data-stamp-kind="forest"
               onClick={() => toggleStamp('forest')}
@@ -1297,7 +1358,7 @@ export function MapEditorRasterView({
               variant={stampKind === 'mountain' ? 'secondary' : 'ghost'}
               size="sm"
               aria-pressed={stampKind === 'mountain'}
-              disabled={!ready}
+              disabled={!ready || capacityFull}
               data-raster-action="stamp-mountain"
               data-stamp-kind="mountain"
               onClick={() => toggleStamp('mountain')}
@@ -1315,7 +1376,7 @@ export function MapEditorRasterView({
               variant={pathActive ? 'secondary' : 'ghost'}
               size="sm"
               aria-pressed={pathActive}
-              disabled={!ready || !routesEditable}
+              disabled={!ready || !routesEditable || capacityFull}
               aria-keyshortcuts="Enter Escape"
               data-raster-action="path"
               onClick={togglePath}
@@ -1333,7 +1394,7 @@ export function MapEditorRasterView({
               variant={labelMode ? 'secondary' : 'ghost'}
               size="sm"
               aria-pressed={labelMode}
-              disabled={!ready}
+              disabled={!ready || capacityFull}
               data-raster-action="label"
               onClick={toggleLabel}
             >
@@ -1353,7 +1414,7 @@ export function MapEditorRasterView({
                   aria-invalid={labelError ? true : undefined}
                   aria-describedby={labelError ? labelErrorId : undefined}
                   data-raster-label="text"
-                  disabled={!ready}
+                  disabled={!ready || capacityFull}
                   onChange={(event) => {
                     setLabelText(event.target.value);
                     setLabelError(false);
@@ -1891,6 +1952,14 @@ export function MapEditorRasterView({
                   {messages.maps.editor.save.retry}
                 </Button>
               ) : null}
+              {capacityNotice.length > 0 ? (
+                <span
+                  data-raster-capacity-indicator={capacity.level}
+                  data-raster-capacity-quota={capacity.quota}
+                >
+                  {capacityNotice}
+                </span>
+              ) : null}
               {measureActive ? (
                 <span
                   role="status"
@@ -2003,6 +2072,16 @@ export function MapEditorRasterView({
         aria-atomic="true"
       >
         {localAnnouncement}
+      </p>
+
+      <p
+        className="wc-visually-hidden"
+        data-raster-capacity-announcer={capacity.level}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {capacityAnnouncement}
       </p>
     </div>
   );

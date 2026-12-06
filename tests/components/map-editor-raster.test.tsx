@@ -23,6 +23,7 @@ import {
 import { fitCamera } from '@/renderer/raster/camera';
 import type { MapDetail } from '@/shared/contracts/maps';
 import {
+  MAP_DOCUMENT_V4_LIMITS,
   createEmptyMapDocumentV4,
   type MapV4LayerId,
 } from '@/shared/maps/document-v4';
@@ -90,6 +91,13 @@ function makeDocumentState(
     brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
+    capacity: {
+      level: 'ok',
+      quota: 'operations',
+      used: 0,
+      limit: MAP_DOCUMENT_V4_LIMITS.maxOperations,
+      ratio: 0,
+    },
     announcement: '',
     alert: '',
     canUndo: false,
