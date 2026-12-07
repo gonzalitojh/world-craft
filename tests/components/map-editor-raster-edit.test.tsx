@@ -27,6 +27,7 @@ import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { MapEditorRasterPage } from '@/renderer/pages/map-editor-raster-page';
+import { exportRasterMapPng } from '@/renderer/raster/export-png';
 import {
   MapEditorRasterView,
   type MapEditorRasterViewProps,
@@ -86,6 +87,10 @@ const ACTIVE_STATUS_CASES: readonly ActiveStatusCase[] = [
     labels: [COPY.layers.hidden, COPY.layers.locked],
   },
 ];
+
+vi.mock('@/renderer/raster/export-png', () => ({
+  exportRasterMapPng: vi.fn(),
+}));
 
 vi.mock('@/renderer/raster/use-raster-viewport', () => ({
   useRasterViewport: vi.fn((options: UseRasterViewportOptions) => {
@@ -946,6 +951,12 @@ describe('editor raster: página con salida y conflicto', () => {
   });
 
   beforeEach(() => {
+    vi.mocked(exportRasterMapPng).mockResolvedValue({
+      status: 'ready',
+      content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      suggestedName: 'Costa raster',
+    });
+
     Object.defineProperty(window, 'worldCraft', {
       configurable: true,
       value: {
@@ -961,6 +972,10 @@ describe('editor raster: página con salida y conflicto', () => {
           create: vi.fn(async () => ({
             ok: true,
             data: { status: 'created', map: makeDetail() },
+          })),
+          export: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', fileName: 'Costa raster.png' },
           })),
         },
       },
@@ -1243,6 +1258,149 @@ describe('editor raster: página con salida y conflicto', () => {
         name: messages.maps.editor.conflict.title,
       }),
     ).toBeInTheDocument();
+  });
+
+  it('exporta el documento raster como PNG y anuncia el archivo guardado', async () => {
+    const user = userEvent.setup();
+    const onNotify = vi.fn();
+    const exportMap = vi.fn(async () => ({
+      ok: true as const,
+      data: { status: 'saved' as const, fileName: 'Costa raster.png' },
+    }));
+
+    window.worldCraft.maps.export = exportMap as never;
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={onNotify}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(exportMap).toHaveBeenCalledTimes(1);
+    });
+
+    expect(exportMap).toHaveBeenCalledWith(
+      expect.objectContaining({
+        format: 'png',
+        suggestedName: 'Costa raster',
+      }),
+    );
+    expect(onNotify).toHaveBeenCalledWith(
+      'success',
+      messages.maps.editor.export.success('Costa raster.png'),
+    );
+  });
+
+  it('cancelar el diálogo nativo de exportación no muestra error', async () => {
+    const user = userEvent.setup();
+    const onNotify = vi.fn();
+
+    window.worldCraft.maps.export = vi.fn(async () => ({
+      ok: true as const,
+      data: { status: 'cancelled' as const },
+    })) as never;
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={onNotify}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.worldCraft.maps.export).toHaveBeenCalledTimes(1);
+    });
+    expect(onNotify).not.toHaveBeenCalled();
+  });
+
+  it('un PNG que supera el máximo se rechaza sin llamar al canal', async () => {
+    const user = userEvent.setup();
+    const onNotify = vi.fn();
+    const exportMap = vi.fn();
+
+    vi.mocked(exportRasterMapPng).mockResolvedValue({ status: 'too-large' });
+    window.worldCraft.maps.export = exportMap as never;
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={onNotify}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.maps.editor.export.tooLarge,
+      );
+    });
+    expect(exportMap).not.toHaveBeenCalled();
+  });
+
+  it('un fallo de escritura del canal se comunica como error', async () => {
+    const user = userEvent.setup();
+    const onNotify = vi.fn();
+
+    window.worldCraft.maps.export = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'INTERNAL_ERROR' as const },
+    })) as never;
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={onNotify}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.maps.editor.export.writeError,
+      );
+    });
   });
 });
 

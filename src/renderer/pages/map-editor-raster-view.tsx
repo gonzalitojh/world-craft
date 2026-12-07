@@ -102,6 +102,10 @@ export interface MapEditorRasterViewProps {
   readonly actions: RasterViewActions;
   readonly documentState: RasterEditorState;
   readonly documentActions: RasterEditorActions;
+  /** Indica que la exportación PNG está componiendo la imagen. */
+  readonly exportPending: boolean;
+  /** Inicia la exportación PNG del documento actual. */
+  readonly onExport: () => void;
   /** Banner de conflicto renderizado dentro de la raíz (también fullscreen). */
   readonly conflictBanner?: ReactNode;
   /** Vuelve a mostrar el banner tras «Seguir editando». */
@@ -171,6 +175,8 @@ export function MapEditorRasterView({
   actions,
   documentState,
   documentActions,
+  exportPending,
+  onExport,
   conflictBanner,
   onResolveConflict,
   setCanvasRef,
@@ -1272,6 +1278,18 @@ export function MapEditorRasterView({
             >
               <SaveIcon />
               {copy.toolbar.save}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={exportPending}
+              disabled={!ready}
+              data-raster-action="export"
+              onClick={onExport}
+            >
+              {exportPending
+                ? messages.maps.editor.export.pending
+                : messages.maps.editor.export.submit}
             </Button>
             <Button
               variant={measureActive ? 'secondary' : 'ghost'}

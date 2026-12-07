@@ -169,6 +169,8 @@ function renderView(
         actions={actions}
         documentState={makeDocumentState()}
         documentActions={makeDocumentActions()}
+        exportPending={false}
+        onExport={vi.fn()}
         conflictBanner={null}
         onResolveConflict={vi.fn()}
         setCanvasRef={vi.fn()}
@@ -371,6 +373,51 @@ describe('editor raster: controles de cámara', () => {
 
     fireEvent.wheel(surface, { deltaY: -100, clientX: 200, clientY: 150 });
     expect(actions.zoomAt).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('editor raster: exportación PNG', () => {
+  it('el botón Exportar despacha la acción y muestra el estado pendiente', async () => {
+    const user = userEvent.setup();
+    const onExport = vi.fn();
+
+    const { rerender } = renderView({ onExport });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+    expect(onExport).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="ready"
+          camera={fitCamera(SIZE, { width: 1_000, height: 600 })}
+          viewport={{ width: 1_000, height: 600 }}
+          actions={makeActions()}
+          documentState={makeDocumentState()}
+          documentActions={makeDocumentActions()}
+          exportPending
+          onExport={onExport}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const pending = screen.getByRole('button', {
+      name: messages.maps.editor.export.pending,
+    });
+
+    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute('aria-busy', 'true');
   });
 });
 

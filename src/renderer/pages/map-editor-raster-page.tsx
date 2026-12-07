@@ -14,6 +14,8 @@ import { createEmptyMapDocumentV4 } from '../../shared/maps/document-v4';
 import { MapConflictBanner } from '../components/maps/map-conflict-banner';
 import { MapEditorExitDialog } from '../components/maps/map-editor-exit-dialog';
 import { useRasterEditor } from '../hooks/use-raster-editor';
+import { useI18n } from '../i18n/provider';
+import { exportRasterMapPng } from '../raster/export-png';
 import { useRasterViewport } from '../raster/use-raster-viewport';
 import {
   MapEditorRasterView,
@@ -36,6 +38,7 @@ export function MapEditorRasterPage({
   onBack,
   onNotify,
 }: MapEditorRasterPageProps) {
+  const { messages } = useI18n();
   const document = detail.document;
   const rasterDocument = useMemo(
     () =>
@@ -59,6 +62,7 @@ export function MapEditorRasterPage({
   const viewport = useRasterViewport({ document: editor.state.document });
   const [exitOpen, setExitOpen] = useState(false);
   const [exitPending, setExitPending] = useState(false);
+  const [exportPending, setExportPending] = useState(false);
   const [dismissedConflictRevision, setDismissedConflictRevision] = useState<
     number | null
   >(null);
@@ -120,6 +124,59 @@ export function MapEditorRasterPage({
     onBack();
   };
 
+  const handleExport = async (): Promise<void> => {
+    if (exportPending) {
+      return;
+    }
+
+    setExportPending(true);
+
+    try {
+      const result = await exportRasterMapPng(
+        editor.state.document,
+        detail.name,
+      );
+
+      if (result.status === 'too-large') {
+        onNotify('error', messages.maps.editor.export.tooLarge);
+
+        return;
+      }
+
+      if (result.status === 'unavailable') {
+        onNotify('error', messages.maps.editor.export.error);
+
+        return;
+      }
+
+      const response = await window.worldCraft.maps.export({
+        format: 'png',
+        suggestedName: result.suggestedName,
+        content: result.content,
+      });
+
+      if (!response.ok) {
+        onNotify('error', messages.maps.editor.export.writeError);
+
+        return;
+      }
+
+      // Cancelar el diálogo nativo es un resultado válido: no se muestra error.
+      if (response.data.status === 'cancelled') {
+        return;
+      }
+
+      onNotify(
+        'success',
+        messages.maps.editor.export.success(response.data.fileName),
+      );
+    } catch {
+      onNotify('error', messages.maps.editor.export.error);
+    } finally {
+      setExportPending(false);
+    }
+  };
+
   const conflictRevision =
     editor.state.conflictRevision ?? editor.state.save.revision;
   const conflictVisible =
@@ -154,6 +211,10 @@ export function MapEditorRasterPage({
         setCanvasRef={viewport.setCanvasRef}
         setOperationsCanvasRef={viewport.setOperationsCanvasRef}
         setContainerRef={viewport.setContainerRef}
+        exportPending={exportPending}
+        onExport={() => {
+          void handleExport();
+        }}
         onBack={handleBack}
       />
       {exitOpen ? (
