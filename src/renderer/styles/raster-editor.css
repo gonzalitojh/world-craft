@@ -200,6 +200,32 @@
   pointer-events: none;
 }
 
+/*
+ * Escala gráfica sobre el papel: al igual que la rejilla y la medida, es
+ * contenido de color constante (#222723 sobre #fbfaf7) y no usa tokens de
+ * tema, de modo que conserva ≥3:1 de contraste en Claro y en Oscuro. Va dentro
+ * del papel (que no captura punteros) y el SVG tampoco intercepta puntero ni
+ * foco; `overflow: visible` evita recortar la etiqueta y los topes.
+ */
+.wc-raster-editor__scale-bar {
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline-start: 10px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.wc-raster-editor__scale-bar-line {
+  stroke: #222723;
+  stroke-width: 2;
+}
+
+.wc-raster-editor__scale-bar-label {
+  fill: #222723;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
 /* --- Medida efímera ------------------------------------------------------ */
 
 /*

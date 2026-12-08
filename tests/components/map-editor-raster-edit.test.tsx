@@ -533,6 +533,28 @@ describe('editor raster: escala del lienzo', () => {
       container.querySelector('[data-raster-scale-summary]'),
     ).toHaveTextContent('< 1 m');
   });
+
+  it('oculta la escala gráfica cuando la cámara no tiene escala válida', () => {
+    renderView({ camera: { centerX: 1_024, centerY: 576, scale: 0 } });
+
+    expect(
+      screen.queryByRole('img', { name: /Escala gráfica/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('oculta la escala gráfica con metros por píxel no positivos', () => {
+    renderView({
+      documentState: makeState({
+        document: createEmptyMapDocumentV4({
+          canvas: { metersPerPixel: 0 },
+        }),
+      }),
+    });
+
+    expect(
+      screen.queryByRole('img', { name: /Escala gráfica/ }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe('editor raster: guardado y conflictos', () => {

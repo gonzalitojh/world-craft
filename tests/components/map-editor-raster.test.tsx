@@ -8,7 +8,10 @@ import {
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
+import { formatScaleBarValue } from '@/renderer/maps/editor/measure';
+import { chooseScaleBar } from '@/renderer/maps/editor/scale-bar';
 import { es as messages } from '@/renderer/messages/es';
 import {
   RASTER_BRUSH_PRESET,
@@ -20,7 +23,7 @@ import {
   type MapEditorRasterViewProps,
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
-import { fitCamera } from '@/renderer/raster/camera';
+import { fitCamera, type RasterCamera } from '@/renderer/raster/camera';
 import type { MapDetail } from '@/shared/contracts/maps';
 import {
   MAP_DOCUMENT_V4_LIMITS,
@@ -30,6 +33,7 @@ import {
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const COPY = messages.maps.raster;
+const FORMATS = createFormatters('es');
 const DOCUMENT = createEmptyMapDocumentV4();
 const SIZE = DOCUMENT.canvas;
 
@@ -477,6 +481,155 @@ describe('editor raster: overlay de operaciones', () => {
     // El overlay se monta después del papel para quedar por encima en el
     // apilado DOM, igual que en la vista real.
     expect(relation & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+});
+
+describe('editor raster: escala gráfica', () => {
+  const viewport = { width: 1_000, height: 600 };
+  const camera = fitCamera(SIZE, viewport);
+
+  function view(
+    withCamera: RasterCamera,
+    state: RasterEditorState = makeDocumentState(),
+  ) {
+    return (
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="ready"
+          camera={withCamera}
+          viewport={viewport}
+          actions={makeActions()}
+          documentState={state}
+          documentActions={makeDocumentActions()}
+          exportPending={false}
+          onExport={vi.fn()}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>
+    );
+  }
+
+  function scaleBar() {
+    const svg = screen.getByRole('img', { name: /^Escala gráfica: / });
+    const label = svg.querySelector('.wc-raster-editor__scale-bar-label');
+
+    return {
+      svg,
+      label: label?.textContent ?? '',
+      width: Number(svg.getAttribute('width')),
+    };
+  }
+
+  /** Barra esperada con la misma lógica pura que usa la vista. */
+  function expectedScaleBar(metersPerPixel: number, scale: number) {
+    const bar = chooseScaleBar(metersPerPixel / scale);
+
+    if (bar === null) {
+      throw new Error(
+        'Los datos de la prueba deben producir una barra válida.',
+      );
+    }
+
+    return {
+      label: formatScaleBarValue(
+        bar.meters,
+        FORMATS.formatNumber,
+        messages.maps.editor.measure.unit,
+      ),
+      width: bar.widthPx,
+    };
+  }
+
+  it('pinta la escala como imagen accesible dentro del papel', () => {
+    const { container } = render(view(camera));
+    const { svg, label, width } = scaleBar();
+
+    expect(svg).toHaveAttribute(
+      'aria-label',
+      messages.maps.editor.scale.ariaLabel(label),
+    );
+    expect(label.trim()).not.toBe('');
+    expect(width).toBeGreaterThanOrEqual(64);
+    expect(width).toBeLessThanOrEqual(144);
+
+    const paper = container.querySelector('.wc-raster-editor__paper');
+
+    expect(paper).not.toBeNull();
+    expect(paper).toContainElement(svg);
+    expect(paper).not.toHaveAttribute('aria-hidden');
+  });
+
+  it('recalcula la barra al cambiar el zoom y mantiene el ancho en rango', () => {
+    const zoomedScale = camera.scale * 2;
+    const { rerender } = render(view(camera));
+    const before = scaleBar();
+    const initial = expectedScaleBar(
+      DOCUMENT.canvas.metersPerPixel,
+      camera.scale,
+    );
+
+    expect(before.label).toBe(initial.label);
+    expect(before.svg).toHaveAttribute('width', String(initial.width));
+
+    rerender(view({ ...camera, scale: zoomedScale }));
+
+    const after = scaleBar();
+    const expected = expectedScaleBar(
+      DOCUMENT.canvas.metersPerPixel,
+      zoomedScale,
+    );
+
+    expect(after.label).toBe(expected.label);
+    expect(after.svg).toHaveAttribute(
+      'aria-label',
+      messages.maps.editor.scale.ariaLabel(expected.label),
+    );
+    expect(after.svg).toHaveAttribute('width', String(expected.width));
+    expect(after.width).toBeGreaterThanOrEqual(64);
+    expect(after.width).toBeLessThanOrEqual(144);
+    expect([after.label, after.width]).not.toEqual([
+      before.label,
+      before.width,
+    ]);
+  });
+
+  it('actualiza el texto accesible y el ancho al cambiar la escala del documento', () => {
+    const metersPerPixel = DOCUMENT.canvas.metersPerPixel * 2;
+    const document = createEmptyMapDocumentV4({ canvas: { metersPerPixel } });
+    const { rerender } = render(view(camera));
+    const before = scaleBar();
+
+    rerender(view(camera, makeDocumentState({ document })));
+
+    const after = scaleBar();
+    const expected = expectedScaleBar(metersPerPixel, camera.scale);
+
+    expect(after.label).toBe(expected.label);
+    expect(after.svg).toHaveAttribute(
+      'aria-label',
+      messages.maps.editor.scale.ariaLabel(expected.label),
+    );
+    expect(after.svg).toHaveAttribute('width', String(expected.width));
+    expect(after.width).toBeGreaterThanOrEqual(64);
+    expect(after.width).toBeLessThanOrEqual(144);
+    expect([after.label, after.width]).not.toEqual([
+      before.label,
+      before.width,
+    ]);
+  });
+
+  it('no pinta la escala fuera de los estados listos para pintar', () => {
+    renderView({ status: 'loading' });
+
+    expect(
+      screen.queryByRole('img', { name: /Escala gráfica/ }),
+    ).not.toBeInTheDocument();
   });
 });
 

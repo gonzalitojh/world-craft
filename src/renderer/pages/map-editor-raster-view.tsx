@@ -56,6 +56,8 @@ import {
   measureRasterArea,
   measureRasterDistance,
 } from '../raster/measure';
+import { formatScaleBarValue } from '../maps/editor/measure';
+import { chooseScaleBar } from '../maps/editor/scale-bar';
 import { Button } from '../components/button';
 import { IconButton } from '../components/icon-button';
 import { EditorAlert } from '../components/maps/editor-alert';
@@ -120,6 +122,9 @@ export interface MapEditorRasterViewProps {
 /** Color de las líneas de la rejilla: contenido de color constante. */
 const GRID_MINOR_COLOR = 'rgba(34, 39, 35, 0.16)';
 const GRID_MAJOR_COLOR = 'rgba(34, 39, 35, 0.32)';
+
+/** Altura fija de la escala gráfica sobre el papel, en px. */
+const SCALE_BAR_HEIGHT = 20;
 
 const PAN_STEP = 40;
 const PAN_STEP_LARGE = 160;
@@ -188,6 +193,7 @@ export function MapEditorRasterView({
   const copy = messages.maps.raster;
   const editorMeasure = messages.maps.editor.measure;
   const editorLabel = messages.maps.editor.label;
+  const editorScale = messages.maps.editor.scale;
   const {
     document: mapDocument,
     save,
@@ -1195,6 +1201,28 @@ export function MapEditorRasterView({
   }
 
   const showGrid = gridVisible && ready && gridImage.length > 0;
+  /*
+   * Escala gráfica sobre el papel: m/px efectivo en pantalla = m/px del
+   * documento entre la escala de cámara (px CSS por px documento).
+   * `chooseScaleBar` devuelve `null` con valores no finitos o no positivos; se
+   * le pasa 0 en ese caso para no introducir NaN en la elección del paso.
+   */
+  const screenMetersPerPixel =
+    Number.isFinite(metersPerPixel) &&
+    metersPerPixel > 0 &&
+    Number.isFinite(camera.scale) &&
+    camera.scale > 0
+      ? metersPerPixel / camera.scale
+      : 0;
+  const scaleBar = chooseScaleBar(screenMetersPerPixel);
+  const scaleLabel =
+    scaleBar === null
+      ? null
+      : formatScaleBarValue(
+          scaleBar.meters,
+          formats.formatNumber,
+          editorMeasure.unit,
+        );
   const fatal =
     status === 'load-error' ||
     status === 'invalid' ||
@@ -1765,7 +1793,6 @@ export function MapEditorRasterView({
 
                 <div
                   className="wc-raster-editor__paper"
-                  aria-hidden="true"
                   style={{
                     left: `${paper.left}px`,
                     top: `${paper.top}px`,
@@ -1776,11 +1803,54 @@ export function MapEditorRasterView({
                   {showGrid ? (
                     <span
                       className="wc-raster-editor__grid"
+                      aria-hidden="true"
                       style={{
                         backgroundImage: gridImage.join(', '),
                         backgroundSize: gridSize.join(', '),
                       }}
                     />
+                  ) : null}
+                  {ready && scaleBar !== null && scaleLabel !== null ? (
+                    <svg
+                      className="wc-raster-editor__scale-bar"
+                      width={scaleBar.widthPx}
+                      height={SCALE_BAR_HEIGHT}
+                      role="img"
+                      aria-label={editorScale.ariaLabel(scaleLabel)}
+                      focusable="false"
+                    >
+                      <g aria-hidden="true" focusable="false">
+                        <text
+                          className="wc-raster-editor__scale-bar-label"
+                          x={scaleBar.widthPx / 2}
+                          y={11}
+                          textAnchor="middle"
+                        >
+                          {scaleLabel}
+                        </text>
+                        <line
+                          className="wc-raster-editor__scale-bar-line"
+                          x1={1}
+                          y1={17}
+                          x2={scaleBar.widthPx - 1}
+                          y2={17}
+                        />
+                        <line
+                          className="wc-raster-editor__scale-bar-line"
+                          x1={1}
+                          y1={12}
+                          x2={1}
+                          y2={17}
+                        />
+                        <line
+                          className="wc-raster-editor__scale-bar-line"
+                          x1={scaleBar.widthPx - 1}
+                          y1={12}
+                          x2={scaleBar.widthPx - 1}
+                          y2={17}
+                        />
+                      </g>
+                    </svg>
                   ) : null}
                 </div>
 
