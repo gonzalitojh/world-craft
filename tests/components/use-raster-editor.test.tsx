@@ -9,6 +9,7 @@ import {
   type RasterEditorController,
 } from '@/renderer/hooks/use-raster-editor';
 import type { MapAutosaveSnapshot } from '@/renderer/maps/editor/autosave';
+import { exportRasterMapThumbnail } from '@/renderer/raster/export-png';
 import type { MapDetail } from '@/shared/contracts/maps';
 import {
   MAP_DOCUMENT_V4_CANVAS_PRESET,
@@ -27,6 +28,18 @@ import { hashMapString } from '@/shared/maps/deterministic';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const BASE_DOCUMENT = createEmptyMapDocumentV4();
+
+vi.mock('@/renderer/raster/export-png', () => ({
+  exportRasterMapThumbnail: vi.fn(),
+}));
+
+beforeEach(() => {
+  vi.mocked(exportRasterMapThumbnail).mockReset();
+  vi.mocked(exportRasterMapThumbnail).mockResolvedValue({
+    status: 'ready',
+    content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+  });
+});
 
 /** Documento válido con trazos sintéticos para situar el consumo de cuotas. */
 function documentWithBrushOperations(count: number): MapDocumentV4 {
@@ -151,6 +164,10 @@ describe('hook del editor raster', () => {
           create: vi.fn(async () => ({
             ok: true,
             data: { status: 'created', map: makeSavedDetail(1) },
+          })),
+          setThumbnail: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
           })),
         },
       },
@@ -1389,6 +1406,10 @@ describe('sellos', () => {
             ok: true,
             data: { status: 'created', map: makeSavedDetail(1) },
           })),
+          setThumbnail: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
+          })),
         },
       },
     });
@@ -2416,5 +2437,171 @@ describe('capacidad del documento', () => {
         (operation) => operation.kind === 'path',
       ),
     ).toBe(false);
+  });
+});
+
+describe('miniatura del mapa (#221)', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'worldCraft', {
+      configurable: true,
+      value: {
+        maps: {
+          save: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
+          })),
+          get: vi.fn(async () => ({ ok: true, data: makeSavedDetail(2) })),
+          setThumbnail: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
+          })),
+        },
+      },
+    });
+  });
+
+  it('captura el documento guardado tras un guardado explícito', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(2);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('success');
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+    expect(
+      vi.mocked(exportRasterMapThumbnail).mock.calls[0]?.[0],
+    ).toMatchObject({ canvas: { metersPerPixel: 2 } });
+    expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledWith({
+      worldId: 'world-1',
+      id: 'map-1',
+      content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    });
+    expect(result.current.state.save.state).toBe('saved');
+  });
+
+  it('un fallo de composición o de la API deja error sin perder el guardado', async () => {
+    for (const scenario of ['composition', 'api'] as const) {
+      if (scenario === 'composition') {
+        vi.mocked(exportRasterMapThumbnail).mockResolvedValueOnce({
+          status: 'unavailable',
+        });
+      } else {
+        window.worldCraft.maps.setThumbnail = vi.fn(async () => ({
+          ok: false,
+          error: { code: 'write-failed', message: 'No se pudo guardar' },
+        })) as never;
+      }
+
+      const { result, unmount } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.setMetersPerPixel(3);
+      });
+
+      await act(async () => {
+        await result.current.actions.saveNow();
+      });
+
+      await waitFor(() => {
+        expect(result.current.state.thumbnail).toBe('error');
+      });
+
+      expect(result.current.state.save.state).toBe('saved');
+      expect(result.current.state.document.canvas.metersPerPixel).toBe(3);
+
+      unmount();
+    }
+  });
+
+  it('guardados explícitos consecutivos sin cambios no duplican la miniatura', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(2);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('success');
+    });
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+    expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+    expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(1);
+  });
+
+  it('el autoguardado no genera miniatura', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.setMetersPerPixel(2);
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_200);
+      });
+
+      expect(window.worldCraft.maps.save).toHaveBeenCalledTimes(1);
+      expect(result.current.state.save.state).toBe('saved');
+      expect(exportRasterMapThumbnail).not.toHaveBeenCalled();
+      expect(window.worldCraft.maps.setThumbnail).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('captureThumbnail regenera explícitamente y reintenta tras un error', async () => {
+    vi.mocked(exportRasterMapThumbnail).mockResolvedValueOnce({
+      status: 'unavailable',
+    });
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.captureThumbnail();
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('error');
+    });
+    expect(window.worldCraft.maps.setThumbnail).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.actions.captureThumbnail();
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('success');
+    });
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+    expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(1);
   });
 });

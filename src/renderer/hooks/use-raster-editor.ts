@@ -2,9 +2,9 @@
  * Hook del editor raster v4 (#191, rebanada 172B).
  *
  * Concentra el documento v4, el autoguardado con conflicto, el guardado
- * explícito, la salida con cambios y la medida efímera. No conoce WebGL ni la
- * cámara: la vista le entrega puntos del documento ya convertidos. No importa
- * MapLibre ni Terra Draw.
+ * explícito, la salida con cambios, la medida efímera y la miniatura del mapa.
+ * No conoce WebGL ni la cámara: la vista le entrega puntos del documento ya
+ * convertidos. No importa MapLibre ni Terra Draw.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -47,9 +47,13 @@ import {
   type RasterLayerDirection,
 } from '../raster/layers';
 import { measureRasterArea, measureRasterDistance } from '../raster/measure';
+import { exportRasterMapThumbnail } from '../raster/export-png';
 
 /** Modo de la herramienta Medir. Solo de sesión. */
 export type RasterMeasureMode = 'distance' | 'area';
+
+/** Estado de la miniatura del mapa, independiente del guardado. */
+export type RasterThumbnailState = 'idle' | 'pending' | 'success' | 'error';
 
 /** Estado efímero de la medida raster. */
 export interface RasterMeasureState {
@@ -421,6 +425,11 @@ export interface RasterEditorState {
   readonly activeLayerStatus: RasterActiveLayerStatus;
   /** Margen restante frente a los límites duros del documento. */
   readonly capacity: RasterCapacityState;
+  /**
+   * Estado de la miniatura del mapa: solo se regenera tras un guardado
+   * explícito o una acción del usuario, nunca desde el autoguardado.
+   */
+  readonly thumbnail: RasterThumbnailState;
   readonly announcement: string;
   readonly alert: string;
   /** Indica si hay una operación que deshacer en la sesión. */
@@ -496,6 +505,10 @@ export interface RasterEditorActions {
   readonly undo: () => void;
   /** Rehace la última operación deshecha de la sesión. */
   readonly redo: () => void;
+  /**
+   * Regenera la miniatura del documento actual (reintento desde la vista).
+   */
+  readonly captureThumbnail: () => void;
 }
 
 /** Superficie que consume la página raster. */
@@ -529,6 +542,9 @@ export function useRasterEditor({
   const brushRef = useRef<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const manualSaveRef = useRef(false);
   const lastSaveStateRef = useRef<MapAutosaveSnapshot['state']>('idle');
+  const thumbnailRef = useRef<RasterThumbnailState>('idle');
+  /** Documento al que corresponde la última miniatura confirmada. */
+  const lastThumbnailDocumentRef = useRef<MapDocumentV4 | null>(null);
   const lastOpacityAnnouncementRef = useRef<string | null>(null);
   const autosaveRef = useRef<MapAutosaveController<MapDocumentV4> | null>(null);
   const undoStackRef = useRef<MapV4Operation[]>([]);
@@ -556,6 +572,7 @@ export function useRasterEditor({
   const activeLayerIdRef = useRef<MapV4LayerId>(INITIAL_RASTER_ACTIVE_LAYER_ID);
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
+  const [thumbnail, setThumbnail] = useState<RasterThumbnailState>('idle');
   const [historyFlags, setHistoryFlags] = useState({
     canUndo: false,
     canRedo: false,
@@ -802,6 +819,10 @@ export function useRasterEditor({
     pathRef.current = EMPTY_PATH;
     setPathState(EMPTY_PATH);
     pathPreviousLayerRef.current = null;
+    // La miniatura describe el documento anterior: se descarta su estado.
+    thumbnailRef.current = 'idle';
+    lastThumbnailDocumentRef.current = null;
+    setThumbnail('idle');
     // El historial pertenece a la sesión del documento anterior: se descarta.
     resetHistory();
 
@@ -1062,6 +1083,100 @@ export function useRasterEditor({
     [announce, applyDocument],
   );
 
+  /**
+   * Regenera la miniatura del documento indicado.
+   *
+   * Solo se invoca tras un guardado explícito o una acción del usuario. Marca
+   * el estado como `pending` de forma síncrona para no duplicar capturas
+   * concurrentes y nunca bloquea el guardado: cualquier fallo deja `error`.
+   * Si el mapa cambia en vuelo, el resultado se descarta sin escribir estado.
+   */
+  const captureThumbnailFor = useCallback(
+    async (document: MapDocumentV4): Promise<void> => {
+      if (thumbnailRef.current === 'pending') {
+        return;
+      }
+
+      thumbnailRef.current = 'pending';
+      setThumbnail('pending');
+
+      const target = idsRef.current;
+
+      try {
+        const composed = await exportRasterMapThumbnail(document);
+
+        if (composed.status !== 'ready') {
+          throw new Error('La miniatura no se pudo componer.');
+        }
+
+        const api = window.worldCraft?.maps;
+
+        if (api === undefined) {
+          throw new Error('La API de mapas no está disponible.');
+        }
+
+        const result = await api.setThumbnail({
+          worldId: target.worldId,
+          id: target.mapId,
+          content: composed.content,
+        });
+
+        if (!result.ok || result.data.status !== 'saved') {
+          throw new Error('El proceso principal no guardó la miniatura.');
+        }
+
+        // Un cambio de mapa en vuelo invalida el resultado: no se escribe.
+        if (
+          idsRef.current.worldId !== target.worldId ||
+          idsRef.current.mapId !== target.mapId
+        ) {
+          return;
+        }
+
+        if (!mountedRef.current) {
+          return;
+        }
+
+        lastThumbnailDocumentRef.current = document;
+        thumbnailRef.current = 'success';
+        setThumbnail('success');
+      } catch {
+        if (!mountedRef.current) {
+          return;
+        }
+
+        // Un cambio de mapa en vuelo descarta también el error: pertenece al
+        // documento anterior.
+        if (
+          idsRef.current.worldId !== target.worldId ||
+          idsRef.current.mapId !== target.mapId
+        ) {
+          return;
+        }
+
+        thumbnailRef.current = 'error';
+        setThumbnail('error');
+      }
+    },
+    [],
+  );
+
+  /**
+   * Regenera la miniatura solo si el documento actual aún no la tiene.
+   *
+   * Los documentos v4 son inmutables, así que comparar por identidad evita
+   * capturas duplicadas en guardados explícitos consecutivos sin cambios y,
+   * a la vez, actualiza la miniatura cuando el autosave ya persistió el
+   * contenido y el guardado explícito no tiene nada que escribir.
+   */
+  const captureThumbnailIfStale = useCallback((): void => {
+    if (lastThumbnailDocumentRef.current === documentRef.current) {
+      return;
+    }
+
+    void captureThumbnailFor(documentRef.current);
+  }, [captureThumbnailFor]);
+
   const saveNow = useCallback(async (): Promise<MapAutosaveSnapshot> => {
     const autosave = autosaveRef.current;
 
@@ -1079,8 +1194,11 @@ export function useRasterEditor({
 
     const before = autosave.getState();
 
-    // Sin cambios reales no se anuncia «Guardando…» ni se escribe.
+    // Sin cambios reales no se anuncia «Guardando…» ni se escribe, pero la
+    // miniatura puede seguir desfasada si el autosave ya guardó el contenido.
     if (!before.dirty) {
+      captureThumbnailIfStale();
+
       return before;
     }
 
@@ -1092,8 +1210,15 @@ export function useRasterEditor({
       manualSaveRef.current = false;
     }
 
-    return autosave.getState();
-  }, [announce, initialRevision]);
+    const snapshot = autosave.getState();
+
+    // Solo un guardado explícito exitoso regenera la miniatura.
+    if (snapshot.state === 'saved') {
+      captureThumbnailIfStale();
+    }
+
+    return snapshot;
+  }, [announce, captureThumbnailIfStale, initialRevision]);
 
   const retrySave = useCallback(async (): Promise<void> => {
     const autosave = autosaveRef.current;
@@ -1108,7 +1233,11 @@ export function useRasterEditor({
     if (manualSaveRef.current && autosave.getState().state !== 'saved') {
       manualSaveRef.current = false;
     }
-  }, []);
+
+    if (autosave.getState().state === 'saved') {
+      captureThumbnailIfStale();
+    }
+  }, [captureThumbnailIfStale]);
 
   const reloadFromServer = useCallback(
     async (announcementText: string): Promise<void> => {
@@ -1855,6 +1984,10 @@ export function useRasterEditor({
     syncHistoryFlags();
   }, [announce, applyDocument, pushUndoOperation, syncHistoryFlags]);
 
+  const captureThumbnail = useCallback((): void => {
+    void captureThumbnailFor(documentRef.current);
+  }, [captureThumbnailFor]);
+
   return {
     state: {
       document: documentState,
@@ -1867,6 +2000,7 @@ export function useRasterEditor({
       activeLayerId,
       activeLayerStatus,
       capacity,
+      thumbnail,
       announcement,
       alert,
       canUndo: historyFlags.canUndo,
@@ -1906,6 +2040,7 @@ export function useRasterEditor({
       placeStamp,
       undo,
       redo,
+      captureThumbnail,
     },
   };
 }

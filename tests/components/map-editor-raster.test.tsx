@@ -98,6 +98,7 @@ function makeDocumentState(
       limit: MAP_DOCUMENT_V4_LIMITS.maxOperations,
       ratio: 0,
     },
+    thumbnail: 'idle',
     announcement: '',
     alert: '',
     canUndo: false,
@@ -149,6 +150,7 @@ function makeDocumentActions(
     placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
+    captureThumbnail: vi.fn(),
     ...overrides,
   };
 }
@@ -695,5 +697,85 @@ describe('editor raster: sellos', () => {
     expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
     expect(actions.setActiveLayer).toHaveBeenCalledWith('vegetation');
     expect(forest).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('editor raster: estado de la miniatura', () => {
+  it('anuncia pendiente y éxito en la barra de estado', () => {
+    const copy = messages.maps.viewer.thumbnail;
+    const { rerender } = renderView({
+      documentState: makeDocumentState({ thumbnail: 'pending' }),
+    });
+
+    const pending = screen.getByText(copy.pending);
+
+    expect(pending).toHaveAttribute('role', 'status');
+    expect(pending).toHaveAttribute('data-raster-thumbnail-state', 'pending');
+    expect(screen.queryByText(copy.success)).not.toBeInTheDocument();
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="ready"
+          camera={fitCamera(SIZE, { width: 1_000, height: 600 })}
+          viewport={{ width: 1_000, height: 600 }}
+          actions={makeActions()}
+          documentState={makeDocumentState({ thumbnail: 'success' })}
+          documentActions={makeDocumentActions()}
+          exportPending={false}
+          onExport={vi.fn()}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const success = screen.getByText(copy.success);
+
+    expect(success).toHaveAttribute('role', 'status');
+    expect(success).toHaveAttribute('data-raster-thumbnail-state', 'success');
+    expect(screen.queryByText(copy.pending)).not.toBeInTheDocument();
+  });
+
+  it('el error ofrece reintentar la captura de la miniatura', async () => {
+    const user = userEvent.setup();
+    const captureThumbnail = vi.fn();
+
+    renderView({
+      documentState: makeDocumentState({ thumbnail: 'error' }),
+      documentActions: makeDocumentActions({ captureThumbnail }),
+    });
+
+    const error = screen.getByText(messages.maps.viewer.thumbnail.error);
+
+    expect(error).toHaveAttribute('role', 'status');
+    expect(error).toHaveAttribute('data-raster-thumbnail-state', 'error');
+
+    const retry = screen.getByRole('button', {
+      name: messages.maps.editor.save.retry,
+    });
+
+    expect(retry).toHaveAttribute('data-raster-action', 'retry-thumbnail');
+    await user.click(retry);
+    expect(captureThumbnail).toHaveBeenCalledTimes(1);
+  });
+
+  it('en reposo no pinta el indicador de miniatura', () => {
+    renderView();
+
+    expect(document.querySelector('[data-raster-thumbnail-state]')).toBeNull();
+    expect(
+      screen.queryByText(messages.maps.viewer.thumbnail.pending),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: messages.maps.editor.save.retry,
+      }),
+    ).not.toBeInTheDocument();
   });
 });

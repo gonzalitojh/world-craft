@@ -7,9 +7,15 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { exportRasterMapPng } from '@/renderer/raster/export-png';
+import {
+  exportRasterMapPng,
+  exportRasterMapThumbnail,
+} from '@/renderer/raster/export-png';
 import type { RasterOperationsRenderer } from '@/renderer/raster/operations-renderer';
-import { MAP_EXPORT_MAX_BYTES } from '@/shared/contracts/maps';
+import {
+  MAP_EXPORT_MAX_BYTES,
+  MAP_THUMBNAIL_MAX_BYTES,
+} from '@/shared/contracts/maps';
 import {
   MAP_DOCUMENT_V4_BACKGROUND_COLOR,
   createEmptyMapDocumentV4,
@@ -203,6 +209,111 @@ describe('exportación PNG raster: composición', () => {
     const canvas = createFakeCanvas();
 
     const result = await exportRasterMapPng(document, 'Costa', {
+      createCanvas: () => canvas.canvas,
+      createRenderer: () => null,
+    });
+
+    expect(result).toEqual({ status: 'unavailable' });
+  });
+});
+
+describe('exportación PNG raster: miniatura del mapa (#221)', () => {
+  it('compone 960×540 con el documento centrado y escalado y el fondo detrás', async () => {
+    const document = createEmptyMapDocumentV4();
+    const canvas = createFakeCanvas();
+    const renderer = createRendererDouble();
+    const events: string[] = [];
+
+    renderer.draw.mockImplementation(() => {
+      events.push('draw');
+    });
+    canvas.context.fillRect.mockImplementation(() => {
+      events.push('fill');
+    });
+
+    const result = await exportRasterMapThumbnail(document, {
+      createCanvas: () => canvas.canvas,
+      createRenderer: () => renderer.renderer,
+    });
+
+    expect(result.status).toBe('ready');
+    expect(canvas.canvas.width).toBe(960);
+    expect(canvas.canvas.height).toBe(540);
+    expect(renderer.draw).toHaveBeenCalledWith({
+      camera: {
+        centerX: 1024,
+        centerY: 576,
+        scale: 0.46875,
+      },
+      viewport: { width: 960, height: 540 },
+      document,
+    });
+    expect(renderer.dispose).toHaveBeenCalledTimes(1);
+    expect(canvas.context.globalCompositeOperation).toBe('source-over');
+    expect(canvas.context.fillStyle).toBe(document.canvas.background);
+    expect(canvas.context.fillRect).toHaveBeenCalledWith(0, 0, 960, 540);
+    // El renderer pinta primero y el fondo se compone después por debajo.
+    expect(events).toEqual(['draw', 'fill']);
+  });
+
+  it('devuelve «lista» con los bytes del PNG', async () => {
+    const document = createEmptyMapDocumentV4();
+    const canvas = createFakeCanvas();
+    const renderer = createRendererDouble();
+
+    const result = await exportRasterMapThumbnail(document, {
+      createCanvas: () => canvas.canvas,
+      createRenderer: () => renderer.renderer,
+    });
+
+    expect(result).toMatchObject({ status: 'ready' });
+
+    if (result.status !== 'ready') {
+      throw new Error('La miniatura debería estar lista.');
+    }
+
+    expect(Array.from(result.content)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
+  it('devuelve «demasiado grande» por encima del máximo de miniaturas', async () => {
+    const document = createEmptyMapDocumentV4();
+    const canvas = createFakeCanvas({
+      toBlob: (callback) => {
+        callback({
+          size: MAP_THUMBNAIL_MAX_BYTES + 1,
+          arrayBuffer: async () => new ArrayBuffer(MAP_THUMBNAIL_MAX_BYTES + 1),
+        } as Blob);
+      },
+    });
+    const renderer = createRendererDouble();
+
+    const result = await exportRasterMapThumbnail(document, {
+      createCanvas: () => canvas.canvas,
+      createRenderer: () => renderer.renderer,
+    });
+
+    expect(result).toEqual({ status: 'too-large' });
+  });
+
+  it('devuelve «no disponible» sin contexto 2D sin crear el renderer', async () => {
+    const document = createEmptyMapDocumentV4();
+    const canvas = createFakeCanvas({ context: null });
+    const createRenderer = vi.fn();
+
+    const result = await exportRasterMapThumbnail(document, {
+      createCanvas: () => canvas.canvas,
+      createRenderer,
+    });
+
+    expect(result).toEqual({ status: 'unavailable' });
+    expect(createRenderer).not.toHaveBeenCalled();
+  });
+
+  it('devuelve «no disponible» si el renderer no se puede crear', async () => {
+    const document = createEmptyMapDocumentV4();
+    const canvas = createFakeCanvas();
+
+    const result = await exportRasterMapThumbnail(document, {
       createCanvas: () => canvas.canvas,
       createRenderer: () => null,
     });

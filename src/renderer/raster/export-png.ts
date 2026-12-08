@@ -1,19 +1,27 @@
 /**
- * Exportación PNG del documento raster v4 (#220).
+ * Composición PNG del documento raster v4 (#220, #221).
  *
  * Compone la imagen fuera de pantalla con el mismo renderer de operaciones y
- * el fondo del documento, a escala 1:1 del canvas (2048×1152) y con una cámara
- * centrada en el papel: la exportación no depende del zoom ni del paneo
- * actuales. El renderer pinta primero las capas visibles sobre un canvas
- * transparente y el fondo se compone después por debajo para que el PNG quede
- * opaco sin tapar las operaciones.
+ * el fondo del documento. La exportación usa el tamaño del papel (1:1) y la
+ * miniatura un lienzo de 960×540 en el que se escala el documento completo
+ * para que quepa. En ambos casos la cámara se centra en el papel: no dependen
+ * del zoom ni del paneo actuales. El renderer pinta primero las capas visibles
+ * sobre un canvas transparente y el fondo se compone después por debajo para
+ * que el PNG quede opaco sin tapar las operaciones.
  *
  * El módulo no conoce React ni IPC: devuelve los bytes ya codificados o un
  * estado controlado para que la página decida qué anunciar. Nunca lanza por
  * datos del documento ni por la falta de contexto gráfico.
  */
 import type { MapDocumentV4 } from '../../shared/maps/document-v4';
-import { MAP_EXPORT_MAX_BYTES } from '../../shared/contracts/maps';
+import {
+  MAP_EXPORT_MAX_BYTES,
+  MAP_THUMBNAIL_MAX_BYTES,
+} from '../../shared/contracts/maps';
+import {
+  MAP_THUMBNAIL_HEIGHT,
+  MAP_THUMBNAIL_WIDTH,
+} from '../maps/capture-plan';
 import { suggestMapExportName } from '../maps/editor/export-plan';
 import {
   createRasterOperationsRenderer,
@@ -32,6 +40,12 @@ export type RasterPngExportResult =
   | { readonly status: 'too-large' }
   | { readonly status: 'unavailable' };
 
+/** Resultado de componer la miniatura PNG de un documento raster. */
+export type RasterMapThumbnailResult =
+  | { readonly status: 'ready'; readonly content: Uint8Array }
+  | { readonly status: 'too-large' }
+  | { readonly status: 'unavailable' };
+
 /** Dependencias inyectables para pruebas y composición. */
 export interface RasterPngExportDeps {
   /** Fábrica de canvas offscreen; por defecto usa el documento del renderer. */
@@ -41,6 +55,11 @@ export interface RasterPngExportDeps {
     canvas: HTMLCanvasElement,
   ) => RasterOperationsRenderer | null;
 }
+
+/** PNG compuesto, antes de aplicar el límite de bytes de cada consumidor. */
+type RasterPngComposition =
+  | { readonly status: 'ready'; readonly content: Uint8Array }
+  | { readonly status: 'unavailable' };
 
 /** Crea un canvas mediante el documento global, si está disponible. */
 function createDefaultCanvas(): HTMLCanvasElement {
@@ -72,19 +91,19 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
 }
 
 /**
- * Compone y codifica el PNG del documento raster.
+ * Compone y codifica el PNG del documento en un lienzo de tamaño destino.
  *
- * La cámara usa el centro del papel y escala `1`, de modo que cada píxel del
- * documento ocupa un píxel de la imagen final. La composición respeta el orden
- * de capas, su visibilidad y opacidad; las capas bloqueadas se exportan igual
- * que se dibujan. Si el PNG supera el máximo del canal se devuelve `too-large`
- * sin tocar ningún dato.
+ * La cámara se centra en el papel y escala lo justo para que el documento
+ * completo quepa en el lienzo; con destino igual al papel la escala es `1`.
+ * Devuelve `unavailable` ante cualquier fallo de canvas, renderer o
+ * serialización: nunca lanza.
  */
-export async function exportRasterMapPng(
+async function composeRasterPng(
   mapDocument: MapDocumentV4,
-  mapName: string,
+  targetWidth: number,
+  targetHeight: number,
   deps?: RasterPngExportDeps,
-): Promise<RasterPngExportResult> {
+): Promise<RasterPngComposition> {
   const width = mapDocument.canvas.width;
   const height = mapDocument.canvas.height;
 
@@ -105,8 +124,8 @@ export async function exportRasterMapPng(
     return { status: 'unavailable' };
   }
 
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = targetWidth;
+  canvas.height = targetHeight;
 
   let context: CanvasRenderingContext2D | null;
 
@@ -135,8 +154,12 @@ export async function exportRasterMapPng(
 
   try {
     renderer.draw({
-      camera: { centerX: width / 2, centerY: height / 2, scale: 1 },
-      viewport: { width, height },
+      camera: {
+        centerX: width / 2,
+        centerY: height / 2,
+        scale: Math.min(targetWidth / width, targetHeight / height),
+      },
+      viewport: { width: targetWidth, height: targetHeight },
       document: mapDocument,
     });
   } catch {
@@ -149,7 +172,7 @@ export async function exportRasterMapPng(
   // después y por debajo de las operaciones ya pintadas.
   context.globalCompositeOperation = 'destination-over';
   context.fillStyle = mapDocument.canvas.background;
-  context.fillRect(0, 0, width, height);
+  context.fillRect(0, 0, targetWidth, targetHeight);
   context.globalCompositeOperation = 'source-over';
 
   const blob = await canvasToPngBlob(canvas);
@@ -158,21 +181,77 @@ export async function exportRasterMapPng(
     return { status: 'unavailable' };
   }
 
-  let content: Uint8Array;
-
   try {
-    content = new Uint8Array(await blob.arrayBuffer());
+    return {
+      status: 'ready',
+      content: new Uint8Array(await blob.arrayBuffer()),
+    };
   } catch {
     return { status: 'unavailable' };
   }
+}
 
-  if (content.byteLength > MAP_EXPORT_MAX_BYTES.png) {
+/**
+ * Compone y codifica el PNG del documento raster a tamaño 1:1.
+ *
+ * La cámara usa el centro del papel y escala `1`, de modo que cada píxel del
+ * documento ocupa un píxel de la imagen final. La composición respeta el orden
+ * de capas, su visibilidad y opacidad; las capas bloqueadas se exportan igual
+ * que se dibujan. Si el PNG supera el máximo del canal se devuelve `too-large`
+ * sin tocar ningún dato.
+ */
+export async function exportRasterMapPng(
+  mapDocument: MapDocumentV4,
+  mapName: string,
+  deps?: RasterPngExportDeps,
+): Promise<RasterPngExportResult> {
+  const composed = await composeRasterPng(
+    mapDocument,
+    mapDocument.canvas.width,
+    mapDocument.canvas.height,
+    deps,
+  );
+
+  if (composed.status !== 'ready') {
+    return { status: 'unavailable' };
+  }
+
+  if (composed.content.byteLength > MAP_EXPORT_MAX_BYTES.png) {
     return { status: 'too-large' };
   }
 
   return {
     status: 'ready',
-    content,
+    content: composed.content,
     suggestedName: suggestMapExportName(mapName),
   };
+}
+
+/**
+ * Compone la miniatura PNG del documento completo (960×540).
+ *
+ * Escala el papel para que quepa entero en el lienzo de la miniatura, que ya
+ * respeta la dimensión máxima de 1024 px del canal. Aplica el máximo de bytes
+ * de las miniaturas: si el PNG resultante no cabe, se devuelve `too-large`.
+ */
+export async function exportRasterMapThumbnail(
+  mapDocument: MapDocumentV4,
+  deps?: RasterPngExportDeps,
+): Promise<RasterMapThumbnailResult> {
+  const composed = await composeRasterPng(
+    mapDocument,
+    MAP_THUMBNAIL_WIDTH,
+    MAP_THUMBNAIL_HEIGHT,
+    deps,
+  );
+
+  if (composed.status !== 'ready') {
+    return { status: 'unavailable' };
+  }
+
+  if (composed.content.byteLength > MAP_THUMBNAIL_MAX_BYTES) {
+    return { status: 'too-large' };
+  }
+
+  return { status: 'ready', content: composed.content };
 }

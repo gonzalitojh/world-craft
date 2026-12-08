@@ -27,7 +27,10 @@ import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { MapEditorRasterPage } from '@/renderer/pages/map-editor-raster-page';
-import { exportRasterMapPng } from '@/renderer/raster/export-png';
+import {
+  exportRasterMapPng,
+  exportRasterMapThumbnail,
+} from '@/renderer/raster/export-png';
 import {
   MapEditorRasterView,
   type MapEditorRasterViewProps,
@@ -90,6 +93,7 @@ const ACTIVE_STATUS_CASES: readonly ActiveStatusCase[] = [
 
 vi.mock('@/renderer/raster/export-png', () => ({
   exportRasterMapPng: vi.fn(),
+  exportRasterMapThumbnail: vi.fn(),
 }));
 
 vi.mock('@/renderer/raster/use-raster-viewport', () => ({
@@ -199,6 +203,7 @@ function makeState(
       limit: MAP_DOCUMENT_V4_LIMITS.maxOperations,
       ratio: 0,
     },
+    thumbnail: 'idle',
     announcement: '',
     alert: '',
     canUndo: false,
@@ -250,6 +255,7 @@ function makeDocumentActions(
     placeStamp: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
+    captureThumbnail: vi.fn(),
     ...overrides,
   };
 }
@@ -956,6 +962,10 @@ describe('editor raster: página con salida y conflicto', () => {
       content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
       suggestedName: 'Costa raster',
     });
+    vi.mocked(exportRasterMapThumbnail).mockResolvedValue({
+      status: 'ready',
+      content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    });
 
     Object.defineProperty(window, 'worldCraft', {
       configurable: true,
@@ -976,6 +986,10 @@ describe('editor raster: página con salida y conflicto', () => {
           export: vi.fn(async () => ({
             ok: true,
             data: { status: 'saved', fileName: 'Costa raster.png' },
+          })),
+          setThumbnail: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeDetail({ revision: 2 }) },
           })),
         },
       },
@@ -1164,6 +1178,56 @@ describe('editor raster: página con salida y conflicto', () => {
       bounds: null,
       document: { canvas: { metersPerPixel: 5 } },
     });
+  });
+
+  it('Ctrl+S guarda y actualiza la miniatura tras el guardado explícito', async () => {
+    const { container } = render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const input = container.querySelector(
+      '[data-raster-scale="true"]',
+    ) as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: '2' } });
+    fireEvent.blur(input);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-save-state',
+        'dirty',
+      );
+    });
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+        'data-save-state',
+        'saved',
+      );
+    });
+
+    await waitFor(() => {
+      expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalled();
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalled();
+    expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledWith({
+      worldId: 'world-1',
+      id: 'map-raster',
+      content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+    });
+    expect(
+      screen.getByText(messages.maps.viewer.thumbnail.success),
+    ).toHaveAttribute('data-raster-thumbnail-state', 'success');
   });
 
   it('entrega el documento vivo al viewport y lo actualiza al editar', async () => {

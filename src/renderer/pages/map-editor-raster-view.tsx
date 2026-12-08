@@ -201,6 +201,7 @@ export function MapEditorRasterView({
     capacity,
     announcement,
     alert,
+    thumbnail,
   } = documentState;
   const addStrokePoints = documentActions.addStrokePoints;
   const [gridVisible, setGridVisible] = useState(true);
@@ -1965,6 +1966,32 @@ export function MapEditorRasterView({
                   data-raster-action="retry-save"
                   onClick={() => {
                     void documentActions.retrySave();
+                  }}
+                >
+                  {messages.maps.editor.save.retry}
+                </Button>
+              ) : null}
+              {/*
+                El span con role="status" ya anuncia cada cambio de estado
+                (pendiente → éxito/error), así que el texto no se duplica en
+                el anunciador oculto.
+              */}
+              {thumbnail !== 'idle' ? (
+                <span
+                  role="status"
+                  aria-atomic="true"
+                  data-raster-thumbnail-state={thumbnail}
+                >
+                  {messages.maps.viewer.thumbnail[thumbnail]}
+                </span>
+              ) : null}
+              {thumbnail === 'error' ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  data-raster-action="retry-thumbnail"
+                  onClick={() => {
+                    documentActions.captureThumbnail();
                   }}
                 >
                   {messages.maps.editor.save.retry}
