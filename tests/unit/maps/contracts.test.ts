@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isMapConvertResult,
   isMapDetail,
   isMapDocument,
   isMapExportResult,
@@ -375,6 +376,24 @@ describe('guardas de forma del preload para mapas', () => {
       }),
     ).toBe(false);
     expect(isMapThumbnailResult({ status: 'not-found' })).toBe(true);
+  });
+
+  it('valida el resultado de convertir', () => {
+    expect(isMapConvertResult({ status: 'created', map: makeDetail() })).toBe(
+      true,
+    );
+    expect(isMapConvertResult({ status: 'name-taken' })).toBe(true);
+    expect(isMapConvertResult({ status: 'not-found' })).toBe(true);
+    expect(isMapConvertResult({ status: 'document-invalid' })).toBe(true);
+
+    expect(isMapConvertResult(null)).toBe(false);
+    expect(isMapConvertResult({})).toBe(false);
+    expect(isMapConvertResult({ status: 'otro' })).toBe(false);
+    expect(isMapConvertResult({ status: 'created' })).toBe(false);
+    expect(isMapConvertResult({ status: 'created', map: {} })).toBe(false);
+    expect(isMapConvertResult({ status: 'saved', map: makeDetail() })).toBe(
+      false,
+    );
   });
 
   it('valida el resultado de exportación y no acepta rutas', () => {

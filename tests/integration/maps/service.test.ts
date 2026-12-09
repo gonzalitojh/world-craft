@@ -73,6 +73,8 @@ interface StoredMapRow {
   readonly bounds: string | null;
   readonly revision: number;
   readonly feature_count: number;
+  readonly updated_at: number;
+  readonly thumbnail_asset_id: string | null;
 }
 
 function readStoredMap(
@@ -85,7 +87,7 @@ function readStoredMap(
 
   return fixture.database.client.sqlite
     .prepare(
-      'SELECT document, style, bounds, revision, feature_count FROM maps WHERE id = ?',
+      'SELECT document, style, bounds, revision, feature_count, updated_at, thumbnail_asset_id FROM maps WHERE id = ?',
     )
     .get(id) as StoredMapRow | undefined;
 }
@@ -1480,6 +1482,452 @@ describe('servicio de mapas', () => {
     }
   });
 
+  it('devuelve document-invalid si el conversor lanza al convertir un v3 válido', async () => {
+    const mapId = '01900000-0000-7000-8000-0000000000cc';
+    let calls = 0;
+    const fixture = await createFixture({
+      generateId: () => {
+        calls += 1;
+        // El primer ID es la fila del origen; el conversor pide el de la
+        // primera operación y encuentra un generador roto.
+        if (calls > 1) {
+          throw new Error('Generador de IDs roto.');
+        }
+
+        return mapId;
+      },
+    });
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Origen con generador roto',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      expect(created.map.id).toBe(mapId);
+
+      const document: MapDocument = {
+        ...createEmptyMapDocument(),
+        features: [
+          {
+            id: 'feature-1',
+            layerId: 'places',
+            geometry: { type: 'Point', coordinates: [3, 4] },
+            properties: {},
+          },
+          {
+            id: 'feature-2',
+            layerId: 'paths',
+            geometry: {
+              type: 'LineString',
+              coordinates: [
+                [3, 4],
+                [5, 6],
+              ],
+            },
+            properties: {},
+          },
+        ],
+      };
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        document,
+        style: createDefaultMapStyle(),
+        bounds: null,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      if (saved.status !== 'saved') {
+        return;
+      }
+
+      const sqlite = fixture.database.client.sqlite;
+      const countMaps = (): number => {
+        const row = sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID) as { total: number };
+
+        return row.total;
+      };
+      const countBefore = countMaps();
+      const sourceBefore = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+      const sourceRowBefore = readStoredMap(fixture, created.map.id);
+
+      expect(
+        fixture.service.convert({
+          worldId: WORLD_ID,
+          id: created.map.id,
+          name: 'Convertida con generador roto',
+        }),
+      ).toEqual({ status: 'document-invalid' });
+      expect(calls).toBe(2);
+
+      expect(countMaps()).toBe(countBefore);
+      expect(
+        fixture.service.get({ worldId: WORLD_ID, id: created.map.id }),
+      ).toEqual(sourceBefore);
+      expect(readStoredMap(fixture, created.map.id)).toEqual(sourceRowBefore);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('convierte un mapa v3 en un v4 nuevo sin modificar el origen', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const original = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Costa original',
+        description: 'Descripción del origen',
+      });
+
+      expect(original.status).toBe('created');
+
+      if (original.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      const sqlite = fixture.database.client.sqlite;
+      const document = featureDocument();
+      const bounds = { west: 0, south: 0, east: 6, north: 8, zoom: 3 };
+      const saved = fixture.service.save({
+        worldId: WORLD_ID,
+        id: original.map.id,
+        document,
+        style: createDefaultMapStyle(),
+        bounds,
+        baseRevision: 1,
+      });
+
+      expect(saved.status).toBe('saved');
+
+      if (saved.status !== 'saved') {
+        return;
+      }
+
+      // El fake importer del fixture devuelve este ID: hace falta una fila real
+      // de asset para que la FK permita asignar la miniatura al origen.
+      sqlite
+        .prepare(
+          `INSERT INTO assets (id, world_id, kind, relative_path, mime, size, width, height, alt, hash, created_at)
+           VALUES (?, ?, 'map', ?, 'image/webp', ?, ?, ?, NULL, ?, ?)`,
+        )
+        .run(
+          'fake-asset',
+          WORLD_ID,
+          'maps/miniatura.webp',
+          3,
+          960,
+          540,
+          '0'.repeat(64),
+          1_760_000_000_000,
+        );
+
+      const thumbnail = await fixture.service.setThumbnail({
+        worldId: WORLD_ID,
+        id: original.map.id,
+        content: new Uint8Array([1, 2, 3]),
+      });
+
+      expect(thumbnail.status).toBe('saved');
+
+      const sourceBefore = fixture.service.get({
+        worldId: WORLD_ID,
+        id: original.map.id,
+      });
+      const sourceRowBefore = readStoredMap(fixture, original.map.id);
+      const countBefore = sqlite
+        .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+        .get(WORLD_ID) as { total: number };
+
+      expect(sourceBefore?.thumbnailAssetId).toBe('fake-asset');
+      expect(v3Document(sourceBefore)?.features[0]?.geometry).toEqual(
+        document.features[0]?.geometry,
+      );
+
+      const converted = fixture.service.convert({
+        worldId: WORLD_ID,
+        id: original.map.id,
+        name: 'Costa convertida',
+      });
+
+      expect(converted.status).toBe('created');
+
+      if (converted.status !== 'created') {
+        return;
+      }
+
+      const result = converted.map;
+      const convertedDocument = v4Document(result);
+      const layerIds = convertedDocument?.layers.map((layer) => layer.id) ?? [];
+      const operations = convertedDocument?.operations ?? [];
+
+      expect(result.id).not.toBe(original.map.id);
+      expect(result.name).toBe('Costa convertida');
+      expect(result.description).toBe('Descripción del origen');
+      expect(result.revision).toBe(1);
+      expect(result.bounds).toBeNull();
+      expect(result.style).toEqual(createDefaultMapStyle());
+      expect(result.documentError).toBeNull();
+      expect(result.thumbnailAssetId).toBeNull();
+      expect(result.document?.version).toBe(4);
+      expect(layerIds).toHaveLength(6);
+      expect([...layerIds].sort()).toEqual(
+        [...MAP_DOCUMENT_V4_LAYER_IDS].sort(),
+      );
+      expect(operations).toHaveLength(1);
+      expect(result.featureCount).toBe(operations.length);
+      // La feature v3 se proyecta con el bounds del origen, no con el de la
+      // fila nueva (que nace sin encuadre).
+      expect(operations[0]).toMatchObject({
+        kind: 'label',
+        layerId: 'annotations',
+        role: 'icon',
+        x: 1_024,
+        y: 576,
+      });
+
+      const stored = readStoredMap(fixture, result.id);
+
+      expect(JSON.parse(stored?.document ?? '{}').version).toBe(4);
+      expect(stored?.document).toBe(
+        JSON.stringify(JSON.parse(stored?.document ?? '{}')),
+      );
+      expect(stored?.bounds).toBeNull();
+      expect(stored?.revision).toBe(1);
+      expect(stored?.feature_count).toBe(operations.length);
+      expect(stored?.thumbnail_asset_id).toBeNull();
+      expect(
+        v4Document(fixture.service.get({ worldId: WORLD_ID, id: result.id })),
+      ).toEqual(convertedDocument);
+
+      // El origen sigue intacto: documento, revisión, miniatura y updated_at.
+      expect(
+        fixture.service.get({ worldId: WORLD_ID, id: original.map.id }),
+      ).toEqual(sourceBefore);
+      expect(readStoredMap(fixture, original.map.id)).toEqual(sourceRowBefore);
+      expect(
+        sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID),
+      ).toEqual({ total: countBefore.total + 1 });
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('devuelve not-found al convertir un id inexistente o un mundo en papelera', async () => {
+    const fixture = await createFixture();
+
+    try {
+      expect(
+        fixture.service.convert({
+          worldId: WORLD_ID,
+          id: '01900000-0000-7000-8000-0000000000ff',
+          name: 'Inexistente',
+        }),
+      ).toEqual({ status: 'not-found' });
+
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa del mundo vivo',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created' || fixture.database.status !== 'ready') {
+        return;
+      }
+
+      const sqlite = fixture.database.client.sqlite;
+      const countMaps = (): number => {
+        const row = sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID) as { total: number };
+
+        return row.total;
+      };
+      const countBefore = countMaps();
+
+      sqlite
+        .prepare('UPDATE worlds SET deleted_at = ? WHERE id = ?')
+        .run(Date.now(), WORLD_ID);
+
+      expect(
+        fixture.service.convert({
+          worldId: WORLD_ID,
+          id: created.map.id,
+          name: 'No debe convertirse',
+        }),
+      ).toEqual({ status: 'not-found' });
+      expect(countMaps()).toBe(countBefore);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza convertir con un nombre ocupado sin crear filas', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const source = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Origen',
+      });
+      const other = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Ya existe',
+      });
+
+      expect(source.status).toBe('created');
+      expect(other.status).toBe('created');
+
+      if (
+        source.status !== 'created' ||
+        other.status !== 'created' ||
+        fixture.database.status !== 'ready'
+      ) {
+        return;
+      }
+
+      const sqlite = fixture.database.client.sqlite;
+      const countMaps = (): number => {
+        const row = sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID) as { total: number };
+
+        return row.total;
+      };
+      const names = (): string[] =>
+        fixture.service
+          .list({ worldId: WORLD_ID })
+          .items.map((item) => item.name);
+      const countBefore = countMaps();
+      const namesBefore = names();
+      const sourceBefore = readStoredMap(fixture, source.map.id);
+
+      expect(
+        fixture.service.convert({
+          worldId: WORLD_ID,
+          id: source.map.id,
+          name: 'Ya existe',
+        }),
+      ).toEqual({ status: 'name-taken' });
+      expect(names()).toEqual(namesBefore);
+      expect(countMaps()).toBe(countBefore);
+      expect(readStoredMap(fixture, source.map.id)).toEqual(sourceBefore);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('devuelve document-invalid sin crear filas si el origen no es un v3 válido', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const source = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Origen raro',
+      });
+      const template = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Plantilla v4',
+        documentVersion: 4,
+      });
+
+      expect(source.status).toBe('created');
+      expect(template.status).toBe('created');
+
+      if (
+        source.status !== 'created' ||
+        template.status !== 'created' ||
+        fixture.database.status !== 'ready'
+      ) {
+        return;
+      }
+
+      const templateDocument = v4Document(
+        fixture.service.get({ worldId: WORLD_ID, id: template.map.id }),
+      );
+
+      expect(templateDocument).not.toBeNull();
+
+      if (templateDocument === null) {
+        return;
+      }
+
+      const sqlite = fixture.database.client.sqlite;
+      const countMaps = (): number => {
+        const row = sqlite
+          .prepare('SELECT count(*) AS total FROM maps WHERE world_id = ?')
+          .get(WORLD_ID) as { total: number };
+
+        return row.total;
+      };
+      const names = (): string[] =>
+        fixture.service
+          .list({ worldId: WORLD_ID })
+          .items.map((item) => item.name);
+      const input = {
+        worldId: WORLD_ID,
+        id: source.map.id,
+        name: 'Convertida',
+      };
+      const countBefore = countMaps();
+      const namesBefore = names();
+
+      const writeDocument = (document: string): void => {
+        sqlite
+          .prepare('UPDATE maps SET document = ? WHERE id = ?')
+          .run(document, source.map.id);
+      };
+      const expectNoNewRows = (): void => {
+        expect(countMaps()).toBe(countBefore);
+        expect(names()).toEqual(namesBefore);
+      };
+
+      // Un v4 de origen no se convierte dos veces.
+      writeDocument(serializeMapDocumentV4Compact(templateDocument));
+      expect(fixture.service.convert(input)).toEqual({
+        status: 'document-invalid',
+      });
+      expectNoNewRows();
+
+      // JSON válido que no es un documento interpretable.
+      writeDocument('{"format":"otro"}');
+      expect(fixture.service.convert(input)).toEqual({
+        status: 'document-invalid',
+      });
+      expectNoNewRows();
+
+      // JSON corrupto: el CHECK se esquiva como en el resto de la suite. El
+      // listado usa json_extract sobre la columna document, así que aquí solo
+      // se comprueba el recuento en SQL.
+      sqlite.pragma('ignore_check_constraints = ON');
+      writeDocument('{no-json');
+      sqlite.pragma('ignore_check_constraints = OFF');
+      expect(fixture.service.convert(input)).toEqual({
+        status: 'document-invalid',
+      });
+      expect(countMaps()).toBe(countBefore);
+    } finally {
+      await fixture.close();
+    }
+  });
+
   it('guarda la miniatura como asset map sin tocar la revisión', async () => {
     const test = await createTestDatabase();
     const startup = await initializeDatabase({
@@ -1632,6 +2080,13 @@ describe('servicio de mapas', () => {
       available: false,
     });
     expect(() => service.create({ worldId: WORLD_ID, name: 'Mapa' })).toThrow();
+    expect(() =>
+      service.convert({
+        worldId: WORLD_ID,
+        id: '01900000-0000-7000-8000-000000000001',
+        name: 'Convertida',
+      }),
+    ).toThrow();
   });
 
   it('serializa documentos y estilos válidos con helpers compartidos', () => {

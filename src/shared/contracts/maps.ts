@@ -129,6 +129,13 @@ export interface MapDuplicateInput {
   readonly name: string;
 }
 
+/** Datos para convertir un mapa v3 en un mapa v4 nuevo. */
+export interface MapConvertInput {
+  readonly worldId: string;
+  readonly id: string;
+  readonly name: string;
+}
+
 /** Datos para guardar el documento con concurrencia optimista. */
 export interface MapSaveInput {
   readonly worldId: string;
@@ -163,6 +170,17 @@ export type MapDuplicateResult =
   | { readonly status: 'duplicated'; readonly map: MapDetail }
   | { readonly status: 'name-taken' }
   | { readonly status: 'not-found' };
+
+/**
+ * Resultado de convertir un mapa v3 a v4.
+ *
+ * Equivale a `MapCreateResult` con un estado extra para un documento de origen
+ * que no sea un v3 válido o que no se pueda convertir: se informa como estado
+ * tipado, no como excepción.
+ */
+export type MapConvertResult =
+  | MapCreateResult
+  | { readonly status: 'document-invalid' };
 
 /** Resultado de guardar el documento. */
 export type MapSaveResult =
@@ -825,6 +843,15 @@ export function isMapCreateResult(value: unknown): value is MapCreateResult {
   }
 
   return value.status === 'name-taken' || value.status === 'not-found';
+}
+
+/** Comprueba el resultado de convertir. */
+export function isMapConvertResult(value: unknown): value is MapConvertResult {
+  if (isMapCreateResult(value)) {
+    return true;
+  }
+
+  return isRecord(value) && value.status === 'document-invalid';
 }
 
 /** Comprueba el resultado de editar. */

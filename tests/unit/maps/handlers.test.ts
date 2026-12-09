@@ -40,6 +40,7 @@ function createService(overrides: Partial<MapsService> = {}): MapsService {
     create: () => ({ status: 'name-taken' }),
     update: () => ({ status: 'not-found' }),
     duplicate: () => ({ status: 'not-found' }),
+    convert: () => ({ status: 'not-found' }),
     save: () => ({ status: 'not-found' }),
     setThumbnail: async () => ({ status: 'not-found' }),
     remove: () => ({ status: 'deleted' }),

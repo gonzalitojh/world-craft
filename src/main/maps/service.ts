@@ -11,8 +11,12 @@
  *   `MapInputError`, que el handler traduce a `INVALID_INPUT`.
  * - Resultados de dominio (conflicto, nombre ocupado, no encontrado): uniones
  *   discriminadas, sin lanzar.
+ * - Un documento no convertible v3→v4 no es `MapInputError`: se informa como
+ *   estado tipado `document-invalid`.
  */
 import type {
+  MapConvertInput,
+  MapConvertResult,
   MapCreateInput,
   MapCreateResult,
   MapDetail,
@@ -31,6 +35,7 @@ import type {
   MapUpdateResult,
 } from '../../shared/contracts/maps';
 import { MAPS_PAGE_LIMIT_DEFAULT } from '../../shared/contracts/maps';
+import { convertMapV3ToV4 } from '../../shared/maps/convert-v3-v4';
 import {
   createEmptyMapDocument,
   type MapDocument,
@@ -90,6 +95,13 @@ export interface MapsService {
   create(input: MapCreateInput): MapCreateResult;
   update(input: MapUpdateInput): MapUpdateResult;
   duplicate(input: MapDuplicateInput): MapDuplicateResult;
+  /**
+   * Convierte un mapa v3 en un v4 nuevo.
+   *
+   * Crea una fila v4 independiente en una única transacción; el mapa de origen
+   * queda intacto.
+   */
+  convert(input: MapConvertInput): MapConvertResult;
   save(input: MapSaveInput): MapSaveResult;
   setThumbnail(input: MapThumbnailInput): Promise<MapThumbnailResult>;
   remove(input: MapGetInput): MapRemoveResult;
@@ -395,6 +407,67 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
       return { status: 'duplicated', map: toDetail(inserted) };
     },
 
+    convert(input) {
+      const source = repository.findById(input.worldId, input.id);
+
+      if (source === null || !worldAlive(input.worldId)) {
+        return { status: 'not-found' };
+      }
+
+      const name = normalizeMapName(input.name);
+
+      if (!requireNameAvailable(input.worldId, name)) {
+        return { status: 'name-taken' };
+      }
+
+      const parsed = parseAnyMapDocumentJson(source.document);
+
+      // Solo se convierte un v3 válido; un v4 de origen no se vuelve a convertir.
+      if (!parsed.ok || parsed.document.version !== 3) {
+        return { status: 'document-invalid' };
+      }
+
+      let converted: ReturnType<typeof convertMapV3ToV4>;
+
+      try {
+        converted = convertMapV3ToV4(parsed.document, {
+          bounds: readBounds(source),
+          generateId,
+        });
+      } catch {
+        // Un generador que lanza no debe salir como INTERNAL_ERROR: el origen no
+        // se puede convertir y el usuario recibe un estado tipado.
+        return { status: 'document-invalid' };
+      }
+
+      if (!converted.ok) {
+        return { status: 'document-invalid' };
+      }
+
+      const at = now();
+      const record = buildNewRecord({
+        worldId: input.worldId,
+        name,
+        description: source.description,
+        document: converted.document,
+        style: createDefaultMapStyle(),
+        bounds: null,
+        at,
+      });
+
+      const inserted = write(() => {
+        repository.insert(record);
+
+        return repository.findById(input.worldId, record.id);
+      });
+
+      if (inserted === null) {
+        throw new Error('El mapa convertido no se pudo releer.');
+      }
+
+      return { status: 'created', map: toDetail(inserted) };
+    },
+
     save(input) {
       const baseRevision = normalizeBaseRevision(input.baseRevision);
       const existing = repository.findById(input.worldId, input.id);
@@ -558,6 +631,7 @@ export function createUnavailableMapsService(): MapsService {
     create: unavailable,
     update: unavailable,
     duplicate: unavailable,
+    convert: unavailable,
     save: unavailable,
     setThumbnail: unavailable,
     remove: unavailable,
