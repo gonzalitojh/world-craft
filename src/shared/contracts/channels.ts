@@ -77,6 +77,7 @@ export const IPC_CHANNELS = {
   mapsCreate: 'maps:create',
   mapsUpdate: 'maps:update',
   mapsDuplicate: 'maps:duplicate',
+  mapsConvert: 'maps:convert',
   mapsSave: 'maps:save',
   mapsSetThumbnail: 'maps:setThumbnail',
   mapsRemove: 'maps:remove',

@@ -329,6 +329,66 @@ describe('world-craft-api', () => {
     });
   });
 
+  it('envía la conversión de mapas y valida la guarda de conversión', async () => {
+    const detail = {
+      id: '01900000-0000-7000-8000-000000000010',
+      worldId: world.id,
+      name: 'Costa ilustrada',
+      description: null,
+      layerCount: 6,
+      featureCount: 0,
+      thumbnailAssetId: null,
+      revision: 1,
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_000_001,
+      document: createEmptyMapDocumentV4(),
+      documentError: null,
+      style: createDefaultMapStyle(),
+      bounds: null,
+    };
+    const converted = { status: 'created' as const, map: detail };
+    const input = { worldId: world.id, id: detail.id, name: 'Costa ilustrada' };
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === IPC_CHANNELS.mapsConvert) {
+        return { ok: true, data: converted };
+      }
+
+      return { ok: true, data: { status: 'converted' } };
+    });
+    const api = createWorldCraftApi({ invoke });
+
+    await expect(api.maps.convert(input)).resolves.toEqual({
+      ok: true,
+      data: converted,
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.mapsConvert, input);
+
+    // `document-invalid` es un estado tipado, no un fallo del transporte.
+    const invalidSource = createWorldCraftApi({
+      invoke: async () => ({ ok: true, data: { status: 'document-invalid' } }),
+    });
+
+    await expect(invalidSource.maps.convert(input)).resolves.toEqual({
+      ok: true,
+      data: { status: 'document-invalid' },
+    });
+
+    for (const data of [
+      { status: 'created', map: { ...detail, revision: 0 } },
+      { status: 'converted' },
+    ]) {
+      const broken = createWorldCraftApi({
+        invoke: async () => ({ ok: true, data }),
+      });
+
+      await expect(broken.maps.convert(input)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      });
+    }
+  });
+
   it('envía exportación e importación de mapas y valida la forma', async () => {
     const importedFeature = {
       id: 'f1',

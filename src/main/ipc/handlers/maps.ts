@@ -28,6 +28,7 @@ import {
 import { IpcInputError } from '../errors';
 import { defineIpcHandler, type IpcHandlers } from '../registry';
 import {
+  mapConvertPayloadSchema,
   mapCreatePayloadSchema,
   mapDuplicatePayloadSchema,
   mapGetPayloadSchema,
@@ -40,6 +41,7 @@ import {
   mapsImportGeoJsonPayloadSchema,
   mapsListPayloadSchema,
   mapsReadBackgroundPayloadSchema,
+  type MapConvertPayload,
   type MapCreatePayload,
   type MapDuplicatePayload,
   type MapGetPayload,
@@ -62,6 +64,7 @@ export type MapsIpcHandlers = Pick<
   | typeof IPC_CHANNELS.mapsCreate
   | typeof IPC_CHANNELS.mapsUpdate
   | typeof IPC_CHANNELS.mapsDuplicate
+  | typeof IPC_CHANNELS.mapsConvert
   | typeof IPC_CHANNELS.mapsSave
   | typeof IPC_CHANNELS.mapsSetThumbnail
   | typeof IPC_CHANNELS.mapsRemove
@@ -178,6 +181,11 @@ export function createMapsIpcHandlers(
     [IPC_CHANNELS.mapsDuplicate]: defineIpcHandler<MapDuplicatePayload>({
       schema: mapDuplicatePayloadSchema,
       handle: (payload) => runMapOperation(() => service.duplicate(payload)),
+    }),
+
+    [IPC_CHANNELS.mapsConvert]: defineIpcHandler<MapConvertPayload>({
+      schema: mapConvertPayloadSchema,
+      handle: (payload) => runMapOperation(() => service.convert(payload)),
     }),
 
     [IPC_CHANNELS.mapsSave]: defineIpcHandler<MapSavePayload>({

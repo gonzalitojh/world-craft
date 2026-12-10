@@ -191,6 +191,13 @@ export const mapDuplicatePayloadSchema = z.strictObject({
   name: nameSchema,
 });
 
+/** Payload de `maps:convert`. */
+export const mapConvertPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  id: idSchema,
+  name: nameSchema,
+});
+
 /** Payload de `maps:save`; el documento puede ser v3 o v4. */
 export const mapSavePayloadSchema = z.strictObject({
   worldId: idSchema,
@@ -267,6 +274,7 @@ export type MapGetPayload = z.infer<typeof mapGetPayloadSchema>;
 export type MapCreatePayload = z.infer<typeof mapCreatePayloadSchema>;
 export type MapUpdatePayload = z.infer<typeof mapUpdatePayloadSchema>;
 export type MapDuplicatePayload = z.infer<typeof mapDuplicatePayloadSchema>;
+export type MapConvertPayload = z.infer<typeof mapConvertPayloadSchema>;
 export type MapSavePayload = z.infer<typeof mapSavePayloadSchema>;
 export type MapSetThumbnailPayload = z.infer<
   typeof mapSetThumbnailPayloadSchema

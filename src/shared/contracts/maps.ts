@@ -312,6 +312,9 @@ export interface WorldCraftMapsApi {
   readonly duplicate: (
     input: MapDuplicateInput,
   ) => Promise<IpcResult<MapDuplicateResult>>;
+  readonly convert: (
+    input: MapConvertInput,
+  ) => Promise<IpcResult<MapConvertResult>>;
   readonly save: (input: MapSaveInput) => Promise<IpcResult<MapSaveResult>>;
   readonly setThumbnail: (
     input: MapThumbnailInput,

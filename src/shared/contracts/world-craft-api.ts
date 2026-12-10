@@ -70,6 +70,7 @@ import {
   type WorldCraftEntityTypesApi,
 } from './entity-types';
 import {
+  isMapConvertResult,
   isMapCreateResult,
   isMapDetail,
   isMapDuplicateResult,
@@ -82,6 +83,7 @@ import {
   isMapSaveResult,
   isMapThumbnailResult,
   isMapUpdateResult,
+  type MapConvertInput,
   type MapCreateInput,
   type MapDetail,
   type MapDuplicateInput,
@@ -679,6 +681,8 @@ export function createWorldCraftApi(
         input,
         isMapDuplicateResult,
       ),
+    convert: (input: MapConvertInput) =>
+      invokeWorldCommand(IPC_CHANNELS.mapsConvert, input, isMapConvertResult),
     save: (input: MapSaveInput) =>
       invokeWorldCommand(IPC_CHANNELS.mapsSave, input, isMapSaveResult),
     setThumbnail: (input: MapThumbnailInput) =>
