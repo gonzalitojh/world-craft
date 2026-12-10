@@ -14,11 +14,13 @@ import {
   type MapsFileIpcDependencies,
 } from '@/main/ipc/handlers/maps';
 import {
+  mapConvertPayloadSchema,
   mapCreatePayloadSchema,
   mapSavePayloadSchema,
 } from '@/main/ipc/schemas/maps';
 import { createIpcRouter, type IpcHandlers } from '@/main/ipc/registry';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
+import { MAP_NAME_MAX_LENGTH } from '@/shared/contracts/maps';
 import {
   createEmptyMapDocument,
   serializeMapDocument,
@@ -109,7 +111,7 @@ function boundaryOperations(totalPoints: number): readonly MapV4Operation[] {
 }
 
 describe('handlers IPC de mapas', () => {
-  it('atiende list, get, create, update, duplicate, save, miniatura y borrado', async () => {
+  it('atiende list, get, create, update, duplicate, convert, save, miniatura y borrado', async () => {
     const save = vi.fn((): ReturnType<MapsService['save']> => ({
       status: 'conflict',
       revision: 3,
@@ -140,6 +142,13 @@ describe('handlers IPC de mapas', () => {
         worldId: WORLD_ID,
         id: MAP_ID,
         name: 'Copia',
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
+    await expect(
+      route(IPC_CHANNELS.mapsConvert, {
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: 'Convertido',
       }),
     ).resolves.toEqual({ ok: true, data: { status: 'not-found' } });
     await expect(
@@ -298,6 +307,45 @@ describe('handlers IPC de mapas', () => {
       }),
     ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('valida el esquema del payload de conversión directamente', () => {
+    expect(
+      mapConvertPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: 'Convertido',
+      }).success,
+    ).toBe(true);
+    expect(
+      mapConvertPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: 'Convertido',
+        title: 'extra',
+      }).success,
+    ).toBe(false);
+    expect(
+      mapConvertPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: '  ',
+      }).success,
+    ).toBe(false);
+    expect(
+      mapConvertPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: 'x'.repeat(MAP_NAME_MAX_LENGTH),
+      }).success,
+    ).toBe(true);
+    expect(
+      mapConvertPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: 'x'.repeat(MAP_NAME_MAX_LENGTH + 1),
+      }).success,
+    ).toBe(false);
   });
 
   it('aplica el preflight v4 antes de Zod y no llama al servicio si hay excesos', async () => {
@@ -548,6 +596,111 @@ describe('handlers IPC de mapas', () => {
       ok: false,
       error: { code: 'INVALID_INPUT' },
     });
+    expect(JSON.stringify(result)).not.toContain('MAP_WORLD_NOT_FOUND');
+  });
+
+  it('entrega el payload de conversión al servicio y devuelve el mapa creado', async () => {
+    const detail = {
+      id: '01900000-0000-7000-8000-000000000003',
+      worldId: WORLD_ID,
+      name: 'Costa v4',
+      description: null,
+      layerCount: 6,
+      featureCount: 0,
+      thumbnailAssetId: null,
+      revision: 1,
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_000_001,
+      document: createEmptyMapDocumentV4(),
+      documentError: null,
+      style: createDefaultMapStyle(),
+      bounds: null,
+    };
+    const created: ReturnType<MapsService['convert']> = {
+      status: 'created',
+      map: detail,
+    };
+    const convert = vi.fn((): ReturnType<MapsService['convert']> => created);
+    const route = createRoute(createService({ convert }));
+    const payload = { worldId: WORLD_ID, id: MAP_ID, name: 'Costa v4' };
+
+    await expect(route(IPC_CHANNELS.mapsConvert, payload)).resolves.toEqual({
+      ok: true,
+      data: created,
+    });
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(convert).toHaveBeenCalledWith(payload);
+  });
+
+  it('propaga document-invalid como éxito tipado en la conversión', async () => {
+    const convert = vi.fn((): ReturnType<MapsService['convert']> => ({
+      status: 'document-invalid',
+    }));
+    const route = createRoute(createService({ convert }));
+
+    await expect(
+      route(IPC_CHANNELS.mapsConvert, {
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: 'Mapa',
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'document-invalid' } });
+    expect(convert).toHaveBeenCalledTimes(1);
+  });
+
+  it('rechaza payloads de conversión inválidos sin llamar al servicio', async () => {
+    const convert = vi.fn((): ReturnType<MapsService['convert']> => ({
+      status: 'not-found',
+    }));
+    const route = createRoute(createService({ convert }));
+
+    for (const payload of [
+      { worldId: WORLD_ID, id: MAP_ID, name: 'Mapa', description: 'extra' },
+      { worldId: WORLD_ID, id: MAP_ID, name: 'Mapa', title: 'extra' },
+      { worldId: 'no-uuid', id: MAP_ID, name: 'Mapa' },
+      {
+        worldId: '550e8400-e29b-41d4-a716-446655440000',
+        id: MAP_ID,
+        name: 'Mapa',
+      },
+      { worldId: WORLD_ID, id: 'no-uuid', name: 'Mapa' },
+      {
+        worldId: WORLD_ID,
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        name: 'Mapa',
+      },
+      { worldId: WORLD_ID, id: MAP_ID, name: '' },
+      { worldId: WORLD_ID, id: MAP_ID, name: '   ' },
+      { worldId: WORLD_ID, id: MAP_ID, name: 'x'.repeat(121) },
+      { worldId: WORLD_ID, id: MAP_ID, name: 'Mapa\u0000' },
+      { worldId: WORLD_ID, id: MAP_ID },
+      null,
+    ] as const) {
+      await expect(route(IPC_CHANNELS.mapsConvert, payload)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INVALID_INPUT' },
+      });
+    }
+
+    expect(convert).not.toHaveBeenCalled();
+  });
+
+  it('traduce MapInputError de convert a INVALID_INPUT sin filtrar el mensaje', async () => {
+    const route = createRoute(
+      createService({
+        convert: () => {
+          throw new MapInputError('MAP_WORLD_NOT_FOUND');
+        },
+      }),
+    );
+
+    const result = await route(IPC_CHANNELS.mapsConvert, {
+      worldId: WORLD_ID,
+      id: MAP_ID,
+      name: 'Mapa',
+    });
+
+    expect(result).toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
     expect(JSON.stringify(result)).not.toContain('MAP_WORLD_NOT_FOUND');
   });
 
