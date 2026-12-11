@@ -11,11 +11,13 @@ import axeCore from 'axe-core';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MapCard } from '@/renderer/components/maps/map-card';
+import { MapConvertDialog } from '@/renderer/components/maps/map-convert-dialog';
 import { MapDuplicateDialog } from '@/renderer/components/maps/map-duplicate-dialog';
 import { MapFormDialog } from '@/renderer/components/maps/map-form-dialog';
 import { MapsPage } from '@/renderer/pages/maps-page';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
+import { MAP_NAME_MAX_LENGTH } from '@/shared/contracts/maps';
 import type {
   MapDetail,
   MapSummary,
@@ -458,6 +460,190 @@ describe('diálogo de duplicado', () => {
     );
 
     expect(screen.getByText(messages.maps.form.nameTaken)).toBeInTheDocument();
+  });
+});
+
+describe('diálogo de conversión', () => {
+  const mapName = 'Costa norte';
+  const defaultName = messages.maps.convert.defaultName(mapName);
+
+  function renderConvert(
+    overrides: Partial<ComponentProps<typeof MapConvertDialog>> = {},
+  ) {
+    return renderWithI18n(
+      <MapConvertDialog
+        open
+        mapName={mapName}
+        defaultName={defaultName}
+        pending={false}
+        onClose={noop}
+        onSubmit={noop}
+        {...overrides}
+      />,
+    );
+  }
+
+  it('muestra el origen, el cuerpo y envía el nombre recortado', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    renderConvert({ onSubmit });
+
+    expect(
+      screen.getByRole('dialog', {
+        name: messages.maps.convert.title(mapName),
+      }),
+    ).toBeVisible();
+    expect(screen.getByText(messages.maps.convert.body)).toBeInTheDocument();
+
+    const name = screen.getByLabelText(messages.maps.convert.nameLabel, {
+      exact: false,
+    });
+
+    expect(name).toHaveValue(defaultName);
+    expect(name).toHaveFocus();
+
+    await user.clear(name);
+    await user.type(name, '  Ilustrada  ');
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.convert.submit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith('Ilustrada');
+  });
+
+  it('recorta el nombre precargado al máximo del contrato', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    renderConvert({
+      defaultName: 'a'.repeat(MAP_NAME_MAX_LENGTH + 10),
+      onSubmit,
+    });
+
+    const name = screen.getByLabelText(messages.maps.convert.nameLabel, {
+      exact: false,
+    });
+
+    expect(name).toHaveValue('a'.repeat(MAP_NAME_MAX_LENGTH));
+
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.convert.submit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith('a'.repeat(MAP_NAME_MAX_LENGTH));
+  });
+
+  it('rechaza el nombre vacío y devuelve el foco al campo', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    renderConvert({ onSubmit });
+
+    const name = screen.getByLabelText(messages.maps.convert.nameLabel, {
+      exact: false,
+    });
+
+    await user.clear(name);
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.convert.submit }),
+    );
+
+    expect(
+      screen.getByText(messages.maps.form.nameRequired),
+    ).toBeInTheDocument();
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('rechaza un nombre demasiado largo', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+
+    renderConvert({ onSubmit });
+
+    const name = screen.getByLabelText(messages.maps.convert.nameLabel, {
+      exact: false,
+    });
+
+    fireEvent.change(name, {
+      target: { value: 'a'.repeat(MAP_NAME_MAX_LENGTH + 1) },
+    });
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.convert.submit }),
+    );
+
+    expect(
+      screen.getByText(messages.maps.form.nameTooLong('120')),
+    ).toBeInTheDocument();
+    expect(name).toHaveFocus();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('pinta el nombre ocupado como error de campo y lo oculta al editar', async () => {
+    const user = userEvent.setup();
+
+    renderConvert({ error: messages.maps.form.nameTaken });
+
+    const name = screen.getByLabelText(messages.maps.convert.nameLabel, {
+      exact: false,
+    });
+
+    expect(screen.getByText(messages.maps.form.nameTaken)).toBeInTheDocument();
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveFocus();
+
+    await user.type(name, 'x');
+
+    expect(
+      screen.queryByText(messages.maps.form.nameTaken),
+    ).not.toBeInTheDocument();
+  });
+
+  it('bloquea las acciones y marca el diálogo como ocupado mientras pendiente', () => {
+    renderConvert({ pending: true });
+
+    expect(
+      screen.getByRole('dialog', {
+        name: messages.maps.convert.title(mapName),
+      }),
+    ).toHaveAttribute('aria-busy', 'true');
+    expect(
+      screen.getByRole('button', { name: messages.maps.convert.cancel }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: messages.maps.convert.submit }),
+    ).toBeDisabled();
+  });
+
+  it('no se cierra con Escape mientras está pendiente', () => {
+    const onClose = vi.fn();
+
+    renderConvert({ pending: true, onClose });
+
+    fireEvent.keyDown(
+      screen.getByRole('dialog', {
+        name: messages.maps.convert.title(mapName),
+      }),
+      { key: 'Escape' },
+    );
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('no tiene violaciones críticas de axe', async () => {
+    const { container } = renderConvert();
+
+    const results = await axeCore.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    const blocking = results.violations.filter(
+      (violation) =>
+        violation.impact === 'critical' || violation.impact === 'serious',
+    );
+
+    expect(blocking, JSON.stringify(blocking)).toEqual([]);
   });
 });
 
