@@ -6,6 +6,7 @@
   "instructions": [
     "AGENTS.md"
   ],
+  "default_agent": "tech-lead",
   "permission": {
     "bash": {
       "*": "allow",
