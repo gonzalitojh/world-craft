@@ -7,10 +7,12 @@ import type {
   MapUpdateInput,
 } from '../../shared/contracts/maps';
 import type { WorldDetail } from '../../shared/contracts/worlds';
+import { MAP_DOCUMENT_V4_VERSION } from '../../shared/maps/document-v4';
 import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
 import { MapCard, type MapCardActions } from '../components/maps/map-card';
+import { MapConvertDialog } from '../components/maps/map-convert-dialog';
 import {
   MapDuplicateDialog,
   type MapDuplicateSubmitResult,
@@ -33,6 +35,7 @@ type DialogState =
   | { readonly kind: 'create' }
   | { readonly kind: 'edit'; readonly map: MapDetail }
   | { readonly kind: 'duplicate'; readonly map: MapSummary }
+  | { readonly kind: 'convert'; readonly map: MapDetail }
   | { readonly kind: 'delete'; readonly map: MapSummary }
   | null;
 
@@ -89,6 +92,7 @@ export function MapsPage({
   const [dialog, setDialog] = useState<DialogState>(null);
   const [pending, setPending] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [convertError, setConvertError] = useState<string | null>(null);
   const requestRef = useRef(0);
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -188,6 +192,35 @@ export function MapsPage({
     setDialog({ kind: 'edit', map: result.data });
   };
 
+  /**
+   * Comprueba que el mapa origen siga siendo un v3 antes de abrir el diálogo:
+   * un mapa ya ilustrado (v4) no se convierte y un documento ilegible no
+   * permite copiarlo.
+   */
+  const openConvert = async (map: MapSummary): Promise<void> => {
+    const result = await api.get({ worldId: world.id, id: map.id });
+
+    if (!result.ok || result.data === null) {
+      onNotify('error', messages.maps.convert.error);
+      return;
+    }
+
+    const detail = result.data;
+
+    if (detail.document === null) {
+      onNotify('error', messages.maps.convert.error);
+      return;
+    }
+
+    if (detail.document.version === MAP_DOCUMENT_V4_VERSION) {
+      onNotify('info', messages.maps.convert.alreadyConverted(detail.name));
+      return;
+    }
+
+    setConvertError(null);
+    setDialog({ kind: 'convert', map: detail });
+  };
+
   const closeForm = (): void => {
     if (pending) {
       return;
@@ -195,8 +228,13 @@ export function MapsPage({
 
     const active = dialog;
     setDialog(null);
+    setConvertError(null);
 
-    if (active?.kind === 'edit' || active?.kind === 'duplicate') {
+    if (
+      active?.kind === 'edit' ||
+      active?.kind === 'duplicate' ||
+      active?.kind === 'convert'
+    ) {
       focusLater(`[data-map-open="${active.map.id}"]`);
     } else if (active?.kind === 'create') {
       focusLater('#wc-maps-create, #wc-maps-empty-create');
@@ -305,6 +343,41 @@ export function MapsPage({
     return 'saved';
   };
 
+  const submitConvert = async (name: string): Promise<void> => {
+    if (pending || dialog?.kind !== 'convert') {
+      return;
+    }
+
+    const map = dialog.map;
+    setPending(true);
+    setConvertError(null);
+    const result = await api.convert({
+      worldId: world.id,
+      id: map.id,
+      name,
+    });
+    setPending(false);
+
+    if (result.ok && result.data.status === 'name-taken') {
+      setConvertError(messages.maps.form.nameTaken);
+      return;
+    }
+
+    if (result.ok && result.data.status === 'created') {
+      const summary = toSummary(result.data.map);
+      setItems((current) => [summary, ...current]);
+      setStatus('ready');
+      setDialog(null);
+      onNotify('success', messages.maps.convert.converted(summary.name));
+      focusLater(`[data-map-open="${summary.id}"]`);
+      return;
+    }
+
+    onNotify('error', messages.maps.convert.error);
+    setDialog(null);
+    focusLater(`[data-map-open="${map.id}"]`);
+  };
+
   const confirmDelete = async (): Promise<void> => {
     if (pending || dialog?.kind !== 'delete') {
       return;
@@ -348,6 +421,9 @@ export function MapsPage({
     },
     onDuplicate: (map) => {
       setDialog({ kind: 'duplicate', map });
+    },
+    onConvert: (map) => {
+      void openConvert(map);
     },
     onDelete: (map) => {
       setDeleteError(null);
@@ -531,6 +607,20 @@ export function MapsPage({
           pending={pending}
           onClose={closeForm}
           onSubmit={submitDuplicate}
+        />
+      ) : null}
+
+      {dialog?.kind === 'convert' ? (
+        <MapConvertDialog
+          open
+          mapName={dialog.map.name}
+          defaultName={messages.maps.convert.defaultName(dialog.map.name)}
+          pending={pending}
+          error={convertError ?? undefined}
+          onClose={closeForm}
+          onSubmit={(name) => {
+            void submitConvert(name);
+          }}
         />
       ) : null}
 

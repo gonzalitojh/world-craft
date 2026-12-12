@@ -12,6 +12,7 @@ export interface MapCardActions {
   readonly onOpen: (map: MapSummary) => void;
   readonly onEdit: (map: MapSummary) => void;
   readonly onDuplicate: (map: MapSummary) => void;
+  readonly onConvert: (map: MapSummary) => void;
   readonly onDelete: (map: MapSummary) => void;
 }
 
@@ -121,6 +122,13 @@ export function MapCard({ map, actions, now }: MapCardProps) {
               label: messages.maps.card.duplicate,
               onSelect: () => {
                 actions.onDuplicate(map);
+              },
+            },
+            {
+              id: 'convert',
+              label: messages.maps.card.convert,
+              onSelect: () => {
+                actions.onConvert(map);
               },
             },
             {

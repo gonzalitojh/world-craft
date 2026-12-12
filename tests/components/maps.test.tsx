@@ -24,6 +24,7 @@ import type {
   WorldCraftMapsApi,
 } from '@/shared/contracts/maps';
 import { createEmptyMapDocument } from '@/shared/maps/document';
+import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
@@ -103,6 +104,7 @@ const baseActions = {
   onOpen: noop,
   onEdit: noop,
   onDuplicate: noop,
+  onConvert: noop,
   onDelete: noop,
 };
 
@@ -118,6 +120,7 @@ describe('tarjeta de mapa', () => {
       onOpen: vi.fn(),
       onEdit: vi.fn(),
       onDuplicate: vi.fn(),
+      onConvert: vi.fn(),
       onDelete: vi.fn(),
     };
 
@@ -152,9 +155,20 @@ describe('tarjeta de mapa', () => {
     ).toEqual([
       messages.maps.card.edit,
       messages.maps.card.duplicate,
+      messages.maps.card.convert,
       messages.maps.card.delete,
     ]);
 
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.maps.card.convert }),
+    );
+    expect(actions.onConvert).toHaveBeenCalledWith(map);
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.card.actionsNamed(map.name),
+      }),
+    );
     await user.click(
       screen.getByRole('menuitem', { name: messages.maps.card.duplicate }),
     );
@@ -660,6 +674,7 @@ describe('página de mapas', () => {
       create: async () => ({ ok: true, data: { status: 'not-found' } }),
       update: async () => ({ ok: true, data: { status: 'not-found' } }),
       duplicate: async () => ({ ok: true, data: { status: 'not-found' } }),
+      convert: async () => ({ ok: true, data: { status: 'not-found' } }),
       save: async () => ({ ok: true, data: { status: 'not-found' } }),
       setThumbnail: async () => ({ ok: true, data: { status: 'not-found' } }),
       remove: async () => ({ ok: true, data: { status: 'not-found' } }),
@@ -988,5 +1003,326 @@ describe('página de mapas', () => {
       'success',
       messages.maps.delete.deleted('Copia de Costa norte'),
     );
+  });
+
+  function prepareConvert(
+    convert: WorldCraftMapsApi['convert'],
+    detail: MapDetail = makeDetail(),
+  ) {
+    const user = userEvent.setup();
+    const map = makeSummary();
+    const onNotify = vi.fn();
+
+    window.worldCraft.maps.list = async () => ({
+      ok: true,
+      data: { items: [map], nextCursor: null, available: true },
+    });
+    window.worldCraft.maps.get = async () => ({ ok: true, data: detail });
+    window.worldCraft.maps.convert = convert;
+
+    renderPage({ onNotify });
+
+    return { user, map, onNotify };
+  }
+
+  async function chooseConvert(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+  ): Promise<void> {
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.card.actionsNamed(name),
+      }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.maps.card.convert }),
+    );
+  }
+
+  function convertDialog(name: string) {
+    return screen.queryByRole('dialog', {
+      name: messages.maps.convert.title(name),
+    });
+  }
+
+  it('convierte un mapa v3, inserta el nuevo al principio y enfoca su tarjeta', async () => {
+    const created = makeDetail({
+      id: '01900000-0000-7000-8000-000000000013',
+      name: 'Costa ilustrada',
+    });
+    const convert = vi.fn(async () => ({
+      ok: true as const,
+      data: { status: 'created' as const, map: created },
+    }));
+    const { user, map, onNotify } = prepareConvert(convert);
+
+    await screen.findByText(map.name);
+    await chooseConvert(user, map.name);
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.maps.convert.title(map.name),
+    });
+    const name = within(dialog).getByLabelText(
+      messages.maps.convert.nameLabel,
+      { exact: false },
+    );
+
+    expect(name).toHaveValue(messages.maps.convert.defaultName(map.name));
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.maps.convert.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(convert).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        id: MAP_ID,
+        name: messages.maps.convert.defaultName(map.name),
+      });
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      'success',
+      messages.maps.convert.converted(created.name),
+    );
+    await waitFor(() => {
+      expect(convertDialog(map.name)).not.toBeInTheDocument();
+    });
+    expect(
+      screen
+        .getAllByRole('heading', { level: 3 })
+        .map((item) => item.textContent),
+    ).toEqual([created.name, map.name]);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.card.openNamed(created.name),
+        }),
+      ).toHaveFocus();
+    });
+  });
+
+  it('avisa si el mapa ya es ilustrado y no abre el diálogo ni convierte', async () => {
+    const detail = makeDetail({ document: createEmptyMapDocumentV4() });
+    const convert = vi.fn();
+    const { user, onNotify } = prepareConvert(convert, detail);
+
+    await screen.findByText(detail.name);
+    await chooseConvert(user, detail.name);
+
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'info',
+        messages.maps.convert.alreadyConverted(detail.name),
+      );
+    });
+    expect(
+      screen.queryByRole('dialog', {
+        name: messages.maps.convert.title(detail.name),
+      }),
+    ).not.toBeInTheDocument();
+    expect(convert).not.toHaveBeenCalled();
+  });
+
+  it('mantiene el diálogo abierto y la lista intacta si el nombre está ocupado', async () => {
+    const convert = vi.fn(async () => ({
+      ok: true as const,
+      data: { status: 'name-taken' as const },
+    }));
+    const { user, map } = prepareConvert(convert);
+
+    await screen.findByText(map.name);
+    await chooseConvert(user, map.name);
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.maps.convert.title(map.name),
+    });
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.maps.convert.submit,
+      }),
+    );
+
+    expect(
+      await screen.findByText(messages.maps.form.nameTaken),
+    ).toBeInTheDocument();
+    expect(convertDialog(map.name)).toBeVisible();
+    expect(
+      within(dialog).getByLabelText(messages.maps.convert.nameLabel, {
+        exact: false,
+      }),
+    ).toHaveFocus();
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(
+      screen
+        .getAllByRole('heading', { level: 3 })
+        .map((item) => item.textContent),
+    ).toEqual([map.name]);
+  });
+
+  it('cierra el diálogo y devuelve el foco si falla la conversión por IPC', async () => {
+    const convert = vi.fn(async () => ({
+      ok: false as const,
+      error: { code: 'INTERNAL_ERROR' as const },
+    }));
+    const { user, map, onNotify } = prepareConvert(convert);
+
+    await screen.findByText(map.name);
+    await chooseConvert(user, map.name);
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.maps.convert.title(map.name),
+    });
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.maps.convert.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.maps.convert.error,
+      );
+    });
+    expect(convertDialog(map.name)).not.toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('heading', { level: 3 })
+        .map((item) => item.textContent),
+    ).toEqual([map.name]);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.card.openNamed(map.name),
+        }),
+      ).toHaveFocus();
+    });
+  });
+
+  it('cierra el diálogo y devuelve el foco si el documento origen no se puede convertir', async () => {
+    const convert = vi.fn(async () => ({
+      ok: true as const,
+      data: { status: 'document-invalid' as const },
+    }));
+    const { user, map, onNotify } = prepareConvert(convert);
+
+    await screen.findByText(map.name);
+    await chooseConvert(user, map.name);
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.maps.convert.title(map.name),
+    });
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.maps.convert.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.maps.convert.error,
+      );
+    });
+    expect(convertDialog(map.name)).not.toBeInTheDocument();
+    expect(
+      screen
+        .getAllByRole('heading', { level: 3 })
+        .map((item) => item.textContent),
+    ).toEqual([map.name]);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.card.openNamed(map.name),
+        }),
+      ).toHaveFocus();
+    });
+  });
+
+  it('cancelar la conversión cierra el diálogo y devuelve el foco a la tarjeta origen', async () => {
+    const convert = vi.fn();
+    const { user, map } = prepareConvert(convert);
+
+    await screen.findByText(map.name);
+    await chooseConvert(user, map.name);
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.maps.convert.title(map.name),
+    });
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.maps.convert.cancel,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(convertDialog(map.name)).not.toBeInTheDocument();
+    });
+    expect(convert).not.toHaveBeenCalled();
+    expect(
+      screen
+        .getAllByRole('heading', { level: 3 })
+        .map((item) => item.textContent),
+    ).toEqual([map.name]);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.card.openNamed(map.name),
+        }),
+      ).toHaveFocus();
+    });
+  });
+
+  it('no abre el diálogo si falla la lectura del mapa origen', async () => {
+    const user = userEvent.setup();
+    const map = makeSummary();
+    const onNotify = vi.fn();
+    const convert = vi.fn();
+
+    window.worldCraft.maps.list = async () => ({
+      ok: true,
+      data: { items: [map], nextCursor: null, available: true },
+    });
+    window.worldCraft.maps.get = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL_ERROR' } })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: makeDetail({ document: null }),
+      });
+    window.worldCraft.maps.convert = convert;
+
+    renderPage({ onNotify });
+    await screen.findByText(map.name);
+
+    await chooseConvert(user, map.name);
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.maps.convert.error,
+      );
+    });
+    expect(
+      screen.queryByRole('dialog', {
+        name: messages.maps.convert.title(map.name),
+      }),
+    ).not.toBeInTheDocument();
+
+    await chooseConvert(user, map.name);
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      screen.queryByRole('dialog', {
+        name: messages.maps.convert.title(map.name),
+      }),
+    ).not.toBeInTheDocument();
+    expect(convert).not.toHaveBeenCalled();
   });
 });

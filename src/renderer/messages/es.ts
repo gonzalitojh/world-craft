@@ -753,6 +753,8 @@ export const es = {
       pending: 'Convirtiendo el mapa…',
       error: 'No se pudo convertir el mapa. Inténtalo de nuevo.',
       converted: (name: string): string => `Se ha creado «${name}».`,
+      alreadyConverted: (name: string): string =>
+        `«${name}» ya es un mapa ilustrado; no hace falta convertirlo.`,
     },
     delete: {
       title: (name: string): string => `Eliminar «${name}»`,
