@@ -12,6 +12,10 @@ import type {
   MapStyle,
 } from '../../../shared/maps/style';
 
+/** Estado del fondo raster del mapa. */
+export type MapEditorBackgroundStatus =
+  'none' | 'loading' | 'ready' | 'missing' | 'error';
+
 /** Opacidad inicial de un fondo recién importado. */
 export const MAP_BACKGROUND_DEFAULT_OPACITY = 0.8;
 

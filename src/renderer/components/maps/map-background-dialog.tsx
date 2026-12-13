@@ -14,8 +14,8 @@ import type {
   MapBackground,
   MapBackgroundBounds,
 } from '../../../shared/maps/style';
-import type { MapEditorBackgroundStatus } from '../../hooks/use-map-editor';
 import { useI18n } from '../../i18n/provider';
+import type { MapEditorBackgroundStatus } from '../../maps/editor/background';
 import { Button } from '../button';
 import { Dialog } from '../dialog';
 import { TextField } from '../text-field';

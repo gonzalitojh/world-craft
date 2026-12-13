@@ -186,6 +186,6 @@ describe('composición del editor raster', () => {
     expect(files).toContain('src/renderer/raster/use-raster-viewport.ts');
     expect(files).toContain('src/renderer/raster/webgl2-renderer.ts');
     expect(files).not.toContain('src/renderer/pages/map-editor-view.tsx');
-    expect(files).not.toContain('src/renderer/hooks/use-map-editor.ts');
+    expect(files).not.toContain('src/renderer/maps/capture.ts');
   });
 });

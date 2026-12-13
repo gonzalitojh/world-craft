@@ -12,13 +12,13 @@ import {
   MAP_EXPORT_FORMATS,
   type MapExportFormat,
 } from '../../../shared/contracts/maps';
+import type { MapEditorBackgroundStatus } from '../../maps/editor/background';
 import {
   backgroundDataUrlFits,
   MAP_EXPORT_NAME_MAX_LENGTH,
   suggestMapExportName,
   type MapEditorExportOptions,
 } from '../../maps/editor/export-plan';
-import type { MapEditorBackgroundStatus } from '../../hooks/use-map-editor';
 import { useI18n } from '../../i18n/provider';
 import { Button } from '../button';
 import { Checkbox } from '../checkbox';
