@@ -252,21 +252,6 @@
   color: var(--muted);
 }
 
-.wc-map-viewer__tools {
-  display: flex;
-  flex-wrap: wrap;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  margin-inline-start: auto;
-}
-
-.wc-map-viewer__menu {
-  display: inline-flex;
-  min-width: 0;
-}
-
 .wc-map-viewer__body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 15rem;

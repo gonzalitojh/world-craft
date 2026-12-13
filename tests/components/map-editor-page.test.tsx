@@ -1,4 +1,3 @@
-import { createRef } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,11 +5,6 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { MapEditorPage } from '@/renderer/pages/map-editor-page';
-import { useMapEditor } from '@/renderer/hooks/use-map-editor';
-import type {
-  MapEditorActions,
-  MapEditorState,
-} from '@/renderer/hooks/use-map-editor';
 import type {
   MapConvertResult,
   MapDetail,
@@ -24,12 +18,7 @@ import { createDefaultMapStyle } from '@/shared/maps/style';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
-vi.mock('@/renderer/hooks/use-map-editor', () => ({
-  useMapEditor: vi.fn(),
-}));
-
 const BASE_TIME = 1_760_000_000_000;
-const mockedUseMapEditor = vi.mocked(useMapEditor);
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -98,103 +87,6 @@ function makeDetail(overrides: Partial<MapDetail> = {}): MapDetail {
   };
 }
 
-function makeState(overrides: Partial<MapEditorState> = {}): MapEditorState {
-  return {
-    status: 'ready',
-    document: createEmptyMapDocument(),
-    activeLayerId: null,
-    tool: 'select',
-    selection: null,
-    selectionIds: [],
-    selectionCount: 0,
-    save: {
-      state: 'dirty',
-      revision: 1,
-      dirty: true,
-      lastSavedAt: null,
-      attempts: 0,
-    },
-    canUndo: false,
-    canRedo: false,
-    zoom: 3,
-    bounds: null,
-    announcement: '',
-    alert: '',
-    draftVertices: 0,
-    labels: [],
-    labelCount: 0,
-    labelsVisible: true,
-    snapEnabled: true,
-    snapIndicator: null,
-    alignmentGuides: [],
-    measure: {
-      active: false,
-      mode: 'distance',
-      points: [],
-      distanceMeters: 0,
-      areaM2: 0,
-      perimeterMeters: 0,
-      finished: false,
-    },
-    backgroundStatus: 'none',
-    background: null,
-    backgroundDataUrl: null,
-    exportStatus: 'idle',
-    exportError: null,
-    importStatus: 'idle',
-    importError: null,
-    thumbnailStatus: 'idle',
-    conflictRevision: null,
-    ...overrides,
-  };
-}
-
-function makeActions(
-  overrides: Partial<MapEditorActions> = {},
-): MapEditorActions {
-  return {
-    setTool: vi.fn(),
-    setActiveLayer: vi.fn(),
-    undo: vi.fn(),
-    redo: vi.fn(),
-    saveNow: vi.fn(async () => {}),
-    retrySave: vi.fn(async () => {}),
-    duplicateSelected: vi.fn(),
-    deleteSelected: vi.fn(),
-    deselect: vi.fn(),
-    toggleFeatureInSelection: vi.fn(),
-    selectFeatures: vi.fn(),
-    selectNextFeature: vi.fn(),
-    nudgeSelection: vi.fn(),
-    setLabelsVisible: vi.fn(),
-    setFeatureLabel: vi.fn(),
-    setFeatureCoordinates: vi.fn(),
-    toggleSnap: vi.fn(),
-    setSnapEnabled: vi.fn(),
-    clearMeasure: vi.fn(),
-    finishMeasure: vi.fn(),
-    setMeasureMode: vi.fn(),
-    createLayer: vi.fn<MapEditorActions['createLayer']>(),
-    renameLayer: vi.fn<MapEditorActions['renameLayer']>(),
-    deleteLayer: vi.fn<MapEditorActions['deleteLayer']>(),
-    moveLayer: vi.fn(),
-    setLayerVisible: vi.fn(),
-    setLayerLocked: vi.fn(),
-    setLayerStyle: vi.fn(),
-    zoomIn: vi.fn(),
-    zoomOut: vi.fn(),
-    fit: vi.fn(),
-    exportMap: vi.fn(async () => 'saved' as const),
-    importGeoJson: vi.fn(async () => {}),
-    reloadAfterConflict: vi.fn(async () => {}),
-    discardChanges: vi.fn(async () => {}),
-    saveAsCopy: vi.fn(async () => {}),
-    captureThumbnail: vi.fn(),
-    retry: vi.fn(),
-    ...overrides,
-  };
-}
-
 function createMapsApi(
   overrides: Partial<WorldCraftMapsApi> = {},
 ): WorldCraftMapsApi {
@@ -251,12 +143,6 @@ beforeEach(() => {
     configurable: true,
     value: { maps: createMapsApi() },
   });
-  mockedUseMapEditor.mockClear();
-  mockedUseMapEditor.mockReturnValue({
-    containerRef: createRef<HTMLDivElement>(),
-    state: makeState(),
-    actions: makeActions(),
-  });
 });
 
 describe('página del editor de mapas', () => {
@@ -291,7 +177,6 @@ describe('página del editor de mapas', () => {
         name: messages.maps.editor.exit.title,
       }),
     ).not.toBeInTheDocument();
-    expect(mockedUseMapEditor).not.toHaveBeenCalled();
   });
 
   it('sale de la pantalla de conversión con «Cancelar» sin convertir', async () => {
@@ -363,8 +248,6 @@ describe('página del editor de mapas', () => {
           name: messages.maps.editor.toolbar.drawGroup,
         }),
       ).not.toBeInTheDocument();
-      // El host resuelve el inválido antes de cargar ningún editor.
-      expect(mockedUseMapEditor).not.toHaveBeenCalled();
     },
   );
 
@@ -391,7 +274,6 @@ describe('página del editor de mapas', () => {
       expect(root).toHaveAttribute('data-raster-status', 'webgl-unsupported');
     });
     expect(container.querySelector('.wc-map-editor')).toBeNull();
-    expect(mockedUseMapEditor).not.toHaveBeenCalled();
   });
 
   describe('conversión de un mapa v3 (#229)', () => {
@@ -412,7 +294,6 @@ describe('página del editor de mapas', () => {
         container.querySelector('[data-testid="raster-editor"]'),
       ).toBeNull();
       expect(container.querySelector('.wc-map-editor__stage')).toBeNull();
-      expect(mockedUseMapEditor).not.toHaveBeenCalled();
       expect(
         container.querySelector('[data-map-convert-target]'),
       ).toHaveTextContent(messages.maps.convert.defaultName('Costa norte'));
