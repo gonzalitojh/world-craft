@@ -166,17 +166,6 @@ export const es = {
         created: 'Creado',
         updated: 'Actualizado',
       },
-      modules: {
-        label: 'Módulos del mundo',
-        summary: 'Resumen',
-        entities: 'Fichas',
-        maps: 'Mapas',
-        manuscript: 'Manuscrito',
-        graph: 'Grafo',
-        planned: 'Previsto',
-        plannedNote:
-          'Los módulos marcados como «Previsto» llegarán en próximas versiones.',
-      },
       progressTitle: 'Preparación del mundo',
       progressLead:
         'Completa estos campos para reconocer el mundo en la lista.',

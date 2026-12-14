@@ -91,9 +91,9 @@ async function openWorld(page: Page): Promise<void> {
 export async function openMaps(page: Page): Promise<void> {
   await page
     .getByRole('navigation', {
-      name: messages.worlds.detail.modules.label,
+      name: messages.shell.worldNav.label,
     })
-    .getByRole('button', { name: messages.worlds.detail.modules.maps })
+    .getByRole('button', { name: messages.shell.worldNav.maps })
     .click();
   await expect(
     page.getByRole('heading', {

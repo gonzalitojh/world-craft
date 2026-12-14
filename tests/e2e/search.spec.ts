@@ -34,7 +34,7 @@ async function createWorld(page: Page) {
   ).toBeVisible();
   await expect(
     page.getByRole('navigation', {
-      name: messages.worlds.detail.modules.label,
+      name: messages.shell.worldNav.label,
     }),
   ).toBeVisible();
   await dismissToasts(page);
@@ -43,9 +43,9 @@ async function createWorld(page: Page) {
 async function openEntities(page: Page) {
   await page
     .getByRole('navigation', {
-      name: messages.worlds.detail.modules.label,
+      name: messages.shell.worldNav.label,
     })
-    .getByRole('button', { name: messages.worlds.detail.modules.entities })
+    .getByRole('button', { name: messages.shell.worldNav.entities })
     .click();
   await expect(
     page.getByRole('heading', { level: 2, name: messages.entities.list.title }),

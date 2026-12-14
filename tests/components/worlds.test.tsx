@@ -808,7 +808,7 @@ describe('página de mundo', () => {
     // Fichas y Mapas se abren desde la barra lateral, no desde la página.
     expect(
       screen.queryByRole('navigation', {
-        name: messages.worlds.detail.modules.label,
+        name: messages.shell.worldNav.label,
       }),
     ).toBeNull();
     expect(

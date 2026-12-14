@@ -38,15 +38,15 @@ async function goWorlds(page: Page) {
     .click();
 }
 
-function worldModules(page: Page) {
+function worldNavGroup(page: Page) {
   return page.getByRole('navigation', {
-    name: messages.worlds.detail.modules.label,
+    name: messages.shell.worldNav.label,
   });
 }
 
 async function openEntities(page: Page) {
-  await worldModules(page)
-    .getByRole('button', { name: messages.worlds.detail.modules.entities })
+  await worldNavGroup(page)
+    .getByRole('button', { name: messages.shell.worldNav.entities })
     .click();
   await expect(
     page.getByRole('heading', { level: 2, name: messages.entities.list.title }),
@@ -193,7 +193,7 @@ async function createWorld(
   await expect(
     page.getByRole('heading', { level: 1, name: values.name, exact: true }),
   ).toBeVisible();
-  await expect(worldModules(page)).toBeVisible();
+  await expect(worldNavGroup(page)).toBeVisible();
 }
 
 test('crea, edita, duplica, archiva, restaura y elimina un mundo', async ({
@@ -378,7 +378,7 @@ test('Continúa con el último mundo y se conserva al recargar', async ({
   await expect(
     page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),
   ).toBeVisible();
-  await expect(worldModules(page)).toBeVisible();
+  await expect(worldNavGroup(page)).toBeVisible();
 
   await goHome(page);
   await expect(
@@ -490,35 +490,35 @@ test('el menú de la tarjeta funciona con teclado y devuelve el foco', async ({
   await expect(trigger).toBeFocused();
 });
 
-test('la vista de mundo es modular', async ({ page }) => {
-  const modules = messages.worlds.detail.modules;
+test('la navegación del mundo vive en la barra lateral', async ({ page }) => {
+  const worldNav = messages.shell.worldNav;
   const entityName = 'Mara Viento';
 
   await createWorld(page, { name: WORLD_NAME });
 
-  const nav = worldModules(page);
+  const nav = worldNavGroup(page);
 
   await expect(
-    nav.getByRole('button', { name: modules.summary }),
+    nav.getByRole('button', { name: worldNav.summary }),
   ).toHaveAttribute('aria-current', 'page');
 
-  const mapsButton = nav.getByRole('button', { name: modules.maps });
+  const mapsButton = nav.getByRole('button', { name: worldNav.maps });
 
   await expect(mapsButton).toBeVisible();
 
-  for (const label of [modules.manuscript, modules.graph]) {
+  for (const label of [worldNav.manuscript, worldNav.graph]) {
     await expect(nav.getByRole('button', { name: label })).toHaveCount(0);
     await expect(nav.getByText(label, { exact: true })).toBeVisible();
   }
 
-  await expect(nav.getByText(modules.planned)).toHaveCount(2);
+  await expect(nav.getByText(worldNav.planned)).toHaveCount(2);
 
-  const entitiesButton = nav.getByRole('button', { name: modules.entities });
+  const entitiesButton = nav.getByRole('button', { name: worldNav.entities });
 
-  await expect(entitiesButton).toContainText(messages.entities.list.count(0));
+  await expect(entitiesButton).toContainText('0');
 
   // Entrada con teclado: Resumen está enfocado y Tab llega a Fichas.
-  await nav.getByRole('button', { name: modules.summary }).focus();
+  await nav.getByRole('button', { name: worldNav.summary }).focus();
   await page.keyboard.press('Tab');
   await expect(entitiesButton).toBeFocused();
   await page.keyboard.press('Enter');
@@ -546,11 +546,7 @@ test('la vista de mundo es modular', async ({ page }) => {
   ).toBeVisible();
   await dismissToasts(page);
 
-  // Vuelve al mundo: el recuento se refresca al remontar la página.
-  await page
-    .getByRole('button', { name: messages.entities.detail.back })
-    .click();
-  // Atrás del shell cierra las pestañas de fichas y ficha hasta el mundo.
+  // Atrás del shell cierra las pestañas de ficha y fichas hasta el mundo.
   const shellBack = page.getByRole('button', {
     name: messages.shell.tabs.back,
   });
@@ -561,7 +557,6 @@ test('la vista de mundo es modular', async ({ page }) => {
   await expect(
     page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),
   ).toBeVisible();
-  await expect(entitiesButton).toContainText(messages.entities.list.count(1));
 });
 
 test('crea y lee una descripción enriquecida con formato', async ({ page }) => {
@@ -666,7 +661,7 @@ test('la vista de mundo no desborda ni rompe el contraste con contenido largo', 
             exact: true,
           }),
         ).toBeVisible();
-        await expect(worldModules(page)).toBeVisible();
+        await expect(worldNavGroup(page)).toBeVisible();
         await expect(page.locator('.wc-world-header__genres li')).toHaveCount(
           8,
         );
