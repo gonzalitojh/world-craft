@@ -268,6 +268,7 @@ const backlinkRelation: RelationEdge = {
 interface ApiOptions {
   readonly type?: EntityTypeSummary;
   readonly entity?: EntityDetail;
+  readonly entityError?: boolean;
   readonly updateError?: boolean | (() => boolean);
   readonly updateImpl?: (
     input: EntityUpdateInput,
@@ -300,7 +301,11 @@ function createApi(options: ApiOptions = {}) {
           } as EntityDetail,
         };
   });
-  const get = vi.fn(async () => ({ ok: true as const, data: entity }));
+  const get = vi.fn(async () =>
+    options.entityError === true
+      ? { ok: false as const, error: { code: 'internal', message: 'fallo' } }
+      : { ok: true as const, data: entity },
+  );
   let relationListCalls = 0;
   const listRelations = vi.fn(async () => {
     relationListCalls += 1;
@@ -551,6 +556,42 @@ describe('ficha como documento vivo', () => {
     expect(attributesSection?.querySelector('dl')).not.toBeNull();
     expect(attributesSection?.querySelector('table')).toBeNull();
     expect(screen.getByText('Origen')).toBeVisible();
+  });
+
+  // La salida vive en el Atrás del shell: la ficha ya no dibuja su propio
+  // «Volver» en ninguna cabecera de estado.
+  it('no muestra Volver en la cabecera normal', async () => {
+    renderPage();
+    await waitForEntity();
+
+    expect(
+      screen.queryByRole('button', { name: messages.entities.detail.back }),
+    ).toBeNull();
+  });
+
+  it('no muestra Volver mientras carga', async () => {
+    renderPage();
+
+    expect(
+      screen.queryByRole('button', { name: messages.entities.detail.back }),
+    ).toBeNull();
+
+    await waitForEntity();
+  });
+
+  it('en el error no muestra Volver pero conserva el reintento', async () => {
+    renderPage({ entityError: true });
+
+    const alert = await screen.findByRole('alert');
+
+    expect(
+      within(alert).getByRole('button', {
+        name: messages.entities.detail.retry,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: messages.entities.detail.back }),
+    ).toBeNull();
   });
 
   it('en edición la barra tiene cinco controles y las acciones avanzadas viven en Formato', async () => {

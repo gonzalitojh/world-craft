@@ -758,9 +758,15 @@ describe('página de mapas', () => {
     window.worldCraft.maps.list = list;
     renderPage();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      messages.maps.list.errorTitle,
-    );
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(messages.maps.list.errorTitle);
+    // La cabecera normal ya no tiene Volver, pero el error conserva su salida.
+    expect(
+      within(alert).getByRole('button', {
+        name: messages.maps.list.backToWorld,
+      }),
+    ).toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole('button', { name: messages.maps.list.retry }),
@@ -772,6 +778,41 @@ describe('página de mapas', () => {
       }),
     ).toBeInTheDocument();
     expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('no muestra Volver en la cabecera normal', async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.maps.list.title,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: messages.maps.list.backToWorld }),
+    ).toBeNull();
+  });
+
+  it('en modo seguro conserva la salida contextual al mundo', async () => {
+    window.worldCraft.maps.list = async () => ({
+      ok: true,
+      data: { items: [], nextCursor: null, available: false },
+    });
+    const onBack = vi.fn();
+    renderPage({ onBack });
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(messages.maps.safeMode.title);
+
+    fireEvent.click(
+      within(alert).getByRole('button', {
+        name: messages.maps.list.backToWorld,
+      }),
+    );
+
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it('no tiene violaciones críticas de axe en el error de carga', async () => {

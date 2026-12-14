@@ -440,9 +440,6 @@ export function MapsPage({
   return (
     <div className="wc-page wc-page--maps">
       <div className="wc-page__header">
-        <Button variant="ghost" onClick={onBack}>
-          {messages.maps.list.backToWorld}
-        </Button>
         {showHeaderCreate ? (
           <Button
             id="wc-maps-create"

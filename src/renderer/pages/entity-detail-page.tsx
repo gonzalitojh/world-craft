@@ -1171,11 +1171,7 @@ export function EntityDetailPage({
   if (state === 'loading') {
     return (
       <div className="wc-page wc-page--entity">
-        <div className="wc-page__header wc-entity-pagebar">
-          <Button variant="ghost" onClick={onBack}>
-            {messages.entities.detail.back}
-          </Button>
-        </div>
+        <div className="wc-page__header wc-entity-pagebar" />
         <div className="wc-entity-doc wc-entity-doc--loading" aria-busy="true">
           <div className="wc-entity-doc__main">
             <p className="wc-visually-hidden" role="status">
@@ -1199,11 +1195,7 @@ export function EntityDetailPage({
   if (state === 'error' || entity === null || draft === null || type === null) {
     return (
       <div className="wc-page wc-page--entity">
-        <div className="wc-page__header wc-entity-pagebar">
-          <Button variant="ghost" onClick={onBack}>
-            {messages.entities.detail.back}
-          </Button>
-        </div>
+        <div className="wc-page__header wc-entity-pagebar" />
         <section
           className="wc-alert wc-alert--inline"
           role="alert"
@@ -1258,9 +1250,6 @@ export function EntityDetailPage({
   return (
     <div className="wc-page wc-page--entity" data-mode={mode}>
       <div className="wc-page__header wc-entity-pagebar">
-        <Button variant="ghost" onClick={onBack}>
-          {messages.entities.detail.back}
-        </Button>
         <IconButton
           className="wc-entity-pagebar__toggle"
           label={
