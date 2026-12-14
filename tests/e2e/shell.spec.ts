@@ -641,3 +641,63 @@ test('Muestras sigue disponible para contenido largo sin desbordar', async ({
     metrics.clientWidth,
   );
 });
+
+test('la tira de pestañas refleja la navegación y cierra documentos', async ({
+  page,
+}) => {
+  await createWorld(page, 'Las Mareas Grises');
+
+  const strip = page.getByRole('tablist', {
+    name: messages.shell.tabs.label,
+  });
+  const back = page.getByRole('button', { name: messages.shell.tabs.back });
+  const homeTab = strip.getByRole('tab', {
+    name: messages.shell.views.home,
+  });
+  const worldTab = strip.getByRole('tab', { name: 'Las Mareas Grises' });
+
+  await expect(homeTab).toBeVisible();
+  await expect(worldTab).toHaveAttribute('aria-selected', 'true');
+  await expect(back).toBeEnabled();
+
+  // Activar Inicio deja Atrás sin destino: Inicio nunca se cierra.
+  await homeTab.click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+  ).toBeVisible();
+  await expect(homeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(back).toBeDisabled();
+
+  // Reactivar el mundo y cerrarlo con Atrás libera su pestaña.
+  await worldTab.click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Las Mareas Grises' }),
+  ).toBeVisible();
+  await expect(worldTab).toHaveAttribute('aria-selected', 'true');
+
+  await back.click();
+  await expect(worldTab).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+  ).toBeVisible();
+  await expect(back).toBeDisabled();
+
+  // Cerrar Ajustes desde su pestaña retira el hash interno de la URL.
+  await page
+    .getByRole('button', { name: messages.shell.views.settings, exact: true })
+    .click();
+  await expect(
+    strip.getByRole('tab', { name: messages.shell.views.settings }),
+  ).toHaveAttribute('aria-selected', 'true');
+  expect(await page.evaluate(() => window.location.hash)).toBe('#/settings');
+
+  await strip
+    .getByRole('button', {
+      name: messages.shell.tabs.close(messages.shell.views.settings),
+    })
+    .click();
+  await expect(
+    strip.getByRole('tab', { name: messages.shell.views.settings }),
+  ).toHaveCount(0);
+  expect(await page.evaluate(() => window.location.hash)).toBe('');
+});

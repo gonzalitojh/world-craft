@@ -55,6 +55,7 @@ import {
 } from './shell/app-shell';
 import { useUiPreferences } from './preferences/use-ui-preferences';
 import { SETTINGS_HASH, isPersistedView, resolveAppView } from './shell/routes';
+import type { TabStripItem } from './shell/tab-strip';
 import { tabKey, type ShellTab } from './shell/tabs';
 import { useShellTabs } from './shell/use-shell-tabs';
 import { useWorldTransfer } from './transfer/use-world-transfer';
@@ -171,8 +172,10 @@ export function App({ initialPreferences }: AppProps) {
   } = useUiPreferences(initialPreferences);
   const {
     activeTab,
+    activeKey,
     tabs: openTabs,
     openTab,
+    activateTab,
     requestCloseTab,
   } = useShellTabs();
   // Búsqueda y Muestras no tienen pestaña: se muestran como vista efímera
@@ -301,6 +304,24 @@ export function App({ initialPreferences }: AppProps) {
   }, []);
 
   /**
+   * Sustituye el hash interno de la ventana sin disparar `hashchange`.
+   *
+   * Refleja en la URL solo la vista que lo necesita (Ajustes) y lo retira al
+   * salir, para que recargar la ventana no restaure otra pantalla.
+   */
+  const replaceInternalHash = useCallback((hash: string): void => {
+    if (window.location.hash === hash) {
+      return;
+    }
+
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${window.location.search}${hash}`,
+    );
+  }, []);
+
+  /**
    * Navega a una vista global del shell.
    *
    * Inicio, Mundos, Papelera y Ajustes abren o activan su pestaña singleton;
@@ -329,22 +350,9 @@ export function App({ initialPreferences }: AppProps) {
           return;
       }
 
-      const base = `${window.location.pathname}${window.location.search}`;
-
-      if (next === 'settings') {
-        window.history.replaceState(
-          window.history.state,
-          '',
-          `${base}${SETTINGS_HASH}`,
-        );
-        return;
-      }
-
-      if (window.location.hash.length > 0) {
-        window.history.replaceState(window.history.state, '', base);
-      }
+      replaceInternalHash(next === 'settings' ? SETTINGS_HASH : '');
     },
-    [openTab],
+    [openTab, replaceInternalHash],
   );
 
   useEffect(() => {
@@ -1395,6 +1403,98 @@ export function App({ initialPreferences }: AppProps) {
     openDialog({ kind: 'create' });
   }, [openDialog]);
 
+  /**
+   * Nombre visible de un mundo de la biblioteca.
+   *
+   * El detalle cargado manda para la pestaña activa; el resto se resuelve con
+   * la lista, que se refresca tras cada cambio.
+   */
+  const worldNameOf = useCallback(
+    (worldId: string): string | null =>
+      (activeWorld !== null && activeWorld.id === worldId
+        ? activeWorld.name
+        : worlds.find((world) => world.id === worldId)?.name) ?? null,
+    [activeWorld, worlds],
+  );
+
+  /**
+   * Pestañas abiertas resueltas para la tira del shell.
+   *
+   * Inicio nunca se cierra. El título prefiere el nombre del mundo y, en las
+   * fichas, el nombre recordado del destino reciente; si aún no se conoce,
+   * queda la etiqueta de la vista hasta que la página cargue.
+   */
+  const tabItems = useMemo<readonly TabStripItem[]>(() => {
+    const remembered = preferences.recentLocation;
+
+    return openTabs.map((tab) => {
+      const label = messages.shell.views[viewOfTab(tab)];
+      const worldName = 'worldId' in tab ? worldNameOf(tab.worldId) : null;
+      const rememberedName =
+        tab.kind === 'entity' &&
+        remembered?.kind === 'entity' &&
+        remembered.worldId === tab.worldId &&
+        remembered.entityId === tab.entityId
+          ? remembered.entityName
+          : null;
+
+      return {
+        key: tabKey(tab),
+        title: rememberedName ?? worldName ?? label,
+        closable: tab.kind !== 'home',
+      };
+    });
+  }, [openTabs, worldNameOf, preferences.recentLocation, messages]);
+
+  /**
+   * Pide cerrar una pestaña desde la tira o desde Atrás.
+   *
+   * Respeta las guardias de cierre. Al cerrarse Ajustes se retira su hash para
+   * que recargar la ventana no la reabra, y cerrar la pestaña activa abandona
+   * la vista efímera de Búsqueda o Muestras para mostrar la de respaldo.
+   */
+  const closeTabByKey = useCallback(
+    (key: string): void => {
+      const tab = openTabs.find((open) => tabKey(open) === key);
+
+      if (!requestCloseTab(key)) {
+        return;
+      }
+
+      if (
+        tab?.kind === 'settings' &&
+        resolveAppView(window.location.hash) === 'settings'
+      ) {
+        replaceInternalHash('');
+      }
+
+      if (key === activeKey) {
+        setEphemeralView(null);
+      }
+    },
+    [activeKey, openTabs, replaceInternalHash, requestCloseTab],
+  );
+
+  const activateTabByKey = useCallback(
+    (key: string): void => {
+      const tab = openTabs.find((open) => tabKey(open) === key);
+
+      setEphemeralView(null);
+      activateTab(key);
+      // El hash interno sigue a Ajustes, igual que en la navegación del rail.
+      replaceInternalHash(tab?.kind === 'settings' ? SETTINGS_HASH : '');
+    },
+    [activateTab, openTabs, replaceInternalHash],
+  );
+
+  const goBack = useCallback((): void => {
+    closeTabByKey(activeKey);
+  }, [activeKey, closeTabByKey]);
+
+  // Atrás cierra la pestaña activa: Inicio nunca se cierra, así que no hay
+  // historial cerrable que recuperar mientras está activa.
+  const canGoBack = activeTab !== undefined && activeTab.kind !== 'home';
+
   const title =
     (view === 'world' ||
       view === 'entities' ||
@@ -1545,6 +1645,12 @@ export function App({ initialPreferences }: AppProps) {
         onCollapsedChange={(collapsed) => {
           updatePreferences({ railCollapsed: collapsed });
         }}
+        tabs={tabItems}
+        activeTabKey={activeKey}
+        onActivateTab={activateTabByKey}
+        onCloseTab={closeTabByKey}
+        onBack={goBack}
+        canGoBack={canGoBack}
       >
         {view === 'home' ? (
           homePage
