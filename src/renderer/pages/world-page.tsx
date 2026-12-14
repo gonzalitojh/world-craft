@@ -8,6 +8,7 @@ import { extractEntityDescriptionText } from '../../shared/entities/description'
 import { AssetPickerDialog } from '../components/assets/asset-picker-dialog';
 import { Badge } from '../components/badge';
 import { Button } from '../components/button';
+import { DisclosureSection } from '../components/disclosure-section';
 import {
   WorldActivityList,
   type WorldActivityState,
@@ -34,13 +35,59 @@ export interface WorldPageProps {
   readonly onChangeCover: (assetId: string | null) => void;
 }
 
+interface WorldActivitySectionProps {
+  readonly activity: readonly WorldActivityEntry[];
+  readonly activityState: WorldActivityState;
+  readonly onRetryActivity: () => void;
+}
+
+/**
+ * Actividad reciente del mundo, plegada por defecto.
+ *
+ * La página la remonta con cada mundo (`key`), así que el estado abierto no se
+ * hereda de un mundo a otro. El cuerpo permanece montado al cerrar para no
+ * repetir la carga ni perder el estado de error o de reintento.
+ */
+function WorldActivitySection({
+  activity,
+  activityState,
+  onRetryActivity,
+}: WorldActivitySectionProps) {
+  const { messages } = useI18n();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <DisclosureSection
+      id="wc-world-activity"
+      title={messages.worlds.detail.activityTitle}
+      open={open}
+      onToggle={setOpen}
+      headingLevel={2}
+      className="wc-page__section wc-world-activity"
+    >
+      <p className="wc-page__section-lead">
+        {messages.worlds.detail.activityLead}
+      </p>
+      <WorldActivityList
+        entries={activity}
+        state={activityState}
+        emptyMessage={messages.worlds.detail.activityEmpty}
+        errorMessage={messages.worlds.detail.activityError}
+        onRetry={onRetryActivity}
+        showWorldName={false}
+      />
+    </DisclosureSection>
+  );
+}
+
 /**
  * Marco de un mundo.
  *
  * La identidad (marca, estado, resumen y géneros) no repite el nombre ni las
  * acciones de la barra superior. El Resumen reúne la descripción y los datos,
- * la Preparación el progreso y la Actividad queda al final como información
- * secundaria. La navegación entre Fichas y Mapas vive en la barra lateral.
+ * la Preparación el progreso y la Actividad queda al final, plegada, como
+ * información secundaria. La navegación entre Fichas y Mapas vive en la barra
+ * lateral.
  */
 export function WorldPage({
   world,
@@ -57,7 +104,6 @@ export function WorldPage({
   const summaryId = useId();
   const metadataId = useId();
   const progressId = useId();
-  const activityId = useId();
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [focusAssetId, setFocusAssetId] = useState<string | null>(null);
   const coverAssets = useWorldAssets(world?.id ?? null, coverPickerOpen);
@@ -297,25 +343,12 @@ export function WorldPage({
         </section>
       ) : null}
 
-      <section
-        className="wc-page__section wc-world-activity"
-        aria-labelledby={activityId}
-      >
-        <h2 className="wc-page__section-title" id={activityId}>
-          {messages.worlds.detail.activityTitle}
-        </h2>
-        <p className="wc-page__section-lead">
-          {messages.worlds.detail.activityLead}
-        </p>
-        <WorldActivityList
-          entries={activity}
-          state={activityState}
-          emptyMessage={messages.worlds.detail.activityEmpty}
-          errorMessage={messages.worlds.detail.activityError}
-          onRetry={onRetryActivity}
-          showWorldName={false}
-        />
-      </section>
+      <WorldActivitySection
+        key={world.id}
+        activity={activity}
+        activityState={activityState}
+        onRetryActivity={onRetryActivity}
+      />
     </div>
   );
 }

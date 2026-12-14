@@ -791,12 +791,12 @@ describe('diálogo de duplicado', () => {
 });
 
 describe('página de mundo', () => {
-  function renderPage(
+  function pageElement(
     overrides: Partial<ComponentProps<typeof WorldPage>> = {},
   ) {
     const world = makeWorld();
 
-    return renderWithI18n(
+    return (
       <WorldPage
         world={world}
         state="ready"
@@ -805,10 +805,17 @@ describe('página de mundo', () => {
         onBack={noop}
         onRetry={noop}
         onRetryActivity={noop}
+        onOpenEntity={noop}
         onChangeCover={noop}
         {...overrides}
-      />,
+      />
     );
+  }
+
+  function renderPage(
+    overrides: Partial<ComponentProps<typeof WorldPage>> = {},
+  ) {
+    return renderWithI18n(pageElement(overrides));
   }
 
   it('no muestra la navegación modular interna del mundo', () => {
@@ -928,9 +935,134 @@ describe('página de mundo', () => {
       new Date(world.createdAt).toISOString(),
     );
 
+    // La actividad queda plegada: el encabezado es visible y el dato montado.
     expect(
       screen.getByText(messages.worlds.activity.actions.created),
+    ).not.toBeVisible();
+  });
+
+  it('pliega la actividad al abrir el mundo sin desmontarla', () => {
+    renderPage();
+
+    const toggle = screen.getByRole('button', {
+      name: messages.worlds.detail.activityTitle,
+    });
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+    const body = document.getElementById(
+      toggle.getAttribute('aria-controls') ?? '',
+    );
+
+    expect(body).not.toBeNull();
+    expect(body).toHaveAttribute('hidden');
+    // El cuerpo sigue montado: expandir no repite la carga de actividad.
+    expect(
+      within(body as HTMLElement).getByText(
+        messages.worlds.activity.actions.created,
+      ),
     ).toBeInTheDocument();
+  });
+
+  it('expande y contrae la actividad con ratón y teclado', async () => {
+    const user = userEvent.setup();
+
+    renderPage();
+
+    const toggle = screen.getByRole('button', {
+      name: messages.worlds.detail.activityTitle,
+    });
+    const entry = (): HTMLElement =>
+      screen.getByText(messages.worlds.activity.actions.created);
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(entry()).toBeVisible();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(entry()).not.toBeVisible();
+
+    toggle.focus();
+    await user.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    await user.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('mantiene el error y el reintento dentro de la actividad', async () => {
+    const user = userEvent.setup();
+    const onRetryActivity = vi.fn();
+
+    renderPage({ activity: [], activityState: 'error', onRetryActivity });
+
+    // Plegada, el error no está expuesto en el árbol accesible.
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.worlds.detail.activityTitle,
+      }),
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      messages.worlds.detail.activityError,
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.worlds.activity.retry }),
+    );
+    expect(onRetryActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('muestra el mensaje vacío solo al expandir la actividad', async () => {
+    const user = userEvent.setup();
+
+    renderPage({ activity: [] });
+
+    expect(
+      screen.getByText(messages.worlds.detail.activityEmpty),
+    ).not.toBeVisible();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.worlds.detail.activityTitle,
+      }),
+    );
+
+    expect(
+      screen.getByText(messages.worlds.detail.activityEmpty),
+    ).toBeVisible();
+  });
+
+  it('no hereda la actividad abierta al cambiar de mundo', async () => {
+    const user = userEvent.setup();
+    const first = makeWorld();
+    const second = makeWorld({
+      id: '01900000-0000-7000-8000-000000000002',
+      name: 'Crónica del faro',
+      slug: 'cronica-del-faro',
+    });
+
+    const { rerender } = renderPage({ world: first });
+    const activityToggle = (): HTMLElement =>
+      screen.getByRole('button', {
+        name: messages.worlds.detail.activityTitle,
+      });
+
+    await user.click(activityToggle());
+    expect(activityToggle()).toHaveAttribute('aria-expanded', 'true');
+
+    rerender(
+      <I18nProvider locale="es">
+        {pageElement({
+          world: second,
+          activity: [makeActivity(second, 'world.updated')],
+        })}
+      </I18nProvider>,
+    );
+
+    expect(activityToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('conserva la preparación mientras el mundo está incompleto', () => {
