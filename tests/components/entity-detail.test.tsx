@@ -521,13 +521,14 @@ describe('ficha como documento vivo', () => {
       }),
     ).toHaveAttribute('aria-pressed', 'false');
     expect(
-      screen.getByText(messages.entities.status.active, {
-        selector: '.wc-badge',
-      }),
-    ).toBeVisible();
-    expect(
       screen.getByRole('button', { name: messages.entities.detail.edit }),
     ).toBeVisible();
+    // Activa es el estado por defecto: no se muestra insignia de estado.
+    expect(
+      screen.queryByText(messages.entities.status.active, {
+        selector: '.wc-badge',
+      }),
+    ).toBeNull();
 
     // El editor de lectura no conserva el rol de formulario de Tiptap.
     const editor = document.querySelector<HTMLElement>('.wc-editor__content');
@@ -556,6 +557,59 @@ describe('ficha como documento vivo', () => {
     expect(attributesSection?.querySelector('dl')).not.toBeNull();
     expect(attributesSection?.querySelector('table')).toBeNull();
     expect(screen.getByText('Origen')).toBeVisible();
+  });
+
+  it.each(['draft', 'archived'] as const)(
+    'muestra la insignia de estado cuando la ficha está en %s',
+    async (status) => {
+      renderPage({ entity: { ...baseEntity, status } });
+      await waitForEntity();
+
+      expect(
+        screen.getByText(messages.entities.status[status], {
+          selector: '.wc-badge',
+        }),
+      ).toBeVisible();
+    },
+  );
+
+  it('cambia la insignia de estado desde el panel sin recargar', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    const panel = screen.getByRole('complementary', {
+      name: messages.entities.detail.propertiesTitle,
+    });
+    const statusSelect = within(panel).getByLabelText(
+      messages.entities.detail.statusLabel,
+    );
+
+    await user.selectOptions(statusSelect, 'archived');
+
+    expect(
+      screen.getByText(messages.entities.status.archived, {
+        selector: '.wc-badge',
+      }),
+    ).toBeVisible();
+    await waitFor(() => {
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'archived' }),
+      );
+    });
+
+    await user.selectOptions(statusSelect, 'active');
+
+    expect(
+      screen.queryByText(messages.entities.status.archived, {
+        selector: '.wc-badge',
+      }),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'active' }),
+      );
+    });
   });
 
   // La salida vive en el Atrás del shell: la ficha ya no dibuja su propio

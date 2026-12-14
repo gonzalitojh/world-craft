@@ -118,9 +118,11 @@ export function EntityDocumentHeader({
             <TypeIcon name={type.icon} className="wc-badge__icon" />
             {type.name}
           </Badge>
-          <Badge tone={STATUS_TONES[status]}>
-            {messages.entities.status[status]}
-          </Badge>
+          {status !== 'active' ? (
+            <Badge tone={STATUS_TONES[status]}>
+              {messages.entities.status[status]}
+            </Badge>
+          ) : null}
         </div>
 
         <div className="wc-document-header__actions">
