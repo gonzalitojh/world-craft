@@ -711,31 +711,6 @@
 
 /* --- Actualizaciones ---------------------------------------------------- */
 
-.wc-updates__icon {
-  position: relative;
-  display: grid;
-  place-items: center;
-  inline-size: 100%;
-  block-size: 100%;
-}
-
-.wc-updates__icon svg {
-  inline-size: 100%;
-  block-size: 100%;
-}
-
-/* Punto de 6 px con borde de la superficie de la barra para separarse. */
-.wc-updates__dot {
-  position: absolute;
-  inset-block-start: -2px;
-  inset-inline-end: -2px;
-  inline-size: 6px;
-  block-size: 6px;
-  border: 1px solid var(--surface);
-  border-radius: 50%;
-  background-color: var(--accent);
-}
-
 .wc-updates__body {
   display: flex;
   flex-direction: column;

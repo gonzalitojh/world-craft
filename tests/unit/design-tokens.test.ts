@@ -968,15 +968,6 @@ describe('shell v2', () => {
     expect(body).toMatch(/border:\s*1px\s+solid\s+var\(--border-strong\)/);
     expect(body).toMatch(/background-color:\s*var\(--surface\)/);
   });
-
-  it('señala actualizaciones con un punto de 6 px sobre la superficie', () => {
-    const body = blockBody('.wc-updates__dot');
-
-    expect(body).toMatch(/inline-size:\s*6px/);
-    expect(body).toMatch(/block-size:\s*6px/);
-    expect(body).toMatch(/background-color:\s*var\(--accent\)/);
-    expect(body).toMatch(/border:\s*1px\s+solid\s+var\(--surface\)/);
-  });
 });
 
 describe('ajustes editoriales', () => {
