@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 
 import logoUrl from '../assets/world-craft-logo.svg';
+import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { IconButton } from '../components/icon-button';
 import { Menu, type MenuItem } from '../components/menu';
@@ -13,6 +14,34 @@ import { TabStrip, type TabStripItem } from './tab-strip';
 import type { AppNavView, AppView, ShellPrimaryAction } from './views';
 
 export type { AppNavView, AppView, ShellPrimaryAction } from './views';
+
+/** Secciones contextuales del mundo que el rail puede mostrar. */
+export type WorldNavSectionId =
+  'summary' | 'entities' | 'maps' | 'manuscript' | 'graph';
+
+/**
+ * Sección del grupo contextual del mundo.
+ *
+ * Las secciones previstas se pintan como texto con insignia: no son botones y
+ * quedan fuera del orden de tabulación. `count` llega ya formateado para no
+ * acoplar el shell al formato de cada recuento.
+ */
+export interface WorldNavSection {
+  readonly id: WorldNavSectionId;
+  readonly label: string;
+  readonly count?: string | undefined;
+  readonly planned?: boolean | undefined;
+  /** Si la sección se puede activar; las previstas no lo son. */
+  readonly interactive: boolean;
+  /** Acción al activar la sección; obligatoria si es interactiva. */
+  readonly onSelect?: (() => void) | undefined;
+}
+
+/** Grupo contextual del mundo activo en el rail. */
+export interface WorldNav {
+  readonly worldName: string;
+  readonly sections: readonly WorldNavSection[];
+}
 
 export interface AppShellProps {
   readonly view: AppView;
@@ -44,6 +73,11 @@ export interface AppShellProps {
   readonly onBack?: (() => void) | undefined;
   /** Habilita Atrás cuando hay algo más que la pestaña fija de Inicio. */
   readonly canGoBack?: boolean | undefined;
+  /**
+   * Secciones del mundo activo para el rail. `App` no la pasa cuando no hay
+   * mundo activo y entonces el grupo contextual no se pinta.
+   */
+  readonly worldNav?: WorldNav | undefined;
   readonly children: ReactNode;
 }
 
@@ -219,6 +253,112 @@ function SunIcon() {
   );
 }
 
+function SummaryIcon() {
+  return (
+    <svg
+      className="wc-nav-item__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M6 3h9l3 3v15H6z" />
+      <path d="M9 9h6M9 13h6M9 17h4" />
+    </svg>
+  );
+}
+
+function EntitiesIcon() {
+  return (
+    <svg
+      className="wc-nav-item__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="8.5" cy="11" r="2" />
+      <path d="M5.5 16a3 3 0 0 1 6 0M14 10h4M14 14h4" />
+    </svg>
+  );
+}
+
+function MapsIcon() {
+  return (
+    <svg
+      className="wc-nav-item__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z" />
+      <path d="M9 3v15M15 6v15" />
+    </svg>
+  );
+}
+
+function ManuscriptIcon() {
+  return (
+    <svg
+      className="wc-nav-item__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H20v16H7.5A2.5 2.5 0 0 0 5 21.5z" />
+      <path d="M5 5.5v16M9 7h7M9 11h7" />
+    </svg>
+  );
+}
+
+function GraphIcon() {
+  return (
+    <svg
+      className="wc-nav-item__icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="18" cy="8" r="2.5" />
+      <circle cx="9" cy="18" r="2.5" />
+      <path d="m8.2 7.3 7.4 1.1M7.3 8.2l1.2 7.4M16.5 10l-5.5 6" />
+    </svg>
+  );
+}
+
+const WORLD_SECTION_ICONS: Readonly<Record<WorldNavSectionId, ReactNode>> = {
+  summary: <SummaryIcon />,
+  entities: <EntitiesIcon />,
+  maps: <MapsIcon />,
+  manuscript: <ManuscriptIcon />,
+  graph: <GraphIcon />,
+};
+
 const NAV_ITEMS = [
   { id: 'home', icon: <HomeIcon /> },
   { id: 'worlds', icon: <WorldsIcon /> },
@@ -264,6 +404,7 @@ export function AppShell({
   onCloseTab,
   onBack,
   canGoBack = false,
+  worldNav,
   children,
 }: AppShellProps) {
   const messages = useMessages();
@@ -318,6 +459,96 @@ export function AppShell({
       {icon}
       {isCollapsed ? null : <span className="wc-nav-item__label">{label}</span>}
     </button>
+  );
+
+  // La sección activa se deriva de la pestaña activa, que App refleja en
+  // `view`: el mundo es Resumen, fichas o ficha son Fichas y mapas o mapa son
+  // Mapas.
+  const activeWorldSection: WorldNavSectionId | null =
+    view === 'world'
+      ? 'summary'
+      : view === 'entities' || view === 'entity'
+        ? 'entities'
+        : view === 'maps' || view === 'map'
+          ? 'maps'
+          : null;
+
+  const renderWorldSection = (section: WorldNavSection): ReactNode => {
+    const icon = WORLD_SECTION_ICONS[section.id];
+    const current = activeWorldSection === section.id ? 'page' : undefined;
+    const onSelect = section.interactive ? section.onSelect : undefined;
+
+    // Plegado: solo iconos de secciones activables. Las previstas se omiten
+    // para no ofrecer iconos muertos.
+    if (isCollapsed) {
+      if (onSelect === undefined || section.planned === true) {
+        return null;
+      }
+
+      return (
+        <Tooltip key={section.id} label={section.label} align="end">
+          <button
+            type="button"
+            className="wc-nav-item"
+            aria-label={section.label}
+            aria-current={current}
+            onClick={onSelect}
+          >
+            {icon}
+          </button>
+        </Tooltip>
+      );
+    }
+
+    if (onSelect !== undefined) {
+      return (
+        <button
+          key={section.id}
+          type="button"
+          className="wc-nav-item"
+          aria-current={current}
+          onClick={onSelect}
+        >
+          {icon}
+          <span className="wc-nav-item__label">{section.label}</span>
+          {section.count === undefined ? null : (
+            <>
+              {' '}
+              <span className="wc-nav-item__count">{section.count}</span>
+            </>
+          )}
+        </button>
+      );
+    }
+
+    return (
+      <span key={section.id} className="wc-shell__world-planned">
+        {icon}
+        <span className="wc-nav-item__label">{section.label}</span>
+        {section.planned === true ? (
+          <Badge tone="neutral" className="wc-shell__world-badge">
+            {messages.shell.worldNav.planned}
+          </Badge>
+        ) : null}
+      </span>
+    );
+  };
+
+  const renderWorldNav = (nav: WorldNav): ReactNode => (
+    <nav className="wc-shell__world" aria-label={messages.shell.worldNav.label}>
+      <p
+        className={cx(
+          'wc-shell__world-name',
+          isCollapsed && 'wc-visually-hidden',
+        )}
+        title={isCollapsed ? undefined : nav.worldName}
+      >
+        {nav.worldName}
+      </p>
+      <div className="wc-shell__world-list">
+        {nav.sections.map(renderWorldSection)}
+      </div>
+    </nav>
   );
 
   return (
@@ -383,6 +614,8 @@ export function AppShell({
                 );
               })}
             </nav>
+
+            {worldNav === undefined ? null : renderWorldNav(worldNav)}
 
             <div className="wc-shell__rail-footer">
               {isCollapsed ? (

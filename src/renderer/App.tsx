@@ -32,6 +32,7 @@ import { WorldFormDialog } from './components/worlds/world-form-dialog';
 import { WorldTransferDialog } from './components/transfer/world-transfer-dialog';
 import type { WorldActivityState } from './components/worlds/world-activity-list';
 import type { WorldCardActions } from './components/worlds/world-card';
+import { useEntityCount } from './hooks/use-entity-count';
 import { useMessages } from './i18n/provider';
 import {
   resolveContinueTarget,
@@ -52,6 +53,7 @@ import {
   type AppNavView,
   type AppView,
   type ShellPrimaryAction,
+  type WorldNav,
 } from './shell/app-shell';
 import { useUiPreferences } from './preferences/use-ui-preferences';
 import { SETTINGS_HASH, isPersistedView, resolveAppView } from './shell/routes';
@@ -197,6 +199,8 @@ export function App({ initialPreferences }: AppProps) {
       : null;
   const entityId = activeTab?.kind === 'entity' ? activeTab.entityId : null;
   const selectedMapId = activeTab?.kind === 'map' ? activeTab.mapId : null;
+  // Recuento de fichas del mundo activo para el grupo contextual del rail.
+  const worldEntityCount = useEntityCount(selectedWorldId);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
 
@@ -1418,6 +1422,78 @@ export function App({ initialPreferences }: AppProps) {
   );
 
   /**
+   * Grupo contextual del rail para el mundo de la pestaña activa.
+   *
+   * Sin mundo no se pasa y el shell no lo pinta. Resumen vuelve a la pestaña
+   * del mundo, Fichas y Mapas abren o activan las suyas y Manuscrito y Grafo se
+   * anuncian como previstos sin botón. El recuento de fichas solo aparece
+   * cuando la lectura terminó bien; en carga o error se omite.
+   */
+  const worldNav = useMemo<WorldNav | undefined>(() => {
+    if (selectedWorldId === null) {
+      return undefined;
+    }
+
+    const worldId = selectedWorldId;
+    const labels = messages.shell.worldNav;
+    const count =
+      worldEntityCount.state === 'ready' ? worldEntityCount.count : null;
+    const countLabel =
+      count === null
+        ? undefined
+        : worldEntityCount.capped
+          ? `${String(count)}+`
+          : String(count);
+
+    return {
+      worldName: worldNameOf(worldId) ?? messages.shell.views.world,
+      sections: [
+        {
+          id: 'summary',
+          label: labels.summary,
+          interactive: true,
+          onSelect: () => {
+            openWorldTab(worldId);
+          },
+        },
+        {
+          id: 'entities',
+          label: labels.entities,
+          count: countLabel,
+          interactive: true,
+          onSelect: openEntities,
+        },
+        {
+          id: 'maps',
+          label: labels.maps,
+          interactive: true,
+          onSelect: openMaps,
+        },
+        {
+          id: 'manuscript',
+          label: labels.manuscript,
+          planned: true,
+          interactive: false,
+        },
+        {
+          id: 'graph',
+          label: labels.graph,
+          planned: true,
+          interactive: false,
+        },
+      ],
+    };
+  }, [
+    messages,
+    openEntities,
+    openMaps,
+    openWorldTab,
+    selectedWorldId,
+    worldEntityCount,
+    worldNameOf,
+  ]);
+
+  /**
    * Pestañas abiertas resueltas para la tira del shell.
    *
    * Inicio nunca se cierra. El título prefiere el nombre del mundo y, en las
@@ -1651,6 +1727,7 @@ export function App({ initialPreferences }: AppProps) {
         onCloseTab={closeTabByKey}
         onBack={goBack}
         canGoBack={canGoBack}
+        worldNav={worldNav}
       >
         {view === 'home' ? (
           homePage

@@ -10,6 +10,7 @@ import {
   AppShell,
   type AppShellProps,
   type AppView,
+  type WorldNav,
 } from '@/renderer/shell/app-shell';
 import type { TabStripItem } from '@/renderer/shell/tab-strip';
 import { createIdleUpdateSnapshot } from '@/shared/contracts/updates';
@@ -65,6 +66,64 @@ const worldTab: TabStripItem = {
   closable: true,
 };
 const openTabs: readonly TabStripItem[] = [homeTab, worldTab];
+
+function renderShellWithWorld(
+  view: AppView = 'world',
+  overrides: Partial<AppShellProps> = {},
+) {
+  const onSummary = vi.fn();
+  const onEntities = vi.fn();
+  const onMaps = vi.fn();
+  const worldNav: WorldNav = {
+    worldName: 'Mundo Ámbar',
+    sections: [
+      {
+        id: 'summary',
+        label: messages.shell.worldNav.summary,
+        interactive: true,
+        onSelect: onSummary,
+      },
+      {
+        id: 'entities',
+        label: messages.shell.worldNav.entities,
+        count: '12',
+        interactive: true,
+        onSelect: onEntities,
+      },
+      {
+        id: 'maps',
+        label: messages.shell.worldNav.maps,
+        interactive: true,
+        onSelect: onMaps,
+      },
+      {
+        id: 'manuscript',
+        label: messages.shell.worldNav.manuscript,
+        planned: true,
+        interactive: false,
+      },
+      {
+        id: 'graph',
+        label: messages.shell.worldNav.graph,
+        planned: true,
+        interactive: false,
+      },
+    ],
+  };
+
+  return {
+    onSummary,
+    onEntities,
+    onMaps,
+    ...renderShell({ view, worldNav, ...overrides }),
+  };
+}
+
+function worldNavGroup(): HTMLElement {
+  return screen.getByRole('navigation', {
+    name: messages.shell.worldNav.label,
+  });
+}
 
 describe('AppShell', () => {
   it('muestra Inicio, Mundos y Papelera, sin Muestras, lema ni versión', () => {
@@ -431,5 +490,142 @@ describe('AppShell', () => {
     );
 
     expect(onCloseTab).toHaveBeenCalledWith(worldTab.key);
+  });
+
+  describe('grupo contextual del mundo', () => {
+    it('no se pinta sin mundo activo', () => {
+      renderShell();
+
+      expect(
+        screen.queryByRole('navigation', {
+          name: messages.shell.worldNav.label,
+        }),
+      ).toBeNull();
+    });
+
+    it('muestra el nombre y las secciones entre la navegación global y el pie', () => {
+      renderShellWithWorld();
+      const group = worldNavGroup();
+      const footer = document.querySelector('.wc-shell__rail-footer');
+
+      expect(within(group).getByText('Mundo Ámbar')).toBeInTheDocument();
+      expect(
+        within(group).getByRole('button', {
+          name: messages.shell.worldNav.summary,
+        }),
+      ).toHaveAttribute('aria-current', 'page');
+      expect(
+        within(group).getByRole('button', {
+          name: `${messages.shell.worldNav.entities} 12`,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        within(group).getByRole('button', {
+          name: messages.shell.worldNav.maps,
+        }),
+      ).toBeInTheDocument();
+      expect(
+        nav().compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        group.compareDocumentPosition(footer as HTMLElement) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it('marca la sección activa según la pestaña', () => {
+      const cases: readonly (readonly [AppView, string])[] = [
+        ['world', messages.shell.worldNav.summary],
+        ['entities', messages.shell.worldNav.entities],
+        ['entity', messages.shell.worldNav.entities],
+        ['maps', messages.shell.worldNav.maps],
+        ['map', messages.shell.worldNav.maps],
+      ];
+
+      for (const [view, label] of cases) {
+        const { unmount } = renderShellWithWorld(view);
+        const active = within(worldNavGroup()).getByRole('button', {
+          name: new RegExp(`^${label}`),
+        });
+
+        expect(active, view).toHaveAttribute('aria-current', 'page');
+        unmount();
+      }
+    });
+
+    it('las secciones previstas son texto con insignia y sin botón', () => {
+      renderShellWithWorld();
+      const group = worldNavGroup();
+
+      for (const label of [
+        messages.shell.worldNav.manuscript,
+        messages.shell.worldNav.graph,
+      ]) {
+        expect(within(group).queryByRole('button', { name: label })).toBeNull();
+        expect(within(group).getByText(label)).toBeInTheDocument();
+      }
+
+      expect(
+        within(group).getAllByText(messages.shell.worldNav.planned),
+      ).toHaveLength(2);
+    });
+
+    it('activa las secciones interactivas desde el rail', async () => {
+      const user = userEvent.setup();
+      const { onSummary, onEntities, onMaps } =
+        renderShellWithWorld('entities');
+
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
+          name: /^Fichas/,
+        }),
+      );
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
+          name: messages.shell.worldNav.maps,
+        }),
+      );
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
+          name: messages.shell.worldNav.summary,
+        }),
+      );
+
+      expect(onEntities).toHaveBeenCalledOnce();
+      expect(onMaps).toHaveBeenCalledOnce();
+      expect(onSummary).toHaveBeenCalledOnce();
+    });
+
+    it('plegado deja solo iconos activables con tooltip', async () => {
+      renderShellWithWorld('world', { collapsed: true });
+      const group = worldNavGroup();
+
+      expect(within(group).getByText('Mundo Ámbar')).toHaveClass(
+        'wc-visually-hidden',
+      );
+      expect(within(group).queryByText('12')).toBeNull();
+      expect(
+        within(group).queryByText(messages.shell.worldNav.manuscript),
+      ).toBeNull();
+      expect(
+        within(group).queryByText(messages.shell.worldNav.planned),
+      ).toBeNull();
+
+      const entities = within(group).getByRole('button', {
+        name: messages.shell.worldNav.entities,
+      });
+
+      expect(entities).toHaveAttribute(
+        'aria-label',
+        messages.shell.worldNav.entities,
+      );
+      entities.focus();
+
+      expect(
+        await screen.findByRole('tooltip', {
+          name: messages.shell.worldNav.entities,
+        }),
+      ).toBeInTheDocument();
+    });
   });
 });

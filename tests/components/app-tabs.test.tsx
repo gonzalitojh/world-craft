@@ -84,6 +84,19 @@ function installApi(worlds: readonly WorldDetail[]): {
     },
     entities: {
       get: vi.fn(async () => ({ ok: true, data: null })),
+      list: vi.fn(async () => ({ ok: true, data: [] })),
+    },
+    entityTypes: {
+      list: vi.fn(async () => ({ ok: true, data: [] })),
+    },
+    tags: {
+      list: vi.fn(async () => ({ ok: true, data: [] })),
+    },
+    maps: {
+      list: vi.fn(async () => ({
+        ok: true,
+        data: { items: [], nextCursor: null, available: true },
+      })),
     },
     transfer: {
       exportWorld: vi.fn(async () => ({
@@ -408,5 +421,115 @@ describe('conexión de la tira de pestañas con App', () => {
       }),
     ).toBeInTheDocument();
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('grupo contextual del mundo en el rail', () => {
+  function worldNavGroup(): HTMLElement {
+    return screen.getByRole('navigation', {
+      name: messages.shell.worldNav.label,
+    });
+  }
+
+  it('aparece con el mundo activo y sigue a la pestaña desde el rail', async () => {
+    const world = makeWorld();
+    installApi([world]);
+    const user = userEvent.setup();
+
+    renderApp();
+
+    expect(
+      screen.queryByRole('navigation', {
+        name: messages.shell.worldNav.label,
+      }),
+    ).toBeNull();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.worlds.card.openNamed(world.name),
+      }),
+    );
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const group = worldNavGroup();
+
+    expect(within(group).getByText(world.name)).toBeInTheDocument();
+    expect(
+      within(group).getByRole('button', {
+        name: messages.shell.worldNav.summary,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(
+      within(group).getByRole('button', { name: /^Fichas/ }),
+    ).toHaveTextContent('0');
+
+    await user.click(within(group).getByRole('button', { name: /^Fichas/ }));
+
+    expect(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    ).toHaveAttribute('aria-current', 'page');
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.maps,
+      }),
+    );
+
+    expect(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.maps,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.summary,
+      }),
+    );
+
+    expect(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.summary,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('desaparece al cerrar la última pestaña del mundo', async () => {
+    const world = makeWorld();
+    installApi([world]);
+    const user = userEvent.setup();
+
+    renderApp();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.worlds.card.openNamed(world.name),
+      }),
+    );
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    expect(worldNavGroup()).toBeInTheDocument();
+
+    const strip = screen.getByRole('tablist', {
+      name: messages.shell.tabs.label,
+    });
+
+    await user.click(
+      within(strip).getByRole('button', {
+        name: messages.shell.tabs.close(world.name),
+      }),
+    );
+
+    expect(
+      screen.queryByRole('navigation', {
+        name: messages.shell.worldNav.label,
+      }),
+    ).toBeNull();
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.home,
+      }),
+    ).toBeInTheDocument();
   });
 });
