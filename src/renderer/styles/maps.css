@@ -6,9 +6,9 @@
  * fondo, el marco y los tipos de capa. Sin colores hex libres y sin overrides
  * por tema: los roles ya se resuelven en `semantic.css`.
  *
- * Layout: rejilla auto-fill de tarjetas de 17 rem; el editor reutiliza el marco
- * del lienzo y añade su panel en `map-editor.css` (240/280/320 px). Nada de
- * drawer ni overlay.
+ * Layout: rejilla auto-fill de tarjetas de 17 rem; el visor reutiliza el marco
+ * del lienzo y el editor raster declara sus propias reglas en
+ * `raster-editor.css`. Nada de drawer ni overlay.
  * ========================================================================== */
 
 /* --- Lista de mapas ------------------------------------------------------ */
