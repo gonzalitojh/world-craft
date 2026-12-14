@@ -1342,7 +1342,11 @@ describe('apariencia por tokens', () => {
       ['--space-5', 16],
       ['--space-6', 20],
       ['--space-7', 24],
-      ['--space-9', 32],
+      ['--space-8', 32],
+      ['--space-9', 40],
+      ['--space-10', 48],
+      ['--space-11', 64],
+      ['--space-12', 80],
     ]);
 
     for (const [token, px] of expected) {
@@ -1367,18 +1371,33 @@ describe('apariencia por tokens', () => {
     const small = readSelector(scalesSource, "[data-font-scale='small']");
     const large = readSelector(scalesSource, "[data-font-scale='large']");
     const expected = new Map<string, readonly [number, number]>([
-      ['--text-xs', [12, 13]],
-      ['--text-sm', [13, 14]],
-      ['--text-base', [13, 16]],
-      ['--text-md', [15, 18]],
-      ['--text-lg', [17, 20]],
-      ['--text-xl', [20, 24]],
-      ['--text-display', [28, 36]],
+      ['--text-xs', [11, 14]],
+      ['--text-sm', [12, 15]],
+      ['--text-base', [13, 17]],
+      ['--text-md', [14, 19]],
+      ['--text-lg', [16, 21]],
+      ['--text-xl', [18, 26]],
+      ['--text-display', [26, 38]],
     ]);
 
     for (const [token, [smallPx, largePx]] of expected) {
       expect(toPx(small.get(token) ?? ''), `small ${token}`).toBe(smallPx);
       expect(toPx(large.get(token) ?? ''), `large ${token}`).toBe(largePx);
+    }
+
+    const root = readSelector(scalesSource, ':root');
+
+    for (const token of expected.keys()) {
+      const normalPx = toPx(root.get(token) ?? '');
+
+      expect(
+        toPx(small.get(token) ?? ''),
+        `small ${token} debe quedar por debajo de normal`,
+      ).toBeLessThan(normalPx);
+      expect(
+        toPx(large.get(token) ?? ''),
+        `large ${token} debe quedar por encima de normal`,
+      ).toBeGreaterThan(normalPx);
     }
 
     for (const token of ['--space-3', '--focus-width', '--icon-md']) {
