@@ -5,7 +5,6 @@ import { Button } from '../components/button';
 import { IconButton } from '../components/icon-button';
 import { Menu, type MenuItem } from '../components/menu';
 import { Tooltip } from '../components/tooltip';
-import { UpdatesControl } from '../components/updates-control';
 import { useMessages } from '../i18n/provider';
 import { UpdatesProvider } from '../updates/use-updates';
 import { cx } from '../lib/class-names';
@@ -419,7 +418,6 @@ export function AppShell({
                 )}
 
                 <div className="wc-topbar__utilities">
-                  <UpdatesControl />
                   <IconButton
                     label={messages.shell.theme.switchLabel(themeLabel)}
                     tooltip={messages.shell.theme.switchLabel(themeLabel)}

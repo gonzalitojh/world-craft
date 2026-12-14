@@ -82,8 +82,14 @@ test('abre la ventana con el shell, sin versión en la navegación', async ({
   await expect(page.locator('.wc-shell__version')).toHaveCount(0);
   await expect(page).toHaveTitle(messages.app.title);
 
-  // La versión instalada vive en el diálogo de actualizaciones.
-  await page.getByRole('button', { name: messages.updates.open }).click();
+  // La versión instalada vive en el diálogo de actualizaciones, que se abre
+  // desde Ajustes (el control ya no está en la barra superior).
+  await page
+    .getByRole('button', { name: messages.shell.views.settings, exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: messages.settings.updates.open })
+    .click();
 
   const updates = page.getByRole('dialog', { name: messages.updates.title });
 
@@ -497,7 +503,12 @@ test('el tema y las actualizaciones se manejan como iconos accesibles', async ({
   await darkToggle.click();
   await expect(html).toHaveAttribute('data-theme', 'light');
 
-  await page.getByRole('button', { name: messages.updates.open }).click();
+  await page
+    .getByRole('button', { name: messages.shell.views.settings, exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: messages.settings.updates.open })
+    .click();
 
   const updates = page.getByRole('dialog', { name: messages.updates.title });
 
