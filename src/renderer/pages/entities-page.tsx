@@ -257,7 +257,6 @@ export function EntitiesPage({
 
       <header className="wc-page__intro">
         <h2 className="wc-page__title">{messages.entities.list.title}</h2>
-        <p className="wc-page__lead">{messages.entities.list.lead}</p>
         <p className="wc-page__section-lead">{world.name}</p>
       </header>
 

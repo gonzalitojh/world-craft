@@ -1649,7 +1649,6 @@ export const es = {
     },
     list: {
       title: 'Fichas del mundo',
-      lead: 'Personajes, lugares, organizaciones y todo lo que forma la enciclopedia de este mundo.',
       searchLabel: 'Buscar fichas',
       searchPlaceholder: 'Nombre, alias o contenido',
       filtersLabel: 'Filtros de fichas',
