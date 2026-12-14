@@ -129,17 +129,20 @@ export function WorldPage({
   return (
     <div className="wc-page">
       <header className="wc-world-header">
-        <div className="wc-world-header__cover">
-          <WorldMark worldId={world.id} coverAssetId={world.coverAssetId} />
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setCoverPickerOpen(true);
-            }}
-          >
-            {coverLabel}
-          </Button>
+        <div className="wc-world-hero">
+          <div className="wc-world-header__cover">
+            <WorldMark worldId={world.id} coverAssetId={world.coverAssetId} />
+            <Button
+              variant="ghost"
+              size="sm"
+              className="wc-world-hero__action"
+              onClick={() => {
+                setCoverPickerOpen(true);
+              }}
+            >
+              {coverLabel}
+            </Button>
+          </div>
         </div>
 
         <div className="wc-world-header__body">

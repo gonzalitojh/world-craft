@@ -1838,37 +1838,64 @@
 
 /* --- Cabecera de identidad del mundo ------------------------------------ */
 
+/* Dos franjas: el hero de portada ocupa el ancho completo del contenido y
+ * la identidad (estado, resumen y géneros) queda debajo, sobre superficie,
+ * para que el texto no compita con la imagen. */
 .wc-world-header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
   min-width: 0;
 }
 
-.wc-world-header > .wc-world-mark {
-  align-self: start;
+/* Hero de portada: caja amplia (16:9) con altura acotada entre 220 y 420 px.
+ * El recorte lo decide la imagen con object-fit cover; el sello no cambia,
+ * solo llena la caja que este contenedor le da. */
+.wc-world-hero {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  aspect-ratio: 16 / 9;
+  min-block-size: 220px;
+  max-block-size: 420px;
+  border-radius: var(--radius-md);
+  background-color: var(--surface-sunken);
+  overflow: hidden;
+}
+
+/* La marca pinta el hero a sangre. */
+.wc-world-hero .wc-world-mark {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 0;
 }
 
 .wc-world-header__cover {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+  position: absolute;
+  inset: 0;
   min-width: 0;
 }
 
-.wc-world-header__cover .wc-button {
-  max-inline-size: 100%;
-  white-space: normal;
-  text-align: start;
+/* Acción discreta sobre la esquina del hero, con fondo de superficie para
+ * no depender del contraste de la imagen de fondo. */
+.wc-world-hero__action {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--space-3);
+  background-color: var(--surface);
 }
 
+/* Franja de superficie con la identidad del mundo. */
 .wc-world-header__body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  color: var(--fg);
 }
 
 .wc-world-header__meta {

@@ -857,6 +857,18 @@ describe('página de mundo', () => {
     expect(document.querySelector('.wc-world-hero__initial')).toBeNull();
   });
 
+  it('encuadra la portada en un hero con la acción sobre la imagen', () => {
+    renderPage();
+
+    const hero = document.querySelector('.wc-world-hero');
+
+    expect(hero).not.toBeNull();
+    expect(hero?.querySelector('.wc-world-mark')).not.toBeNull();
+    expect(hero?.querySelector('.wc-world-hero__action')).toHaveTextContent(
+      messages.worlds.cover.choose,
+    );
+  });
+
   it('no muestra Volver en la cabecera normal', () => {
     renderPage();
 
