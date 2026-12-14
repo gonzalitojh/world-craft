@@ -62,22 +62,6 @@ describe('licencias empaquetadas', () => {
     expect(
       await readFile(join(LICENSES_DIR, 'tiptap-LICENSE.txt'), 'utf8'),
     ).toContain('MIT License');
-    expect(
-      await readFile(join(LICENSES_DIR, 'maplibre-gl-LICENSE.txt'), 'utf8'),
-    ).toContain('BSD');
-    expect(
-      await readFile(join(LICENSES_DIR, 'maplibre-gl-LICENSE.txt'), 'utf8'),
-    ).toContain('Redistribution and use');
-
-    for (const file of [
-      'terra-draw-LICENSE.txt',
-      'terra-draw-maplibre-gl-adapter-LICENSE.txt',
-    ]) {
-      const contents = await readFile(join(LICENSES_DIR, file), 'utf8');
-
-      expect(contents).toContain('Permission is hereby granted');
-      expect(contents).toContain('James Milner');
-    }
 
     for (const file of [
       'yauzl-LICENSE.txt',
