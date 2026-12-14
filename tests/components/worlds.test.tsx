@@ -7,7 +7,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps, ReactElement } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { WorldCard } from '@/renderer/components/worlds/world-card';
 import { WorldDuplicateDialog } from '@/renderer/components/worlds/world-duplicate-dialog';
@@ -16,7 +16,6 @@ import { WorldPage } from '@/renderer/pages/world-page';
 import { WorldsPage } from '@/renderer/pages/worlds-page';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
-import type { EntitySummary } from '@/shared/contracts/entities';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 import type {
@@ -783,25 +782,6 @@ describe('diálogo de duplicado', () => {
 });
 
 describe('página de mundo', () => {
-  const listEntities = vi.fn();
-
-  function makeEntityList(count: number): readonly EntitySummary[] {
-    return Array.from({ length: count }, (_, index) => ({
-      id: `entity-${index}`,
-    })) as unknown as readonly EntitySummary[];
-  }
-
-  beforeEach(() => {
-    listEntities.mockReset();
-    listEntities.mockResolvedValue({ ok: true, data: [] });
-    Object.defineProperty(window, 'worldCraft', {
-      configurable: true,
-      value: {
-        entities: { list: listEntities },
-      } as unknown as WorldCraftApi,
-    });
-  });
-
   function renderPage(
     overrides: Partial<ComponentProps<typeof WorldPage>> = {},
   ) {
@@ -816,48 +796,27 @@ describe('página de mundo', () => {
         onBack={noop}
         onRetry={noop}
         onRetryActivity={noop}
-        onOpenEntities={noop}
-        onOpenMaps={noop}
         onChangeCover={noop}
         {...overrides}
       />,
     );
   }
 
-  it('organiza el mundo en módulos y Fichas y Mapas navegan', () => {
-    const onOpenEntities = vi.fn();
-    const onOpenMaps = vi.fn();
+  it('no muestra la navegación modular interna del mundo', () => {
+    renderPage();
 
-    renderPage({ onOpenEntities, onOpenMaps });
-
-    const modules = messages.worlds.detail.modules;
-    const nav = screen.getByRole('navigation', { name: modules.label });
-
-    // «Resumen» es la sección actual: enfocable, señalada y sin acción.
+    // Fichas y Mapas se abren desde la barra lateral, no desde la página.
     expect(
-      within(nav).getByRole('button', { name: modules.summary }),
-    ).toHaveAttribute('aria-current', 'page');
-
-    // «Fichas» conserva su recuento y navega.
-    const entities = within(nav).getByRole('button', {
-      name: new RegExp(`^${modules.entities}`),
-    });
-
-    fireEvent.click(entities);
-    expect(onOpenEntities).toHaveBeenCalledTimes(1);
-
-    // «Mapas» ya no es un previsto: es un botón que abre la lista.
-    const maps = within(nav).getByRole('button', { name: modules.maps });
-    fireEvent.click(maps);
-    expect(onOpenMaps).toHaveBeenCalledTimes(1);
-
-    // Manuscrito y Grafo siguen como texto estático con insignia.
-    for (const label of [modules.manuscript, modules.graph]) {
-      expect(within(nav).queryByRole('button', { name: label })).toBeNull();
-    }
-
-    expect(within(nav).getAllByText(modules.planned)).toHaveLength(2);
-    expect(screen.getByText(modules.plannedNote)).toBeInTheDocument();
+      screen.queryByRole('navigation', {
+        name: messages.worlds.detail.modules.label,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: messages.worlds.detail.summaryTitle,
+      }),
+    ).toBeVisible();
   });
 
   it('no repite el nombre ni las acciones de la barra superior', () => {
@@ -942,70 +901,6 @@ describe('página de mundo', () => {
     expect(
       screen.getByText(messages.worlds.activity.actions.created),
     ).toBeInTheDocument();
-  });
-
-  it('muestra el recuento de fichas cuando la lectura termina bien', async () => {
-    listEntities.mockResolvedValue({ ok: true, data: makeEntityList(2) });
-
-    renderPage();
-
-    expect(
-      await screen.findByText(messages.entities.list.count(2)),
-    ).toBeInTheDocument();
-    expect(listEntities).toHaveBeenCalledWith({
-      worldId: expect.any(String),
-      filter: { limit: 200 },
-    });
-  });
-
-  it('avisa del tope del recuento sin inventar un total', async () => {
-    listEntities.mockResolvedValue({ ok: true, data: makeEntityList(200) });
-
-    renderPage();
-
-    expect(
-      await screen.findByText(messages.entities.list.countAtLeast(200)),
-    ).toBeInTheDocument();
-  });
-
-  it('omite el recuento si la lectura falla y deja la página usable', async () => {
-    listEntities.mockResolvedValue({
-      ok: false,
-      error: { code: 'INTERNAL_ERROR' },
-    });
-
-    renderPage();
-
-    await waitFor(() => {
-      expect(listEntities).toHaveBeenCalledTimes(1);
-    });
-
-    expect(screen.queryByText(/fichas?$/)).toBeNull();
-    expect(
-      screen.getByRole('heading', {
-        level: 2,
-        name: messages.worlds.detail.summaryTitle,
-      }),
-    ).toBeVisible();
-  });
-
-  it('sigue montando la página si el puente de fichas no existe', async () => {
-    Object.defineProperty(window, 'worldCraft', {
-      configurable: true,
-      value: undefined,
-    });
-
-    renderPage();
-
-    await waitFor(() => {
-      expect(
-        screen.getByRole('heading', {
-          level: 2,
-          name: messages.worlds.detail.summaryTitle,
-        }),
-      ).toBeVisible();
-    });
-    expect(screen.queryByText(/fichas?$/)).toBeNull();
   });
 
   it('muestra el estado de carga sin cabecera ni navegación', () => {
@@ -1098,11 +993,9 @@ describe('página de mundo', () => {
       createdAt: BASE_TIME,
     };
 
-    listEntities.mockResolvedValue({ ok: true, data: [] });
     Object.defineProperty(window, 'worldCraft', {
       configurable: true,
       value: {
-        entities: { list: listEntities },
         assets: {
           list: vi.fn(async () => ({ ok: true, data: [asset] })),
           import: vi.fn(async () => ({ ok: true, data: { imported: [] } })),
@@ -1144,11 +1037,9 @@ describe('página de mundo', () => {
       createdAt: BASE_TIME,
     };
 
-    listEntities.mockResolvedValue({ ok: true, data: [] });
     Object.defineProperty(window, 'worldCraft', {
       configurable: true,
       value: {
-        entities: { list: listEntities },
         assets: {
           list: vi.fn(async () => ({ ok: true, data: [other] })),
           import: vi.fn(async () => ({ ok: true, data: { imported: [] } })),
@@ -1195,11 +1086,9 @@ describe('página de mundo', () => {
     const world = makeWorld({ coverAssetId: 'asset-1' });
     const onChangeCover = vi.fn();
 
-    listEntities.mockResolvedValue({ ok: true, data: [] });
     Object.defineProperty(window, 'worldCraft', {
       configurable: true,
       value: {
-        entities: { list: listEntities },
         assets: {
           list: vi.fn(async () => ({
             ok: true,

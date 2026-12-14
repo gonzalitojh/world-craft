@@ -14,8 +14,6 @@ import {
 } from '../components/worlds/world-activity-list';
 import { WorldDescriptionView } from '../components/worlds/world-description-view';
 import { WorldMark } from '../components/worlds/world-mark';
-import { WorldModuleNav } from '../components/worlds/world-module-nav';
-import { useEntityCount } from '../hooks/use-entity-count';
 import { useWorldAssets } from '../hooks/use-world-assets';
 import { useI18n } from '../i18n/provider';
 import { cx } from '../lib/class-names';
@@ -28,8 +26,6 @@ export interface WorldPageProps {
   readonly onBack: () => void;
   readonly onRetry: () => void;
   readonly onRetryActivity: () => void;
-  readonly onOpenEntities: () => void;
-  readonly onOpenMaps: () => void;
   readonly onOpenEntity: (entityId: string) => void;
   /**
    * Persiste la portada elegida o quitada en la página. Un fallo lo comunica el
@@ -39,13 +35,12 @@ export interface WorldPageProps {
 }
 
 /**
- * Marco modular de un mundo.
+ * Marco de un mundo.
  *
  * La identidad (marca, estado, resumen y géneros) no repite el nombre ni las
- * acciones de la barra superior. La navegación modular lleva solo a Fichas; el
- * Resumen reúne la descripción y los datos, la Preparación el progreso y la
- * Actividad queda al final como información secundaria. El recuento de fichas
- * es asíncrono y, si falla, se omite sin bloquear la página.
+ * acciones de la barra superior. El Resumen reúne la descripción y los datos,
+ * la Preparación el progreso y la Actividad queda al final como información
+ * secundaria. La navegación entre Fichas y Mapas vive en la barra lateral.
  */
 export function WorldPage({
   world,
@@ -55,8 +50,6 @@ export function WorldPage({
   onBack,
   onRetry,
   onRetryActivity,
-  onOpenEntities,
-  onOpenMaps,
   onOpenEntity,
   onChangeCover,
 }: WorldPageProps) {
@@ -65,7 +58,6 @@ export function WorldPage({
   const metadataId = useId();
   const progressId = useId();
   const activityId = useId();
-  const entityCount = useEntityCount(world?.id ?? null);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [focusAssetId, setFocusAssetId] = useState<string | null>(null);
   const coverAssets = useWorldAssets(world?.id ?? null, coverPickerOpen);
@@ -209,12 +201,6 @@ export function WorldPage({
         onFocusHandled={() => {
           setFocusAssetId(null);
         }}
-      />
-
-      <WorldModuleNav
-        entityCount={entityCount}
-        onOpenEntities={onOpenEntities}
-        onOpenMaps={onOpenMaps}
       />
 
       <section className="wc-page__section" aria-labelledby={summaryId}>

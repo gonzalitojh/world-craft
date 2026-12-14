@@ -1770,8 +1770,6 @@ export function App({ initialPreferences }: AppProps) {
             onRetryActivity={() => {
               void refreshSelectedActivity();
             }}
-            onOpenEntities={openEntities}
-            onOpenMaps={openMaps}
             onOpenEntity={(entityId) => {
               void openWorldDescriptionEntity(entityId);
             }}
