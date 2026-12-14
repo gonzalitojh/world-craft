@@ -4,6 +4,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -54,6 +55,8 @@ import {
 } from './shell/app-shell';
 import { useUiPreferences } from './preferences/use-ui-preferences';
 import { SETTINGS_HASH, isPersistedView, resolveAppView } from './shell/routes';
+import { tabKey, type ShellTab } from './shell/tabs';
+import { useShellTabs } from './shell/use-shell-tabs';
 import { useWorldTransfer } from './transfer/use-world-transfer';
 
 /**
@@ -92,6 +95,57 @@ type DialogState =
   | { readonly kind: 'delete'; readonly world: WorldSummary }
   | null;
 
+/** Vista del shell que representa cada pestaña. */
+function viewOfTab(tab: ShellTab): AppView {
+  switch (tab.kind) {
+    case 'home':
+      return 'home';
+    case 'worlds':
+      return 'worlds';
+    case 'trash':
+      return 'trash';
+    case 'settings':
+      return 'settings';
+    case 'world':
+      return 'world';
+    case 'entities':
+      return 'entities';
+    case 'entity':
+      return 'entity';
+    case 'maps':
+      return 'maps';
+    case 'map':
+      return 'map';
+  }
+}
+
+/**
+ * Vista sin pestaña propia.
+ *
+ * Búsqueda y Muestras se muestran sobre la pestaña activa sin abrir una nueva y
+ * desaparecen en cuanto se navega a una vista con pestaña.
+ */
+type EphemeralView = Extract<AppView, 'search' | 'samples'>;
+
+/** Estado del mundo abierto en la pestaña activa. */
+interface SelectedWorld {
+  /** Mundo al que pertenece el estado; null antes de la primera carga. */
+  readonly worldId: string | null;
+  readonly world: WorldDetail | null;
+  readonly state: WorldLibraryState;
+  readonly activity: readonly WorldActivityEntry[];
+  readonly activityState: WorldActivityState;
+}
+
+/** Estado inicial sin mundo seleccionado. */
+const EMPTY_SELECTED_WORLD: SelectedWorld = {
+  worldId: null,
+  world: null,
+  state: 'ready',
+  activity: [],
+  activityState: 'ready',
+};
+
 export interface AppProps {
   /** Snapshot leído antes del primer render (Claro si falló el bootstrap). */
   readonly initialPreferences: UiPreferences;
@@ -115,9 +169,31 @@ export function App({ initialPreferences }: AppProps) {
     toggleTheme,
     reset: resetPreferences,
   } = useUiPreferences(initialPreferences);
-  const [view, setView] = useState<AppView>(
-    () => resolveAppView(window.location.hash) ?? 'home',
+  const {
+    activeTab,
+    tabs: openTabs,
+    openTab,
+    requestCloseTab,
+  } = useShellTabs();
+  // Búsqueda y Muestras no tienen pestaña: se muestran como vista efímera
+  // sobre la pestaña activa y se retiran al navegar de nuevo.
+  const [ephemeralView, setEphemeralView] = useState<EphemeralView | null>(
+    () => {
+      const routed = resolveAppView(window.location.hash);
+
+      return routed === 'search' || routed === 'samples' ? routed : null;
+    },
   );
+  const view: AppView =
+    ephemeralView ?? (activeTab === undefined ? 'home' : viewOfTab(activeTab));
+  // Los ids de documento salen siempre de la pestaña activa: la pestaña es la
+  // única fuente de verdad y la vista se deriva de ella.
+  const selectedWorldId =
+    activeTab !== undefined && 'worldId' in activeTab
+      ? activeTab.worldId
+      : null;
+  const entityId = activeTab?.kind === 'entity' ? activeTab.entityId : null;
+  const selectedMapId = activeTab?.kind === 'map' ? activeTab.mapId : null;
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
 
@@ -126,19 +202,29 @@ export function App({ initialPreferences }: AppProps) {
   const [libraryState, setLibraryState] =
     useState<WorldLibraryState>('loading');
 
-  const [selectedWorldId, setSelectedWorldId] = useState<string | null>(null);
+  // Espejo síncrono del mundo activo: los flujos que abren una ficha o un mapa
+  // justo después de su mundo lo leen en el mismo tick del evento.
   const selectedWorldIdRef = useRef<string | null>(null);
-  const [selectedWorld, setSelectedWorld] = useState<WorldDetail | null>(null);
-  const [selectedState, setSelectedState] =
-    useState<WorldLibraryState>('ready');
-  const [selectedActivity, setSelectedActivity] = useState<
-    readonly WorldActivityEntry[]
-  >([]);
-  const [selectedActivityState, setSelectedActivityState] =
-    useState<WorldActivityState>('ready');
+  const [selected, setSelected] = useState<SelectedWorld>(
+    EMPTY_SELECTED_WORLD,
+  );
+  // El estado cargado solo representa a la pestaña activa: mientras llega el
+  // mundo nuevo se muestra la carga, nunca el detalle anterior.
+  const selectedIsCurrent = selected.worldId === selectedWorldId;
+  const activeWorld = selectedIsCurrent ? selected.world : null;
+  const worldState: WorldLibraryState = selectedIsCurrent
+    ? selected.state
+    : selectedWorldId === null
+      ? 'ready'
+      : 'loading';
+  const worldActivity = selectedIsCurrent ? selected.activity : [];
+  const worldActivityState: WorldActivityState = selectedIsCurrent
+    ? selected.activityState
+    : selectedWorldId === null
+      ? 'ready'
+      : 'loading';
 
-  const [entityId, setEntityId] = useState<string | null>(null);
-  const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteKey, setPaletteKey] = useState(0);
   const [searchSeed, setSearchSeed] = useState('');
@@ -158,6 +244,31 @@ export function App({ initialPreferences }: AppProps) {
   const openRequest = useRef(0);
 
   const firstRender = useRef(true);
+
+  // El hash inicial de Ajustes abre su pestaña antes del primer pintado: la
+  // pestaña es la fuente de verdad y no queda una vista paralela que restaurar.
+  useLayoutEffect(() => {
+    if (resolveAppView(window.location.hash) === 'settings') {
+      openTab({ kind: 'settings' });
+    }
+  }, [openTab]);
+
+  useEffect(() => {
+    selectedWorldIdRef.current = selectedWorldId;
+  }, [selectedWorldId]);
+
+  // `lastView` solo memoriza vistas de producto. Se omite el montaje para no
+  // pisar lo persistido por la sesión anterior sin una navegación real.
+  const lastPersistedView = useRef<AppView | null>(view);
+
+  useEffect(() => {
+    if (!isPersistedView(view) || lastPersistedView.current === view) {
+      return;
+    }
+
+    lastPersistedView.current = view;
+    updatePreferences({ lastView: view });
+  }, [updatePreferences, view]);
 
   useEffect(() => {
     // No se roba el foco al arrancar: el primer Tab debe mostrar el enlace de
@@ -190,21 +301,32 @@ export function App({ initialPreferences }: AppProps) {
   }, []);
 
   /**
-   * Cambia de vista y ajusta el hash de la URL.
+   * Navega a una vista global del shell.
    *
-   * Ajustes usa `history.replaceState` con `#/settings` para poder recargar o
-   * restaurar la ventana en esa página; el resto de vistas retira el hash
-   * interno de Muestras al salir. `samples` nunca se persiste. `lastView` no
-   * se usa para navegar: solo alimenta la memoria de la interfaz.
+   * Inicio, Mundos, Papelera y Ajustes abren o activan su pestaña singleton;
+   * Búsqueda y Muestras se muestran como vista efímera sin pestaña. Las vistas
+   * de documento se abren con sus propios helpers. Ajustes usa
+   * `history.replaceState` con `#/settings` para poder recargar o restaurar la
+   * ventana; el resto de vistas retira el hash interno al salir.
    */
   const goToView = useCallback(
     (next: AppView) => {
-      setView(next);
-
-      // `lastView` solo recuerda vistas de producto: Muestras es interna y no
-      // se restaura al arrancar.
-      if (isPersistedView(next)) {
-        updatePreferences({ lastView: next });
+      switch (next) {
+        case 'home':
+        case 'worlds':
+        case 'trash':
+        case 'settings':
+          openTab({ kind: next });
+          setEphemeralView(null);
+          break;
+        case 'search':
+        case 'samples':
+          setEphemeralView(next);
+          return;
+        default:
+          // Las vistas de documento abren su pestaña con openWorld, openEntity,
+          // openMap, openEntities u openMaps.
+          return;
       }
 
       const base = `${window.location.pathname}${window.location.search}`;
@@ -218,25 +340,25 @@ export function App({ initialPreferences }: AppProps) {
         return;
       }
 
-      if (isPersistedView(next) && window.location.hash.length > 0) {
+      if (window.location.hash.length > 0) {
         window.history.replaceState(window.history.state, '', base);
       }
     },
-    [updatePreferences],
+    [openTab],
   );
 
   useEffect(() => {
     const handleHashChange = (): void => {
       const routed = resolveAppView(window.location.hash);
 
-      if (routed !== null) {
-        setView(routed);
+      if (routed === 'samples') {
+        setEphemeralView('samples');
+        return;
+      }
 
-        // Ajustes es una vista persistible; Muestras sigue siendo interna y no
-        // toca `lastView`.
-        if (isPersistedView(routed)) {
-          updatePreferences({ lastView: routed });
-        }
+      if (routed === 'settings') {
+        setEphemeralView(null);
+        openTab({ kind: 'settings' });
         return;
       }
 
@@ -249,7 +371,7 @@ export function App({ initialPreferences }: AppProps) {
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
     };
-  }, [goToView, updatePreferences]);
+  }, [goToView, openTab]);
 
   const openPalette = useCallback(() => {
     // La clave remonta la paleta para que cada apertura empiece con la
@@ -389,24 +511,22 @@ export function App({ initialPreferences }: AppProps) {
       }
     }
 
-    if (
-      selectedWorldId !== null &&
-      !list.some((world) => world.id === selectedWorldId)
-    ) {
-      selectedWorldIdRef.current = null;
-      setSelectedWorldId(null);
-      setSelectedWorld(null);
-      setSelectedState('ready');
-      setSelectedActivity([]);
-      setSelectedActivityState('ready');
-      setEntityId(null);
-      setSelectedMapId(null);
+    // Un mundo purgado desde la papelera desaparece de la lista: sus pestañas
+    // se cierran para no dejar vistas huérfanas apuntando a un id que ya no
+    // existe. La pestaña activa cae a su respaldo del historial.
+    const knownWorldIds = new Set(list.map((world) => world.id));
+
+    for (const tab of openTabs) {
+      if ('worldId' in tab && !knownWorldIds.has(tab.worldId)) {
+        requestCloseTab(tabKey(tab));
+      }
     }
   }, [
     entitiesApi,
     preferences.recentLocation,
     refreshLibrary,
-    selectedWorldId,
+    requestCloseTab,
+    openTabs,
     updatePreferences,
   ]);
 
@@ -438,47 +558,63 @@ export function App({ initialPreferences }: AppProps) {
     };
   }, [quickOpen, quickWorldId, selectedWorldId, worlds]);
 
+  /**
+   * Abre o activa la pestaña de un mundo.
+   *
+   * El detalle lo carga el efecto de selección al cambiar la pestaña activa;
+   * reabrir el mundo ya activo fuerza otra carga para los reintentos. El espejo
+   * síncrono se fija aquí para que Continuar y la búsqueda puedan abrir después
+   * una ficha o un mapa del mismo mundo sin esperar al render.
+   */
   const openWorld = useCallback(
-    async (id: string) => {
-      openRequest.current += 1;
-      const request = openRequest.current;
+    (id: string) => {
       selectedWorldIdRef.current = id;
-      setSelectedWorldId(id);
       updatePreferences({ recentLocation: { kind: 'world', worldId: id } });
-      setSelectedWorld(null);
-      setSelectedState('loading');
-      setSelectedActivity([]);
-      setSelectedActivityState('loading');
-      setEntityId(null);
-      setSelectedMapId(null);
-      goToView('world');
+      setEphemeralView(null);
+      openTab({ kind: 'world', worldId: id });
 
-      const [detail, activityList] = await Promise.all([
-        api.get(id),
-        api.listActivity({ worldId: id, limit: 12 }),
-      ]);
+      if (id === selectedWorldId) {
+        setReloadToken((current) => current + 1);
+      }
+    },
+    [selectedWorldId, openTab, updatePreferences],
+  );
 
-      // Un clic posterior en otro mundo descarta esta respuesta obsoleta.
-      if (request !== openRequest.current) {
+  // Carga del mundo activo: la pestaña manda y el detalle se pide al cambiar de
+  // mundo. `reloadToken` fuerza una recarga para reintentos. El estado de carga
+  // se deriva en el render, así que el efecto solo escribe con la respuesta.
+  useEffect(() => {
+    openRequest.current += 1;
+    const request = openRequest.current;
+
+    if (selectedWorldId === null) {
+      return;
+    }
+
+    let active = true;
+
+    void Promise.all([
+      api.get(selectedWorldId),
+      api.listActivity({ worldId: selectedWorldId, limit: 12 }),
+    ]).then(([detail, activityList]) => {
+      // Un cambio de pestaña posterior descarta esta respuesta obsoleta.
+      if (!active || request !== openRequest.current) {
         return;
       }
 
-      if (detail.ok && detail.data !== null) {
-        setSelectedWorld(detail.data);
-        setSelectedState('ready');
-      } else {
-        setSelectedState('error');
-      }
+      setSelected({
+        worldId: selectedWorldId,
+        world: detail.ok && detail.data !== null ? detail.data : null,
+        state: detail.ok && detail.data !== null ? 'ready' : 'error',
+        activity: activityList.ok ? activityList.data : [],
+        activityState: activityList.ok ? 'ready' : 'error',
+      });
+    });
 
-      if (activityList.ok) {
-        setSelectedActivity(activityList.data);
-        setSelectedActivityState('ready');
-      } else {
-        setSelectedActivityState('error');
-      }
-    },
-    [api, goToView, updatePreferences],
-  );
+    return () => {
+      active = false;
+    };
+  }, [api, selectedWorldId, reloadToken]);
 
   const refreshSelected = useCallback(async () => {
     if (selectedWorldId === null) {
@@ -495,19 +631,20 @@ export function App({ initialPreferences }: AppProps) {
       return;
     }
 
-    if (detail.ok && detail.data !== null) {
-      setSelectedWorld(detail.data);
-      setSelectedState('ready');
-    } else {
-      setSelectedState('error');
-    }
+    setSelected((current) => {
+      if (current.worldId !== selectedWorldId) {
+        return current;
+      }
 
-    if (activityList.ok) {
-      setSelectedActivity(activityList.data);
-      setSelectedActivityState('ready');
-    } else {
-      setSelectedActivityState('error');
-    }
+      return {
+        worldId: selectedWorldId,
+        world:
+          detail.ok && detail.data !== null ? detail.data : current.world,
+        state: detail.ok && detail.data !== null ? 'ready' : 'error',
+        activity: activityList.ok ? activityList.data : current.activity,
+        activityState: activityList.ok ? 'ready' : 'error',
+      };
+    });
   }, [api, selectedWorldId]);
 
   const refreshSelectedActivity = useCallback(async () => {
@@ -515,7 +652,11 @@ export function App({ initialPreferences }: AppProps) {
       return;
     }
 
-    setSelectedActivityState('loading');
+    setSelected((current) =>
+      current.worldId === selectedWorldId
+        ? { ...current, activityState: 'loading' }
+        : current,
+    );
     const request = openRequest.current;
     const result = await api.listActivity({
       worldId: selectedWorldId,
@@ -526,12 +667,15 @@ export function App({ initialPreferences }: AppProps) {
       return;
     }
 
-    if (result.ok) {
-      setSelectedActivity(result.data);
-      setSelectedActivityState('ready');
-    } else {
-      setSelectedActivityState('error');
-    }
+    setSelected((current) => {
+      if (current.worldId !== selectedWorldId) {
+        return current;
+      }
+
+      return result.ok
+        ? { ...current, activity: result.data, activityState: 'ready' }
+        : { ...current, activityState: 'error' };
+    });
   }, [api, selectedWorldId]);
 
   /**
@@ -564,8 +708,11 @@ export function App({ initialPreferences }: AppProps) {
         return;
       }
 
-      setSelectedWorld(result.data);
-      setSelectedState('ready');
+      setSelected((current) =>
+        current.worldId === selectedWorldId
+          ? { ...current, world: result.data, state: 'ready' }
+          : current,
+      );
       notify(
         'success',
         assetId === null
@@ -586,8 +733,15 @@ export function App({ initialPreferences }: AppProps) {
   );
 
   const openEntities = useCallback(() => {
-    goToView('entities');
-  }, [goToView]);
+    const worldId = selectedWorldIdRef.current;
+
+    if (worldId === null) {
+      return;
+    }
+
+    setEphemeralView(null);
+    openTab({ kind: 'entities', worldId });
+  }, [openTab]);
 
   /**
    * Abre la lista de mapas del mundo activo.
@@ -596,52 +750,61 @@ export function App({ initialPreferences }: AppProps) {
    * #153, así que «Continuar» nunca intenta abrir un id caducado.
    */
   const openMaps = useCallback(() => {
-    setSelectedMapId(null);
-
     const worldId = selectedWorldIdRef.current;
 
-    if (worldId !== null) {
-      updatePreferences({ recentLocation: { kind: 'world', worldId } });
+    if (worldId === null) {
+      return;
     }
 
-    goToView('maps');
-  }, [goToView, updatePreferences]);
+    updatePreferences({ recentLocation: { kind: 'world', worldId } });
+    setEphemeralView(null);
+    openTab({ kind: 'maps', worldId });
+  }, [openTab, updatePreferences]);
 
   const openMap = useCallback(
     (id: string) => {
-      setSelectedMapId(id);
-
       const worldId = selectedWorldIdRef.current;
 
-      if (worldId !== null) {
-        updatePreferences({ recentLocation: { kind: 'world', worldId } });
+      if (worldId === null) {
+        return;
       }
 
-      goToView('map');
+      updatePreferences({ recentLocation: { kind: 'world', worldId } });
+      setEphemeralView(null);
+      openTab({ kind: 'map', worldId, mapId: id });
     },
-    [goToView, updatePreferences],
+    [openTab, updatePreferences],
   );
 
   const openEntity = useCallback(
     (id: string) => {
-      setEntityId(id);
-
       const worldId = selectedWorldIdRef.current;
 
-      if (worldId !== null) {
-        updatePreferences({
-          recentLocation: {
-            kind: 'entity',
-            worldId,
-            entityId: id,
-            entityName: null,
-          },
-        });
+      if (worldId === null) {
+        return;
       }
 
-      goToView('entity');
+      updatePreferences({
+        recentLocation: {
+          kind: 'entity',
+          worldId,
+          entityId: id,
+          entityName: null,
+        },
+      });
+      setEphemeralView(null);
+      openTab({ kind: 'entity', worldId, entityId: id });
     },
-    [goToView, updatePreferences],
+    [openTab, updatePreferences],
+  );
+
+  /** Activa la pestaña de un mundo sin recargar su detalle. */
+  const openWorldTab = useCallback(
+    (worldId: string) => {
+      setEphemeralView(null);
+      openTab({ kind: 'world', worldId });
+    },
+    [openTab],
   );
 
   /**
@@ -782,7 +945,7 @@ export function App({ initialPreferences }: AppProps) {
    */
   const handleContinue = useCallback(
     async (target: ContinueTarget) => {
-      await openWorld(target.worldId);
+      openWorld(target.worldId);
 
       if (target.kind !== 'entity' || target.entityId === null) {
         return;
@@ -823,11 +986,11 @@ export function App({ initialPreferences }: AppProps) {
   const openSearchHit = useCallback(
     async (hit: SearchHit) => {
       if (hit.kind === 'world') {
-        await openWorld(hit.sourceId);
+        openWorld(hit.sourceId);
         return;
       }
 
-      await openWorld(hit.worldId);
+      openWorld(hit.worldId);
 
       if (hit.kind === 'map') {
         openMap(hit.sourceId);
@@ -954,7 +1117,7 @@ export function App({ initialPreferences }: AppProps) {
       closeDialogAfterSuccess('main');
       notify('success', messages.worlds.notices.created(result.data.name));
       await refreshLibrary();
-      await openWorld(result.data.id);
+      openWorld(result.data.id);
       return true;
     },
     [
@@ -1140,17 +1303,16 @@ export function App({ initialPreferences }: AppProps) {
     await refreshLibrary();
     document.getElementById('wc-main')?.focus();
 
-    if (selectedWorldId === world.id) {
-      selectedWorldIdRef.current = null;
-      setSelectedWorld(null);
-      setSelectedWorldId(null);
-      setSelectedState('ready');
-      setSelectedActivity([]);
-      setSelectedActivityState('ready');
-      setEntityId(null);
-      setSelectedMapId(null);
-      goToView('home');
+    // El mundo borrado no deja pestañas huérfanas: se cierran todas las suyas y
+    // se vuelve a Inicio.
+    for (const tab of openTabs) {
+      if ('worldId' in tab && tab.worldId === world.id) {
+        requestCloseTab(tabKey(tab));
+      }
     }
+
+    selectedWorldIdRef.current = null;
+    openTab({ kind: 'home' });
   }, [
     api,
     dialog,
@@ -1158,11 +1320,12 @@ export function App({ initialPreferences }: AppProps) {
     notify,
     pending,
     refreshLibrary,
-    selectedWorldId,
     closeDialogAfterSuccess,
-    goToView,
     preferences.lastView,
     preferences.recentLocation,
+    openTab,
+    requestCloseTab,
+    openTabs,
     updatePreferences,
   ]);
 
@@ -1188,7 +1351,7 @@ export function App({ initialPreferences }: AppProps) {
       setQuickOpen(false);
       notify('success', messages.entities.notices.created(result.data.name));
       await refreshLibrary();
-      await openWorld(result.data.worldId);
+      openWorld(result.data.worldId);
       openEntity(result.data.id);
       return true;
     },
@@ -1238,8 +1401,8 @@ export function App({ initialPreferences }: AppProps) {
       view === 'entity' ||
       view === 'maps' ||
       view === 'map') &&
-    selectedWorld !== null
-      ? selectedWorld.name
+    activeWorld !== null
+      ? activeWorld.name
       : messages.shell.views[view];
 
   // Una sola acción primaria por vista. Las secundarias viven en el menú «⋯»
@@ -1273,8 +1436,8 @@ export function App({ initialPreferences }: AppProps) {
         onSelect: transfer.startImport,
       },
     ];
-  } else if (view === 'world' && selectedWorld !== null) {
-    const archived = selectedWorld.status === 'archived';
+  } else if (view === 'world' && activeWorld !== null) {
+    const archived = activeWorld.status === 'archived';
 
     primaryAction = {
       label: messages.entities.list.create,
@@ -1285,14 +1448,14 @@ export function App({ initialPreferences }: AppProps) {
         id: 'edit-world',
         label: messages.worlds.card.edit,
         onSelect: () => {
-          void openEdit(selectedWorld);
+          void openEdit(activeWorld);
         },
       },
       {
         id: 'duplicate-world',
         label: messages.worlds.card.duplicate,
         onSelect: () => {
-          openDialog({ kind: 'duplicate', world: selectedWorld });
+          openDialog({ kind: 'duplicate', world: activeWorld });
         },
       },
       {
@@ -1300,7 +1463,7 @@ export function App({ initialPreferences }: AppProps) {
         label: messages.transfer.actions.export,
         separatorBefore: true,
         onSelect: () => {
-          transfer.startExport(selectedWorld);
+          transfer.startExport(activeWorld);
         },
       },
       {
@@ -1311,7 +1474,7 @@ export function App({ initialPreferences }: AppProps) {
         onSelect: () => {
           openDialog({
             kind: archived ? 'restore' : 'archive',
-            world: selectedWorld,
+            world: activeWorld,
           });
         },
       },
@@ -1320,7 +1483,7 @@ export function App({ initialPreferences }: AppProps) {
         label: messages.worlds.card.delete,
         tone: 'danger',
         onSelect: () => {
-          openDialog({ kind: 'delete', world: selectedWorld });
+          openDialog({ kind: 'delete', world: activeWorld });
         },
       },
     ];
@@ -1409,16 +1572,16 @@ export function App({ initialPreferences }: AppProps) {
           />
         ) : view === 'world' ? (
           <WorldPage
-            world={selectedWorld}
-            state={selectedState}
-            activity={selectedActivity}
-            activityState={selectedActivityState}
+            world={activeWorld}
+            state={worldState}
+            activity={worldActivity}
+            activityState={worldActivityState}
             onBack={() => {
               goToView('home');
             }}
             onRetry={() => {
               if (selectedWorldId !== null) {
-                void openWorld(selectedWorldId);
+                openWorld(selectedWorldId);
               }
             }}
             onRetryActivity={() => {
@@ -1433,23 +1596,23 @@ export function App({ initialPreferences }: AppProps) {
               void setWorldCover(assetId);
             }}
           />
-        ) : view === 'entities' && selectedWorld !== null ? (
+        ) : view === 'entities' && activeWorld !== null ? (
           <EntitiesPage
-            world={selectedWorld}
+            world={activeWorld}
             onBack={() => {
-              goToView('world');
+              openWorldTab(activeWorld.id);
             }}
             onOpenEntity={openEntity}
             onNotify={notify}
           />
-        ) : view === 'entity' && selectedWorld !== null && entityId !== null ? (
+        ) : view === 'entity' &&
+          activeWorld !== null &&
+          entityId !== null ? (
           <EntityDetailPage
             key={entityId}
-            world={selectedWorld}
+            world={activeWorld}
             entityId={entityId}
-            onBack={() => {
-              goToView('entities');
-            }}
+            onBack={openEntities}
             onOpenEntity={openEntity}
             onEntityLoaded={handleEntityLoaded}
             onEntityRemoved={handleEntityRemoved}
@@ -1459,18 +1622,18 @@ export function App({ initialPreferences }: AppProps) {
             }}
             onNotify={notify}
           />
-        ) : view === 'maps' && selectedWorld !== null ? (
+        ) : view === 'maps' && activeWorld !== null ? (
           <MapsPage
-            key={selectedWorld.id}
-            world={selectedWorld}
+            key={activeWorld.id}
+            world={activeWorld}
             onBack={() => {
-              goToView('world');
+              openWorldTab(activeWorld.id);
             }}
             onOpenMap={openMap}
             onNotify={notify}
           />
         ) : view === 'map' &&
-          selectedWorld !== null &&
+          activeWorld !== null &&
           selectedMapId !== null ? (
           <MapEditorBoundary
             fallback={
@@ -1506,7 +1669,7 @@ export function App({ initialPreferences }: AppProps) {
             >
               <MapEditorPage
                 key={selectedMapId}
-                world={selectedWorld}
+                world={activeWorld}
                 mapId={selectedMapId}
                 onBack={openMaps}
                 onNotify={notify}
