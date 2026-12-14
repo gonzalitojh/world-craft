@@ -50,6 +50,7 @@
     "src/renderer/shell/views.ts",
     "src/renderer/shell/internal-views.ts",
     "src/renderer/shell/routes.ts",
+    "src/renderer/shell/tabs.ts",
     "tests/unit/**/*.ts",
     "tests/integration/**/*.ts",
     "electron.vite.config.ts",
