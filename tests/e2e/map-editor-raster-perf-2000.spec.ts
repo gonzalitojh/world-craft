@@ -24,11 +24,12 @@ import {
  * Puerta de rendimiento del editor raster v4 con 2.000 operaciones de pincel
  * (#204).
  *
- * Replica la metodología de `map-editor-perf-2000.spec.ts` (#155): probes de
- * `requestAnimationFrame` y `PerformanceObserver('longtask')`, tres pasadas en
- * caliente, paneo y zoom sintéticos, mediana y evidencia JSON. El documento se
- * siembra por IPC con 2.000 trazos brush válidos sobre el lienzo 2048×1152 y
- * las seis capas por defecto.
+ * Sigue la metodología de #155 (probes de `requestAnimationFrame` y
+ * `PerformanceObserver('longtask')`, tres pasadas en caliente, paneo y zoom
+ * sintéticos, mediana y evidencia JSON), cuyo spec de referencia se retiró
+ * junto con el editor vectorial en #235. El documento se siembra por IPC con
+ * 2.000 trazos brush válidos sobre el lienzo 2048×1152 y las seis capas por
+ * defecto.
  *
  * Presupuesto: p95 ≤ 16,7 ms y ≤ 1,08 × refresco observado, fps ≥ 59 y cero
  * long tasks. Si el equipo no expone WebGL2 el spec se omite, igual que el
