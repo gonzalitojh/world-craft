@@ -1,9 +1,9 @@
 /* ==========================================================================
  * Editor de mapas (#154).
  * --------------------------------------------------------------------------
- * Tras retirar el editor vectorial (#232) solo quedan aquí las reglas vivas
- * que aún consumen el armazón de mapas y sus componentes compartidos. El
- * traslado a maps.css y la retirada de la hoja son de #238 y #239.
+ * Tras retirar el editor vectorial (#232) solo queda aquí el armazón del
+ * editor: el texto compartido y el banner de conflicto viven ya en maps.css
+ * (#238) y la retirada de esta hoja es de #239.
  * ========================================================================== */
 
 .wc-map-editor {
@@ -20,101 +20,4 @@
   min-block-size: 2.5rem;
   gap: var(--space-3) var(--space-4);
   align-items: center;
-}
-
-/* --- Texto compartido --------------------------------------------------- */
-
-.wc-map-editor__hint {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: break-word;
-}
-
-.wc-map-editor__form-error {
-  color: var(--danger);
-  font-size: var(--text-sm);
-  overflow-wrap: break-word;
-}
-
-/* --- Banner de conflicto ------------------------------------------------ */
-
-.wc-map-editor__conflict {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-4);
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--warning);
-  border-inline-start: 3px solid var(--warning);
-  border-radius: var(--radius-md);
-  background-color: var(--warning-surface);
-  color: var(--fg);
-  overflow-wrap: anywhere;
-}
-
-.wc-map-editor__conflict-text {
-  flex: 1 1 24rem;
-  min-width: 0;
-}
-
-.wc-map-editor__conflict-title {
-  margin: 0;
-  font-family: var(--font-content);
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-snug);
-}
-
-.wc-map-editor__conflict-text p {
-  margin: 0;
-  line-height: var(--leading-snug);
-}
-
-.wc-map-editor__conflict-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-/*
- * Versión compacta a 1024 (L1 de QA): texto y acciones en una sola fila con el
- * texto apilado en dos líneas controladas, relleno menor y sin icono. La altura
- * máxima queda por debajo de 64 px para devolver al lienzo ≥ 480 px.
- */
-@media (max-width: 1120px) {
-  .wc-map-editor__conflict {
-    flex-wrap: nowrap;
-    gap: var(--space-2) var(--space-3);
-    padding: 4px var(--space-2);
-  }
-
-  .wc-map-editor__conflict-text {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .wc-map-editor__conflict-title {
-    font-size: var(--text-sm);
-    line-height: var(--leading-snug);
-  }
-
-  .wc-map-editor__conflict-text p {
-    font-size: var(--text-xs);
-    line-height: 1.3;
-  }
-
-  .wc-map-editor__conflict-actions {
-    flex: 0 0 auto;
-    flex-wrap: nowrap;
-    gap: var(--space-1);
-  }
-
-  /* Los botones ceden relleno, no texto, para no perder legibilidad. */
-  .wc-map-editor__conflict-actions .wc-button {
-    padding-inline: var(--space-2);
-  }
 }
