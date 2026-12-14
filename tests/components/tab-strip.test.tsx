@@ -1,0 +1,226 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  TabStrip,
+  type TabStripItem,
+} from '../../src/renderer/shell/tab-strip';
+
+const items: readonly TabStripItem[] = [
+  { key: 'home', title: 'Inicio', closable: false },
+  { key: 'world:1', title: 'Mundo Ámbar', closable: true },
+  { key: 'entity:1:2', title: 'Ficha del héroe', closable: true },
+];
+
+const closeLabel = (title: string): string => `Cerrar ${title}`;
+
+function renderStrip(activeKey = 'home') {
+  const onActivate = vi.fn();
+  const onClose = vi.fn();
+
+  const view = render(
+    <TabStrip
+      items={items}
+      activeKey={activeKey}
+      label="Documentos abiertos"
+      closeLabel={closeLabel}
+      onActivate={onActivate}
+      onClose={onClose}
+    />,
+  );
+
+  return { ...view, onActivate, onClose };
+}
+
+describe('TabStrip', () => {
+  it('muestra la tira con su nombre accesible y todas las pestañas', () => {
+    renderStrip();
+
+    const strip = screen.getByRole('tablist', { name: 'Documentos abiertos' });
+    const tabs = within(strip).getAllByRole('tab');
+
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]).toHaveTextContent('Inicio');
+    expect(tabs[1]).toHaveTextContent('Mundo Ámbar');
+    expect(tabs[2]).toHaveTextContent('Ficha del héroe');
+  });
+
+  it('solo ofrece cierre en las pestañas cerrables, con nombre accesible', () => {
+    renderStrip();
+
+    expect(
+      screen.getByRole('button', { name: 'Cerrar Mundo Ámbar' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Cerrar Ficha del héroe' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Cerrar Inicio' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('marca la activa como seleccionada y le da el tabindex móvil', () => {
+    renderStrip('world:1');
+
+    const active = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const home = screen.getByRole('tab', { name: 'Inicio' });
+
+    expect(active).toHaveAttribute('aria-selected', 'true');
+    expect(active).toHaveAttribute('tabindex', '0');
+    expect(home).toHaveAttribute('aria-selected', 'false');
+    expect(home).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('activa una pestaña con clic', async () => {
+    const user = userEvent.setup();
+    const { onActivate } = renderStrip();
+
+    await user.click(screen.getByRole('tab', { name: 'Ficha del héroe' }));
+
+    expect(onActivate).toHaveBeenCalledWith('entity:1:2');
+  });
+
+  it('navega con flechas, Inicio y Fin sin activar', async () => {
+    const user = userEvent.setup();
+    const { onActivate } = renderStrip();
+    const home = screen.getByRole('tab', { name: 'Inicio' });
+    const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const entity = screen.getByRole('tab', { name: 'Ficha del héroe' });
+
+    home.focus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(world).toHaveFocus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(entity).toHaveFocus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(home).toHaveFocus();
+
+    await user.keyboard('{ArrowLeft}');
+    expect(entity).toHaveFocus();
+
+    await user.keyboard('{Home}');
+    expect(home).toHaveFocus();
+
+    await user.keyboard('{End}');
+    expect(entity).toHaveFocus();
+
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('activa la pestaña enfocada con Enter y con Espacio', async () => {
+    const user = userEvent.setup();
+    const { onActivate } = renderStrip();
+
+    screen.getByRole('tab', { name: 'Inicio' }).focus();
+
+    await user.keyboard('{ArrowRight}{Enter}');
+    expect(onActivate).toHaveBeenLastCalledWith('world:1');
+
+    await user.keyboard('{ArrowRight}');
+    await user.keyboard(' ');
+    expect(onActivate).toHaveBeenLastCalledWith('entity:1:2');
+  });
+
+  it('el botón de cierre no activa la pestaña', async () => {
+    const user = userEvent.setup();
+    const { onActivate, onClose } = renderStrip();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Cerrar Mundo Ámbar' }),
+    );
+
+    expect(onClose).toHaveBeenCalledWith('world:1');
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('Supr cierra la pestaña activa cuando es cerrable', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderStrip('world:1');
+
+    screen.getByRole('tab', { name: 'Mundo Ámbar' }).focus();
+    await user.keyboard('{Delete}');
+
+    expect(onClose).toHaveBeenCalledWith('world:1');
+  });
+
+  it('Supr no cierra la pestaña activa si no es cerrable', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderStrip();
+
+    screen.getByRole('tab', { name: 'Inicio' }).focus();
+    await user.keyboard('{Delete}');
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('deja visible la pestaña activa al cambiar sin robar el foco', () => {
+    const onActivate = vi.fn();
+    const onClose = vi.fn();
+    const strip = (
+      <TabStrip
+        items={items}
+        activeKey="home"
+        label="Documentos abiertos"
+        closeLabel={closeLabel}
+        onActivate={onActivate}
+        onClose={onClose}
+      />
+    );
+    const { rerender } = render(strip);
+
+    const target = screen.getByRole('tab', { name: 'Ficha del héroe' });
+    const scrollIntoView = vi.fn();
+    target.scrollIntoView = scrollIntoView;
+
+    rerender(
+      <TabStrip
+        items={items}
+        activeKey="entity:1:2"
+        label="Documentos abiertos"
+        closeLabel={closeLabel}
+        onActivate={onActivate}
+        onClose={onClose}
+      />,
+    );
+
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+    expect(target).not.toHaveFocus();
+  });
+
+  it('con una sola pestaña fija sigue siendo usable con teclado', async () => {
+    const user = userEvent.setup();
+    const onActivate = vi.fn();
+    const home: TabStripItem = {
+      key: 'home',
+      title: 'Inicio',
+      closable: false,
+    };
+
+    render(
+      <TabStrip
+        items={[home]}
+        activeKey="home"
+        label="Documentos abiertos"
+        closeLabel={closeLabel}
+        onActivate={onActivate}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const tab = screen.getByRole('tab', { name: 'Inicio' });
+    tab.focus();
+
+    await user.keyboard('{ArrowRight}{ArrowLeft}{Home}{End}');
+    expect(tab).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(onActivate).toHaveBeenCalledWith('home');
+  });
+});
