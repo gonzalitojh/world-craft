@@ -97,7 +97,6 @@ export function WorldPage({
   const statusLabel = archived
     ? messages.worlds.status.archived
     : messages.worlds.status.active;
-  const languageLabel = messages.worlds.languages[world.language];
   const descriptionText =
     world.description === null
       ? ''
@@ -237,28 +236,6 @@ export function WorldPage({
           <dl className="wc-world-meta" aria-labelledby={metadataId}>
             <div className="wc-world-meta__pair">
               <dt className="wc-world-meta__term">
-                {messages.worlds.detail.meta.slug}
-              </dt>
-              <dd className="wc-world-meta__value">{world.slug}</dd>
-            </div>
-            <div className="wc-world-meta__pair">
-              <dt className="wc-world-meta__term">
-                {messages.worlds.detail.meta.language}
-              </dt>
-              <dd className="wc-world-meta__value">{languageLabel}</dd>
-            </div>
-            <div className="wc-world-meta__pair">
-              <dt className="wc-world-meta__term">
-                {messages.worlds.detail.meta.created}
-              </dt>
-              <dd className="wc-world-meta__value">
-                <time dateTime={new Date(world.createdAt).toISOString()}>
-                  {formats.formatDate(world.createdAt)}
-                </time>
-              </dd>
-            </div>
-            <div className="wc-world-meta__pair">
-              <dt className="wc-world-meta__term">
                 {messages.worlds.detail.meta.updated}
               </dt>
               <dd className="wc-world-meta__value">
@@ -269,47 +246,56 @@ export function WorldPage({
             </div>
           </dl>
         </div>
+
+        <p className="wc-world-created-note">
+          {messages.worlds.detail.meta.created}{' '}
+          <time dateTime={new Date(world.createdAt).toISOString()}>
+            {formats.formatDate(world.createdAt)}
+          </time>
+        </p>
       </section>
 
-      <section className="wc-page__section" aria-labelledby={progressId}>
-        <h2 className="wc-page__section-title" id={progressId}>
-          {messages.worlds.detail.progressTitle}
-        </h2>
-        <p className="wc-page__section-lead">
-          {messages.worlds.detail.progressLead}
-        </p>
-        <div
-          className="wc-progress"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          aria-valuetext={percentLabel}
-          aria-label={messages.worlds.detail.progressPercent(percentLabel)}
-        >
-          <span
-            className="wc-progress__bar"
-            style={{ inlineSize: `${percent}%` }}
-          />
-        </div>
-        <p className="wc-progress__value">
-          {messages.worlds.detail.progressValue(completed, checks.length)}
-        </p>
-        <ul className="wc-progress__list">
-          {checks.map((check) => (
-            <li className="wc-progress__item" key={check.key}>
-              <span className="wc-progress__label">
-                {messages.worlds.detail.fields[check.key]}
-              </span>
-              <Badge tone={check.done ? 'success' : 'neutral'}>
-                {check.done
-                  ? messages.worlds.detail.progressDone
-                  : messages.worlds.detail.progressPending}
-              </Badge>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {completed < checks.length ? (
+        <section className="wc-page__section" aria-labelledby={progressId}>
+          <h2 className="wc-page__section-title" id={progressId}>
+            {messages.worlds.detail.progressTitle}
+          </h2>
+          <p className="wc-page__section-lead">
+            {messages.worlds.detail.progressLead}
+          </p>
+          <div
+            className="wc-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-valuetext={percentLabel}
+            aria-label={messages.worlds.detail.progressPercent(percentLabel)}
+          >
+            <span
+              className="wc-progress__bar"
+              style={{ inlineSize: `${percent}%` }}
+            />
+          </div>
+          <p className="wc-progress__value">
+            {messages.worlds.detail.progressValue(completed, checks.length)}
+          </p>
+          <ul className="wc-progress__list">
+            {checks.map((check) => (
+              <li className="wc-progress__item" key={check.key}>
+                <span className="wc-progress__label">
+                  {messages.worlds.detail.fields[check.key]}
+                </span>
+                <Badge tone={check.done ? 'success' : 'neutral'}>
+                  {check.done
+                    ? messages.worlds.detail.progressDone
+                    : messages.worlds.detail.progressPending}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section
         className="wc-page__section wc-world-activity"

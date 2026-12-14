@@ -877,7 +877,7 @@ describe('página de mundo', () => {
     ).toBeNull();
   });
 
-  it('jerarquiza Resumen, Preparación y Actividad', () => {
+  it('jerarquiza Resumen y Actividad con los datos del mundo', () => {
     const world = makeWorld();
 
     renderPage({ world });
@@ -886,12 +886,6 @@ describe('página de mundo', () => {
       screen.getByRole('heading', {
         level: 2,
         name: messages.worlds.detail.summaryTitle,
-      }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole('heading', {
-        level: 2,
-        name: messages.worlds.detail.progressTitle,
       }),
     ).toBeVisible();
     expect(
@@ -907,20 +901,54 @@ describe('página de mundo', () => {
       }),
     ).toBeVisible();
 
-    // Descripción y datos del mundo.
+    // Descripción y datos del mundo: solo la última modificación.
     expect(screen.getByText('Descripción del mundo.')).toBeInTheDocument();
-    expect(screen.getByText(world.slug)).toBeInTheDocument();
-    expect(screen.getAllByRole('term')).toHaveLength(4);
-    expect(screen.getAllByRole('definition')).toHaveLength(4);
+    expect(screen.queryByText(world.slug)).toBeNull();
+    expect(screen.getAllByRole('term')).toHaveLength(1);
+    expect(screen.getAllByRole('definition')).toHaveLength(1);
 
-    // El progreso conserva su semántica y el mundo de prueba está completo.
-    const progress = screen.getByRole('progressbar');
-    expect(progress).toHaveAttribute('aria-valuenow', '100');
+    // El mundo de prueba está completo: la preparación no se renderiza.
     expect(
-      screen.getByText(messages.worlds.detail.progressValue(3, 3)),
-    ).toBeInTheDocument();
+      screen.queryByRole('heading', {
+        level: 2,
+        name: messages.worlds.detail.progressTitle,
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+
+    // Modificación como dato principal y creación como nota discreta.
+    expect(document.querySelector('.wc-world-meta time')).toHaveAttribute(
+      'dateTime',
+      new Date(world.updatedAt).toISOString(),
+    );
+    const createdNote = document.querySelector('.wc-world-created-note');
+    expect(createdNote).toHaveTextContent(messages.worlds.detail.meta.created);
+    expect(createdNote?.querySelector('time')).toHaveAttribute(
+      'dateTime',
+      new Date(world.createdAt).toISOString(),
+    );
+
     expect(
       screen.getByText(messages.worlds.activity.actions.created),
+    ).toBeInTheDocument();
+  });
+
+  it('conserva la preparación mientras el mundo está incompleto', () => {
+    const world = makeWorld({ summary: null });
+
+    renderPage({ world });
+
+    expect(
+      screen.getByRole('heading', {
+        level: 2,
+        name: messages.worlds.detail.progressTitle,
+      }),
+    ).toBeVisible();
+
+    const progress = screen.getByRole('progressbar');
+    expect(progress).toHaveAttribute('aria-valuenow', '67');
+    expect(
+      screen.getByText(messages.worlds.detail.progressValue(2, 3)),
     ).toBeInTheDocument();
   });
 
