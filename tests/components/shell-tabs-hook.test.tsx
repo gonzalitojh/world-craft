@@ -2,7 +2,10 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { tabKey, type ShellTab } from '@/renderer/shell/tabs';
-import { useShellTabs } from '@/renderer/shell/use-shell-tabs';
+import {
+  registerCloseGuard,
+  useShellTabs,
+} from '@/renderer/shell/use-shell-tabs';
 
 const WORLD_ID = '01900000-0000-7000-8000-00000000000a';
 const ENTITY_ID = '01900000-0000-7000-8000-0000000000a1';
@@ -100,7 +103,7 @@ describe('hook de pestañas', () => {
     act(() => {
       result.current.openTab(entityTab);
     });
-    result.current.registerCloseGuard(ENTITY_KEY, guard);
+    const unregister = registerCloseGuard(ENTITY_KEY, guard);
 
     let closed = true;
     act(() => {
@@ -111,6 +114,8 @@ describe('hook de pestañas', () => {
     expect(guard).toHaveBeenCalled();
     expect(result.current.tabs).toHaveLength(2);
     expect(result.current.activeKey).toBe(ENTITY_KEY);
+
+    unregister();
   });
 
   it('la guardia deja de vetar al darla de baja', () => {
@@ -119,10 +124,7 @@ describe('hook de pestañas', () => {
     act(() => {
       result.current.openTab(entityTab);
     });
-    const unregister = result.current.registerCloseGuard(
-      ENTITY_KEY,
-      () => false,
-    );
+    const unregister = registerCloseGuard(ENTITY_KEY, () => false);
     unregister();
 
     let closed = false;
@@ -143,7 +145,7 @@ describe('hook de pestañas', () => {
     act(() => {
       result.current.openTab(entityTab);
     });
-    result.current.registerCloseGuard(ENTITY_KEY, () => false);
+    const unregister = registerCloseGuard(ENTITY_KEY, () => false);
 
     let closed = false;
     act(() => {
@@ -153,6 +155,8 @@ describe('hook de pestañas', () => {
     expect(closed).toBe(true);
     expect(result.current.tabs).toHaveLength(2);
     expect(result.current.activeKey).toBe(ENTITY_KEY);
+
+    unregister();
   });
 
   it('basta con que una de varias guardias vete el cierre', () => {
@@ -161,14 +165,8 @@ describe('hook de pestañas', () => {
     act(() => {
       result.current.openTab(entityTab);
     });
-    const unregisterAllow = result.current.registerCloseGuard(
-      ENTITY_KEY,
-      () => true,
-    );
-    const unregisterVeto = result.current.registerCloseGuard(
-      ENTITY_KEY,
-      () => false,
-    );
+    const unregisterAllow = registerCloseGuard(ENTITY_KEY, () => true);
+    const unregisterVeto = registerCloseGuard(ENTITY_KEY, () => false);
 
     let closed = true;
     act(() => {

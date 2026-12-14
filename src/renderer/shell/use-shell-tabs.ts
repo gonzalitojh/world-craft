@@ -1,11 +1,11 @@
 /**
  * Hook de pestañas del shell.
  *
- * Envuelve el modelo puro con `useReducer` y mantiene un registro de guardias
+ * Envuelve el modelo puro con `useReducer` y consulta un registro de guardias
  * de cierre: un editor con cambios sin guardar registra una guardia para su
  * pestaña y puede vetar el cierre hasta que el usuario decida.
  */
-import { useCallback, useMemo, useReducer, useRef } from 'react';
+import { useCallback, useMemo, useReducer } from 'react';
 
 import {
   HOME_TAB_KEY,
@@ -24,6 +24,59 @@ import {
  * Devuelve `true` si la pestaña puede cerrarse y `false` para vetar el cierre.
  */
 export type CloseGuard = () => boolean;
+
+/**
+ * Guardias registradas por clave de pestaña.
+ *
+ * Vive en el módulo, no en el hook, para que un editor montado en cualquier
+ * punto del árbol registre la suya sin propagar el controlador del shell por
+ * props. La aplicación tiene un único shell, así que no hay colisión entre
+ * instancias, y cada editor da de baja la suya al desmontarse.
+ */
+const closeGuards = new Map<string, Set<CloseGuard>>();
+
+/**
+ * Registra una guardia para una clave de pestaña.
+ *
+ * Devuelve su función de baja; llamarla dos veces no tiene efecto adicional.
+ */
+export function registerCloseGuard(key: string, guard: CloseGuard): () => void {
+  const guards = closeGuards.get(key) ?? new Set<CloseGuard>();
+
+  guards.add(guard);
+  closeGuards.set(key, guards);
+
+  return () => {
+    const current = closeGuards.get(key);
+
+    if (current === undefined) {
+      return;
+    }
+
+    current.delete(guard);
+
+    if (current.size === 0) {
+      closeGuards.delete(key);
+    }
+  };
+}
+
+/** Ejecuta las guardias de una clave: `true` si ninguna veta el cierre. */
+function canCloseTab(key: string): boolean {
+  const guards = closeGuards.get(key);
+
+  if (guards === undefined) {
+    return true;
+  }
+
+  for (const guard of guards) {
+    if (!guard()) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 type ShellTabsAction =
   | { readonly type: 'open'; readonly tab: ShellTab }
@@ -63,8 +116,6 @@ export interface ShellTabsController {
    * cierra.
    */
   readonly requestCloseTab: (key: string) => boolean;
-  /** Registra una guardia para una clave; devuelve su función de baja. */
-  readonly registerCloseGuard: (key: string, guard: CloseGuard) => () => void;
 }
 
 /** Hook que gestiona las pestañas del shell y sus guardias de cierre. */
@@ -73,9 +124,6 @@ export function useShellTabs(): ShellTabsController {
     shellTabsReducer,
     INITIAL_SHELL_TABS_STATE,
   );
-  // Las guardias viven fuera del estado: son funciones imperativas que deben
-  // consultarse en el momento del cierre, no serializarse en el reducer.
-  const guardsRef = useRef(new Map<string, Set<CloseGuard>>());
 
   const open = useCallback((tab: ShellTab): void => {
     dispatch({ type: 'open', tab });
@@ -94,45 +142,14 @@ export function useShellTabs(): ShellTabsController {
         return false;
       }
 
-      const guards = guardsRef.current.get(key);
-
-      if (guards !== undefined) {
-        for (const guard of guards) {
-          if (!guard()) {
-            return false;
-          }
-        }
+      if (!canCloseTab(key)) {
+        return false;
       }
 
       dispatch({ type: 'close', key });
       return true;
     },
     [state.tabs],
-  );
-
-  const registerCloseGuard = useCallback(
-    (key: string, guard: CloseGuard): (() => void) => {
-      const registry = guardsRef.current;
-      const guards = registry.get(key) ?? new Set<CloseGuard>();
-
-      guards.add(guard);
-      registry.set(key, guards);
-
-      return () => {
-        const current = registry.get(key);
-
-        if (current === undefined) {
-          return;
-        }
-
-        current.delete(guard);
-
-        if (current.size === 0) {
-          registry.delete(key);
-        }
-      };
-    },
-    [],
   );
 
   const activeTab = useMemo(
@@ -147,6 +164,5 @@ export function useShellTabs(): ShellTabsController {
     openTab: open,
     activateTab: activate,
     requestCloseTab,
-    registerCloseGuard,
   };
 }

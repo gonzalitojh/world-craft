@@ -1777,7 +1777,7 @@ export function App({ initialPreferences }: AppProps) {
                 key={selectedMapId}
                 world={activeWorld}
                 mapId={selectedMapId}
-                onBack={openMaps}
+                onBack={goBack}
                 onNotify={notify}
               />
             </Suspense>

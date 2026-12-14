@@ -17,6 +17,8 @@ import { useRasterEditor } from '../hooks/use-raster-editor';
 import { useI18n } from '../i18n/provider';
 import { exportRasterMapPng } from '../raster/export-png';
 import { useRasterViewport } from '../raster/use-raster-viewport';
+import { tabKey } from '../shell/tabs';
+import { registerCloseGuard } from '../shell/use-shell-tabs';
 import {
   MapEditorRasterView,
   type RasterScreenStatus,
@@ -67,10 +69,45 @@ export function MapEditorRasterPage({
     number | null
   >(null);
   const saveRef = useRef(editor.state.save);
+  // El diálogo de salida ya resolvió el cierre (guardar o descartar): la
+  // guardia debe dejar pasar el cierre que `onBack` dispara justo después,
+  // aunque `saveRef` aún no refleje el descarte. Se consume una sola vez y se
+  // revoca si aparecen cambios nuevos.
+  const authorizedCloseRef = useRef(false);
 
   useEffect(() => {
     saveRef.current = editor.state.save;
+
+    if (editor.state.save.dirty) {
+      authorizedCloseRef.current = false;
+    }
   }, [editor.state.save]);
+
+  // Mientras el editor está montado, el cierre de su pestaña (X de la tira o
+  // Atrás global) pasa por esta guardia: con cambios sin guardar se abre el
+  // diálogo de salida y se veta el cierre.
+  useEffect(() => {
+    return registerCloseGuard(
+      tabKey({ kind: 'map', worldId: world.id, mapId: detail.id }),
+      () => {
+        if (authorizedCloseRef.current) {
+          authorizedCloseRef.current = false;
+
+          return true;
+        }
+
+        const save = saveRef.current;
+
+        if (save.dirty || save.state === 'error' || save.state === 'conflict') {
+          setExitOpen(true);
+
+          return false;
+        }
+
+        return true;
+      },
+    );
+  }, [world.id, detail.id]);
 
   const valid = document !== null && document.version === 4;
   const status: RasterScreenStatus = !valid
@@ -112,6 +149,7 @@ export function MapEditorRasterPage({
       return;
     }
 
+    authorizedCloseRef.current = true;
     setExitOpen(false);
     onBack();
   };
@@ -120,6 +158,7 @@ export function MapEditorRasterPage({
     setExitPending(true);
     await editor.actions.discardChanges();
     setExitPending(false);
+    authorizedCloseRef.current = true;
     setExitOpen(false);
     onBack();
   };

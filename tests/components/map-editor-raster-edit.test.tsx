@@ -2,6 +2,7 @@ import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -45,6 +46,8 @@ import {
   useRasterViewport,
   type UseRasterViewportOptions,
 } from '@/renderer/raster/use-raster-viewport';
+import { tabKey, type ShellTab } from '@/renderer/shell/tabs';
+import { useShellTabs } from '@/renderer/shell/use-shell-tabs';
 import type { MapDetail } from '@/shared/contracts/maps';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import {
@@ -1486,6 +1489,211 @@ describe('editor raster: página con salida y conflicto', () => {
         'error',
         messages.maps.editor.export.writeError,
       );
+    });
+  });
+
+  describe('guardia al cerrar la pestaña', () => {
+    const MAP_TAB: ShellTab = {
+      kind: 'map',
+      worldId: 'world-1',
+      mapId: 'map-raster',
+    };
+    const MAP_KEY = tabKey(MAP_TAB);
+
+    function renderShell(): ReturnType<typeof renderHook<ReturnType<typeof useShellTabs>, unknown>> {
+      const shell = renderHook(() => useShellTabs());
+
+      act(() => {
+        shell.result.current.openTab(MAP_TAB);
+      });
+
+      return shell;
+    }
+
+    function isMapTabOpen(shell: ReturnType<typeof renderShell>): boolean {
+      return shell.result.current.tabs.some((tab) => tabKey(tab) === MAP_KEY);
+    }
+
+    function renderPage(onBack: () => void): HTMLElement {
+      const { container } = render(
+        <I18nProvider locale="es">
+          <MapEditorRasterPage
+            world={makeWorld()}
+            detail={makeDetail()}
+            onBack={onBack}
+            onNotify={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+
+      return container;
+    }
+
+    async function makeDirty(container: HTMLElement): Promise<void> {
+      const scale = container.querySelector(
+        '[data-raster-scale="true"]',
+      ) as HTMLInputElement;
+
+      fireEvent.change(scale, { target: { value: '2' } });
+      fireEvent.blur(scale);
+      await waitFor(() => {
+        expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+          'data-save-state',
+          'dirty',
+        );
+      });
+    }
+
+    it('cerrar con cambios abre el diálogo y veta el cierre; quedarse lo mantiene', async () => {
+      const user = userEvent.setup();
+      const shell = renderShell();
+      const container = renderPage(vi.fn());
+
+      await makeDirty(container);
+
+      let closed = true;
+      act(() => {
+        closed = shell.result.current.requestCloseTab(MAP_KEY);
+      });
+
+      expect(closed).toBe(false);
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        messages.maps.editor.exit.title,
+      );
+      expect(isMapTabOpen(shell)).toBe(true);
+
+      await user.click(
+        screen.getByRole('button', { name: messages.maps.editor.exit.stay }),
+      );
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(isMapTabOpen(shell)).toBe(true);
+    });
+
+    it('guardar y salir desde la guardia cierra la pestaña', async () => {
+      const user = userEvent.setup();
+      const shell = renderShell();
+      const onBack = vi.fn(() => {
+        shell.result.current.requestCloseTab(MAP_KEY);
+      });
+      const container = renderPage(onBack);
+
+      await makeDirty(container);
+
+      act(() => {
+        shell.result.current.requestCloseTab(MAP_KEY);
+      });
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.maps.editor.exit.saveAndExit,
+        }),
+      );
+
+      await waitFor(() => {
+        expect(onBack).toHaveBeenCalledTimes(1);
+      });
+      expect(window.worldCraft.maps.save).toHaveBeenCalled();
+      expect(isMapTabOpen(shell)).toBe(false);
+    });
+
+    it('descartar y salir desde la guardia cierra la pestaña', async () => {
+      const user = userEvent.setup();
+      const shell = renderShell();
+      const onBack = vi.fn(() => {
+        shell.result.current.requestCloseTab(MAP_KEY);
+      });
+      const container = renderPage(onBack);
+
+      await makeDirty(container);
+
+      act(() => {
+        shell.result.current.requestCloseTab(MAP_KEY);
+      });
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.maps.editor.exit.discard,
+        }),
+      );
+      // El descarte exige una segunda confirmación en el mismo diálogo.
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.maps.editor.exit.discard,
+        }),
+      );
+
+      await waitFor(() => {
+        expect(onBack).toHaveBeenCalledTimes(1);
+      });
+      expect(isMapTabOpen(shell)).toBe(false);
+    });
+
+    it('un mapa sin cambios se cierra directamente', () => {
+      const shell = renderShell();
+
+      renderPage(vi.fn());
+
+      let closed = false;
+      act(() => {
+        closed = shell.result.current.requestCloseTab(MAP_KEY);
+      });
+
+      expect(closed).toBe(true);
+      expect(isMapTabOpen(shell)).toBe(false);
+    });
+
+    it('al desmontar el editor se retira la guardia', () => {
+      const shell = renderShell();
+      const { unmount } = render(
+        <I18nProvider locale="es">
+          <MapEditorRasterPage
+            world={makeWorld()}
+            detail={makeDetail()}
+            onBack={vi.fn()}
+            onNotify={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+
+      unmount();
+
+      let closed = false;
+      act(() => {
+        closed = shell.result.current.requestCloseTab(MAP_KEY);
+      });
+
+      expect(closed).toBe(true);
+    });
+
+    it('un conflicto de guardado también pide confirmación al cerrar', async () => {
+      window.worldCraft.maps.save = vi.fn(async () => ({
+        ok: true,
+        data: { status: 'conflict', revision: 5 },
+      })) as never;
+
+      const shell = renderShell();
+      const container = renderPage(vi.fn());
+
+      await makeDirty(container);
+
+      fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+          'data-conflict',
+          'true',
+        );
+      });
+
+      let closed = true;
+      act(() => {
+        closed = shell.result.current.requestCloseTab(MAP_KEY);
+      });
+
+      expect(closed).toBe(false);
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        messages.maps.editor.exit.title,
+      );
+      expect(isMapTabOpen(shell)).toBe(true);
     });
   });
 });
