@@ -1,6 +1,20 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import {
   Card,
@@ -16,7 +30,9 @@ import {
   Skeleton,
   SkeletonText,
   ToastRegion,
+  type Toast,
 } from '../../src/renderer/components';
+import { TOAST_DURATIONS_MS } from '../../src/renderer/components/toast';
 import { I18nProvider } from '../../src/renderer/i18n/provider';
 
 function TestIcon() {
@@ -845,5 +861,121 @@ describe('ToastRegion', () => {
     );
 
     expect(onDismiss).toHaveBeenCalledWith('toast-1');
+  });
+
+  describe('autocierre', () => {
+    const successToast: Toast = {
+      id: 'toast-success',
+      tone: 'success',
+      message: 'Mundo creado.',
+    };
+    const errorToast: Toast = {
+      id: 'toast-error',
+      tone: 'error',
+      message: 'No se pudo guardar.',
+    };
+
+    function renderRegion(
+      toasts: readonly Toast[],
+      onDismiss: (id: string) => void,
+    ) {
+      return render(
+        <I18nProvider locale="es">
+          <ToastRegion toasts={toasts} onDismiss={onDismiss} />
+        </I18nProvider>,
+      );
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('cierra el éxito a los 5 segundos y el error a los 8, cada uno con su temporizador', () => {
+      const onDismiss = vi.fn();
+      renderRegion([successToast, errorToast], onDismiss);
+
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATIONS_MS.success);
+      });
+
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+      expect(onDismiss).toHaveBeenCalledWith('toast-success');
+
+      act(() => {
+        vi.advanceTimersByTime(
+          TOAST_DURATIONS_MS.error - TOAST_DURATIONS_MS.success,
+        );
+      });
+
+      expect(onDismiss).toHaveBeenCalledTimes(2);
+      expect(onDismiss).toHaveBeenLastCalledWith('toast-error');
+    });
+
+    it('pausa con el puntero encima y reinicia la cuenta entera al salir', () => {
+      const onDismiss = vi.fn();
+      renderRegion([successToast], onDismiss);
+      const item = screen.getByRole('listitem');
+
+      fireEvent.mouseOver(item);
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATIONS_MS.success * 4);
+      });
+      expect(onDismiss).not.toHaveBeenCalled();
+
+      fireEvent.mouseOut(item);
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATIONS_MS.success - 1);
+      });
+      expect(onDismiss).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(onDismiss).toHaveBeenCalledWith('toast-success');
+    });
+
+    it('pausa con el foco dentro y reinicia la cuenta entera al salir', () => {
+      const onDismiss = vi.fn();
+      renderRegion([successToast], onDismiss);
+      const close = screen.getByRole('button', { name: /^Cerrar aviso/ });
+
+      fireEvent.focus(close);
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATIONS_MS.success * 4);
+      });
+      expect(onDismiss).not.toHaveBeenCalled();
+
+      fireEvent.blur(close);
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATIONS_MS.success);
+      });
+      expect(onDismiss).toHaveBeenCalledWith('toast-success');
+    });
+
+    it('el cierre manual avisa una vez y no deja temporizadores vivos', () => {
+      const onDismiss = vi.fn();
+      const { rerender } = renderRegion([successToast], onDismiss);
+
+      fireEvent.click(screen.getByRole('button', { name: /^Cerrar aviso/ }));
+      expect(onDismiss).toHaveBeenCalledWith('toast-success');
+
+      // El padre retira el aviso tras el cierre, como hace App.
+      rerender(
+        <I18nProvider locale="es">
+          <ToastRegion toasts={[]} onDismiss={onDismiss} />
+        </I18nProvider>,
+      );
+
+      expect(vi.getTimerCount()).toBe(0);
+
+      act(() => {
+        vi.advanceTimersByTime(TOAST_DURATIONS_MS.error);
+      });
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -1,7 +1,21 @@
+import { useEffect, useState } from 'react';
+
 import { useMessages } from '../i18n/provider';
 import { IconButton } from './icon-button';
 
 export type ToastTone = 'info' | 'success' | 'error';
+
+/**
+ * Duración en milisegundos antes de que cada aviso se cierre solo.
+ *
+ * Los errores duran más para dar margen a leerlos. Se exporta para poder
+ * ajustarla y probarla con temporizadores falsos.
+ */
+export const TOAST_DURATIONS_MS: Readonly<Record<ToastTone, number>> = {
+  info: 5000,
+  success: 5000,
+  error: 8000,
+};
 
 export interface Toast {
   readonly id: string;
@@ -84,12 +98,92 @@ function ToneIcon({ tone }: { readonly tone: ToastTone }) {
 }
 
 /**
- * Región de avisos con `aria-live` y cierre manual.
+ * Un aviso con su propio temporizador de autocierre.
  *
- * No hay temporizadores: un aviso desaparece cuando el usuario lo cierra, de
- * modo que nadie pierde un mensaje por leerlo despacio. El tono se anuncia con
- * una etiqueta oculta («Información», «Éxito», «Error») y un icono decorativo;
- * el color nunca es el único indicador.
+ * La cuenta se pausa mientras el puntero está encima o el foco vive dentro del
+ * aviso (incluida la X), y al salir vuelve a empezar entera. El cierre manual
+ * desmonta el aviso y el efecto limpia el temporizador pendiente.
+ */
+function ToastItem({
+  toast,
+  onDismiss,
+}: {
+  readonly toast: Toast;
+  readonly onDismiss: (id: string) => void;
+}) {
+  const messages = useMessages();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const paused = hovered || focused;
+
+  useEffect(() => {
+    if (paused) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      onDismiss(toast.id);
+    }, TOAST_DURATIONS_MS[toast.tone]);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [onDismiss, paused, toast.id, toast.tone]);
+
+  return (
+    <li
+      className={`wc-toast wc-toast--${toast.tone}`}
+      onMouseEnter={() => {
+        setHovered(true);
+      }}
+      onMouseLeave={() => {
+        setHovered(false);
+      }}
+      onFocus={() => {
+        setFocused(true);
+      }}
+      onBlur={(event) => {
+        // Solo reanuda cuando el foco abandona el aviso: moverse entre sus
+        // controles (por ejemplo, de la X al propio aviso) sigue en pausa.
+        const next = event.relatedTarget;
+
+        if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+          setFocused(false);
+        }
+      }}
+    >
+      <span className="wc-toast__icon" aria-hidden="true">
+        <ToneIcon tone={toast.tone} />
+      </span>
+      <span className="wc-toast__message">
+        <span className="wc-visually-hidden">
+          {messages.components.toast.tones[toast.tone]}:{' '}
+        </span>
+        {toast.message}
+      </span>
+      <IconButton
+        className="wc-toast__close"
+        label={messages.components.toast.dismissTone(
+          messages.components.toast.tones[toast.tone],
+        )}
+        icon={<CloseIcon />}
+        size="sm"
+        onClick={() => {
+          onDismiss(toast.id);
+        }}
+      />
+    </li>
+  );
+}
+
+/**
+ * Región de avisos con `aria-live`, cierre manual y autocierre.
+ *
+ * Cada aviso se cierra solo tras unos segundos, pero la cuenta se pausa con el
+ * puntero encima o el foco dentro, de modo que nadie pierde un mensaje por
+ * leerlo despacio. El tono se anuncia con una etiqueta oculta («Información»,
+ * «Éxito», «Error») y un icono decorativo; el color nunca es el único
+ * indicador.
  */
 export function ToastRegion({ toasts, onDismiss, label }: ToastRegionProps) {
   const messages = useMessages();
@@ -105,28 +199,7 @@ export function ToastRegion({ toasts, onDismiss, label }: ToastRegionProps) {
     >
       <ul className="wc-toast-list">
         {toasts.map((toast) => (
-          <li key={toast.id} className={`wc-toast wc-toast--${toast.tone}`}>
-            <span className="wc-toast__icon" aria-hidden="true">
-              <ToneIcon tone={toast.tone} />
-            </span>
-            <span className="wc-toast__message">
-              <span className="wc-visually-hidden">
-                {messages.components.toast.tones[toast.tone]}:{' '}
-              </span>
-              {toast.message}
-            </span>
-            <IconButton
-              className="wc-toast__close"
-              label={messages.components.toast.dismissTone(
-                messages.components.toast.tones[toast.tone],
-              )}
-              icon={<CloseIcon />}
-              size="sm"
-              onClick={() => {
-                onDismiss(toast.id);
-              }}
-            />
-          </li>
+          <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />
         ))}
       </ul>
     </div>
