@@ -92,7 +92,7 @@ const baseActions = {
 };
 
 describe('tarjeta de mundo', () => {
-  it('muestra una sola acción de apertura y guarda el resto en el menú', async () => {
+  it('abre desde el título y guarda el resto en el menú', async () => {
     const user = userEvent.setup();
     const world = makeWorld();
     const actions = {
@@ -113,11 +113,16 @@ describe('tarjeta de mundo', () => {
     expect(screen.getByText(world.summary ?? '')).toBeInTheDocument();
     expect(screen.getByText('Fantasía')).toBeInTheDocument();
 
-    // Una única acción visible de apertura más el disparador del menú.
+    // La apertura vive en el botón estirado del título; el menú agrupa el resto.
     const open = screen.getByRole('button', {
       name: messages.worlds.card.openNamed(world.name),
     });
-    expect(open).toHaveTextContent(messages.worlds.card.open);
+    expect(open).toHaveTextContent(world.name);
+    expect(
+      within(screen.getByRole('heading', { level: 3 })).getByRole('button', {
+        name: messages.worlds.card.openNamed(world.name),
+      }),
+    ).toBe(open);
     expect(
       screen.getByRole('button', {
         name: messages.worlds.card.actionsNamed(world.name),
@@ -137,6 +142,9 @@ describe('tarjeta de mundo', () => {
       }),
     );
 
+    // Abrir el menú no dispara la apertura del mundo.
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
+
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
     ).toEqual([
@@ -150,6 +158,7 @@ describe('tarjeta de mundo', () => {
       screen.getByRole('menuitem', { name: messages.worlds.card.duplicate }),
     );
     expect(actions.onDuplicate).toHaveBeenCalledWith(world);
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
   });
 
   it('recorre el menú con teclado y devuelve el foco al cerrar', async () => {

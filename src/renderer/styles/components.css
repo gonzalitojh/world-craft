@@ -1524,6 +1524,7 @@
 }
 
 .wc-world-card {
+  position: relative;
   display: grid;
   grid-template-columns: 4.5rem minmax(0, 1fr) auto;
   align-items: center;
@@ -1541,6 +1542,17 @@
 .wc-world-card:hover,
 .wc-world-card:focus-within {
   background-color: var(--surface-raised);
+}
+
+/* El botón del título estira su clic sobre toda la tarjeta con un
+ * pseudo-elemento absoluto; el menú de acciones se eleva por encima. */
+.wc-world-card:has(.wc-world-card__title-button) {
+  cursor: pointer;
+}
+
+.wc-world-card:has(.wc-world-card__title-button:focus-visible) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
 /* En la rejilla de Mundos la tarjeta pasa a dos filas: marca y contenido
@@ -1566,7 +1578,7 @@
 
 .wc-world-grid .wc-world-card__actions {
   grid-area: actions;
-  justify-content: space-between;
+  justify-content: flex-end;
 }
 
 .wc-world-card__mark {
@@ -1598,6 +1610,33 @@
   font-weight: var(--weight-semibold);
   line-height: var(--leading-snug);
   overflow-wrap: anywhere;
+}
+
+.wc-world-card__title-button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+/* El título cubre la tarjeta entera: un clic en cualquier zona (salvo las
+ * acciones elevadas) abre el mundo. */
+.wc-world-card__title-button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* La tarjeta pinta el anillo de foco visible sobre el botón del título; el
+ * botón mantiene el suyo con color transparente para que forced-colors lo
+ * siga mostrando. */
+.wc-world-card__title-button:focus-visible {
+  outline-color: transparent;
 }
 
 .wc-world-card__summary {
@@ -1648,6 +1687,8 @@
 }
 
 .wc-world-card__actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -1656,7 +1697,7 @@
 }
 
 .wc-world-skeleton__action {
-  inline-size: 5.5rem;
+  inline-size: 2rem;
   block-size: 2rem;
 }
 

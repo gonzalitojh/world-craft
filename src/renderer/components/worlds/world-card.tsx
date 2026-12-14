@@ -3,7 +3,6 @@ import { useId } from 'react';
 import type { WorldSummary } from '../../../shared/contracts/worlds';
 import { useI18n } from '../../i18n/provider';
 import { Badge } from '../badge';
-import { Button } from '../button';
 import { Menu } from '../menu';
 import { WorldMark } from './world-mark';
 
@@ -26,10 +25,12 @@ export interface WorldCardProps {
 /**
  * Tarjeta de mundo para Inicio y la lista.
  *
- * Una sola acción visible («Abrir») y las otras cuatro en el menú `⋯`; la
- * tarjeta no es clicable entera para no anidar controles. La portada o la marca
- * procedural son decorativas. La fecha se pinta en relativo con `Intl` y el
- * `<time>` conserva la fecha completa en `title` y `dateTime`.
+ * El título es el único destino de apertura: un botón con `::after` absoluto
+ * estira su clic sobre toda la tarjeta y el menú `⋯` se eleva por encima para
+ * seguir siendo clicable. El encabezado conserva el nombre del mundo como
+ * nombre accesible mientras el botón se anuncia como «Abrir el mundo …». La
+ * portada o la marca procedural son decorativas. La fecha se pinta en relativo
+ * con `Intl` y el `<time>` conserva la fecha completa en `title` y `dateTime`.
  *
  * La misma implementación sirve a la fila de Inicio y a la rejilla de Mundos:
  * el contenedor decide el número de filas de la rejilla.
@@ -51,8 +52,21 @@ export function WorldCard({ world, actions, now }: WorldCardProps) {
 
       <div className="wc-world-card__content">
         <div className="wc-world-card__heading">
-          <h3 className="wc-world-card__title" id={titleId}>
-            {world.name}
+          <h3
+            className="wc-world-card__title"
+            id={titleId}
+            aria-label={world.name}
+          >
+            <button
+              type="button"
+              className="wc-world-card__title-button"
+              aria-label={messages.worlds.card.openNamed(world.name)}
+              onClick={() => {
+                actions.onOpen(world);
+              }}
+            >
+              {world.name}
+            </button>
           </h3>
           <Badge tone={archived ? 'neutral' : 'success'}>{statusLabel}</Badge>
         </div>
@@ -86,15 +100,6 @@ export function WorldCard({ world, actions, now }: WorldCardProps) {
       </div>
 
       <div className="wc-world-card__actions">
-        <Button
-          variant="secondary"
-          aria-label={messages.worlds.card.openNamed(world.name)}
-          onClick={() => {
-            actions.onOpen(world);
-          }}
-        >
-          {messages.worlds.card.open}
-        </Button>
         <Menu
           label={messages.worlds.card.actionsNamed(world.name)}
           align="end"
