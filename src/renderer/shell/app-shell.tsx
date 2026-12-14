@@ -9,6 +9,7 @@ import { useMessages } from '../i18n/provider';
 import { UpdatesProvider } from '../updates/use-updates';
 import { cx } from '../lib/class-names';
 import type { ThemeMode } from '../theme';
+import { TabStrip, type TabStripItem } from './tab-strip';
 import type { AppNavView, AppView, ShellPrimaryAction } from './views';
 
 export type { AppNavView, AppView, ShellPrimaryAction } from './views';
@@ -30,8 +31,27 @@ export interface AppShellProps {
   readonly collapsed?: boolean | undefined;
   readonly defaultCollapsed?: boolean | undefined;
   readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
+  /**
+   * Pestañas abiertas ya resueltas para la tira (clave, título y si se
+   * cierran). Sin pestañas no se pinta la fila.
+   */
+  readonly tabs?: readonly TabStripItem[] | undefined;
+  /** Clave de la pestaña activa; por defecto, la primera de la tira. */
+  readonly activeTabKey?: string | undefined;
+  readonly onActivateTab?: ((key: string) => void) | undefined;
+  readonly onCloseTab?: ((key: string) => void) | undefined;
+  /** Cierra la pestaña activa; Atrás no usa el historial de navegación. */
+  readonly onBack?: (() => void) | undefined;
+  /** Habilita Atrás cuando hay algo más que la pestaña fija de Inicio. */
+  readonly canGoBack?: boolean | undefined;
   readonly children: ReactNode;
 }
+
+/** Tira vacía estable: evita recrear el valor por defecto en cada render. */
+const NO_TABS: readonly TabStripItem[] = [];
+
+/** Acción de reserva mientras App no conecte las pestañas (issue #246). */
+const noop = (): void => {};
 
 function HomeIcon() {
   return (
@@ -147,6 +167,23 @@ function CollapseIcon({ collapsed }: { readonly collapsed: boolean }) {
   );
 }
 
+function BackIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M19 12H5m6-6-6 6 6 6" />
+    </svg>
+  );
+}
+
 function MoonIcon() {
   return (
     <svg
@@ -200,8 +237,11 @@ const WORLDS_VIEWS: readonly AppView[] = [
 /**
  * Shell de escritorio sin router.
  *
- * La vista, el tema y las acciones las controla `App`; el rail recuerda su
- * estado plegado mientras dura la sesión salvo que se controle desde fuera.
+ * La vista, el tema, las acciones y las pestañas las controla `App`; el rail
+ * recuerda su estado plegado mientras dura la sesión salvo que se controle
+ * desde fuera. La fila de pestañas se pinta entre la barra superior y `main`
+ * solo cuando hay pestañas: el botón Atrás cierra la activa y se deshabilita
+ * con `canGoBack`.
  * Semántica: `aside` para el rail, `nav` para la navegación, `header` para la
  * barra superior y `main` como destino del enlace de salto, con `tabIndex={-1}`
  * para poder enfocarlo.
@@ -218,6 +258,12 @@ export function AppShell({
   collapsed,
   defaultCollapsed = false,
   onCollapsedChange,
+  tabs = NO_TABS,
+  activeTabKey,
+  onActivateTab,
+  onCloseTab,
+  onBack,
+  canGoBack = false,
   children,
 }: AppShellProps) {
   const messages = useMessages();
@@ -231,6 +277,9 @@ export function AppShell({
   const collapseLabel = isCollapsed
     ? messages.shell.expand
     : messages.shell.collapse;
+  // TabStrip exige que la clave activa corresponda a un ítem; la primera es un
+  // respaldo válido mientras App no fije una explícita (#246).
+  const resolvedActiveTabKey = activeTabKey ?? tabs[0]?.key ?? '';
 
   const toggleCollapsed = (): void => {
     const next = !isCollapsed;
@@ -427,6 +476,27 @@ export function AppShell({
                 </div>
               </div>
             </header>
+
+            {tabs.length === 0 ? null : (
+              <div className="wc-shell__tabs">
+                <IconButton
+                  className="wc-shell__tabs-back"
+                  label={messages.shell.tabs.back}
+                  tooltip={messages.shell.tabs.back}
+                  icon={<BackIcon />}
+                  disabled={!canGoBack}
+                  onClick={onBack}
+                />
+                <TabStrip
+                  items={tabs}
+                  activeKey={resolvedActiveTabKey}
+                  label={messages.shell.tabs.label}
+                  closeLabel={messages.shell.tabs.close}
+                  onActivate={onActivateTab ?? noop}
+                  onClose={onCloseTab ?? noop}
+                />
+              </div>
+            )}
 
             <main className="wc-shell__main" id="wc-main" tabIndex={-1}>
               {children}

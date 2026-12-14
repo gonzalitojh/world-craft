@@ -11,6 +11,7 @@ import {
   type AppShellProps,
   type AppView,
 } from '@/renderer/shell/app-shell';
+import type { TabStripItem } from '@/renderer/shell/tab-strip';
 import { createIdleUpdateSnapshot } from '@/shared/contracts/updates';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
 
@@ -56,6 +57,14 @@ function nav(): HTMLElement {
     name: messages.shell.navigationLabel,
   });
 }
+
+const homeTab: TabStripItem = { key: 'home', title: 'Inicio', closable: false };
+const worldTab: TabStripItem = {
+  key: 'world:1',
+  title: 'Mundo Ámbar',
+  closable: true,
+};
+const openTabs: readonly TabStripItem[] = [homeTab, worldTab];
 
 describe('AppShell', () => {
   it('muestra Inicio, Mundos y Papelera, sin Muestras, lema ni versión', () => {
@@ -316,5 +325,111 @@ describe('AppShell', () => {
     await user.click(toggle);
 
     expect(onToggleTheme).toHaveBeenCalledOnce();
+  });
+
+  it('pinta la fila de pestañas entre la barra superior y el contenido', () => {
+    for (const view of ['home', 'worlds', 'settings'] as const) {
+      const { container, unmount } = renderShell({
+        view,
+        tabs: openTabs,
+        activeTabKey: homeTab.key,
+      });
+      const topbar = container.querySelector('.wc-topbar');
+      const row = container.querySelector('.wc-shell__tabs');
+      const main = screen.getByRole('main');
+
+      expect(topbar, view).not.toBeNull();
+      expect(row, view).not.toBeNull();
+      expect(
+        (topbar as HTMLElement).compareDocumentPosition(row as HTMLElement) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        view,
+      ).toBeTruthy();
+      expect(
+        (row as HTMLElement).compareDocumentPosition(main) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        view,
+      ).toBeTruthy();
+      unmount();
+    }
+  });
+
+  it('no pinta la fila de pestañas si no hay pestañas', () => {
+    const { container } = renderShell();
+
+    expect(container.querySelector('.wc-shell__tabs')).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
+  });
+
+  it('sin clave activa marca la primera pestaña de la tira', () => {
+    renderShell({ tabs: openTabs });
+
+    expect(screen.getByRole('tab', { name: homeTab.title })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('Atrás se deshabilita con solo Inicio y cierra la activa cuando puede', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+    const { unmount } = renderShell({
+      tabs: [homeTab],
+      activeTabKey: homeTab.key,
+      canGoBack: false,
+      onBack,
+    });
+    const disabled = screen.getByRole('button', {
+      name: messages.shell.tabs.back,
+    });
+
+    expect(disabled).toBeDisabled();
+
+    await user.click(disabled);
+
+    expect(onBack).not.toHaveBeenCalled();
+    unmount();
+
+    renderShell({
+      tabs: openTabs,
+      activeTabKey: worldTab.key,
+      canGoBack: true,
+      onBack,
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.shell.tabs.back }),
+    );
+
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it('activa y cierra pestañas desde la tira con nombres accesibles', async () => {
+    const user = userEvent.setup();
+    const onActivateTab = vi.fn();
+    const onCloseTab = vi.fn();
+
+    renderShell({
+      tabs: openTabs,
+      activeTabKey: homeTab.key,
+      onActivateTab,
+      onCloseTab,
+    });
+
+    const strip = screen.getByRole('tablist', {
+      name: messages.shell.tabs.label,
+    });
+
+    await user.click(within(strip).getByRole('tab', { name: worldTab.title }));
+
+    expect(onActivateTab).toHaveBeenCalledWith(worldTab.key);
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.shell.tabs.close(worldTab.title),
+      }),
+    );
+
+    expect(onCloseTab).toHaveBeenCalledWith(worldTab.key);
   });
 });

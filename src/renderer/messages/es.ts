@@ -40,6 +40,11 @@ export const es = {
     searchShortcut: 'Ctrl+K',
     viewMenuLabel: 'Más acciones de la vista',
     quickCreate: 'Crear una ficha',
+    tabs: {
+      label: 'Documentos abiertos',
+      close: (title: string): string => `Cerrar la pestaña «${title}»`,
+      back: 'Atrás',
+    },
     theme: {
       currentLight: 'Claro',
       currentDark: 'Oscuro',

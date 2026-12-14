@@ -345,6 +345,27 @@
   block-size: var(--icon-sm);
 }
 
+/*
+ * Fila de pestañas del armazón: Atrás a la izquierda y la tira ocupando el
+ * resto del ancho. La banda visual (fondo y borde inferior) es de la fila
+ * completa para que el botón Atrás quede dentro de ella.
+ */
+.wc-shell__tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-inline-start: var(--space-2);
+  background-color: var(--surface);
+  border-block-end: 1px solid var(--border);
+}
+
+.wc-shell__tabs .wc-tab-strip {
+  flex: 1 1 auto;
+  border-block-end: 0;
+  background-color: transparent;
+}
+
 /* --- Páginas ------------------------------------------------------------ */
 
 .wc-page {
