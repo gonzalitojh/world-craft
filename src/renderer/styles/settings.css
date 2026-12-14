@@ -71,6 +71,204 @@
   min-width: 0;
 }
 
+/* --- Apariencia: tarjetas con previsualización ----------------------------
+ * Cada opción es una tarjeta seleccionable: el radio nativo se estira sobre
+ * ella con opacidad cero para conservar semántica, flechas y foco, y la
+ * tarjeta pinta el estado con `:has(:checked)` y el anillo con
+ * `:has(:focus-visible)`. Las miniaturas de tema acotan `data-theme` al bloque
+ * para resolver los tokens del tema previsualizado, no los del activo.
+ */
+
+.wc-settings__appearance-group .wc-radio-group__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+  gap: var(--space-2);
+}
+
+.wc-settings__appearance-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  cursor: pointer;
+}
+
+.wc-settings__appearance-option:hover {
+  border-color: var(--border-strong);
+}
+
+.wc-settings__appearance-option:has(.wc-settings__appearance-input:checked) {
+  border-color: var(--accent);
+  background-color: var(--surface-raised);
+}
+
+.wc-settings__appearance-option:has(
+  .wc-settings__appearance-input:focus-visible
+) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.wc-settings__appearance-input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.wc-settings__appearance-preview {
+  display: block;
+  min-width: 0;
+}
+
+.wc-settings__appearance-window {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-block-size: 3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+}
+
+.wc-settings__appearance-window-bar {
+  block-size: 0.625rem;
+  border-block-end: 1px solid var(--border);
+  background-color: var(--surface-sunken);
+}
+
+.wc-settings__appearance-window-body {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+}
+
+.wc-settings__appearance-window-side {
+  flex: 0 0 28%;
+  border-inline-end: 1px solid var(--border);
+  background-color: var(--surface-sunken);
+}
+
+.wc-settings__appearance-window-main {
+  flex: 1;
+  margin: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+}
+
+.wc-settings__appearance-window-main::before {
+  content: '';
+  display: block;
+  inline-size: 70%;
+  block-size: 0.25rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--accent);
+}
+
+.wc-settings__appearance-window-main::after {
+  content: '';
+  display: block;
+  inline-size: 45%;
+  block-size: 0.25rem;
+  margin-block-start: var(--space-1);
+  border-radius: var(--radius-sm);
+  background-color: var(--muted);
+}
+
+.wc-settings__appearance-density {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 3rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+}
+
+.wc-settings__appearance-density--comfortable {
+  gap: var(--space-2);
+}
+
+.wc-settings__appearance-density--compact {
+  gap: var(--space-1);
+}
+
+.wc-settings__appearance-density-line {
+  block-size: 0.375rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--muted);
+}
+
+.wc-settings__appearance-density-line:last-child {
+  inline-size: 60%;
+}
+
+.wc-settings__appearance-type {
+  display: grid;
+  place-items: center;
+  min-block-size: 3rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  color: var(--fg);
+  font-family: var(--font-content);
+  line-height: var(--leading-tight);
+}
+
+.wc-settings__appearance-type::before {
+  content: 'Aa';
+}
+
+.wc-settings__appearance-type--small::before {
+  font-size: var(--text-base);
+}
+
+.wc-settings__appearance-type--normal::before {
+  font-size: var(--text-lg);
+}
+
+.wc-settings__appearance-type--large::before {
+  font-size: var(--text-display);
+}
+
+.wc-settings__appearance-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-settings__appearance-text {
+  min-width: 0;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.wc-settings__appearance-check {
+  flex: 0 0 auto;
+  inline-size: 0.375rem;
+  block-size: 0.625rem;
+  border-block-end: 2px solid var(--fg);
+  border-inline-end: 2px solid var(--fg);
+  opacity: 0;
+  transform: rotate(45deg);
+}
+
+.wc-settings__appearance-option:has(.wc-settings__appearance-input:checked)
+  .wc-settings__appearance-check {
+  opacity: 1;
+}
+
 .wc-settings__footer {
   display: flex;
   flex-wrap: wrap;

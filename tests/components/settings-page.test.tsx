@@ -246,6 +246,33 @@ describe('página de Ajustes', () => {
     expect(onUpdate).toHaveBeenCalledWith({ fontScale: 'large' });
   });
 
+  it('pinta cada opción como tarjeta con previsualización y radios agrupados', () => {
+    render(<Harness onReset={vi.fn()} />);
+
+    const appearance = section('apariencia');
+    const options = appearance.querySelectorAll(
+      '.wc-settings__appearance-option',
+    );
+
+    expect(options).toHaveLength(7);
+
+    for (const option of options) {
+      expect(
+        option.querySelector('.wc-settings__appearance-preview'),
+      ).not.toBeNull();
+    }
+
+    for (const [name, total] of [
+      ['wc-settings-theme', 2],
+      ['wc-settings-density', 2],
+      ['wc-settings-font-scale', 3],
+    ] as const) {
+      expect(appearance.querySelectorAll(`input[name="${name}"]`)).toHaveLength(
+        total,
+      );
+    }
+  });
+
   it('restablece la apariencia con update, no con reset, y lo anuncia', async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();
