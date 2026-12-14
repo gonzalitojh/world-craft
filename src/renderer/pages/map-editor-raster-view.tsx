@@ -1260,10 +1260,6 @@ export function MapEditorRasterView({
       data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-raster-editor__bar">
-        <Button variant="ghost" onClick={onBack}>
-          {messages.maps.editor.back}
-        </Button>
-
         <div className="wc-map-viewer__identity">
           <h2 className="wc-map-viewer__title" id="wc-map-title" tabIndex={-1}>
             {title}

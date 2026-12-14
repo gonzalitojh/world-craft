@@ -64,35 +64,22 @@ interface HostStateProps {
 interface FrameProps {
   readonly status: EditorScreenStatus;
   readonly title: string;
-  readonly onBack: () => void;
-  /** Bloquea «Volver» mientras una conversión está en curso. */
-  readonly backDisabled?: boolean;
   readonly children: ReactNode;
 }
 
 /**
  * Armazón compartido por los estados del host y la pantalla de conversión:
- * barra con «Volver» y título, más el cuerpo. Evita duplicar el JSX y los
- * saltos de layout entre estados.
+ * barra con el título, más el cuerpo. Evita duplicar el JSX y los saltos de
+ * layout entre estados. La salida vive en el shell (pestaña y Atrás global);
+ * los estados de error conservan sus acciones de recuperación.
  */
-function MapEditorFrame({
-  status,
-  title,
-  onBack,
-  backDisabled = false,
-  children,
-}: FrameProps) {
-  const { messages } = useI18n();
-
+function MapEditorFrame({ status, title, children }: FrameProps) {
   return (
     <div
       className="wc-page wc-map-viewer wc-map-editor"
       data-editor-status={status}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-map-editor__bar">
-        <Button variant="ghost" onClick={onBack} disabled={backDisabled}>
-          {messages.maps.editor.back}
-        </Button>
         <div className="wc-map-viewer__identity">
           <h2 className="wc-map-viewer__title" id="wc-map-title" tabIndex={-1}>
             {title}
@@ -106,7 +93,8 @@ function MapEditorFrame({
 
 /**
  * Estados que no llegan a ningún editor. Comparten la armazón de página para
- * que «Volver» y el título sigan disponibles y no haya saltos de layout.
+ * que el título siga disponible y no haya saltos de layout; las acciones de
+ * recuperación viven en las alertas.
  */
 function MapEditorHostState({
   status,
@@ -119,7 +107,7 @@ function MapEditorHostState({
   const title = detail?.name ?? messages.maps.editor.fallbackTitle;
 
   return (
-    <MapEditorFrame status={status} title={title} onBack={onBack}>
+    <MapEditorFrame status={status} title={title}>
       {status === 'loading' ? (
         <p className="wc-page__status" role="status">
           {messages.maps.editor.loading}
@@ -184,12 +172,7 @@ function MapEditorConvertState({
   const pending = status === 'pending';
 
   return (
-    <MapEditorFrame
-      status="convert"
-      title={detail.name}
-      onBack={onBack}
-      backDisabled={pending}
-    >
+    <MapEditorFrame status="convert" title={detail.name}>
       <p className="wc-page__status">
         {messages.maps.convert.nameLabel}:{' '}
         <span data-map-convert-target>{targetName}</span>

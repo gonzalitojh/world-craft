@@ -1025,102 +1025,27 @@ describe('editor raster: página con salida y conflicto', () => {
     vi.restoreAllMocks();
   });
 
-  it('la salida con cambios ofrece quedarse, guardar o descartar', async () => {
-    const user = userEvent.setup();
-    const onBack = vi.fn();
-
-    const { container } = render(
+  // La salida vive en el shell (tira de pestañas y Atrás global): la cabecera
+  // del editor ya no pinta un «Volver» persistente. El diálogo de salida con
+  // cambios se cubre desde la guardia de cierre de la pestaña.
+  it('no muestra un botón «Volver» persistente en la cabecera', () => {
+    render(
       <I18nProvider locale="es">
         <MapEditorRasterPage
           world={makeWorld()}
           detail={makeDetail()}
-          onBack={onBack}
+          onBack={vi.fn()}
           onNotify={vi.fn()}
         />
       </I18nProvider>,
     );
 
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
-
-    fireEvent.change(input, { target: { value: '2' } });
-    fireEvent.blur(input);
-    await waitFor(() => {
-      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
-        'data-save-state',
-        'dirty',
-      );
-    });
-
-    await user.click(
-      screen.getByRole('button', { name: messages.maps.editor.back }),
-    );
-
-    expect(screen.getByRole('dialog')).toHaveTextContent(
-      messages.maps.editor.exit.title,
-    );
     expect(
-      screen.getByRole('button', { name: messages.maps.editor.exit.stay }),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: messages.maps.editor.back }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', {
-        name: messages.maps.editor.exit.saveAndExit,
-      }),
+      screen.getByRole('heading', { level: 2, name: 'Costa raster' }),
     ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole('button', { name: messages.maps.editor.exit.stay }),
-    );
-    expect(onBack).not.toHaveBeenCalled();
-  });
-
-  it('guardar y salir navega solo cuando el flush termina limpio', async () => {
-    const user = userEvent.setup();
-    const onBack = vi.fn();
-
-    const { container } = render(
-      <I18nProvider locale="es">
-        <MapEditorRasterPage
-          world={makeWorld()}
-          detail={makeDetail()}
-          onBack={onBack}
-          onNotify={vi.fn()}
-        />
-      </I18nProvider>,
-    );
-
-    fireEvent.change(
-      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
-      { target: { value: '2' } },
-    );
-    fireEvent.blur(
-      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
-    );
-    await waitFor(() => {
-      expect(screen.getByTestId('raster-editor')).toHaveAttribute(
-        'data-save-state',
-        'dirty',
-      );
-    });
-    await user.click(
-      screen.getByRole('button', { name: messages.maps.editor.back }),
-    );
-    expect(
-      screen.getByRole('button', {
-        name: messages.maps.editor.exit.saveAndExit,
-      }),
-    ).toBeInTheDocument();
-    await user.click(
-      screen.getByRole('button', {
-        name: messages.maps.editor.exit.saveAndExit,
-      }),
-    );
-
-    await waitFor(() => {
-      expect(onBack).toHaveBeenCalledTimes(1);
-    });
-    expect(window.worldCraft.maps.save).toHaveBeenCalled();
   });
 
   it('un conflicto de revisión muestra el banner sin sobrescribir', async () => {

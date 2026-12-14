@@ -158,25 +158,18 @@ describe('página del editor de mapas', () => {
     );
   });
 
-  // El host ya no monta el editor vectorial: en v3 «Volver» y «Cancelar»
-  // salen directamente, sin el diálogo de cambios sin guardar de #154.
-  it('sale de la pantalla de conversión con «Volver» sin diálogo de cambios', async () => {
-    const user = userEvent.setup();
-    const onBack = vi.fn();
-
-    renderPage(onBack);
+  // La salida vive en el shell: la cabecera ya no pinta un «Volver»
+  // persistente y la pantalla de conversión solo conserva sus acciones.
+  it('no muestra un botón «Volver» persistente en la cabecera', async () => {
+    renderPage();
     await screen.findByRole('heading', { level: 2, name: 'Costa norte' });
 
-    await user.click(
-      screen.getByRole('button', { name: messages.maps.editor.back }),
-    );
-
-    expect(onBack).toHaveBeenCalledTimes(1);
     expect(
-      screen.queryByRole('dialog', {
-        name: messages.maps.editor.exit.title,
-      }),
+      screen.queryByRole('button', { name: messages.maps.editor.back }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: messages.maps.convert.cancel }),
+    ).toBeInTheDocument();
   });
 
   it('sale de la pantalla de conversión con «Cancelar» sin convertir', async () => {
@@ -457,7 +450,7 @@ describe('página del editor de mapas', () => {
       },
     );
 
-    it('bloquea «Convertir mapa», «Cancelar» y «Volver» mientras el IPC está pendiente', async () => {
+    it('bloquea «Convertir mapa» y «Cancelar» mientras el IPC está pendiente', async () => {
       const user = userEvent.setup();
       const onBack = vi.fn();
       const gate = deferred<IpcResult<MapConvertResult>>();
@@ -481,9 +474,6 @@ describe('página del editor de mapas', () => {
       expect(busy).toBeDisabled();
       expect(
         screen.getByRole('button', { name: messages.maps.convert.cancel }),
-      ).toBeDisabled();
-      expect(
-        screen.getByRole('button', { name: messages.maps.editor.back }),
       ).toBeDisabled();
       expect(onBack).not.toHaveBeenCalled();
       expect(convert).toHaveBeenCalledTimes(1);
