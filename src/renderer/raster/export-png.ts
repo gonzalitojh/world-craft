@@ -18,15 +18,16 @@ import {
   MAP_EXPORT_MAX_BYTES,
   MAP_THUMBNAIL_MAX_BYTES,
 } from '../../shared/contracts/maps';
-import {
-  MAP_THUMBNAIL_HEIGHT,
-  MAP_THUMBNAIL_WIDTH,
-} from '../maps/capture-plan';
-import { suggestMapExportName } from '../maps/editor/export-plan';
+import { suggestMapExportName } from './export-name';
 import {
   createRasterOperationsRenderer,
   type RasterOperationsRenderer,
 } from './operations-renderer';
+
+/** Ancho del lienzo de la miniatura PNG (960 px). */
+const MAP_THUMBNAIL_WIDTH = 960;
+/** Alto del lienzo de la miniatura PNG (540 px). */
+const MAP_THUMBNAIL_HEIGHT = 540;
 
 /** Resultado de componer la exportación PNG de un documento raster. */
 export type RasterPngExportResult =

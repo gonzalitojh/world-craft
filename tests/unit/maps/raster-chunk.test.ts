@@ -186,6 +186,15 @@ describe('composición del editor raster', () => {
     expect(files).toContain('src/renderer/raster/use-raster-viewport.ts');
     expect(files).toContain('src/renderer/raster/webgl2-renderer.ts');
     expect(files).not.toContain('src/renderer/pages/map-editor-view.tsx');
-    expect(files).not.toContain('src/renderer/maps/capture.ts');
+    // Del dominio `maps` solo sobreviven las utilidades compartidas con el raster.
+    const sharedMapModules = files.filter((file) =>
+      file.startsWith('src/renderer/maps/'),
+    );
+    expect(sharedMapModules.sort()).toEqual([
+      'src/renderer/maps/editor/autosave.ts',
+      'src/renderer/maps/editor/measure.ts',
+      'src/renderer/maps/editor/projection.ts',
+      'src/renderer/maps/editor/scale-bar.ts',
+    ]);
   });
 });

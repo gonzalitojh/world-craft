@@ -1,13 +1,17 @@
 /**
- * Proyección Web Mercator pura del editor (#154).
+ * Proyección Web Mercator pura (#154).
  *
  * Usa la misma fórmula que MapLibre (teselas de 512 px) sin importar la
- * librería. La usan el SVG determinista y la selección por pantalla; F4 la
- * reutiliza para proyectar con la cámara actual.
+ * librería. La escala gráfica del editor raster reutiliza sus constantes.
  */
 import type { MapBounds } from '../../../shared/maps/bounds';
 import type { MapPosition } from '../../../shared/maps/document';
-import type { MapScreenPoint } from './geometry';
+
+/** Punto en píxeles de pantalla. */
+export interface MapScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
 
 /** Latitud máxima representable por Web Mercator. */
 export const MAP_MAX_MERCATOR_LATITUDE = 85.0511287798066;
