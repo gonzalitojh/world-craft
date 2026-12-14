@@ -225,9 +225,6 @@ export function EntitiesPage({
   return (
     <div className="wc-page wc-page--entities">
       <div className="wc-page__header">
-        <Button variant="ghost" onClick={onBack}>
-          {messages.entities.list.backToWorld}
-        </Button>
         <div className="wc-entity-toolbar">
           {showHeaderCreate ? (
             <Button
@@ -358,6 +355,9 @@ export function EntitiesPage({
               }}
             >
               {messages.entities.list.retry}
+            </Button>
+            <Button variant="ghost" onClick={onBack}>
+              {messages.entities.list.backToWorld}
             </Button>
           </div>
         </section>

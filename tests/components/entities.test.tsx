@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -172,11 +178,20 @@ describe('página de fichas', () => {
     description: null,
   };
 
-  function renderPage() {
+  function renderPage(
+    overrides: {
+      readonly list?: WorldCraftApi['entities']['list'];
+      readonly onBack?: () => void;
+    } = {},
+  ) {
     Object.defineProperty(window, 'worldCraft', {
       configurable: true,
       value: {
-        entities: { list: async () => ({ ok: true, data: [] }) },
+        entities: {
+          list:
+            overrides.list ??
+            (async () => ({ ok: true, data: [] as readonly EntitySummary[] })),
+        },
         entityTypes: { list: async () => ({ ok: true, data: [type] }) },
         tags: { list: async () => ({ ok: true, data: [] }) },
       } satisfies Partial<WorldCraftApi>,
@@ -185,12 +200,51 @@ describe('página de fichas', () => {
     return renderWithI18n(
       <EntitiesPage
         world={worldDetail}
-        onBack={() => {}}
+        onBack={overrides.onBack ?? (() => {})}
         onOpenEntity={() => {}}
         onNotify={() => {}}
       />,
     );
   }
+
+  it('no muestra Volver en la cabecera normal', async () => {
+    renderPage();
+
+    await screen.findByRole('heading', {
+      level: 2,
+      name: messages.entities.list.emptyTitle,
+    });
+
+    expect(
+      screen.queryByRole('button', {
+        name: messages.entities.list.backToWorld,
+      }),
+    ).toBeNull();
+  });
+
+  it('en el error permite reintentar o volver al mundo', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+
+    renderPage({
+      list: async () => ({ ok: false, error: { code: 'INTERNAL_ERROR' } }),
+      onBack,
+    });
+
+    const alert = await screen.findByRole('alert');
+
+    expect(
+      within(alert).getByRole('button', { name: messages.entities.list.retry }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(alert).getByRole('button', {
+        name: messages.entities.list.backToWorld,
+      }),
+    );
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 
   it('sin filtros deja una sola primaria, la del estado vacío', async () => {
     const user = userEvent.setup();

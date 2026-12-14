@@ -136,12 +136,6 @@ export function WorldPage({
 
   return (
     <div className="wc-page">
-      <div className="wc-page__header">
-        <Button variant="ghost" onClick={onBack}>
-          {messages.worlds.detail.back}
-        </Button>
-      </div>
-
       <header className="wc-world-header">
         <div className="wc-world-header__cover">
           <WorldMark worldId={world.id} coverAssetId={world.coverAssetId} />

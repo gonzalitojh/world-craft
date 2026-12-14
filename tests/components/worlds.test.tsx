@@ -889,6 +889,14 @@ describe('página de mundo', () => {
     expect(document.querySelector('.wc-world-hero__initial')).toBeNull();
   });
 
+  it('no muestra Volver en la cabecera normal', () => {
+    renderPage();
+
+    expect(
+      screen.queryByRole('button', { name: messages.worlds.detail.back }),
+    ).toBeNull();
+  });
+
   it('jerarquiza Resumen, Preparación y Actividad', () => {
     const world = makeWorld();
 

@@ -550,9 +550,13 @@ test('la vista de mundo es modular', async ({ page }) => {
   await page
     .getByRole('button', { name: messages.entities.detail.back })
     .click();
-  await page
-    .getByRole('button', { name: messages.entities.list.backToWorld })
-    .click();
+  // Atrás del shell cierra las pestañas de fichas y ficha hasta el mundo.
+  const shellBack = page.getByRole('button', {
+    name: messages.shell.tabs.back,
+  });
+
+  await shellBack.click();
+  await shellBack.click();
 
   await expect(
     page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),
