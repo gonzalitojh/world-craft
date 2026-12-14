@@ -48,61 +48,10 @@ export function testFeature(
   return { id, layerId, geometry, properties };
 }
 
-/** Crea un documento v2 válido. */
+/** Crea un documento v3 válido. */
 export function testDocument(
   layers: readonly MapLayer[],
   features: readonly MapFeature[],
 ): MapDocument {
   return { format: 'world-craft-map', version: 3, layers, features };
-}
-
-/** Documento de trabajo con una capa por familia y una feature cada una. */
-export function sampleDocument(): MapDocument {
-  return testDocument(
-    [
-      testLayer('regions', 'region'),
-      testLayer('paths', 'path'),
-      testLayer('places', 'point'),
-    ],
-    [
-      testFeature('region-1', 'regions', {
-        type: 'Polygon',
-        coordinates: [
-          [
-            [0, 0],
-            [4, 0],
-            [4, 4],
-            [0, 0],
-          ],
-        ],
-      }),
-      testFeature('path-1', 'paths', {
-        type: 'LineString',
-        coordinates: [
-          [0, 0],
-          [2, 2],
-        ],
-      }),
-      testFeature('place-1', 'places', {
-        type: 'Point',
-        coordinates: [1, 1],
-      }),
-    ],
-  );
-}
-
-/** Anillo cuadrado cerrado de lado `size` con esquina en `origin`. */
-export function squareRing(
-  size = 2,
-  origin: readonly [number, number] = [0, 0],
-): readonly (readonly [number, number])[] {
-  const [x, y] = origin;
-
-  return [
-    [x, y],
-    [x + size, y],
-    [x + size, y + size],
-    [x, y + size],
-    [x, y],
-  ];
 }
