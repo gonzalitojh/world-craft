@@ -119,11 +119,51 @@ describe('tarjeta de ficha', () => {
     });
     expect(favorite).toHaveAttribute('aria-pressed', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: /Abrir la ficha/ }));
+    const open = screen.getByRole('button', { name: /Abrir la ficha/ });
+    expect(open).toHaveTextContent('Mara Viento');
+    fireEvent.click(open);
     expect(onOpen).toHaveBeenCalledWith(entity);
 
+    // El favorito vive por encima del enlace estirado y no abre la ficha.
     fireEvent.click(favorite);
     expect(onToggleFavorite).toHaveBeenCalledWith(entity);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('usa la miniatura como portada y el icono del tipo como respaldo', () => {
+    const { container, rerender } = renderWithI18n(
+      <EntityCard
+        entity={entity}
+        onOpen={() => {}}
+        onToggleFavorite={() => {}}
+      />,
+    );
+
+    expect(container.querySelector('.wc-entity-card__image')).toBeNull();
+    expect(container.querySelector('.wc-entity-card__icon')).not.toBeNull();
+
+    const withImage: EntitySummary = {
+      ...entity,
+      imageAssetId: '01900000-0000-7000-8000-000000000005',
+    };
+
+    rerender(
+      <I18nProvider locale="es">
+        <EntityCard
+          entity={withImage}
+          onOpen={() => {}}
+          onToggleFavorite={() => {}}
+        />
+      </I18nProvider>,
+    );
+
+    const image = container.querySelector('.wc-entity-card__image');
+    expect(image).toHaveAttribute(
+      'src',
+      'wc-asset://thumb/01900000-0000-7000-8000-000000000005',
+    );
+    expect(image).toHaveAttribute('alt', '');
+    expect(container.querySelector('.wc-entity-card__icon')).toBeNull();
   });
 });
 

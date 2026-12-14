@@ -14,10 +14,15 @@ export interface EntityCardProps {
 /**
  * Tarjeta de ficha para la lista del mundo.
  *
- * La miniatura usa `wc-asset://thumb/<id>` y nunca el archivo original. El
- * tipo se identifica con icono, color y nombre; el color no es el único
- * indicador. El nombre es un botón propio para que el teclado y el ratón
- * compartan el mismo destino sin anidar controles.
+ * La portada ocupa una franja superior de ancho completo (16:9, `cover`) y el
+ * texto vive debajo, sobre superficie, para no competir con la imagen. La
+ * miniatura usa `wc-asset://thumb/<id>` y nunca el archivo original. El tipo se
+ * identifica con icono, color y nombre; el color no es el único indicador.
+ *
+ * El nombre es un botón estirado con `::after` que abre la ficha desde
+ * cualquier zona de la tarjeta; el favorito se eleva con `z-index` para seguir
+ * siendo independiente. Así el teclado y el ratón comparten el mismo destino
+ * sin anidar controles.
  */
 export function EntityCard({
   entity,

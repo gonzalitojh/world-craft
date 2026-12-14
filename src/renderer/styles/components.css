@@ -2571,6 +2571,7 @@
 }
 
 .wc-entity-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   block-size: 100%;
@@ -2578,17 +2579,38 @@
   border-radius: var(--radius-md);
   background-color: var(--surface);
   overflow: hidden;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.wc-entity-card:hover,
+.wc-entity-card:focus-within {
+  background-color: var(--surface-raised);
+}
+
+/* El botón del nombre estira su clic sobre toda la tarjeta con un
+ * pseudo-elemento absoluto; el favorito se eleva por encima para seguir
+ * siendo independiente. */
+.wc-entity-card:has(.wc-entity-card__open) {
+  cursor: pointer;
+}
+
+.wc-entity-card:has(.wc-entity-card__open:focus-visible) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
 .wc-entity-card__media {
   display: grid;
   place-items: center;
-  block-size: 8rem;
+  inline-size: 100%;
+  aspect-ratio: 16 / 9;
   background-color: var(--surface-sunken);
   border-block-end: 1px solid var(--border);
+  overflow: hidden;
 }
 
 .wc-entity-card__image {
+  display: block;
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
@@ -2633,7 +2655,15 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+  min-block-size: 10rem;
   padding: var(--space-4);
+  background-color: var(--surface);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.wc-entity-card:hover .wc-entity-card__body,
+.wc-entity-card:focus-within .wc-entity-card__body {
+  background-color: var(--surface-raised);
 }
 
 .wc-entity-card__heading {
@@ -2657,6 +2687,8 @@
 }
 
 .wc-entity-card__favorite {
+  position: relative;
+  z-index: 1;
   flex: 0 0 auto;
   min-inline-size: 2.25rem;
   color: var(--warning);
@@ -2678,14 +2710,19 @@
   cursor: pointer;
 }
 
-.wc-entity-card__open:hover {
-  color: var(--accent);
-  text-decoration: underline;
+/* El nombre cubre la tarjeta entera: un clic en cualquier zona (salvo el
+ * favorito elevado) abre la ficha. */
+.wc-entity-card__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
+/* La tarjeta pinta el anillo de foco visible sobre el botón del nombre; el
+ * botón mantiene el suyo con color transparente para que forced-colors lo
+ * siga mostrando. */
 .wc-entity-card__open:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-color: transparent;
 }
 
 .wc-entity-card__summary {
