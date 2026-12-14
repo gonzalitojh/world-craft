@@ -14,7 +14,7 @@ const FONTS_DIR = join(
 );
 
 describe('licencias empaquetadas', () => {
-  it('incluye los textos completos de sharp, su binario y electron-updater', async () => {
+  it('incluye exactamente los textos completos de las 11 dependencias empaquetadas', async () => {
     const files = (await readdir(LICENSES_DIR)).sort();
 
     expect(files).toEqual([
@@ -23,12 +23,9 @@ describe('licencias empaquetadas', () => {
       'gpl-3.0.txt',
       'img-sharp-win32-LICENSE.txt',
       'libvips-LICENSE.txt',
-      'maplibre-gl-LICENSE.txt',
       'pend-LICENSE.txt',
       'sharp-LICENSE.txt',
       'source-serif-4-OFL.txt',
-      'terra-draw-LICENSE.txt',
-      'terra-draw-maplibre-gl-adapter-LICENSE.txt',
       'tiptap-LICENSE.txt',
       'yauzl-LICENSE.txt',
       'yazl-LICENSE.txt',

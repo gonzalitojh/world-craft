@@ -44,8 +44,8 @@ function resolvePackageDirectory(specifier) {
   try {
     directory = dirname(require.resolve(specifier));
   } catch {
-    // `maplibre-gl` no publica un entrypoint resoluble con `require`; en un
-    // proyecto pnpm el paquete sigue enlazado en el node_modules raíz.
+    // Algunos paquetes no se resuelven con `require`; en un proyecto pnpm
+    // siguen enlazados en el node_modules raíz.
     const direct = join(ROOT, 'node_modules', specifier);
     const packageFile = join(direct, 'package.json');
 
@@ -57,7 +57,9 @@ function resolvePackageDirectory(specifier) {
       }
     }
 
-    throw new Error(`No se encontró la carpeta del paquete ${specifier}.`);
+    throw new Error(
+      `No se encontró la carpeta del paquete ${specifier}. Ejecuta \`pnpm install\` antes de \`pnpm licenses:sync\`.`,
+    );
   }
 
   while (true) {
@@ -74,7 +76,9 @@ function resolvePackageDirectory(specifier) {
     const parent = dirname(directory);
 
     if (parent === directory) {
-      throw new Error(`No se encontró la carpeta del paquete ${specifier}.`);
+      throw new Error(
+        `No se encontró la carpeta del paquete ${specifier}. Ejecuta \`pnpm install\` antes de \`pnpm licenses:sync\`.`,
+      );
     }
 
     directory = parent;
@@ -138,10 +142,8 @@ function resolveSharpPlatformPackage() {
  * Textos curados a mano desde fuentes oficiales.
  *
  * LGPL-3.0 y GPL-3.0 se copian del texto publicado por la Free Software
- * Foundation. Terra Draw y su adaptador no incluyen LICENSE en el paquete npm,
- * así que se versiona el texto MIT de su repositorio (Copyright 2022 James
- * Milner) en `resources/licenses/`. Este script comprueba que siguen ahí, que
- * no están vacíos y que conservan un marcador claro.
+ * Foundation. Este script comprueba que siguen ahí, que no están vacíos y que
+ * conservan un marcador claro.
  */
 const CURATED_LICENSES = [
   {
@@ -153,16 +155,6 @@ const CURATED_LICENSES = [
     name: 'gpl-3.0.txt',
     marker: 'GNU GENERAL PUBLIC LICENSE',
     source: 'https://www.gnu.org/licenses/',
-  },
-  {
-    name: 'terra-draw-LICENSE.txt',
-    marker: 'Permission is hereby granted',
-    source: 'https://github.com/JamesLMilner/terra-draw',
-  },
-  {
-    name: 'terra-draw-maplibre-gl-adapter-LICENSE.txt',
-    marker: 'Permission is hereby granted',
-    source: 'https://github.com/JamesLMilner/terra-draw',
   },
 ];
 
@@ -225,7 +217,6 @@ async function main() {
   const sharpPlatformDirectory = resolveSharpPlatformPackage();
   const electronUpdaterDirectory = resolvePackageDirectory('electron-updater');
   const tiptapDirectory = resolvePackageDirectory('@tiptap/react');
-  const maplibreDirectory = resolvePackageDirectory('maplibre-gl');
   const yauzlDirectory = resolvePackageDirectory('yauzl');
   const yazlDirectory = resolvePackageDirectory('yazl');
   const pendDirectory = resolveNestedPackageDirectory(yauzlDirectory, 'pend');
@@ -247,10 +238,6 @@ async function main() {
     await copyLicense(
       join(tiptapDirectory, 'LICENSE.md'),
       'tiptap-LICENSE.txt',
-    ),
-    await copyLicense(
-      join(maplibreDirectory, 'LICENSE.txt'),
-      'maplibre-gl-LICENSE.txt',
     ),
     await copyLicense(SOURCE_SERIF_OFL, 'source-serif-4-OFL.txt'),
     await copyLicense(join(yauzlDirectory, 'LICENSE'), 'yauzl-LICENSE.txt'),
