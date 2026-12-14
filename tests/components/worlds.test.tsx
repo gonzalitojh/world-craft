@@ -196,6 +196,19 @@ describe('tarjeta de mundo', () => {
     expect(trigger).toHaveFocus();
   });
 
+  it('no muestra insignia de estado en un mundo activo', () => {
+    const world = makeWorld();
+
+    renderWithI18n(<WorldCard world={world} actions={baseActions} />);
+
+    expect(
+      screen.queryByText(messages.worlds.status.active),
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector('.wc-world-card__heading .wc-badge'),
+    ).toBeNull();
+  });
+
   it('cambia Archivar por Restaurar en un mundo archivado', async () => {
     const user = userEvent.setup();
     const world = makeWorld({
@@ -213,9 +226,9 @@ describe('tarjeta de mundo', () => {
 
     renderWithI18n(<WorldCard world={world} actions={actions} />);
 
-    expect(
-      screen.getByText(messages.worlds.status.archived),
-    ).toBeInTheDocument();
+    expect(screen.getByText(messages.worlds.status.archived)).toHaveClass(
+      'wc-badge--neutral',
+    );
 
     await user.click(
       screen.getByRole('button', {
@@ -817,6 +830,27 @@ describe('página de mundo', () => {
   ) {
     return renderWithI18n(pageElement(overrides));
   }
+
+  it('no muestra insignia de estado ni hueco extra en un mundo activo', () => {
+    renderPage();
+
+    expect(
+      screen.queryByText(messages.worlds.status.active),
+    ).not.toBeInTheDocument();
+    // Sin insignia no se pinta el contenedor que añadiría un hueco vertical.
+    expect(document.querySelector('.wc-world-header__meta')).toBeNull();
+  });
+
+  it('muestra una sola insignia neutra en un mundo archivado', () => {
+    renderPage({
+      world: makeWorld({ status: 'archived', archivedAt: BASE_TIME }),
+    });
+
+    const badges = screen.getAllByText(messages.worlds.status.archived);
+
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveClass('wc-badge--neutral');
+  });
 
   it('no muestra la navegación modular interna del mundo', () => {
     renderPage();

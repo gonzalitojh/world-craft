@@ -140,9 +140,6 @@ export function WorldPage({
   }
 
   const archived = world.status === 'archived';
-  const statusLabel = archived
-    ? messages.worlds.status.archived
-    : messages.worlds.status.active;
   const descriptionText =
     world.description === null
       ? ''
@@ -191,9 +188,11 @@ export function WorldPage({
         </div>
 
         <div className="wc-world-header__body">
-          <div className="wc-world-header__meta">
-            <Badge tone={archived ? 'neutral' : 'success'}>{statusLabel}</Badge>
-          </div>
+          {archived ? (
+            <div className="wc-world-header__meta">
+              <Badge tone="neutral">{messages.worlds.status.archived}</Badge>
+            </div>
+          ) : null}
 
           <p
             className={cx(

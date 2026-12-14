@@ -39,9 +39,6 @@ export function WorldCard({ world, actions, now }: WorldCardProps) {
   const { messages, formats } = useI18n();
   const titleId = useId();
   const archived = world.status === 'archived';
-  const statusLabel = archived
-    ? messages.worlds.status.archived
-    : messages.worlds.status.active;
   const relative = formats.formatRelativeTime(world.updatedAt, now);
 
   return (
@@ -68,7 +65,9 @@ export function WorldCard({ world, actions, now }: WorldCardProps) {
               {world.name}
             </button>
           </h3>
-          <Badge tone={archived ? 'neutral' : 'success'}>{statusLabel}</Badge>
+          {archived ? (
+            <Badge tone="neutral">{messages.worlds.status.archived}</Badge>
+          ) : null}
         </div>
 
         <p
