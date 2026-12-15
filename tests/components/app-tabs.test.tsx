@@ -177,6 +177,22 @@ function installApi(
         data: { items: [], nextCursor: null, available: true },
       })),
     },
+    trash: {
+      list: vi.fn(async () => ({
+        ok: true,
+        data: { items: [], nextCursor: null },
+      })),
+      restore: vi.fn(async () => ({ ok: true, data: { restored: true } })),
+      purge: vi.fn(async () => ({ ok: true, data: { purged: true } })),
+      empty: vi.fn(async () => ({
+        ok: true,
+        data: {
+          backup: 'created',
+          purged: { worlds: 0, entities: 0, maps: 0, entityTypes: 0 },
+          skipped: 0,
+        },
+      })),
+    },
     search: {
       query: vi.fn(async () => ({
         ok: true,
@@ -407,6 +423,180 @@ describe('vistas globales y selector de mundo', () => {
       }),
     ).toBeInTheDocument();
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('vuelta desde Ajustes', () => {
+  async function openSettingsFromRail(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.shell.views.settings,
+        exact: true,
+      }),
+    );
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.settings,
+    });
+  }
+
+  async function goBack(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await user.click(
+      screen.getByRole('button', { name: messages.shell.tabs.back }),
+    );
+  }
+
+  it('desde un mundo devuelve al mismo mundo y a su pestaña activa', async () => {
+    const world = makeWorld();
+    const entity = makeEntity({ worldId: world.id });
+
+    installApi([world], [entity]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.entities.card.openNamed(entity.name),
+      }),
+    );
+    await within(strip()).findByRole('tab', { name: entity.name });
+
+    await openSettingsFromRail(user);
+    await goBack(user);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+    expect(
+      within(strip()).getByRole('tab', { name: entity.name }),
+    ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('desde el selector devuelve al selector', async () => {
+    installApi([makeWorld()]);
+
+    renderApp();
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.worlds,
+    });
+
+    const user = userEvent.setup();
+
+    await openSettingsFromRail(user);
+    await goBack(user);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.worlds,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('desde la papelera devuelve a la papelera', async () => {
+    installApi([makeWorld()]);
+
+    renderApp();
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.worlds,
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.trash }),
+    );
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.trash,
+    });
+
+    await openSettingsFromRail(user);
+    await goBack(user);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.trash,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('un enlace directo a Ajustes vuelve al selector y limpia el hash', async () => {
+    installApi([makeWorld()]);
+    window.location.hash = '#/settings';
+
+    renderApp();
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.settings,
+    });
+
+    const user = userEvent.setup();
+
+    await goBack(user);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.worlds,
+      }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('reabrir Ajustes no apila historial: vuelve a la última pantalla anterior', async () => {
+    installApi([makeWorld()]);
+
+    renderApp();
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.worlds,
+    });
+
+    const user = userEvent.setup();
+
+    // Primero desde el selector y después desde la papelera: la vuelta va a
+    // la pantalla inmediatamente anterior, no a la primera de la pila.
+    await openSettingsFromRail(user);
+    await goBack(user);
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.worlds,
+    });
+
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.trash }),
+    );
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.trash,
+    });
+
+    // Pulsar Ajustes otra vez estando dentro no cambia el origen recordado.
+    await openSettingsFromRail(user);
+    await openSettingsFromRail(user);
+    await goBack(user);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.trash,
+      }),
+    ).toBeInTheDocument();
   });
 });
 

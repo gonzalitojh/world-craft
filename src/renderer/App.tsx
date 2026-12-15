@@ -137,6 +137,20 @@ type GlobalView = Extract<
   'worlds' | 'trash' | 'settings' | 'search' | 'samples'
 >;
 
+/**
+ * Última ubicación anterior a Ajustes.
+ *
+ * Guarda la vista global, el mundo actual y la pestaña activa para que Atrás
+ * devuelva exactamente a donde estaba el usuario. Solo vive una entrada: abrir
+ * Ajustes varias veces no apila historial.
+ */
+interface SettingsOrigin {
+  /** Vista global previa; null si el usuario estaba en un mundo. */
+  readonly globalView: Exclude<GlobalView, 'settings'> | null;
+  readonly worldId: string | null;
+  readonly activeKey: string | null;
+}
+
 /** Tira vacía estable mientras hay una vista global o ningún mundo. */
 const NO_TABS: readonly TabStripItem[] = [];
 
@@ -535,6 +549,61 @@ export function App({ initialPreferences }: AppProps) {
     },
     [replaceInternalHash],
   );
+
+  // Última pantalla anterior a Ajustes. El efecto no captura mientras Ajustes
+  // está abierta: reabrirla conserva el mismo origen en vez de apilar pasos.
+  const settingsOrigin = useRef<SettingsOrigin | null>(null);
+
+  useEffect(() => {
+    if (globalView === 'settings') {
+      return;
+    }
+
+    settingsOrigin.current = {
+      globalView,
+      worldId: currentWorldId,
+      activeKey,
+    };
+  }, [activeKey, currentWorldId, globalView]);
+
+  /**
+   * Vuelve desde Ajustes a la ubicación anterior.
+   *
+   * Restaura la vista global o el mundo con su pestaña activa. Sin origen (por
+   * ejemplo, un enlace directo a `#/settings`) o con un mundo que ya no existe,
+   * cae al selector de mundo.
+   */
+  const closeSettings = useCallback((): void => {
+    const origin = settingsOrigin.current;
+
+    settingsOrigin.current = null;
+
+    if (origin === null) {
+      showGlobalView('worlds');
+      return;
+    }
+
+    if (origin.globalView !== null) {
+      showGlobalView(origin.globalView);
+      return;
+    }
+
+    if (
+      origin.worldId !== null &&
+      worlds.some((world) => world.id === origin.worldId)
+    ) {
+      showGlobalView(null);
+      selectWorld(origin.worldId);
+
+      if (origin.activeKey !== null) {
+        activateTab(origin.activeKey);
+      }
+
+      return;
+    }
+
+    showGlobalView('worlds');
+  }, [activateTab, selectWorld, showGlobalView, worlds]);
 
   useEffect(() => {
     const handleHashChange = (): void => {
@@ -2035,6 +2104,7 @@ export function App({ initialPreferences }: AppProps) {
             preferences={preferences}
             onUpdate={updatePreferences}
             onReset={resetPreferences}
+            onBack={closeSettings}
             onNotify={notify}
           />
         ) : view === 'samples' ? (

@@ -130,10 +130,11 @@ beforeEach(() => {
 interface HarnessProps {
   readonly initial?: UiPreferences;
   readonly onReset: () => void;
+  readonly onBack?: () => void;
   readonly onUpdate?: (patch: UiPreferencesPatch) => void;
 }
 
-function Harness({ initial, onReset, onUpdate }: HarnessProps) {
+function Harness({ initial, onReset, onBack, onUpdate }: HarnessProps) {
   const [preferences, setPreferences] = useState(
     initial ?? createDefaultUiPreferences(),
   );
@@ -150,6 +151,7 @@ function Harness({ initial, onReset, onUpdate }: HarnessProps) {
             );
           }}
           onReset={onReset}
+          onBack={onBack ?? vi.fn()}
         />
       </UpdatesProvider>
     </I18nProvider>
@@ -167,6 +169,51 @@ function section(id: string): HTMLElement {
 }
 
 describe('página de Ajustes', () => {
+  it('pinta la cabecera con Atrás y el título, y avisa al pulsar Atrás', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+
+    render(<Harness onBack={onBack} onReset={vi.fn()} />);
+
+    const header = document.querySelector<HTMLElement>(
+      '.wc-page--settings > .wc-page__header',
+    );
+
+    expect(header).not.toBeNull();
+    expect(
+      within(header as HTMLElement).getByRole('heading', {
+        name: messages.shell.views.settings,
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(header as HTMLElement).getByRole('button', {
+        name: messages.shell.tabs.back,
+      }),
+    );
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('deja Atrás en el orden de tabulación y se activa con el teclado', async () => {
+    const user = userEvent.setup();
+    const onBack = vi.fn();
+
+    render(<Harness onBack={onBack} onReset={vi.fn()} />);
+
+    await user.tab();
+
+    const back = screen.getByRole('button', {
+      name: messages.shell.tabs.back,
+    });
+
+    expect(back).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
   it('respeta el orden editorial de las secciones', () => {
     render(<Harness onReset={vi.fn()} />);
 
