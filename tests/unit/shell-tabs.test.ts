@@ -10,6 +10,7 @@ import {
   selectWorld,
   setSection,
   tabKey,
+  updateTabMeta,
   type ShellTabsState,
   type WorldTab,
 } from '@/renderer/shell/tabs';
@@ -92,6 +93,7 @@ describe('selectWorld', () => {
       tabs: [worldA],
       activeKey: tabKey(worldA),
       history: [],
+      meta: {},
     });
   });
 
@@ -122,11 +124,11 @@ describe('selectWorld', () => {
   });
 
   it('restaurar un bundle conserva su historial', () => {
-    const activated = activateTab(inWorldA(entityA1, entityA2), tabKey(entityA1));
-    const restored = selectWorld(
-      selectWorld(activated, WORLD_B),
-      WORLD_A,
+    const activated = activateTab(
+      inWorldA(entityA1, entityA2),
+      tabKey(entityA1),
     );
+    const restored = selectWorld(selectWorld(activated, WORLD_B), WORLD_A);
 
     expect(currentWorldTabs(restored)?.history).toEqual(
       currentWorldTabs(activated)?.history,
@@ -271,6 +273,121 @@ describe('setSection', () => {
   });
 });
 
+describe('updateTabMeta', () => {
+  it('no hace nada sin mundo seleccionado', () => {
+    expect(updateTabMeta(INITIAL_SHELL_TABS_STATE, 'x', { title: 'X' })).toBe(
+      INITIAL_SHELL_TABS_STATE,
+    );
+  });
+
+  it('ignora claves que no están abiertas', () => {
+    const state = inWorldA(entityA1);
+
+    expect(updateTabMeta(state, 'desconocida', { title: 'X' })).toBe(state);
+  });
+
+  it('fusiona campos sin duplicar ni cambiar la clave de la pestaña', () => {
+    const state = inWorldA(entityA1);
+    const titled = updateTabMeta(state, tabKey(entityA1), { title: 'Árbol' });
+    const completed = updateTabMeta(titled, tabKey(entityA1), {
+      icon: 'leaf',
+      color: 'moss',
+    });
+
+    expect(keysOf(completed)).toEqual(keysOf(state));
+    expect(activeKeyOf(completed)).toBe(activeKeyOf(state));
+    expect(completed.bundles[WORLD_A]?.meta[tabKey(entityA1)]).toEqual({
+      title: 'Árbol',
+      icon: 'leaf',
+      color: 'moss',
+    });
+  });
+
+  it('un parche parcial conserva los campos ya cargados', () => {
+    const titled = updateTabMeta(inWorldA(entityA1), tabKey(entityA1), {
+      title: 'Árbol',
+      color: 'moss',
+    });
+    const reiconed = updateTabMeta(titled, tabKey(entityA1), { icon: 'leaf' });
+
+    expect(reiconed.bundles[WORLD_A]?.meta[tabKey(entityA1)]).toEqual({
+      title: 'Árbol',
+      icon: 'leaf',
+      color: 'moss',
+    });
+  });
+
+  it('no cambia el estado si el parche no aporta nada nuevo', () => {
+    const titled = updateTabMeta(inWorldA(entityA1), tabKey(entityA1), {
+      title: 'Árbol',
+    });
+
+    expect(updateTabMeta(titled, tabKey(entityA1), { title: 'Árbol' })).toBe(
+      titled,
+    );
+    expect(updateTabMeta(titled, tabKey(entityA1), {})).toBe(titled);
+  });
+
+  it('no filtra metadatos entre mundos', () => {
+    const inA = updateTabMeta(inWorldA(entityA1), tabKey(entityA1), {
+      title: 'A',
+    });
+    const worldBKey = `world:${WORLD_B}`;
+    const inB = updateTabMeta(selectWorld(inA, WORLD_B), worldBKey, {
+      title: 'B',
+    });
+    const backToA = selectWorld(inB, WORLD_A);
+
+    expect(backToA.bundles[WORLD_A]?.meta[tabKey(entityA1)]).toEqual({
+      title: 'A',
+    });
+    expect(backToA.bundles[WORLD_B]?.meta[worldBKey]).toEqual({ title: 'B' });
+  });
+
+  it('abrir de nuevo la misma ficha conserva sus metadatos', () => {
+    const titled = updateTabMeta(inWorldA(entityA1), tabKey(entityA1), {
+      title: 'Árbol',
+    });
+    const reopened = openTab(titled, entityA1);
+
+    expect(reopened.bundles[WORLD_A]?.meta[tabKey(entityA1)]).toEqual({
+      title: 'Árbol',
+    });
+  });
+
+  it('cerrar una pestaña descarta sus metadatos', () => {
+    const state = updateTabMeta(
+      inWorldA(entityA1, entityA2),
+      tabKey(entityA1),
+      { title: 'Árbol' },
+    );
+    const closed = closeTab(state, tabKey(entityA1));
+
+    expect(closed.bundles[WORLD_A]?.meta).toEqual({});
+  });
+
+  it('cerrar la pestaña activa también descarta sus metadatos', () => {
+    const state = updateTabMeta(
+      inWorldA(entityA1, entityA2),
+      tabKey(entityA2),
+      { title: 'Río' },
+    );
+    const closed = closeTab(state, tabKey(entityA2));
+
+    expect(closed.bundles[WORLD_A]?.activeKey).toBe(tabKey(entityA1));
+    expect(closed.bundles[WORLD_A]?.meta).toEqual({});
+  });
+
+  it('borrar el mundo descarta sus metadatos', () => {
+    const state = updateTabMeta(inWorldA(entityA1), tabKey(entityA1), {
+      title: 'Árbol',
+    });
+    const removed = removeWorld(state, WORLD_A);
+
+    expect(removed.bundles[WORLD_A]).toBeUndefined();
+  });
+});
+
 describe('closeTab', () => {
   it('no hace nada sin mundo seleccionado', () => {
     expect(closeTab(INITIAL_SHELL_TABS_STATE, 'x')).toBe(
@@ -313,6 +430,7 @@ describe('closeTab', () => {
           tabs: [worldA, entityA1],
           activeKey: tabKey(entityA1),
           history: [tabKey(entityA1), tabKey(entityA2), tabKey(worldA)],
+          meta: {},
         },
       },
     };
@@ -329,6 +447,7 @@ describe('closeTab', () => {
           tabs: [worldA, entityA1, entityA2],
           activeKey: tabKey(entityA1),
           history: [],
+          meta: {},
         },
       },
     };

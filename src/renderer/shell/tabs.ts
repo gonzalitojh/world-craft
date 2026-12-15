@@ -8,7 +8,12 @@
  * demás sin mezclarlos.
  */
 
+import type {
+  EntityTypeColor,
+  EntityTypeIcon,
+} from '../../shared/contracts/entity-types';
 import type { WorldSection } from '../../shared/contracts/preferences';
+import type { WorldMarkTone } from '../lib/world-mark';
 
 /**
  * Sección del mundo que muestra la pestaña base.
@@ -37,6 +42,37 @@ export type WorldTab =
     }
   | { readonly kind: 'map'; readonly worldId: string; readonly mapId: string };
 
+/**
+ * Icono de presentación de una pestaña.
+ *
+ * La pestaña base del mundo y los mapas tienen icono propio; las fichas usan
+ * el icono de su tipo.
+ */
+export type TabIcon = 'world' | 'map' | EntityTypeIcon;
+
+/**
+ * Tono de presentación de una pestaña.
+ *
+ * Mundos y mapas usan el tono procedural de su marca; las fichas, el color de
+ * su tipo.
+ */
+export type TabColor = WorldMarkTone | EntityTypeColor;
+
+/**
+ * Metadatos de presentación de una pestaña.
+ *
+ * Son opcionales y de sesión: no se persisten. Al reabrir una pestaña, el
+ * título se recalcula cuando la ficha o el mapa cargan.
+ */
+export interface TabMeta {
+  /** Título propio; si falta, la vista usa su etiqueta de respaldo. */
+  readonly title?: string;
+  /** Icono de mundo, de mapa o del tipo de la ficha. */
+  readonly icon?: TabIcon;
+  /** Tono del mundo, del mapa o color del tipo de la ficha. */
+  readonly color?: TabColor;
+}
+
 /** Pestañas abiertas de un mundo. */
 export interface WorldTabs {
   readonly tabs: readonly WorldTab[];
@@ -48,6 +84,13 @@ export interface WorldTabs {
    * Puede contener claves ya cerradas: se descartan al recorrerlo.
    */
   readonly history: readonly string[];
+  /**
+   * Metadatos de presentación por clave de pestaña.
+   *
+   * Cerrar una pestaña descarta los suyos; borrar el mundo descarta el bundle
+   * entero, así que no quedan metadatos huérfanos.
+   */
+  readonly meta: Readonly<Record<string, TabMeta>>;
 }
 
 /** Estado de las pestañas del shell. */
@@ -96,7 +139,7 @@ export function currentWorldTabs(
 function createWorldTabs(worldId: string): WorldTabs {
   const base: WorldTab = { kind: 'world', worldId, section: 'summary' };
 
-  return { tabs: [base], activeKey: tabKey(base), history: [] };
+  return { tabs: [base], activeKey: tabKey(base), history: [], meta: {} };
 }
 
 /** Sustituye el bundle de un mundo sin mutar el estado. */
@@ -233,6 +276,87 @@ export function setSection(
 }
 
 /**
+ * Fusiona un parche sobre los metadatos actuales.
+ *
+ * Solo aplica los campos definidos: un parche parcial conserva lo que no
+ * menciona y `undefined` no borra un campo existente.
+ */
+function mergeTabMeta(
+  current: TabMeta | undefined,
+  patch: Partial<TabMeta>,
+): TabMeta {
+  const title = patch.title ?? current?.title;
+  const icon = patch.icon ?? current?.icon;
+  const color = patch.color ?? current?.color;
+
+  return {
+    ...(title === undefined ? {} : { title }),
+    ...(icon === undefined ? {} : { icon }),
+    ...(color === undefined ? {} : { color }),
+  };
+}
+
+/** Indica si los metadatos tienen los mismos campos definidos. */
+function sameTabMeta(current: TabMeta | undefined, next: TabMeta): boolean {
+  return (
+    current?.title === next.title &&
+    current?.icon === next.icon &&
+    current?.color === next.color
+  );
+}
+
+/** Metadatos sin la clave indicada; devuelve el mismo mapa si no la tenía. */
+function withoutTabMeta(
+  meta: Readonly<Record<string, TabMeta>>,
+  key: string,
+): Readonly<Record<string, TabMeta>> {
+  if (meta[key] === undefined) {
+    return meta;
+  }
+
+  const next = { ...meta };
+  delete next[key];
+
+  return next;
+}
+
+/**
+ * Actualiza los metadatos de presentación de una pestaña abierta del mundo actual.
+ *
+ * Fusiona los campos del parche sin tocar la identidad de la pestaña: la clave
+ * no depende del título, así que renombrar no duplica ni reordena pestañas. Una
+ * clave desconocida o un parche sin cambios no altera el estado.
+ */
+export function updateTabMeta(
+  state: ShellTabsState,
+  key: string,
+  patch: Partial<TabMeta>,
+): ShellTabsState {
+  const worldId = state.currentWorldId;
+  const bundle = currentWorldTabs(state);
+
+  if (
+    worldId === null ||
+    bundle === undefined ||
+    !bundle.tabs.some((tab) => tabKey(tab) === key)
+  ) {
+    return state;
+  }
+
+  const current = bundle.meta[key];
+  const merged = mergeTabMeta(current, patch);
+
+  if (sameTabMeta(current, merged)) {
+    return state;
+  }
+
+  return withBundle(state, worldId, {
+    ...bundle,
+    meta: { ...bundle.meta, [key]: merged },
+  });
+}
+
+/**
  * Cierra una pestaña del mundo actual.
  *
  * La pestaña base nunca se cierra, así que siempre queda una pestaña activa.
@@ -256,9 +380,11 @@ export function closeTab(state: ShellTabsState, key: string): ShellTabsState {
   }
 
   const tabs = bundle.tabs.filter((_, position) => position !== index);
+  // Cerrar una pestaña descarta sus metadatos de presentación.
+  const meta = withoutTabMeta(bundle.meta, key);
 
   if (key !== bundle.activeKey) {
-    return withBundle(state, worldId, { ...bundle, tabs });
+    return withBundle(state, worldId, { ...bundle, tabs, meta });
   }
 
   // Se descartan las entradas cerradas al recorrer el historial.
@@ -270,28 +396,29 @@ export function closeTab(state: ShellTabsState, key: string): ShellTabsState {
     return withBundle(
       state,
       worldId,
-      withActivation({ ...bundle, tabs }, fromHistory),
+      withActivation({ ...bundle, tabs, meta }, fromHistory),
     );
   }
 
   const neighbor = tabs[index - 1] ?? tabs[index];
 
   if (neighbor === undefined) {
-    return withBundle(state, worldId, { ...bundle, tabs });
+    return withBundle(state, worldId, { ...bundle, tabs, meta });
   }
 
   return withBundle(
     state,
     worldId,
-    withActivation({ ...bundle, tabs }, tabKey(neighbor)),
+    withActivation({ ...bundle, tabs, meta }, tabKey(neighbor)),
   );
 }
 
 /**
  * Olvida las pestañas de un mundo borrado.
  *
- * Limpia su bundle y, si era el mundo actual, deja la selección vacía para que
- * el selector elija otro. No consulta guardias: el mundo ya no existe.
+ * Limpia su bundle, con pestañas y metadatos, y si era el mundo actual deja la
+ * selección vacía para que el selector elija otro. No consulta guardias: el
+ * mundo ya no existe.
  */
 export function removeWorld(
   state: ShellTabsState,

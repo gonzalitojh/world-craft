@@ -28,7 +28,9 @@ import {
   selectWorld,
   setSection,
   tabKey,
+  updateTabMeta,
   type ShellTabsState,
+  type TabMeta,
   type WorldSection,
   type WorldTab,
   type WorldTabs,
@@ -211,7 +213,8 @@ function fromWorldTabsEntry(
     ? entry.activeKey
     : tabKey(base);
 
-  return { tabs, activeKey, history: [activeKey] };
+  // Los metadatos son de sesión: el snapshot persistido solo guarda identidad.
+  return { tabs, activeKey, history: [activeKey], meta: {} };
 }
 
 /**
@@ -254,6 +257,11 @@ type ShellTabsAction =
   | { readonly type: 'activate'; readonly key: string }
   | { readonly type: 'setSection'; readonly section: WorldSection }
   | { readonly type: 'close'; readonly key: string }
+  | {
+      readonly type: 'updateMeta';
+      readonly key: string;
+      readonly patch: Partial<TabMeta>;
+    }
   | { readonly type: 'removeWorld'; readonly worldId: string }
   | { readonly type: 'hydrate'; readonly snapshot: WorldTabsPreference };
 
@@ -273,6 +281,8 @@ function shellTabsReducer(
       return setSection(state, action.section);
     case 'close':
       return closeTab(state, action.key);
+    case 'updateMeta':
+      return updateTabMeta(state, action.key, action.patch);
     case 'removeWorld':
       return removeWorld(state, action.worldId);
     case 'hydrate':
@@ -285,6 +295,9 @@ function shellTabsReducer(
 /** Pestañas vacías estables mientras no hay mundo seleccionado. */
 const NO_TABS: readonly WorldTab[] = [];
 
+/** Metadatos vacíos estables mientras no hay mundo seleccionado. */
+const NO_META: Readonly<Record<string, TabMeta>> = {};
+
 /** API que expone el hook a las vistas del shell. */
 export interface ShellTabsController {
   readonly currentWorldId: string | null;
@@ -294,9 +307,13 @@ export interface ShellTabsController {
   readonly activeKey: string | null;
   /** Pestaña activa resuelta; `undefined` solo con un estado incoherente. */
   readonly activeTab: WorldTab | undefined;
+  /** Metadatos de presentación de las pestañas, por clave. */
+  readonly meta: Readonly<Record<string, TabMeta>>;
   readonly selectWorld: (worldId: string) => void;
   readonly openTab: (tab: WorldTab) => void;
   readonly activateTab: (key: string) => void;
+  /** Fusiona metadatos de presentación en una pestaña abierta. */
+  readonly updateTabMeta: (key: string, meta: Partial<TabMeta>) => void;
   /** Cambia la sección de la pestaña base del mundo actual y la activa. */
   readonly setSection: (section: WorldSection) => void;
   /**
@@ -406,6 +423,13 @@ export function useShellTabs(
     dispatch({ type: 'setSection', section });
   }, []);
 
+  const updateMeta = useCallback(
+    (key: string, meta: Partial<TabMeta>): void => {
+      dispatch({ type: 'updateMeta', key, patch: meta });
+    },
+    [],
+  );
+
   const forgetWorld = useCallback((worldId: string): void => {
     dispatch({ type: 'removeWorld', worldId });
   }, []);
@@ -439,9 +463,11 @@ export function useShellTabs(
     tabs: bundle?.tabs ?? NO_TABS,
     activeKey: bundle?.activeKey ?? null,
     activeTab,
+    meta: bundle?.meta ?? NO_META,
     selectWorld: select,
     openTab: open,
     activateTab: activate,
+    updateTabMeta: updateMeta,
     setSection: changeSection,
     requestCloseTab,
     removeWorld: forgetWorld,

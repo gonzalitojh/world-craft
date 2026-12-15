@@ -557,3 +557,103 @@ describe('hidratación y persistencia de pestañas', () => {
     );
   });
 });
+
+describe('metadatos de pestañas', () => {
+  it('expone y fusiona metadatos por clave sin duplicar pestañas', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, { title: 'Árbol' });
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, {
+        icon: 'leaf',
+        color: 'moss',
+      });
+    });
+
+    expect(result.current.tabs).toHaveLength(2);
+    expect(result.current.meta[ENTITY_KEY]).toEqual({
+      title: 'Árbol',
+      icon: 'leaf',
+      color: 'moss',
+    });
+  });
+
+  it('no mezcla metadatos entre mundos', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, { title: 'A' });
+    });
+    act(() => {
+      result.current.selectWorld(WORLD_B);
+    });
+    act(() => {
+      result.current.updateTabMeta(WORLD_B_KEY, { title: 'B' });
+    });
+
+    expect(result.current.meta[WORLD_B_KEY]).toEqual({ title: 'B' });
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+
+    expect(result.current.meta[ENTITY_KEY]).toEqual({ title: 'A' });
+    expect(result.current.meta[WORLD_B_KEY]).toBeUndefined();
+  });
+
+  it('cerrar la pestaña descarta sus metadatos', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, { title: 'Árbol' });
+    });
+    act(() => {
+      result.current.requestCloseTab(ENTITY_KEY);
+    });
+
+    expect(result.current.meta[ENTITY_KEY]).toBeUndefined();
+  });
+
+  it('los metadatos no llegan al snapshot persistido', () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() =>
+      useShellTabs({ initial: null, onChange }),
+    );
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, { title: 'Árbol' });
+    });
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      snapshot(WORLD_A, {
+        [WORLD_A]: entry([worldTab, entityTab], ENTITY_KEY),
+      }),
+    );
+  });
+});
