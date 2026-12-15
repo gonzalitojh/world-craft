@@ -51,7 +51,7 @@ describe('catálogo de mensajes', () => {
   it('el traductor resuelve claves anidadas y parámetros tipados', () => {
     const t = createTranslator(es);
 
-    expect(t('shell.views.home')).toBe('Inicio');
+    expect(t('shell.views.worlds')).toBe('Mundos');
     expect(t('shell.searchTrigger')).toBe('Buscar');
     expect(t('updates.percentValue', '42 %')).toBe('42 %');
   });
@@ -71,7 +71,6 @@ describe('catálogo de mensajes', () => {
       shell: {
         ...es.shell,
         views: {
-          home: 'Home',
           search: 'Search',
           worlds: 'Worlds',
           world: 'World',
@@ -87,9 +86,9 @@ describe('catálogo de mensajes', () => {
     } satisfies MessageCatalog;
     const t = createTranslator(english);
 
-    expect(t('shell.views.home')).toBe('Home');
+    expect(t('shell.views.worlds')).toBe('Worlds');
     expect(t('shell.views.samples')).toBe('Samples');
-    expect(t('home.emptyAction')).toBe(es.home.emptyAction);
+    expect(t('worlds.list.retry')).toBe(es.worlds.list.retry);
   });
 
   it('resuelve el locale del perfil y cae al idioma de reserva', () => {
@@ -104,7 +103,7 @@ describe('catálogo de mensajes', () => {
     const i18n = createI18n('fr');
     expect(i18n.locale).toBe('es');
     expect(i18n.messages.shell.brandName).toBe('World Craft');
-    expect(i18n.t('shell.views.home')).toBe('Inicio');
+    expect(i18n.t('shell.views.worlds')).toBe('Mundos');
   });
 
   it('mantiene las acciones de transferencia y sus avisos concordantes', () => {

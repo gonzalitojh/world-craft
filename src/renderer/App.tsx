@@ -35,14 +35,13 @@ import { useEntityCount } from './hooks/use-entity-count';
 import { useMessages } from './i18n/provider';
 import { EntitiesPage } from './pages/entities-page';
 import { EntityDetailPage } from './pages/entity-detail-page';
-import type { WorldLibraryState } from './pages/home-page';
 import { MapsPage } from './pages/maps-page';
 import { SamplesPage } from './pages/samples-page';
 import { SearchPage } from './pages/search-page';
 import { SettingsPage } from './pages/settings-page';
 import { TrashPage } from './pages/trash-page';
 import { WorldPage } from './pages/world-page';
-import { WorldsPage } from './pages/worlds-page';
+import { WorldsPage, type WorldLibraryState } from './pages/worlds-page';
 import {
   AppShell,
   type AppNavView,

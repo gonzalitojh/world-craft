@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '../../src/renderer/i18n/provider';
-import { HomePage } from '../../src/renderer/pages/home-page';
+import { WorldsPage } from '../../src/renderer/pages/worlds-page';
 
 const actions = {
   onOpen: vi.fn(),
@@ -12,18 +12,14 @@ const actions = {
   onDelete: vi.fn(),
 };
 
-function renderHome() {
+function renderWorlds() {
   return render(
     <I18nProvider locale="es">
-      <HomePage
+      <WorldsPage
         worlds={[]}
-        activity={[]}
         state="ready"
         actions={actions}
-        continueTarget={null}
         onCreate={vi.fn()}
-        onContinue={vi.fn()}
-        onSeeAll={vi.fn()}
         onRetry={vi.fn()}
       />
     </I18nProvider>,
@@ -32,7 +28,7 @@ function renderHome() {
 
 describe('I18nProvider', () => {
   it('los componentes leen textos y formatos del proveedor', () => {
-    renderHome();
+    renderWorlds();
 
     expect(
       screen.getByRole('heading', {
@@ -47,15 +43,11 @@ describe('I18nProvider', () => {
   it('rechaza un locale no soportado y usa el idioma de reserva', () => {
     render(
       <I18nProvider>
-        <HomePage
+        <WorldsPage
           worlds={[]}
-          activity={[]}
           state="ready"
           actions={actions}
-          continueTarget={null}
           onCreate={vi.fn()}
-          onContinue={vi.fn()}
-          onSeeAll={vi.fn()}
           onRetry={vi.fn()}
         />
       </I18nProvider>,

@@ -6,7 +6,9 @@ import {
   type WorldCardActions,
 } from '../components/worlds/world-card';
 import { useI18n } from '../i18n/provider';
-import type { WorldLibraryState } from './home-page';
+
+/** Estado de carga de la biblioteca de mundos que pinta el selector. */
+export type WorldLibraryState = 'loading' | 'ready' | 'error';
 
 export interface WorldsPageProps {
   readonly worlds: readonly WorldSummary[];

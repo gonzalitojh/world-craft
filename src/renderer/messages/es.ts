@@ -22,7 +22,6 @@ export const es = {
     railLabel: 'Barra lateral de la aplicación',
     navigationLabel: 'Navegación principal',
     views: {
-      home: 'Inicio',
       search: 'Búsqueda',
       worlds: 'Mundos',
       world: 'Mundo',
@@ -60,34 +59,6 @@ export const es = {
       switchLabel: (current: string): string =>
         `Cambiar el tema de la interfaz. Tema actual: ${current}`,
     },
-  },
-  home: {
-    continueTitle: 'Continuar',
-    continueWorldAction: 'Abrir el mundo',
-    continueEntityAction: 'Abrir la ficha',
-    continueEntityFallback: 'Última ficha abierta',
-    continueEntityMeta: (worldName: string): string => `en «${worldName}»`,
-    recentTitle: 'Mundos recientes',
-    seeAll: 'Ver todos los mundos',
-    activityTitle: 'Actividad reciente',
-    activityEmpty: 'Todavía no hay actividad registrada.',
-    loading: 'Cargando tus mundos…',
-    errorTitle: 'No se pudieron cargar los mundos',
-    errorDescription:
-      'La aplicación no pudo leer la lista de mundos. Vuelve a intentarlo; tus datos siguen guardados en este equipo.',
-    retry: 'Volver a intentar',
-    emptyTitle: 'Todavía no hay ningún mundo',
-    emptyDescription:
-      'Un mundo reúne las fichas, las relaciones, los mapas y el manuscrito de tu historia. Cuando crees el primero aparecerá aquí, con su portada, su descripción y los accesos a cada sección.',
-    emptyAction: 'Crear mundo',
-    nextStepsTitle: 'Qué podrás hacer cuando exista el primer mundo',
-    nextSteps: [
-      'Escribir fichas de personajes, lugares y organizaciones con sus campos y etiquetas.',
-      'Unir fichas con relaciones y ver el conjunto en el grafo de la historia.',
-      'Dibujar mapas por capas y enlazarlos a los lugares del mundo.',
-      'Redactar el manuscrito por libros, capítulos y escenas, con contador de palabras.',
-    ],
-    note: 'Tus datos se quedan en este equipo, en una carpeta propia que sobrevive a las actualizaciones de la aplicación.',
   },
   worlds: {
     status: {
@@ -128,12 +99,12 @@ export const es = {
       noSummary: 'Sin resumen todavía.',
     },
     detail: {
-      back: 'Volver a Inicio',
+      back: 'Volver a Mundos',
       loading: 'Cargando el mundo…',
       errorTitle: 'No se pudo cargar el mundo',
       errorDescription:
-        'Puede que el mundo se haya movido a la papelera o que la lectura haya fallado. Vuelve a Inicio e inténtalo de nuevo.',
-      errorBack: 'Volver a Inicio',
+        'Puede que el mundo se haya movido a la papelera o que la lectura haya fallado. Vuelve a Mundos e inténtalo de nuevo.',
+      errorBack: 'Volver a Mundos',
       noSummary: 'Sin resumen todavía.',
       noDescription:
         'Este mundo todavía no tiene descripción. Puedes añadirla desde el menú ⋯ de la barra superior, con Editar.',
@@ -253,7 +224,7 @@ export const es = {
       restoreSubmit: 'Restaurar',
       deleteTitle: (name: string): string => `Eliminar «${name}»`,
       deleteBody:
-        'El mundo se moverá a la papelera y dejará de aparecer en Inicio y Mundos. Podrás recuperarlo desde la Papelera.',
+        'El mundo se moverá a la papelera y dejará de aparecer en Mundos. Podrás recuperarlo desde la Papelera.',
       deleteSubmit: 'Mover a la papelera',
       cancel: 'Cancelar',
     },
@@ -2480,7 +2451,6 @@ export const es = {
     listLabel: 'Comandos y resultados',
     hints: '↑↓ para moverte · Enter para abrir · Esc para cerrar',
     commands: {
-      home: 'Ir a Inicio',
       worlds: 'Ir a Mundos',
       settings: 'Abrir Ajustes',
       search: 'Abrir la página de búsqueda',

@@ -161,7 +161,6 @@ const CONTENT_SELECTORS = [
   '.wc-entity-card',
   '.wc-entity-grid',
   '.wc-panel',
-  '.wc-continue__panel',
   '.wc-entity-properties',
   '.wc-activity__item',
   '.wc-type-list__item',
@@ -171,7 +170,6 @@ const CONTENT_SELECTORS = [
   '.wc-empty',
   '.wc-world-header',
   '.wc-world-data',
-  '.wc-home-activity',
   '.wc-world-activity',
   '.wc-relation-item',
 ] as const;

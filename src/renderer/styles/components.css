@@ -490,16 +490,6 @@
   min-width: 0;
 }
 
-.wc-home__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-inline-size: 68ch;
-  padding-inline-start: var(--space-5);
-  color: var(--fg);
-  overflow-wrap: break-word;
-}
-
 /* --- Botón -------------------------------------------------------------- */
 
 .wc-button {
@@ -1416,99 +1406,28 @@
   min-width: 0;
 }
 
-/* --- Inicio: mesa de trabajo ------------------------------------------- */
+/* --- Actividad del mundo ------------------------------------------------ */
 
-.wc-continue {
-  gap: var(--space-3);
-}
-
-.wc-continue__panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3) var(--space-6);
-  min-width: 0;
-  padding: var(--space-5);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-  transition: background-color var(--motion-fast) var(--ease-standard);
-}
-
-.wc-continue__panel:focus-within {
-  background-color: var(--surface-raised);
-}
-
-.wc-continue__text {
-  display: flex;
-  flex: 1 1 20rem;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.wc-continue__title {
-  max-inline-size: 68ch;
-  min-width: 0;
-  font-family: var(--font-content);
-  font-size: var(--text-xl);
-  font-weight: var(--weight-semibold);
-  line-height: var(--leading-tight);
-  overflow-wrap: anywhere;
-}
-
-.wc-continue__meta {
-  min-width: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.wc-continue__action {
-  flex: 0 0 auto;
-  margin-inline-start: auto;
-}
-
-.wc-home-activity,
 .wc-world-activity {
   gap: var(--space-3);
   padding-block-start: var(--space-4);
   border-block-start: 1px solid var(--border);
 }
 
-.wc-home-activity .wc-page__section-title,
 .wc-world-activity .wc-page__section-title {
   font-size: var(--text-md);
 }
 
-.wc-home-activity .wc-activity__action,
 .wc-world-activity .wc-activity__action {
   font-weight: var(--weight-regular);
 }
 
-.wc-home-activity .wc-activity__world,
-.wc-home-activity .wc-activity__time,
 .wc-world-activity .wc-activity__world,
 .wc-world-activity .wc-activity__time {
   font-size: var(--text-sm);
 }
 
-/* --- Mundos: fila de Inicio y rejilla de Mundos ------------------------- */
-
-.wc-world-rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.wc-world-rows > li {
-  display: flex;
-  min-width: 0;
-}
+/* --- Mundos: rejilla de Mundos ------------------------------------------ */
 
 .wc-world-grid {
   display: grid;
@@ -1696,11 +1615,6 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-}
-
-.wc-world-skeleton__action {
-  inline-size: 2rem;
-  block-size: 2rem;
 }
 
 /* --- Marca procedural de mundo ------------------------------------------ */

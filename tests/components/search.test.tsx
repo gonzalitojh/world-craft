@@ -330,7 +330,7 @@ describe('paleta de comandos', () => {
     expect(screen.queryByRole('option', { name: /Muestras/ })).toBeNull();
     expect(
       screen.queryByRole('option', {
-        name: new RegExp(messages.palette.commands.home),
+        name: /Ir a Inicio/,
       }),
     ).toBeNull();
   });

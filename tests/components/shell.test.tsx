@@ -34,7 +34,7 @@ beforeAll(() => {
 
 function renderShell(overrides: Partial<AppShellProps> = {}) {
   const props: AppShellProps = {
-    view: 'home',
+    view: 'worlds',
     title: 'Panel de trabajo',
     onNavigate: vi.fn(),
     onOpenPalette: vi.fn(),
@@ -135,9 +135,7 @@ describe('AppShell', () => {
       messages.shell.views.worlds,
       messages.shell.views.trash,
     ]);
-    expect(
-      screen.queryByRole('button', { name: messages.shell.views.home }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Inicio' })).toBeNull();
     expect(
       screen.queryByRole('button', { name: messages.shell.views.samples }),
     ).toBeNull();
@@ -378,7 +376,7 @@ describe('AppShell', () => {
   });
 
   it('pinta la fila de pestañas entre la barra superior y el contenido', () => {
-    for (const view of ['home', 'worlds', 'settings'] as const) {
+    for (const view of ['worlds', 'world', 'settings'] as const) {
       const { container, unmount } = renderShell({
         view,
         tabs: openTabs,
