@@ -4,9 +4,20 @@
  * Envuelve el modelo puro con `useReducer` y consulta un registro de guardias
  * de cierre: un editor con cambios sin guardar registra una guardia para su
  * pestaña y puede vetar el cierre hasta que el usuario decida.
+ *
+ * También hace de límite con el snapshot persistido de preferencias: lo adopta
+ * una sola vez al arrancar y notifica cada cambio posterior ya convertido al
+ * contrato, para que las vistas no conozcan su formato.
  */
-import { useCallback, useMemo, useReducer } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 
+import {
+  WORLD_TABS_MAX_TABS_PER_WORLD,
+  WORLD_TABS_MAX_WORLDS,
+  type PersistedWorldTab,
+  type WorldTabsEntry,
+  type WorldTabsPreference,
+} from '../../shared/contracts/preferences';
 import {
   INITIAL_SHELL_TABS_STATE,
   activateTab,
@@ -20,6 +31,7 @@ import {
   type ShellTabsState,
   type WorldSection,
   type WorldTab,
+  type WorldTabs,
 } from './tabs';
 
 /**
@@ -82,13 +94,168 @@ function canCloseTab(key: string): boolean {
   return true;
 }
 
+/** Convierte una pestaña del modelo en su forma persistida del contrato. */
+function toPersistedTab(tab: WorldTab): PersistedWorldTab {
+  switch (tab.kind) {
+    case 'world':
+      return { kind: 'world', worldId: tab.worldId, section: tab.section };
+    case 'entity':
+      return { kind: 'entity', worldId: tab.worldId, entityId: tab.entityId };
+    case 'map':
+      return { kind: 'map', worldId: tab.worldId, mapId: tab.mapId };
+  }
+}
+
+/** Convierte una pestaña persistida del contrato en pestaña del modelo. */
+function fromPersistedTab(tab: PersistedWorldTab): WorldTab {
+  switch (tab.kind) {
+    case 'world':
+      return { kind: 'world', worldId: tab.worldId, section: tab.section };
+    case 'entity':
+      return { kind: 'entity', worldId: tab.worldId, entityId: tab.entityId };
+    case 'map':
+      return { kind: 'map', worldId: tab.worldId, mapId: tab.mapId };
+  }
+}
+
+/**
+ * Recorta las pestañas a lo que admite el contrato sin perder la activa.
+ *
+ * El límite es del snapshot persistido, no del modelo: la sesión conserva
+ * todas las pestañas abiertas aunque solo quepan las primeras en el contrato.
+ */
+function limitTabs(
+  tabs: readonly WorldTab[],
+  activeKey: string,
+): readonly WorldTab[] {
+  if (tabs.length <= WORLD_TABS_MAX_TABS_PER_WORLD) {
+    return tabs;
+  }
+
+  const kept = tabs.slice(0, WORLD_TABS_MAX_TABS_PER_WORLD);
+
+  if (kept.some((tab) => tabKey(tab) === activeKey)) {
+    return kept;
+  }
+
+  const active = tabs.find((tab) => tabKey(tab) === activeKey);
+
+  if (active === undefined) {
+    return kept;
+  }
+
+  return [...kept.slice(0, WORLD_TABS_MAX_TABS_PER_WORLD - 1), active];
+}
+
+/**
+ * Snapshot persistible del estado actual, dentro de los límites del contrato.
+ *
+ * El mundo actual se guarda primero para no perderlo al recortar el número de
+ * mundos, y cada entrada conserva su clave activa.
+ */
+function toWorldTabsPreference(state: ShellTabsState): WorldTabsPreference {
+  const worldIds = Object.keys(state.bundles);
+  const ordered =
+    state.currentWorldId === null
+      ? worldIds
+      : [
+          state.currentWorldId,
+          ...worldIds.filter((worldId) => worldId !== state.currentWorldId),
+        ];
+  const entries: Record<string, WorldTabsEntry> = {};
+
+  for (const worldId of ordered.slice(0, WORLD_TABS_MAX_WORLDS)) {
+    const bundle = state.bundles[worldId];
+
+    if (bundle === undefined) {
+      continue;
+    }
+
+    entries[worldId] = {
+      tabs: limitTabs(bundle.tabs, bundle.activeKey).map(toPersistedTab),
+      activeKey: bundle.activeKey,
+    };
+  }
+
+  return {
+    currentWorldId:
+      state.currentWorldId !== null &&
+      entries[state.currentWorldId] !== undefined
+        ? state.currentWorldId
+        : null,
+    entries,
+  };
+}
+
+/**
+ * Bundle del modelo a partir de una entrada persistida, saneado.
+ *
+ * Descarta pestañas de otro mundo, recorta al límite del contrato y cae a la
+ * pestaña base (o a la primera) si la clave activa ya no existe.
+ */
+function fromWorldTabsEntry(
+  worldId: string,
+  entry: WorldTabsEntry,
+): WorldTabs | null {
+  const tabs = entry.tabs
+    .filter((tab) => tab.worldId === worldId)
+    .slice(0, WORLD_TABS_MAX_TABS_PER_WORLD)
+    .map(fromPersistedTab);
+  const base = tabs.find((tab) => tab.kind === 'world') ?? tabs[0];
+
+  if (base === undefined) {
+    return null;
+  }
+
+  const activeKey = tabs.some((tab) => tabKey(tab) === entry.activeKey)
+    ? entry.activeKey
+    : tabKey(base);
+
+  return { tabs, activeKey, history: [activeKey] };
+}
+
+/**
+ * Estado del hook a partir de un snapshot persistido.
+ *
+ * Solo adopta el mundo actual si tiene entrada: seleccionarlo sin bundle
+ * dejaría el área de trabajo sin pestañas. Las entradas sin pestañas válidas
+ * se descartan.
+ */
+function fromWorldTabsPreference(
+  snapshot: WorldTabsPreference,
+): ShellTabsState {
+  const bundles: Record<string, WorldTabs> = {};
+
+  for (const [worldId, entry] of Object.entries(snapshot.entries)) {
+    if (Object.keys(bundles).length >= WORLD_TABS_MAX_WORLDS) {
+      break;
+    }
+
+    const bundle = fromWorldTabsEntry(worldId, entry);
+
+    if (bundle !== null) {
+      bundles[worldId] = bundle;
+    }
+  }
+
+  return {
+    currentWorldId:
+      snapshot.currentWorldId !== null &&
+      bundles[snapshot.currentWorldId] !== undefined
+        ? snapshot.currentWorldId
+        : null,
+    bundles,
+  };
+}
+
 type ShellTabsAction =
   | { readonly type: 'selectWorld'; readonly worldId: string }
   | { readonly type: 'open'; readonly tab: WorldTab }
   | { readonly type: 'activate'; readonly key: string }
   | { readonly type: 'setSection'; readonly section: WorldSection }
   | { readonly type: 'close'; readonly key: string }
-  | { readonly type: 'removeWorld'; readonly worldId: string };
+  | { readonly type: 'removeWorld'; readonly worldId: string }
+  | { readonly type: 'hydrate'; readonly snapshot: WorldTabsPreference };
 
 /** Reduce las acciones del hook al modelo puro de pestañas. */
 function shellTabsReducer(
@@ -108,6 +275,8 @@ function shellTabsReducer(
       return closeTab(state, action.key);
     case 'removeWorld':
       return removeWorld(state, action.worldId);
+    case 'hydrate':
+      return fromWorldTabsPreference(action.snapshot);
     default:
       return state;
   }
@@ -142,12 +311,84 @@ export interface ShellTabsController {
   readonly removeWorld: (worldId: string) => void;
 }
 
+/** Opciones de hidratación y persistencia del hook. */
+export interface UseShellTabsOptions {
+  /**
+   * Snapshot persistido que se adopta al arrancar.
+   *
+   * `undefined` significa que la decisión aún no llegó (la biblioteca de
+   * mundos sigue cargando): no se adopta ni se notifica nada. `null` decide que
+   * no hay snapshot y el selector parte del estado vacío. Un snapshot se
+   * adopta una sola vez: los cambios que el propio hook persiste después no se
+   * re-adoptan.
+   */
+  readonly initial?: WorldTabsPreference | null | undefined;
+  /** Notifica cada cambio con el snapshot persistible completo. */
+  readonly onChange?: (snapshot: WorldTabsPreference) => void;
+}
+
 /** Hook que gestiona las pestañas del shell y sus guardias de cierre. */
-export function useShellTabs(): ShellTabsController {
+export function useShellTabs(
+  options: UseShellTabsOptions = {},
+): ShellTabsController {
+  const { initial, onChange } = options;
+
   const [state, dispatch] = useReducer(
     shellTabsReducer,
-    INITIAL_SHELL_TABS_STATE,
+    initial,
+    (snapshot) =>
+      snapshot === null || snapshot === undefined
+        ? INITIAL_SHELL_TABS_STATE
+        : fromWorldTabsPreference(snapshot),
   );
+  // La hidratación ocurre una sola vez: más tarde `initial` solo refleja lo
+  // que el propio hook acaba de persistir y no debe pisar la sesión. Mientras
+  // llega la decisión (`undefined`) tampoco se notifica, para no guardar un
+  // estado vacío encima del snapshot que aún se está leyendo.
+  const decided = useRef(initial !== undefined);
+  // El cambio que adopta el snapshot no se renotifica: sería escribir de
+  // vuelta lo recién leído.
+  const adopting = useRef(false);
+  const lastState = useRef(state);
+  const onChangeRef = useRef(onChange);
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    if (decided.current || initial === undefined) {
+      return;
+    }
+
+    decided.current = true;
+
+    if (initial === null) {
+      return;
+    }
+
+    adopting.current = true;
+    dispatch({ type: 'hydrate', snapshot: initial });
+  }, [initial]);
+
+  useEffect(() => {
+    if (lastState.current === state) {
+      return;
+    }
+
+    lastState.current = state;
+
+    if (!decided.current) {
+      return;
+    }
+
+    if (adopting.current) {
+      adopting.current = false;
+      return;
+    }
+
+    onChangeRef.current?.(toWorldTabsPreference(state));
+  }, [state]);
 
   const select = useCallback((worldId: string): void => {
     dispatch({ type: 'selectWorld', worldId });

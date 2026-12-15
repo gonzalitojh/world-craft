@@ -6,6 +6,11 @@ import {
   registerCloseGuard,
   useShellTabs,
 } from '@/renderer/shell/use-shell-tabs';
+import {
+  WORLD_TABS_MAX_TABS_PER_WORLD,
+  type WorldTabsEntry,
+  type WorldTabsPreference,
+} from '@/shared/contracts/preferences';
 
 const WORLD_A = '01900000-0000-7000-8000-00000000000a';
 const WORLD_B = '01900000-0000-7000-8000-00000000000b';
@@ -334,5 +339,221 @@ describe('hook de pestañas', () => {
     });
 
     expect(result.current.tabs).toHaveLength(1);
+  });
+});
+
+const worldBTab: WorldTab = {
+  kind: 'world',
+  worldId: WORLD_B,
+  section: 'summary',
+};
+const WORLD_B_KEY = tabKey(worldBTab);
+
+/** Snapshot persistido con las entradas indicadas. */
+function snapshot(
+  currentWorldId: string | null,
+  entries: WorldTabsPreference['entries'],
+): WorldTabsPreference {
+  return { currentWorldId, entries };
+}
+
+/** Entrada persistida de un mundo. */
+function entry(
+  tabs: WorldTabsEntry['tabs'],
+  activeKey: string,
+): WorldTabsEntry {
+  return { tabs, activeKey };
+}
+
+/** Pestaña de ficha numerada para probar los límites del contrato. */
+function entityTabOf(index: number): WorldTab {
+  return {
+    kind: 'entity',
+    worldId: WORLD_A,
+    entityId: `01900000-0000-7000-8000-${String(index).padStart(12, '0')}`,
+  };
+}
+
+describe('hidratación y persistencia de pestañas', () => {
+  it('adopta el snapshot inicial', () => {
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry([worldTab, entityTab], ENTITY_KEY),
+        }),
+      }),
+    );
+
+    expect(result.current.currentWorldId).toBe(WORLD_A);
+    expect(result.current.tabs).toEqual([worldTab, entityTab]);
+    expect(result.current.activeKey).toBe(ENTITY_KEY);
+    expect(result.current.activeTab).toEqual(entityTab);
+  });
+
+  it('sin snapshot arranca vacío y no notifica', () => {
+    const onChange = vi.fn();
+
+    const { result } = renderHook(() =>
+      useShellTabs({ initial: null, onChange }),
+    );
+
+    expect(result.current.currentWorldId).toBeNull();
+    expect(result.current.tabs).toEqual([]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('solo adopta el snapshot una vez y no renotifica la adopción', () => {
+    const onChange = vi.fn();
+    const { result, rerender } = renderHook(
+      (props: { readonly initial: WorldTabsPreference | null | undefined }) =>
+        useShellTabs({ initial: props.initial, onChange }),
+      { initialProps: { initial: undefined } },
+    );
+
+    rerender({
+      initial: snapshot(WORLD_A, {
+        [WORLD_A]: entry([worldTab], WORLD_KEY),
+      }),
+    });
+
+    expect(result.current.currentWorldId).toBe(WORLD_A);
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Un snapshot posterior (el eco de lo persistido) no pisa la sesión.
+    rerender({
+      initial: snapshot(WORLD_B, {
+        [WORLD_B]: entry([worldBTab], WORLD_B_KEY),
+      }),
+    });
+
+    expect(result.current.currentWorldId).toBe(WORLD_A);
+
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(
+      snapshot(WORLD_A, {
+        [WORLD_A]: entry([worldTab, entityTab], ENTITY_KEY),
+      }),
+    );
+  });
+
+  it('descarta un mundo actual sin entrada y activa la base si la clave no existe', () => {
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_B, {
+          [WORLD_A]: entry([worldTab], ENTITY_KEY),
+        }),
+      }),
+    );
+
+    expect(result.current.currentWorldId).toBeNull();
+
+    // La entrada del mundo A sí se conserva; al seleccionarlo se normaliza la
+    // clave activa, que apuntaba a una pestaña inexistente.
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+
+    expect(result.current.tabs).toEqual([worldTab]);
+    expect(result.current.activeKey).toBe(WORLD_KEY);
+  });
+
+  it('mientras no llega la decisión no notifica cambios', () => {
+    const onChange = vi.fn();
+    const { result, rerender } = renderHook(
+      (props: { readonly initial: WorldTabsPreference | null | undefined }) =>
+        useShellTabs({ initial: props.initial, onChange }),
+      { initialProps: { initial: undefined } },
+    );
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+
+    expect(onChange).not.toHaveBeenCalled();
+
+    rerender({ initial: null });
+
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(
+      snapshot(WORLD_A, {
+        [WORLD_A]: entry([worldTab, entityTab], ENTITY_KEY),
+      }),
+    );
+  });
+
+  it('descarta entradas cuyas pestañas son de otro mundo', () => {
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry(
+            [{ kind: 'entity', worldId: WORLD_B, entityId: ENTITY_ID }],
+            ENTITY_KEY,
+          ),
+        }),
+      }),
+    );
+
+    expect(result.current.currentWorldId).toBeNull();
+    expect(result.current.tabs).toEqual([]);
+  });
+
+  it('removeWorld también sale del snapshot notificado', () => {
+    const onChange = vi.fn();
+
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry([worldTab], WORLD_KEY),
+          [WORLD_B]: entry([worldBTab], WORLD_B_KEY),
+        }),
+        onChange,
+      }),
+    );
+
+    act(() => {
+      result.current.removeWorld(WORLD_A);
+    });
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      snapshot(null, { [WORLD_B]: entry([worldBTab], WORLD_B_KEY) }),
+    );
+  });
+
+  it('respeta el límite de pestañas por mundo sin perder la activa', () => {
+    const onChange = vi.fn();
+
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, { [WORLD_A]: entry([worldTab], WORLD_KEY) }),
+        onChange,
+      }),
+    );
+    const overflow = Array.from(
+      { length: WORLD_TABS_MAX_TABS_PER_WORLD },
+      (_, index) => entityTabOf(index),
+    );
+
+    act(() => {
+      for (const tab of overflow) {
+        result.current.openTab(tab);
+      }
+    });
+
+    const notified = onChange.mock.lastCall?.[0] as
+      WorldTabsPreference | undefined;
+    const persisted = notified?.entries[WORLD_A];
+
+    expect(persisted?.tabs).toHaveLength(WORLD_TABS_MAX_TABS_PER_WORLD);
+    expect(persisted?.tabs.map((tab) => tabKey(tab))).toContain(
+      tabKey(overflow.at(-1) as WorldTab),
+    );
   });
 });

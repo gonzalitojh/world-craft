@@ -8,6 +8,7 @@ import { es as messages } from '@/renderer/messages/es';
 import {
   createDefaultUiPreferences,
   type UiPreferences,
+  type WorldTabsPreference,
 } from '@/shared/contracts/preferences';
 import { createIdleUpdateSnapshot } from '@/shared/contracts/updates';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
@@ -57,8 +58,10 @@ afterEach(() => {
 
 function installApi(worlds: readonly WorldDetail[]): {
   readonly remove: ReturnType<typeof vi.fn>;
+  readonly update: ReturnType<typeof vi.fn>;
 } {
   const remove = vi.fn(async () => ({ ok: true, data: { deleted: true } }));
+  const update = vi.fn(async (patch: unknown) => ({ ok: true, data: patch }));
   const api = {
     appInfo: { name: 'World Craft', version: '0.1.0' },
     shell: { openExternal: vi.fn() },
@@ -70,7 +73,7 @@ function installApi(worlds: readonly WorldDetail[]): {
       onStateChanged: vi.fn(() => () => {}),
     },
     preferences: {
-      update: vi.fn(async (patch: unknown) => ({ ok: true, data: patch })),
+      update,
       reset: vi.fn(async () => ({ ok: true, data: idlePreferences() })),
     },
     worlds: {
@@ -117,13 +120,13 @@ function installApi(worlds: readonly WorldDetail[]): {
     value: api,
   });
 
-  return { remove };
+  return { remove, update };
 }
 
-function renderApp() {
+function renderApp(preferences: UiPreferences = idlePreferences()) {
   return render(
     <I18nProvider locale="es">
-      <App initialPreferences={idlePreferences()} />
+      <App initialPreferences={preferences} />
     </I18nProvider>,
   );
 }
@@ -517,5 +520,171 @@ describe('grupo contextual del mundo en el rail', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: world.name }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('pestañas persistidas entre arranques', () => {
+  const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
+
+  function preferencesWith(worldTabs: WorldTabsPreference): UiPreferences {
+    return { ...idlePreferences(), worldTabs };
+  }
+
+  it('restaura las pestañas guardadas de un mundo al abrirlo', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [
+              { kind: 'world', worldId: world.id, section: 'summary' },
+              { kind: 'map', worldId: world.id, mapId: MAP_ID },
+            ],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const tabs = within(strip()).getAllByRole('tab');
+
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(strip()).getByRole('button', {
+        name: messages.shell.tabs.close(world.name),
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('descarta el snapshot de mundos que ya no existen', async () => {
+    const world = makeWorld();
+    const ghostId = '01900000-0000-7000-8000-0000000000ff';
+
+    installApi([world]);
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: ghostId,
+        entries: {
+          [ghostId]: {
+            tabs: [{ kind: 'world', worldId: ghostId, section: 'maps' }],
+            activeKey: `world:${ghostId}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+  });
+
+  it('persiste el snapshot con debounce al cambiar de sección', async () => {
+    const world = makeWorld();
+    const { update } = installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+
+    await waitFor(() => {
+      expect(
+        update.mock.calls.some(
+          ([patch]) => 'worldTabs' in (patch as Record<string, unknown>),
+        ),
+      ).toBe(true);
+    });
+
+    const snapshots = update.mock.calls
+      .map(
+        ([patch]) => (patch as { worldTabs?: WorldTabsPreference }).worldTabs,
+      )
+      .filter(
+        (snapshot): snapshot is WorldTabsPreference => snapshot !== undefined,
+      );
+    const persisted = snapshots.at(-1);
+
+    expect(persisted?.currentWorldId).toBe(world.id);
+    expect(persisted?.entries[world.id]?.tabs).toEqual([
+      { kind: 'world', worldId: world.id, section: 'entities' },
+    ]);
+  });
+
+  it('retira del snapshot el mundo borrado', async () => {
+    const world = makeWorld();
+    const { update } = installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.shell.viewMenuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.worlds.card.delete }),
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.worlds.confirm.deleteSubmit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledWith({
+        worldTabs: { currentWorldId: null, entries: {} },
+      });
+    });
+  });
+
+  it('vacía el debounce pendiente al desmontar', async () => {
+    const world = makeWorld();
+    const { update } = installApi([world]);
+
+    const { unmount } = renderApp();
+
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    update.mockClear();
+    unmount();
+
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worldTabs: expect.objectContaining({
+          currentWorldId: world.id,
+          entries: expect.objectContaining({
+            [world.id]: expect.objectContaining({
+              activeKey: `world:${world.id}`,
+            }),
+          }),
+        }),
+      }),
+    );
   });
 });

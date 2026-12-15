@@ -19,7 +19,12 @@ import type {
   WorldUpdateInput,
 } from '../shared/contracts/worlds';
 import type { EntityTypeSummary } from '../shared/contracts/entity-types';
-import type { UiPreferences } from '../shared/contracts/preferences';
+import type {
+  UiPreferences,
+  UiPreferencesPatch,
+  WorldTabsEntry,
+  WorldTabsPreference,
+} from '../shared/contracts/preferences';
 import type { SearchHit } from '../shared/contracts/search';
 import { ToastRegion, Button, type Toast, type ToastTone } from './components';
 import { CommandPalette } from './components/command-palette';
@@ -153,6 +158,57 @@ export interface AppProps {
   readonly initialPreferences: UiPreferences;
 }
 
+/** Espera antes de escribir el snapshot de pestañas: los clics se agrupan. */
+const WORLD_TABS_PERSIST_DELAY_MS = 250;
+
+/**
+ * Persiste el snapshot de pestañas con un debounce corto.
+ *
+ * Cada cambio reinicia la espera para no escribir en cada clic de pestaña, y
+ * al desmontar se vacía lo pendiente: cambiar de mundo justo antes de cerrar
+ * no pierde el último snapshot.
+ */
+function useWorldTabsPersistence(
+  update: (patch: UiPreferencesPatch) => void,
+): (snapshot: WorldTabsPreference) => void {
+  const updateRef = useRef(update);
+  const timerRef = useRef<number | null>(null);
+  const pendingRef = useRef<WorldTabsPreference | null>(null);
+
+  useEffect(() => {
+    updateRef.current = update;
+  }, [update]);
+
+  const flush = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+
+    if (pending !== null) {
+      updateRef.current({ worldTabs: pending });
+    }
+  }, []);
+
+  useEffect(() => flush, [flush]);
+
+  return useCallback(
+    (snapshot: WorldTabsPreference) => {
+      pendingRef.current = snapshot;
+
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+
+      timerRef.current = window.setTimeout(flush, WORLD_TABS_PERSIST_DELAY_MS);
+    },
+    [flush],
+  );
+}
+
 /**
  * Raíz del renderer.
  *
@@ -171,6 +227,50 @@ export function App({ initialPreferences }: AppProps) {
     toggleTheme,
     reset: resetPreferences,
   } = useUiPreferences(initialPreferences);
+
+  const [worlds, setWorlds] = useState<readonly WorldSummary[]>([]);
+  const [libraryState, setLibraryState] =
+    useState<WorldLibraryState>('loading');
+
+  // El snapshot guardado solo se adopta cuando la biblioteca ya cargó: un
+  // mundo borrado se descarta antes de hidratar en lugar de restaurar una
+  // pestaña huérfana. Mientras carga no hay decisión (`undefined`); sin
+  // snapshot el estado queda vacío y el selector decide.
+  const initialWorldTabs = useMemo<WorldTabsPreference | null | undefined>(
+    () => {
+      if (libraryState !== 'ready') {
+        return undefined;
+      }
+
+      const stored = preferences.worldTabs;
+
+      if (stored === null) {
+        return null;
+      }
+
+      const knownWorldIds = new Set(worlds.map((world) => world.id));
+      const entries: Record<string, WorldTabsEntry> = {};
+
+      for (const [worldId, entry] of Object.entries(stored.entries)) {
+        if (knownWorldIds.has(worldId)) {
+          entries[worldId] = entry;
+        }
+      }
+
+      return {
+        currentWorldId:
+          stored.currentWorldId !== null &&
+          knownWorldIds.has(stored.currentWorldId)
+            ? stored.currentWorldId
+            : null,
+        entries,
+      };
+    },
+    [libraryState, preferences.worldTabs, worlds],
+  );
+
+  const persistWorldTabs = useWorldTabsPersistence(updatePreferences);
+
   const {
     currentWorldId,
     activeTab,
@@ -182,7 +282,10 @@ export function App({ initialPreferences }: AppProps) {
     setSection,
     requestCloseTab,
     removeWorld,
-  } = useShellTabs();
+  } = useShellTabs({
+    initial: initialWorldTabs,
+    onChange: persistWorldTabs,
+  });
   // Vista global fuera de la tira: el selector de mundo arranca la aplicación
   // y Búsqueda y Muestras siguen siendo efímeras. null muestra el mundo actual.
   const [globalView, setGlobalView] = useState<GlobalView | null>(() => {
@@ -201,10 +304,6 @@ export function App({ initialPreferences }: AppProps) {
   const worldEntityCount = useEntityCount(selectedWorldId);
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
-
-  const [worlds, setWorlds] = useState<readonly WorldSummary[]>([]);
-  const [libraryState, setLibraryState] =
-    useState<WorldLibraryState>('loading');
 
   // Espejo síncrono del mundo activo: los flujos que abren una ficha o un mapa
   // justo después de su mundo lo leen en el mismo tick del evento.
@@ -490,6 +589,13 @@ export function App({ initialPreferences }: AppProps) {
     // se olvidan para no dejar vistas huérfanas apuntando a un id que ya no
     // existe. Si era el mundo actual, la aplicación vuelve al selector.
     const knownWorldIds = new Set(list.map((world) => world.id));
+    const storedWorldIds = Object.keys(preferences.worldTabs?.entries ?? {});
+
+    for (const worldId of storedWorldIds) {
+      if (!knownWorldIds.has(worldId)) {
+        removeWorld(worldId);
+      }
+    }
 
     if (currentWorldId !== null && !knownWorldIds.has(currentWorldId)) {
       removeWorld(currentWorldId);
@@ -498,6 +604,7 @@ export function App({ initialPreferences }: AppProps) {
     currentWorldId,
     entitiesApi,
     preferences.recentLocation,
+    preferences.worldTabs,
     refreshLibrary,
     removeWorld,
     updatePreferences,
