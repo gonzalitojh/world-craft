@@ -18,7 +18,11 @@ import type {
   WorldSummary,
   WorldUpdateInput,
 } from '../shared/contracts/worlds';
-import type { EntityTypeSummary } from '../shared/contracts/entity-types';
+import type {
+  EntityTypeColor,
+  EntityTypeIcon,
+  EntityTypeSummary,
+} from '../shared/contracts/entity-types';
 import type {
   UiPreferences,
   UiPreferencesPatch,
@@ -381,6 +385,7 @@ export function App({ initialPreferences }: AppProps) {
     meta: tabMeta,
     selectWorld,
     openTab,
+    updateTabMeta,
     activateTab,
     setSection,
     requestCloseTab,
@@ -960,7 +965,14 @@ export function App({ initialPreferences }: AppProps) {
   );
 
   const openEntity = useCallback(
-    (id: string) => {
+    (
+      id: string,
+      descriptor?: {
+        readonly name: string;
+        readonly typeIcon: EntityTypeIcon;
+        readonly typeColor: EntityTypeColor;
+      },
+    ) => {
       const worldId = selectedWorldIdRef.current;
 
       if (worldId === null) {
@@ -976,9 +988,20 @@ export function App({ initialPreferences }: AppProps) {
         },
       });
       showGlobalView(null);
-      openTab({ kind: 'entity', worldId, entityId: id });
+      const tab: WorldTab = { kind: 'entity', worldId, entityId: id };
+      openTab(tab);
+
+      // La pestaña nace con nombre, icono y color de la lista sin esperar a
+      // que la ficha cargue; sin descriptor la completa `handleEntityLoaded`.
+      if (descriptor !== undefined) {
+        updateTabMeta(tabKey(tab), {
+          title: descriptor.name,
+          icon: descriptor.typeIcon,
+          color: descriptor.typeColor,
+        });
+      }
     },
-    [openTab, showGlobalView, updatePreferences],
+    [openTab, showGlobalView, updatePreferences, updateTabMeta],
   );
 
   /** Vuelve al resumen en la pestaña base sin recargar el mundo. */
@@ -1888,7 +1911,13 @@ export function App({ initialPreferences }: AppProps) {
           <EntitiesPage
             world={activeWorld}
             onBack={openSummary}
-            onOpenEntity={openEntity}
+            onOpenEntity={(entity) => {
+              openEntity(entity.id, {
+                name: entity.name,
+                typeIcon: entity.typeIcon,
+                typeColor: entity.typeColor,
+              });
+            }}
             onNotify={notify}
           />
         ) : view === 'entity' &&

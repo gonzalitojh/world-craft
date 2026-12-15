@@ -19,7 +19,7 @@ type ListState = 'loading' | 'ready' | 'error';
 export interface EntitiesPageProps {
   readonly world: WorldDetail;
   readonly onBack: () => void;
-  readonly onOpenEntity: (entityId: string) => void;
+  readonly onOpenEntity: (entity: EntitySummary) => void;
   readonly onNotify: (tone: 'success' | 'error', message: string) => void;
 }
 
@@ -196,7 +196,7 @@ export function EntitiesPage({
     setCreateOpen(false);
     onNotify('success', messages.entities.notices.created(result.data.name));
     await loadEntities();
-    onOpenEntity(result.data.id);
+    onOpenEntity(result.data);
     return true;
   };
 
@@ -375,7 +375,7 @@ export function EntitiesPage({
                 <EntityCard
                   entity={entity}
                   onOpen={(selected) => {
-                    onOpenEntity(selected.id);
+                    onOpenEntity(selected);
                   }}
                   onToggleFavorite={(selected) => {
                     void toggleFavorite(selected);

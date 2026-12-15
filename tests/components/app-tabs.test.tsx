@@ -627,7 +627,7 @@ describe('pestañas persistidas entre arranques', () => {
     );
   });
 
-  it('nombra la ficha abierta con su nombre y sin tono de mundo', async () => {
+  it('nombra la ficha abierta desde la lista con su nombre, icono y tono del tipo', async () => {
     const world = makeWorld();
     const entity = makeEntity({ worldId: world.id });
 
@@ -659,8 +659,8 @@ describe('pestañas persistidas entre arranques', () => {
       await screen.findByRole('heading', { level: 1, name: world.name }),
     ).toBeInTheDocument();
 
-    // Abrir el mundo fija el destino reciente en él: reabrir la ficha desde su
-    // lista restaura el nombre recordado cuando se carga su detalle.
+    // La lista entrega el resumen de la ficha al abrirla: la pestaña nace con
+    // su nombre, su icono y el tono de su tipo sin esperar a que cargue.
     const user = userEvent.setup();
 
     await user.click(
@@ -678,8 +678,9 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(entityTab).toHaveAccessibleName(entity.name);
     expect(entityTab).not.toHaveAccessibleName(world.name);
-    expect(entityTab.closest('[role="presentation"]')).not.toHaveAttribute(
+    expect(entityTab.closest('[role="presentation"]')).toHaveAttribute(
       'data-tab-tone',
+      entity.typeColor,
     );
     expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
   });
