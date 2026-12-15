@@ -1960,6 +1960,11 @@ export function App({ initialPreferences }: AppProps) {
         view={view}
         title={title}
         onNavigate={navigate}
+        backAction={
+          view === 'settings'
+            ? { label: messages.shell.tabs.back, onSelect: closeSettings }
+            : undefined
+        }
         primaryAction={primaryAction}
         secondaryActions={secondaryActions}
         onOpenPalette={openPalette}
@@ -2104,7 +2109,6 @@ export function App({ initialPreferences }: AppProps) {
             preferences={preferences}
             onUpdate={updatePreferences}
             onReset={resetPreferences}
-            onBack={closeSettings}
             onNotify={notify}
           />
         ) : view === 'samples' ? (

@@ -445,9 +445,22 @@ describe('vuelta desde Ajustes', () => {
   async function goBack(
     user: ReturnType<typeof userEvent.setup>,
   ): Promise<void> {
-    await user.click(
-      screen.getByRole('button', { name: messages.shell.tabs.back }),
-    );
+    // El Atrás de Ajustes es único y vive en la barra superior del shell:
+    // la página ya no pinta el suyo ni repite el título (solo queda el h1).
+    const backButtons = screen.getAllByRole('button', {
+      name: messages.shell.tabs.back,
+    });
+
+    expect(backButtons).toHaveLength(1);
+    expect(backButtons[0]?.closest('.wc-topbar')).not.toBeNull();
+    expect(
+      screen.queryByRole('heading', {
+        level: 2,
+        name: messages.shell.views.settings,
+      }),
+    ).toBeNull();
+
+    await user.click(backButtons[0] as HTMLElement);
   }
 
   it('desde un mundo devuelve al mismo mundo y a su pestaña activa', async () => {
