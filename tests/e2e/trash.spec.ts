@@ -294,10 +294,20 @@ test('restaurar una ficha exige restaurar antes su mundo', async ({ page }) => {
   await createEntity(page, SECOND_ENTITY);
   await deleteEntityFromDetail(page, SECOND_ENTITY);
 
-  // Supr sobre la pestaña activa cierra la de fichas y reactiva la del mundo.
-  await page.getByRole('tab', { selected: true }).focus();
-  await page.keyboard.press('Delete');
+  // Al borrarse la ficha, la vista cae a la base del mundo: sin tira ni
+  // pestaña seleccionada (#286). Ya no hay nada que cerrar con Supr.
+  await expect(
+    page.getByRole('tablist', { name: messages.shell.tabs.label }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
   await openWorld(page);
+
+  // El menú «⋯» con «Eliminar mundo» vive en la vista Resumen; la sección
+  // recordada tras borrar la ficha es Fichas, así que se vuelve a Resumen.
+  await page
+    .getByRole('navigation', { name: messages.shell.worldNav.label })
+    .getByRole('button', { name: messages.shell.worldNav.summary })
+    .click();
 
   await page
     .getByRole('button', { name: messages.shell.viewMenuLabel })

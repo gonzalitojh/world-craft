@@ -268,6 +268,16 @@ function strip(): HTMLElement {
   return screen.getByRole('tablist', { name: messages.shell.tabs.label });
 }
 
+/**
+ * Sin pestañas de elemento abiertas no hay tira (#286): la base del mundo
+ * es un ancla interna del modelo, no un ítem visible.
+ */
+function expectNoTabStrip(): void {
+  expect(
+    screen.queryByRole('tablist', { name: messages.shell.tabs.label }),
+  ).toBeNull();
+}
+
 async function openWorldCard(name: string): Promise<void> {
   const user = userEvent.setup();
 
@@ -629,7 +639,7 @@ describe('vuelta desde Ajustes', () => {
 });
 
 describe('conexión de la tira de pestañas con App', () => {
-  it('solo muestra las pestañas del mundo actual y la base no se cierra', async () => {
+  it('solo muestra las pestañas de elemento del mundo actual y la base no aparece como ítem', async () => {
     const first = makeWorld();
     const second = makeWorld({
       id: '01900000-0000-7000-8000-000000000002',
@@ -644,57 +654,50 @@ describe('conexión de la tira de pestañas con App', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: first.name }),
     ).toBeInTheDocument();
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
-
-    const baseTab = within(strip()).getByRole('tab', { name: first.name });
-
-    expect(baseTab).toHaveAttribute('aria-selected', 'true');
-    expect(baseTab).toHaveAccessibleName(first.name);
-    expect(baseTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
-    expect(baseTab.closest('[role="presentation"]')).toHaveAttribute(
-      'data-tab-tone',
-      'world',
-    );
+    // Al abrir un mundo no hay tira: la base no es un ítem visible ni
+    // cerrable porque no se muestra (#286).
+    expectNoTabStrip();
+    expect(screen.queryByRole('tab', { name: first.name })).toBeNull();
     expect(
-      within(strip()).queryByRole('button', {
+      screen.queryByRole('button', {
         name: messages.shell.tabs.close(first.name),
       }),
     ).toBeNull();
 
     const user = userEvent.setup();
 
-    // El selector es una vista global: la tira desaparece y el mundo sigue
+    // El selector es una vista global: tampoco hay tira y el mundo sigue
     // siendo el actual hasta que se elija otro.
     await user.click(
       within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
     );
-    expect(
-      screen.queryByRole('tablist', { name: messages.shell.tabs.label }),
-    ).toBeNull();
+    expectNoTabStrip();
 
     await openWorldCard(second.name);
 
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(
-      within(strip()).getByRole('tab', { name: second.name }),
-    ).toHaveAttribute('aria-selected', 'true');
+      await screen.findByRole('heading', { level: 1, name: second.name }),
+    ).toBeInTheDocument();
+    expectNoTabStrip();
+    expect(screen.queryByRole('tab', { name: second.name })).toBeNull();
 
-    // Volver al primer mundo restaura sus pestañas guardadas.
+    // Volver al primer mundo tampoco muestra tira sin pestañas de elemento.
     await user.click(
       within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
     );
     await openWorldCard(first.name);
 
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(
-      within(strip()).getByRole('tab', { name: first.name }),
-    ).toHaveAttribute('aria-selected', 'true');
+      await screen.findByRole('heading', { level: 1, name: first.name }),
+    ).toBeInTheDocument();
+    expectNoTabStrip();
   });
 
-  it('cambiar de sección en el rail no crea pestañas', async () => {
+  it('cambiar de sección en el rail no crea pestañas y deselecciona las de elemento', async () => {
     const world = makeWorld();
+    const entity = makeEntity({ worldId: world.id });
 
-    installApi([world]);
+    installApi([world], [entity]);
 
     renderApp();
     await openWorldCard(world.name);
@@ -702,6 +705,7 @@ describe('conexión de la tira de pestañas con App', () => {
 
     const user = userEvent.setup();
 
+    // Sin pestañas de elemento, el rail no crea ninguna pestaña: no hay tira.
     for (const label of [
       messages.shell.worldNav.entities,
       messages.shell.worldNav.maps,
@@ -713,8 +717,59 @@ describe('conexión de la tira de pestañas con App', () => {
         }),
       );
 
-      expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+      expectNoTabStrip();
     }
+
+    // Abrir una ficha sí crea su pestaña, seleccionada.
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.entities.card.openNamed(entity.name),
+      }),
+    );
+    const entityTab = await within(strip()).findByRole('tab', {
+      name: entity.name,
+    });
+
+    expect(entityTab).toHaveAttribute('aria-selected', 'true');
+
+    // Pulsar cualquier sección activa la base: la pestaña de la ficha sigue
+    // presente, pero sin selección (#286).
+    for (const label of [
+      messages.shell.worldNav.summary,
+      messages.shell.worldNav.entities,
+      messages.shell.worldNav.maps,
+    ]) {
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
+          name: new RegExp(`^${label}`),
+        }),
+      );
+
+      expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+      expect(
+        within(strip()).getByRole('tab', { name: entity.name }),
+      ).toHaveAttribute('aria-selected', 'false');
+    }
+
+    // Re-pulsar la pestaña vuelve a seleccionarla…
+    await user.click(entityTab);
+
+    expect(
+      within(strip()).getByRole('tab', { name: entity.name }),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // …y cerrarla cae a la base, sin tira ni selección visible.
+    await user.click(
+      within(strip()).getByRole('button', {
+        name: messages.shell.tabs.close(entity.name),
+      }),
+    );
+
+    expectNoTabStrip();
+    expect(screen.queryByRole('tab', { selected: true })).toBeNull();
   });
 
   it('Ajustes se muestra fuera de la tira y el rail retira su hash al salir', async () => {
@@ -725,7 +780,7 @@ describe('conexión de la tira de pestañas con App', () => {
     renderApp();
     await openWorldCard(world.name);
     await screen.findByRole('heading', { level: 1, name: world.name });
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expectNoTabStrip();
 
     const user = userEvent.setup();
 
@@ -922,15 +977,17 @@ describe('pestañas persistidas entre arranques', () => {
 
     const tabs = within(strip()).getAllByRole('tab');
 
-    expect(tabs).toHaveLength(2);
-    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+    // El snapshot guarda la base activa, pero esta no es un ítem visible:
+    // solo aparece el mapa y ninguna pestaña queda seleccionada (#286).
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'false');
     expect(
       within(strip()).getByRole('button', {
         name: messages.shell.tabs.close(messages.shell.views.map),
       }),
     ).toBeInTheDocument();
 
-    const mapTab = tabs[1];
+    const mapTab = tabs[0];
 
     expect(mapTab).toHaveAccessibleName(messages.shell.views.map);
     expect(mapTab).not.toHaveAccessibleName(world.name);
@@ -1063,7 +1120,7 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(mapTab).toHaveAccessibleName(map.name);
     expect(mapTab).not.toHaveAccessibleName(world.name);
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
       'data-tab-tone',
       'map',
@@ -1088,7 +1145,7 @@ describe('pestañas persistidas entre arranques', () => {
     });
 
     expect(renamedTab).toHaveAccessibleName(renamed.name);
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(renamedTab.closest('[role="presentation"]')).toHaveAttribute(
       'data-tab-tone',
       'map',
@@ -1122,7 +1179,8 @@ describe('pestañas persistidas entre arranques', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: world.name }),
     ).toBeInTheDocument();
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    // Solo está la base en el modelo: sin tira visible.
+    expectNoTabStrip();
 
     const user = userEvent.setup();
 
@@ -1140,7 +1198,7 @@ describe('pestañas persistidas entre arranques', () => {
     const mapTab = await within(strip()).findByRole('tab', { name: map.name });
 
     expect(mapTab).toHaveAccessibleName(map.name);
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
       'data-tab-tone',
       'map',
@@ -1204,7 +1262,7 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(mapTab).toHaveAccessibleName(messages.shell.views.map);
     expect(mapTab).not.toHaveAccessibleName(hit.title);
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
       'data-tab-tone',
       'map',
@@ -1215,7 +1273,7 @@ describe('pestañas persistidas entre arranques', () => {
     // pestaña existente sin duplicarla ni cambiar su título genérico.
     await openMapFromPalette();
 
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
     expect(
       within(strip()).getByRole('tab', { name: messages.shell.views.map }),
     ).toBeInTheDocument();
@@ -1256,7 +1314,7 @@ describe('pestañas persistidas entre arranques', () => {
       entity.typeColor,
     );
     expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
   });
 
   it('actualiza solo la pestaña de la ficha que carga', async () => {
@@ -1308,7 +1366,7 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(firstTab).toHaveAccessibleName(first.name);
     expect(secondTab).toHaveAccessibleName(second.name);
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(3);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
     expect(firstTab.closest('[role="presentation"]')).toHaveAttribute(
       'data-tab-tone',
       first.typeColor,
@@ -1375,12 +1433,14 @@ describe('pestañas persistidas entre arranques', () => {
     await waitFor(() => {
       expect(removeEntity).toHaveBeenCalled();
       expect(
-        within(strip()).queryByRole('tab', { name: entity.name }),
+        screen.queryByRole('tab', { name: entity.name }),
       ).toBeNull();
     });
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    // Al borrarse la única pestaña de elemento, la vista cae a la sección
+    // base: no hay tira ni pestaña del mundo visible (#286).
+    expectNoTabStrip();
     expect(
-      within(strip()).getByRole('tab', { name: world.name }),
+      await screen.findByRole('heading', { level: 1, name: world.name }),
     ).toBeInTheDocument();
   });
 
@@ -1469,6 +1529,8 @@ describe('pestañas persistidas entre arranques', () => {
     });
 
     expect(entityTab).toHaveAccessibleName(messages.shell.views.entity);
+    // La base activa no selecciona ninguna pestaña de elemento (#286).
+    expect(entityTab).toHaveAttribute('aria-selected', 'false');
     expect(entityTab).not.toHaveAccessibleName(world.name);
     expect(entityTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
@@ -1498,7 +1560,7 @@ describe('pestañas persistidas entre arranques', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: world.name }),
     ).toBeInTheDocument();
-    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expectNoTabStrip();
   });
 
   it('persiste el snapshot con debounce al cambiar de sección', async () => {

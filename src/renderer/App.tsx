@@ -155,35 +155,20 @@ interface SettingsOrigin {
 const NO_TABS: readonly TabStripItem[] = [];
 
 /**
- * Icono decorativo de la pestaña base: globo con meridiano.
+ * Pestaña de elemento de un mundo: ficha o mapa.
  *
- * SVG propio de este módulo para no reutilizar los iconos del shell o de los
- * resultados de búsqueda. Decorativo: el nombre accesible lo pone el título
- * del ítem de la tira.
+ * Es el subconjunto de `WorldTab` que pinta la tira. La pestaña base
+ * (`world`) sigue siendo el ancla interna del modelo y del snapshot
+ * persistido, pero no es un ítem visible de la tira (#286).
  */
-function WorldTabIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <circle cx="12" cy="12" r="9" />
-      <ellipse cx="12" cy="12" rx="3.9" ry="9" />
-      <path d="M4 8.5h16M4 15.5h16" />
-    </svg>
-  );
-}
+type ElementTab = Exclude<WorldTab, { readonly kind: 'world' }>;
 
 /**
  * Icono decorativo de las pestañas de mapa: mapa plegado de tres paneles.
  *
- * Mismas consideraciones que `WorldTabIcon`.
+ * SVG propio de este módulo para no reutilizar los iconos del shell o de los
+ * resultados de búsqueda. Decorativo: el nombre accesible lo pone el título
+ * del ítem de la tira.
  */
 function MapTabIcon() {
   return (
@@ -204,16 +189,14 @@ function MapTabIcon() {
 }
 
 /**
- * Icono decorativo de una pestaña según su tipo.
+ * Icono decorativo de una pestaña de elemento según su tipo.
  *
- * Mundo y mapa usan sus SVG propios; las fichas, el icono de su tipo. `scroll`
- * es el icono genérico de respaldo de las fichas sin tipo conocido: cuando no
- * hay metadato de icono o este no pertenece al catálogo de tipos.
+ * El mapa usa su SVG propio; las fichas, el icono de su tipo. `scroll` es el
+ * icono genérico de respaldo de las fichas sin tipo conocido: cuando no hay
+ * metadato de icono o este no pertenece al catálogo de tipos.
  */
-function tabIconOf(tab: WorldTab, meta: TabMeta | undefined): ReactNode {
+function tabIconOf(tab: ElementTab, meta: TabMeta | undefined): ReactNode {
   switch (tab.kind) {
-    case 'world':
-      return <WorldTabIcon />;
     case 'map':
       return <MapTabIcon />;
     case 'entity': {
@@ -231,19 +214,17 @@ function tabIconOf(tab: WorldTab, meta: TabMeta | undefined): ReactNode {
 }
 
 /**
- * Tono de la franja de color de una pestaña.
+ * Tono de la franja de color de una pestaña de elemento.
  *
- * Mundo y mapa usan su tono propio; las fichas, el color de su tipo cuando es
- * un color válido (`WorldMarkTone` es numérico y no cabe en la tira). Sin
- * tono resuelto, la ficha queda neutra.
+ * El mapa usa su tono propio; las fichas, el color de su tipo cuando es un
+ * color válido (`WorldMarkTone` es numérico y no cabe en la tira). Sin tono
+ * resuelto, la ficha queda neutra.
  */
 function tabToneOf(
-  tab: WorldTab,
+  tab: ElementTab,
   meta: TabMeta | undefined,
 ): TabStripTone | undefined {
   switch (tab.kind) {
-    case 'world':
-      return 'world';
     case 'map':
       return 'map';
     case 'entity': {
@@ -1761,14 +1742,16 @@ export function App({ initialPreferences }: AppProps) {
   ]);
 
   /**
-   * Pestañas abiertas resueltas para la tira del shell.
+   * Pestañas de elemento resueltas para la tira del shell.
    *
    * La tira solo existe en el área de trabajo de un mundo: con una vista
-   * global o sin mundo actual queda vacía. La pestaña base nunca se cierra y
-   * usa el nombre de su mundo. Fichas y mapas nunca heredan ese nombre: usan
-   * sus metadatos de sesión (título, icono y tono) y, sin título propio, la
-   * ficha cae al nombre recordado del destino reciente y, en último término,
-   * a la etiqueta de la vista; el mapa, directamente a su etiqueta.
+   * global o sin mundo actual queda vacía. La pestaña base no es un ítem
+   * visible (#286): sigue siendo el ancla interna del modelo y del snapshot
+   * persistido —nunca se cierra—, pero la tira solo muestra las pestañas de
+   * ficha y mapa abiertas, que permanecen aunque la base esté activa. Fichas
+   * y mapas usan sus metadatos de sesión (título, icono y tono) y, sin título
+   * propio, la ficha cae al nombre recordado del destino reciente y, en último
+   * término, a la etiqueta de la vista; el mapa, directamente a su etiqueta.
    */
   const tabItems = useMemo<readonly TabStripItem[]>(() => {
     if (globalView !== null || currentWorldId === null) {
@@ -1777,49 +1760,60 @@ export function App({ initialPreferences }: AppProps) {
 
     const remembered = preferences.recentLocation;
 
-    return openTabs.map((tab) => {
-      const key = tabKey(tab);
-      const meta = tabMeta[key];
-      const label = messages.shell.views[viewOfTab(tab)];
-      const rememberedName =
-        tab.kind === 'entity' &&
-        remembered?.kind === 'entity' &&
-        remembered.worldId === tab.worldId &&
-        remembered.entityId === tab.entityId
-          ? remembered.entityName
-          : null;
+    return openTabs
+      .filter((tab): tab is ElementTab => tab.kind !== 'world')
+      .map((tab) => {
+        const key = tabKey(tab);
+        const meta = tabMeta[key];
+        const label = messages.shell.views[viewOfTab(tab)];
+        const rememberedName =
+          tab.kind === 'entity' &&
+          remembered?.kind === 'entity' &&
+          remembered.worldId === tab.worldId &&
+          remembered.entityId === tab.entityId
+            ? remembered.entityName
+            : null;
 
-      let title: string;
-      if (tab.kind === 'world') {
-        title = worldNameOf(tab.worldId) ?? label;
-      } else if (tab.kind === 'entity') {
-        title = meta?.title ?? rememberedName ?? label;
-      } else {
-        title = meta?.title ?? label;
-      }
+        let title: string;
+        if (tab.kind === 'entity') {
+          title = meta?.title ?? rememberedName ?? label;
+        } else {
+          title = meta?.title ?? label;
+        }
 
-      const tone = tabToneOf(tab, meta);
-      const item = {
-        key,
-        title,
-        closable: tab.kind !== 'world',
-        icon: tabIconOf(tab, meta),
-      };
+        const tone = tabToneOf(tab, meta);
+        const item = {
+          key,
+          title,
+          closable: true,
+          icon: tabIconOf(tab, meta),
+        };
 
-      // Sin tono resuelto (ficha cuyo color aún no se conoce) se omite la
-      // franja: el color nunca es el único indicador y la tira la pinta solo
-      // si el ítem la trae.
-      return tone === undefined ? item : { ...item, tone };
-    });
+        // Sin tono resuelto (ficha cuyo color aún no se conoce) se omite la
+        // franja: el color nunca es el único indicador y la tira la pinta solo
+        // si el ítem la trae.
+        return tone === undefined ? item : { ...item, tone };
+      });
   }, [
     currentWorldId,
     globalView,
     openTabs,
     tabMeta,
-    worldNameOf,
     preferences.recentLocation,
     messages,
   ]);
+
+  /**
+   * Clave activa que ve la tira.
+   *
+   * Si la pestaña activa es la base, ninguna pestaña de elemento queda
+   * seleccionada (`undefined`); en caso contrario, la clave interna. La
+   * derivación usa `activeTab.kind` —la verdad del modelo—, no el prefijo de
+   * la clave. Solo la consume la tira: el resto de la pantalla sigue usando
+   * `activeKey`, porque la base permanece en el modelo.
+   */
+  const visibleActiveTabKey =
+    activeTab?.kind === 'world' ? undefined : (activeKey ?? undefined);
 
   /** Pide cerrar una pestaña desde la tira respetando las guardias. */
   const closeTabByKey = useCallback(
@@ -1990,7 +1984,7 @@ export function App({ initialPreferences }: AppProps) {
           updatePreferences({ railCollapsed: collapsed });
         }}
         tabs={tabItems}
-        activeTabKey={activeKey ?? undefined}
+        activeTabKey={visibleActiveTabKey}
         onActivateTab={activateTabByKey}
         onCloseTab={closeTabByKey}
         worldNav={worldNav}

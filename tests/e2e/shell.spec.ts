@@ -649,20 +649,23 @@ test('Muestras sigue disponible para contenido largo sin desbordar', async ({
   );
 });
 
-test('la tira de pestañas sigue al mundo y a las vistas globales', async ({
+test('la tira solo existe con pestañas de elemento y se oculta en vistas globales', async ({
   page,
 }) => {
   await createWorld(page, 'Las Mareas Grises');
 
-  const strip = page.getByRole('tablist', {
+  const tablist = page.getByRole('tablist', {
     name: messages.shell.tabs.label,
   });
-  const worldTab = strip.getByRole('tab', { name: 'Las Mareas Grises' });
 
-  // La pestaña base del mundo siempre está y no se cierra.
-  await expect(worldTab).toHaveAttribute('aria-selected', 'true');
+  // La base del mundo no es un ítem visible de la tira (#286): al entrar en
+  // el mundo, sin pestañas de elemento, no hay tira ni botón de cierre.
+  await expect(tablist).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Las Mareas Grises' })).toHaveCount(
+    0,
+  );
   await expect(
-    strip.getByRole('button', {
+    page.getByRole('button', {
       name: messages.shell.tabs.close('Las Mareas Grises'),
     }),
   ).toHaveCount(0);
@@ -672,7 +675,19 @@ test('la tira de pestañas sigue al mundo y a las vistas globales', async ({
     .getByRole('navigation', { name: messages.shell.worldNav.label })
     .getByRole('button', { name: messages.shell.worldNav.entities })
     .click();
-  await expect(strip.getByRole('tab')).toHaveCount(1);
+  await expect(tablist).toHaveCount(0);
+
+  // Ni pulsando Resumen o Mapas aparece tira alguna.
+  for (const label of [
+    messages.shell.worldNav.maps,
+    messages.shell.worldNav.summary,
+  ]) {
+    await page
+      .getByRole('navigation', { name: messages.shell.worldNav.label })
+      .getByRole('button', { name: label })
+      .click();
+    await expect(tablist).toHaveCount(0);
+  }
 
   // Ajustes es una vista global: se muestra fuera de la tira y conserva hash.
   await page

@@ -426,15 +426,17 @@ test('la navegación del mundo vive en la barra lateral', async ({ page }) => {
   ).toBeVisible();
   await dismissToasts(page);
 
-  // Supr sobre la pestaña activa cierra la de ficha y después la de fichas
-  // hasta dejar el mundo activo.
+  // Supr sobre la pestaña activa cierra la de ficha y deja el mundo activo:
+  // la base no es un ítem visible, así que ya no hay tira ni selección (#286).
   const activeTab = page.getByRole('tab', { selected: true });
 
   await activeTab.focus();
   await page.keyboard.press('Delete');
-  await activeTab.focus();
-  await page.keyboard.press('Delete');
 
+  await expect(
+    page.getByRole('tablist', { name: messages.shell.tabs.label }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('tab', { selected: true })).toHaveCount(0);
   await expect(
     page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),
   ).toBeVisible();
