@@ -29,6 +29,7 @@ import type { SearchHit } from '../shared/contracts/search';
 import { ToastRegion, Button, type Toast, type ToastTone } from './components';
 import { CommandPalette } from './components/command-palette';
 import { EntityQuickCreateDialog } from './components/entities/entity-quick-create-dialog';
+import { TypeIcon } from './components/entities/type-icon';
 import type { MenuItem } from './components/menu';
 import { WorldConfirmDialog } from './components/worlds/world-confirm-dialog';
 import { WorldDuplicateDialog } from './components/worlds/world-duplicate-dialog';
@@ -56,9 +57,10 @@ import {
 } from './shell/app-shell';
 import { useUiPreferences } from './preferences/use-ui-preferences';
 import { SETTINGS_HASH, isPersistedView, resolveAppView } from './shell/routes';
-import type { TabStripItem } from './shell/tab-strip';
+import type { TabStripItem, TabStripTone } from './shell/tab-strip';
 import {
   tabKey,
+  type TabMeta,
   type WorldSection,
   type WorldTab,
 } from './shell/tabs';
@@ -133,6 +135,106 @@ type GlobalView = Extract<
 
 /** Tira vacía estable mientras hay una vista global o ningún mundo. */
 const NO_TABS: readonly TabStripItem[] = [];
+
+/**
+ * Icono decorativo de la pestaña base: globo con meridiano.
+ *
+ * SVG propio de este módulo para no reutilizar los iconos del shell o de los
+ * resultados de búsqueda. Decorativo: el nombre accesible lo pone el título
+ * del ítem de la tira.
+ */
+function WorldTabIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <ellipse cx="12" cy="12" rx="3.9" ry="9" />
+      <path d="M4 8.5h16M4 15.5h16" />
+    </svg>
+  );
+}
+
+/**
+ * Icono decorativo de las pestañas de mapa: mapa plegado de tres paneles.
+ *
+ * Mismas consideraciones que `WorldTabIcon`.
+ */
+function MapTabIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M3.5 7.5L9 5.5l6 2.5 5.5-2v11l-5.5 2-6-2.5-5.5 2Z" />
+      <path d="M9 5.5v11M15 8v11" />
+    </svg>
+  );
+}
+
+/**
+ * Icono decorativo de una pestaña según su tipo.
+ *
+ * Mundo y mapa usan sus SVG propios; las fichas, el icono de su tipo. `scroll`
+ * es el icono genérico de respaldo de las fichas sin tipo conocido: cuando no
+ * hay metadato de icono o este no pertenece al catálogo de tipos.
+ */
+function tabIconOf(tab: WorldTab, meta: TabMeta | undefined): ReactNode {
+  switch (tab.kind) {
+    case 'world':
+      return <WorldTabIcon />;
+    case 'map':
+      return <MapTabIcon />;
+    case 'entity': {
+      const icon = meta?.icon;
+
+      // 'world' y 'map' no son iconos de tipo de ficha: solo se pintan los
+      // que pertenecen al catálogo de tipos.
+      if (icon !== undefined && icon !== 'world' && icon !== 'map') {
+        return <TypeIcon name={icon} />;
+      }
+
+      return <TypeIcon name="scroll" />;
+    }
+  }
+}
+
+/**
+ * Tono de la franja de color de una pestaña.
+ *
+ * Mundo y mapa usan su tono propio; las fichas, el color de su tipo cuando es
+ * un color válido (`WorldMarkTone` es numérico y no cabe en la tira). Sin
+ * tono resuelto, la ficha queda neutra.
+ */
+function tabToneOf(
+  tab: WorldTab,
+  meta: TabMeta | undefined,
+): TabStripTone | undefined {
+  switch (tab.kind) {
+    case 'world':
+      return 'world';
+    case 'map':
+      return 'map';
+    case 'entity': {
+      const color = meta?.color;
+
+      return typeof color === 'string' ? color : undefined;
+    }
+  }
+}
 
 /** Estado del mundo actual cargado para el área de trabajo. */
 interface SelectedWorld {
@@ -276,6 +378,7 @@ export function App({ initialPreferences }: AppProps) {
     activeTab,
     activeKey,
     tabs: openTabs,
+    meta: tabMeta,
     selectWorld,
     openTab,
     activateTab,
@@ -1515,10 +1618,11 @@ export function App({ initialPreferences }: AppProps) {
    * Pestañas abiertas resueltas para la tira del shell.
    *
    * La tira solo existe en el área de trabajo de un mundo: con una vista
-   * global o sin mundo actual queda vacía. La pestaña base nunca se cierra. El
-   * título prefiere el nombre del mundo y, en las fichas, el nombre recordado
-   * del destino reciente; si aún no se conoce, queda la etiqueta de la vista
-   * hasta que la página cargue.
+   * global o sin mundo actual queda vacía. La pestaña base nunca se cierra y
+   * usa el nombre de su mundo. Fichas y mapas nunca heredan ese nombre: usan
+   * sus metadatos de sesión (título, icono y tono) y, sin título propio, la
+   * ficha cae al nombre recordado del destino reciente y, en último término,
+   * a la etiqueta de la vista; el mapa, directamente a su etiqueta.
    */
   const tabItems = useMemo<readonly TabStripItem[]>(() => {
     if (globalView !== null || currentWorldId === null) {
@@ -1528,8 +1632,9 @@ export function App({ initialPreferences }: AppProps) {
     const remembered = preferences.recentLocation;
 
     return openTabs.map((tab) => {
+      const key = tabKey(tab);
+      const meta = tabMeta[key];
       const label = messages.shell.views[viewOfTab(tab)];
-      const worldName = worldNameOf(tab.worldId);
       const rememberedName =
         tab.kind === 'entity' &&
         remembered?.kind === 'entity' &&
@@ -1538,16 +1643,33 @@ export function App({ initialPreferences }: AppProps) {
           ? remembered.entityName
           : null;
 
-      return {
-        key: tabKey(tab),
-        title: rememberedName ?? worldName ?? label,
+      let title: string;
+      if (tab.kind === 'world') {
+        title = worldNameOf(tab.worldId) ?? label;
+      } else if (tab.kind === 'entity') {
+        title = meta?.title ?? rememberedName ?? label;
+      } else {
+        title = meta?.title ?? label;
+      }
+
+      const tone = tabToneOf(tab, meta);
+      const item = {
+        key,
+        title,
         closable: tab.kind !== 'world',
+        icon: tabIconOf(tab, meta),
       };
+
+      // Sin tono resuelto (ficha cuyo color aún no se conoce) se omite la
+      // franja: el color nunca es el único indicador y la tira la pinta solo
+      // si el ítem la trae.
+      return tone === undefined ? item : { ...item, tone };
     });
   }, [
     currentWorldId,
     globalView,
     openTabs,
+    tabMeta,
     worldNameOf,
     preferences.recentLocation,
     messages,

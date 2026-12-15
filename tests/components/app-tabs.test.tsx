@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { App } from '@/renderer/App';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
+import type { EntityDetail } from '@/shared/contracts/entities';
 import {
   createDefaultUiPreferences,
   type UiPreferences,
@@ -33,6 +34,32 @@ function makeWorld(overrides: Partial<WorldDetail> = {}): WorldDetail {
   };
 }
 
+function makeEntity(overrides: Partial<EntityDetail> = {}): EntityDetail {
+  return {
+    id: '01900000-0000-7000-8000-0000000000e1',
+    worldId: '01900000-0000-7000-8000-000000000001',
+    typeId: '01900000-0000-7000-8000-0000000000a1',
+    typeKey: 'character',
+    typeName: 'Personaje',
+    typeIcon: 'user-round',
+    typeColor: 'moss',
+    name: 'La Ficha Perdida',
+    slug: 'la-ficha-perdida',
+    aliases: [],
+    summary: '',
+    imageAssetId: null,
+    isFavorite: false,
+    status: 'active',
+    tags: [],
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_000_000,
+    description: null,
+    attributes: {},
+    gallery: [],
+    ...overrides,
+  };
+}
+
 function idlePreferences(): UiPreferences {
   return createDefaultUiPreferences();
 }
@@ -56,7 +83,10 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-function installApi(worlds: readonly WorldDetail[]): {
+function installApi(
+  worlds: readonly WorldDetail[],
+  entities: readonly EntityDetail[] = [],
+): {
   readonly remove: ReturnType<typeof vi.fn>;
   readonly update: ReturnType<typeof vi.fn>;
 } {
@@ -86,13 +116,25 @@ function installApi(worlds: readonly WorldDetail[]): {
       remove,
     },
     entities: {
-      get: vi.fn(async () => ({ ok: true, data: null })),
-      list: vi.fn(async () => ({ ok: true, data: [] })),
+      get: vi.fn(async ({ id }: { readonly id: string }) => ({
+        ok: true,
+        data: entities.find((entity) => entity.id === id) ?? null,
+      })),
+      list: vi.fn(async () => ({ ok: true, data: entities })),
     },
     entityTypes: {
       list: vi.fn(async () => ({ ok: true, data: [] })),
     },
     tags: {
+      list: vi.fn(async () => ({ ok: true, data: [] })),
+    },
+    assets: {
+      list: vi.fn(async () => ({ ok: true, data: [] })),
+    },
+    relationTypes: {
+      list: vi.fn(async () => ({ ok: true, data: [] })),
+    },
+    relations: {
       list: vi.fn(async () => ({ ok: true, data: [] })),
     },
     maps: {
@@ -287,9 +329,16 @@ describe('conexión de la tira de pestañas con App', () => {
       await screen.findByRole('heading', { level: 1, name: first.name }),
     ).toBeInTheDocument();
     expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
-    expect(
-      within(strip()).getByRole('tab', { name: first.name }),
-    ).toHaveAttribute('aria-selected', 'true');
+
+    const baseTab = within(strip()).getByRole('tab', { name: first.name });
+
+    expect(baseTab).toHaveAttribute('aria-selected', 'true');
+    expect(baseTab).toHaveAccessibleName(first.name);
+    expect(baseTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+    expect(baseTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'world',
+    );
     expect(
       within(strip()).queryByRole('button', {
         name: messages.shell.tabs.close(first.name),
@@ -343,7 +392,9 @@ describe('conexión de la tira de pestañas con App', () => {
       messages.shell.worldNav.summary,
     ]) {
       await user.click(
-        within(worldNavGroup()).getByRole('button', { name: new RegExp(`^${label}`) }),
+        within(worldNavGroup()).getByRole('button', {
+          name: new RegExp(`^${label}`),
+        }),
       );
 
       expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
@@ -561,9 +612,114 @@ describe('pestañas persistidas entre arranques', () => {
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     expect(
       within(strip()).getByRole('button', {
-        name: messages.shell.tabs.close(world.name),
+        name: messages.shell.tabs.close(messages.shell.views.map),
       }),
     ).toBeInTheDocument();
+
+    const mapTab = tabs[1];
+
+    expect(mapTab).toHaveAccessibleName(messages.shell.views.map);
+    expect(mapTab).not.toHaveAccessibleName(world.name);
+    expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'map',
+    );
+  });
+
+  it('nombra la ficha abierta con su nombre y sin tono de mundo', async () => {
+    const world = makeWorld();
+    const entity = makeEntity({ worldId: world.id });
+
+    installApi([world], [entity]);
+
+    renderApp({
+      ...preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [
+              { kind: 'world', worldId: world.id, section: 'summary' },
+              { kind: 'entity', worldId: world.id, entityId: entity.id },
+            ],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+      recentLocation: {
+        kind: 'entity',
+        worldId: world.id,
+        entityId: entity.id,
+        entityName: 'La Ficha Perdida',
+      },
+    });
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    // Abrir el mundo fija el destino reciente en él: reabrir la ficha desde su
+    // lista restaura el nombre recordado cuando se carga su detalle.
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.entities.card.openNamed(entity.name),
+      }),
+    );
+
+    const entityTab = await within(strip()).findByRole('tab', {
+      name: entity.name,
+    });
+
+    expect(entityTab).toHaveAccessibleName(entity.name);
+    expect(entityTab).not.toHaveAccessibleName(world.name);
+    expect(entityTab.closest('[role="presentation"]')).not.toHaveAttribute(
+      'data-tab-tone',
+    );
+    expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+  });
+
+  it('usa la etiqueta de Ficha como respaldo sin metadatos ni destino recordado', async () => {
+    const world = makeWorld();
+    const entityId = '01900000-0000-7000-8000-0000000000e2';
+
+    installApi([world]);
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [
+              { kind: 'world', worldId: world.id, section: 'summary' },
+              { kind: 'entity', worldId: world.id, entityId },
+            ],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const entityTab = within(strip()).getByRole('tab', {
+      name: messages.shell.views.entity,
+    });
+
+    expect(entityTab).toHaveAccessibleName(messages.shell.views.entity);
+    expect(entityTab).not.toHaveAccessibleName(world.name);
+    expect(entityTab.closest('[role="presentation"]')).not.toHaveAttribute(
+      'data-tab-tone',
+    );
+    expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
   });
 
   it('descarta el snapshot de mundos que ya no existen', async () => {
