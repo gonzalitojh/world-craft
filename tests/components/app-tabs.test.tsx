@@ -6,6 +6,8 @@ import { App } from '@/renderer/App';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import type { EntityDetail } from '@/shared/contracts/entities';
+import type { MapSummary } from '@/shared/contracts/maps';
+import type { SearchHit } from '@/shared/contracts/search';
 import {
   createDefaultUiPreferences,
   type UiPreferences,
@@ -14,6 +16,8 @@ import {
 import { createIdleUpdateSnapshot } from '@/shared/contracts/updates';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
 import type { WorldDetail } from '@/shared/contracts/worlds';
+
+const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
 
 function makeWorld(overrides: Partial<WorldDetail> = {}): WorldDetail {
   return {
@@ -60,6 +64,22 @@ function makeEntity(overrides: Partial<EntityDetail> = {}): EntityDetail {
   };
 }
 
+function makeMapSummary(overrides: Partial<MapSummary> = {}): MapSummary {
+  return {
+    id: MAP_ID,
+    worldId: '01900000-0000-7000-8000-000000000001',
+    name: 'Costa norte',
+    description: null,
+    layerCount: 2,
+    featureCount: 7,
+    thumbnailAssetId: null,
+    revision: 1,
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_000_000,
+    ...overrides,
+  };
+}
+
 function idlePreferences(): UiPreferences {
   return createDefaultUiPreferences();
 }
@@ -76,6 +96,11 @@ beforeAll(() => {
     value(this: HTMLDialogElement) {
       this.open = false;
     },
+  });
+  // La paleta desplaza el resultado activo; jsdom no implementa este método.
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: vi.fn(),
   });
 });
 
@@ -141,6 +166,20 @@ function installApi(
       list: vi.fn(async () => ({
         ok: true,
         data: { items: [], nextCursor: null, available: true },
+      })),
+    },
+    search: {
+      query: vi.fn(async () => ({
+        ok: true,
+        data: { items: [], total: 0, tookMs: 0, fuzzyTerms: [] },
+      })),
+      suggestions: vi.fn(async () => ({
+        ok: true,
+        data: { recent: [], favorites: [] },
+      })),
+      rebuild: vi.fn(async () => ({
+        ok: true,
+        data: { documents: 0, tookMs: 0 },
       })),
     },
     transfer: {
@@ -575,8 +614,6 @@ describe('grupo contextual del mundo en el rail', () => {
 });
 
 describe('pestañas persistidas entre arranques', () => {
-  const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
-
   function preferencesWith(worldTabs: WorldTabsPreference): UiPreferences {
     return { ...idlePreferences(), worldTabs };
   }
@@ -683,6 +720,228 @@ describe('pestañas persistidas entre arranques', () => {
       entity.typeColor,
     );
     expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+  });
+
+  it('nombra la pestaña del mapa abierto desde la lista con su nombre, icono y tono', async () => {
+    const world = makeWorld();
+    const map = makeMapSummary({ worldId: world.id });
+    const renamed = { ...map, name: 'Costa renombrada' };
+
+    installApi([world]);
+    // La lista entrega el resumen del mapa al abrirlo; la segunda carga
+    // simula un renombrado para comprobar que la pestaña se actualiza.
+    window.worldCraft.maps.list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        data: { items: [map], nextCursor: null, available: true },
+      })
+      .mockResolvedValue({
+        ok: true,
+        data: { items: [renamed], nextCursor: null, available: true },
+      });
+    // El editor se carga en diferido: sin detalle no entra en el raster.
+    window.worldCraft.maps.get = vi.fn(async () => ({ ok: true, data: null }));
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [
+              { kind: 'world', worldId: world.id, section: 'summary' },
+              { kind: 'map', worldId: world.id, mapId: MAP_ID },
+            ],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    // La pestaña persistida no trae metadatos: muestra la etiqueta genérica
+    // hasta que la lista aporta el nombre del mapa.
+    expect(
+      within(strip()).getByRole('tab', { name: messages.shell.views.map }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.maps,
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.maps.card.openNamed(map.name),
+      }),
+    );
+
+    const mapTab = await within(strip()).findByRole('tab', { name: map.name });
+
+    expect(mapTab).toHaveAccessibleName(map.name);
+    expect(mapTab).not.toHaveAccessibleName(world.name);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'map',
+    );
+    expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+
+    // Reabrir el mismo mapa no duplica la pestaña: el nombre fresco sustituye
+    // al anterior y el tono de mapa permanece.
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.maps,
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.maps.card.openNamed(renamed.name),
+      }),
+    );
+
+    const renamedTab = await within(strip()).findByRole('tab', {
+      name: renamed.name,
+    });
+
+    expect(renamedTab).toHaveAccessibleName(renamed.name);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(renamedTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'map',
+    );
+  });
+
+  it('crea la pestaña del mapa pulsado en la lista cuando aún no estaba abierta', async () => {
+    const world = makeWorld();
+    const map = makeMapSummary({ worldId: world.id, name: 'Costa nueva' });
+
+    installApi([world]);
+    window.worldCraft.maps.list = vi.fn(async () => ({
+      ok: true,
+      data: { items: [map], nextCursor: null, available: true },
+    }));
+    window.worldCraft.maps.get = vi.fn(async () => ({ ok: true, data: null }));
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [{ kind: 'world', worldId: world.id, section: 'summary' }],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.maps,
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.maps.card.openNamed(map.name),
+      }),
+    );
+
+    const mapTab = await within(strip()).findByRole('tab', { name: map.name });
+
+    expect(mapTab).toHaveAccessibleName(map.name);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'map',
+    );
+    expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+  });
+
+  it('abre un mapa desde la búsqueda con su título genérico, tono mapa y sin duplicar', async () => {
+    const world = makeWorld();
+    const hit: SearchHit = {
+      id: `map:${MAP_ID}`,
+      kind: 'map',
+      sourceId: MAP_ID,
+      contextId: null,
+      worldId: world.id,
+      worldName: world.name,
+      title: 'Costa norte',
+      titleHighlight: 'Costa norte',
+      snippet: '',
+      status: 'active',
+      isFavorite: false,
+      updatedAt: 1_760_000_000_000,
+    };
+
+    installApi([world]);
+    window.worldCraft.maps.get = vi.fn(async () => ({ ok: true, data: null }));
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: { items: [hit], total: 1, tookMs: 1, fuzzyTerms: [] },
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    async function openMapFromPalette(): Promise<void> {
+      await user.click(
+        screen.getByRole('button', { name: messages.shell.searchTrigger }),
+      );
+      await user.type(
+        screen.getByRole('combobox', { name: messages.palette.inputLabel }),
+        hit.title,
+      );
+      await user.click(
+        await screen.findByRole('option', {
+          name: new RegExp(`${hit.title}.*${messages.search.kinds.map}`),
+        }),
+      );
+    }
+
+    await openMapFromPalette();
+
+    const mapTab = await within(strip()).findByRole('tab', {
+      name: messages.shell.views.map,
+    });
+
+    expect(mapTab).toHaveAccessibleName(messages.shell.views.map);
+    expect(mapTab).not.toHaveAccessibleName(hit.title);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'map',
+    );
+    expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+
+    // La búsqueda no entrega descriptor: reabrir el mismo resultado activa la
+    // pestaña existente sin duplicarla ni cambiar su título genérico.
+    await openMapFromPalette();
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(
+      within(strip()).getByRole('tab', { name: messages.shell.views.map }),
+    ).toBeInTheDocument();
   });
 
   it('usa la etiqueta de Ficha como respaldo sin metadatos ni destino recordado', async () => {

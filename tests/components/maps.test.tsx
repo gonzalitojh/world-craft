@@ -728,7 +728,7 @@ describe('página de mapas', () => {
         name: messages.maps.card.openNamed(map.name),
       }),
     );
-    expect(onOpenMap).toHaveBeenCalledWith(map.id);
+    expect(onOpenMap).toHaveBeenCalledWith(map);
   });
 
   it('muestra el vacío con la primaria dentro y sin duplicarla arriba', async () => {

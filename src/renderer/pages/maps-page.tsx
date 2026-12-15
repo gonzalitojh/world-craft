@@ -42,7 +42,7 @@ type DialogState =
 export interface MapsPageProps {
   readonly world: WorldDetail;
   readonly onBack: () => void;
-  readonly onOpenMap: (mapId: string) => void;
+  readonly onOpenMap: (map: MapSummary) => void;
   readonly onNotify: (tone: NotifyTone, message: string) => void;
 }
 
@@ -414,7 +414,7 @@ export function MapsPage({
 
   const actions: MapCardActions = {
     onOpen: (map) => {
-      onOpenMap(map.id);
+      onOpenMap(map);
     },
     onEdit: (map) => {
       void openEdit(map);

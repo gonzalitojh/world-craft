@@ -950,7 +950,7 @@ export function App({ initialPreferences }: AppProps) {
   }, [setSection, showGlobalView, updatePreferences]);
 
   const openMap = useCallback(
-    (id: string) => {
+    (id: string, descriptor?: { readonly name: string }) => {
       const worldId = selectedWorldIdRef.current;
 
       if (worldId === null) {
@@ -959,9 +959,16 @@ export function App({ initialPreferences }: AppProps) {
 
       updatePreferences({ recentLocation: { kind: 'world', worldId } });
       showGlobalView(null);
-      openTab({ kind: 'map', worldId, mapId: id });
+      const tab: WorldTab = { kind: 'map', worldId, mapId: id };
+      openTab(tab);
+
+      // Si la lista aporta el nombre, la pestaña lo muestra de inmediato;
+      // sin descriptor (p. ej. desde búsqueda) conserva el título genérico.
+      if (descriptor !== undefined) {
+        updateTabMeta(tabKey(tab), { title: descriptor.name, icon: 'map' });
+      }
     },
-    [openTab, showGlobalView, updatePreferences],
+    [openTab, showGlobalView, updatePreferences, updateTabMeta],
   );
 
   const openEntity = useCallback(
@@ -1942,7 +1949,9 @@ export function App({ initialPreferences }: AppProps) {
             key={activeWorld.id}
             world={activeWorld}
             onBack={openSummary}
-            onOpenMap={openMap}
+            onOpenMap={(map) => {
+              openMap(map.id, { name: map.name });
+            }}
             onNotify={notify}
           />
         ) : view === 'map' &&
