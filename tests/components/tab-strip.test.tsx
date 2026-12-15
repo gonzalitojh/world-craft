@@ -27,7 +27,7 @@ const items: readonly TabStripItem[] = [
 
 const closeLabel = (title: string): string => `Cerrar ${title}`;
 
-function renderStrip(activeKey = 'home') {
+function renderStrip(activeKey: string | undefined) {
   const onActivate = vi.fn();
   const onClose = vi.fn();
 
@@ -47,7 +47,7 @@ function renderStrip(activeKey = 'home') {
 
 describe('TabStrip', () => {
   it('muestra la tira con su nombre accesible y todas las pestañas', () => {
-    renderStrip();
+    renderStrip('home');
 
     const strip = screen.getByRole('tablist', { name: 'Documentos abiertos' });
     const tabs = within(strip).getAllByRole('tab');
@@ -59,7 +59,7 @@ describe('TabStrip', () => {
   });
 
   it('solo ofrece cierre en las pestañas cerrables, con nombre accesible', () => {
-    renderStrip();
+    renderStrip('home');
 
     expect(
       screen.getByRole('button', { name: 'Cerrar Mundo Ámbar' }),
@@ -84,9 +84,24 @@ describe('TabStrip', () => {
     expect(home).toHaveAttribute('tabindex', '-1');
   });
 
+  it('sin pestaña activa ninguna está seleccionada y la primera conserva el tabindex móvil', () => {
+    renderStrip(undefined);
+
+    const home = screen.getByRole('tab', { name: 'Inicio' });
+    const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const entity = screen.getByRole('tab', { name: 'Ficha del héroe' });
+
+    expect(home).toHaveAttribute('aria-selected', 'false');
+    expect(home).toHaveAttribute('tabindex', '0');
+    expect(world).toHaveAttribute('aria-selected', 'false');
+    expect(world).toHaveAttribute('tabindex', '-1');
+    expect(entity).toHaveAttribute('aria-selected', 'false');
+    expect(entity).toHaveAttribute('tabindex', '-1');
+  });
+
   it('activa una pestaña con clic', async () => {
     const user = userEvent.setup();
-    const { onActivate } = renderStrip();
+    const { onActivate } = renderStrip('home');
 
     await user.click(screen.getByRole('tab', { name: 'Ficha del héroe' }));
 
@@ -95,7 +110,37 @@ describe('TabStrip', () => {
 
   it('navega con flechas, Inicio y Fin sin activar', async () => {
     const user = userEvent.setup();
-    const { onActivate } = renderStrip();
+    const { onActivate } = renderStrip('home');
+    const home = screen.getByRole('tab', { name: 'Inicio' });
+    const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const entity = screen.getByRole('tab', { name: 'Ficha del héroe' });
+
+    home.focus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(world).toHaveFocus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(entity).toHaveFocus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(home).toHaveFocus();
+
+    await user.keyboard('{ArrowLeft}');
+    expect(entity).toHaveFocus();
+
+    await user.keyboard('{Home}');
+    expect(home).toHaveFocus();
+
+    await user.keyboard('{End}');
+    expect(entity).toHaveFocus();
+
+    expect(onActivate).not.toHaveBeenCalled();
+  });
+
+  it('sin pestaña activa navega con flechas, Inicio y Fin sin activar', async () => {
+    const user = userEvent.setup();
+    const { onActivate } = renderStrip(undefined);
     const home = screen.getByRole('tab', { name: 'Inicio' });
     const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
     const entity = screen.getByRole('tab', { name: 'Ficha del héroe' });
@@ -125,7 +170,21 @@ describe('TabStrip', () => {
 
   it('activa la pestaña enfocada con Enter y con Espacio', async () => {
     const user = userEvent.setup();
-    const { onActivate } = renderStrip();
+    const { onActivate } = renderStrip('home');
+
+    screen.getByRole('tab', { name: 'Inicio' }).focus();
+
+    await user.keyboard('{ArrowRight}{Enter}');
+    expect(onActivate).toHaveBeenLastCalledWith('world:1');
+
+    await user.keyboard('{ArrowRight}');
+    await user.keyboard(' ');
+    expect(onActivate).toHaveBeenLastCalledWith('entity:1:2');
+  });
+
+  it('sin pestaña activa activa la pestaña enfocada con Enter y con Espacio', async () => {
+    const user = userEvent.setup();
+    const { onActivate } = renderStrip(undefined);
 
     screen.getByRole('tab', { name: 'Inicio' }).focus();
 
@@ -139,7 +198,7 @@ describe('TabStrip', () => {
 
   it('el botón de cierre no activa la pestaña', async () => {
     const user = userEvent.setup();
-    const { onActivate, onClose } = renderStrip();
+    const { onActivate, onClose } = renderStrip('home');
 
     await user.click(
       screen.getByRole('button', { name: 'Cerrar Mundo Ámbar' }),
@@ -161,9 +220,19 @@ describe('TabStrip', () => {
 
   it('Supr no cierra la pestaña activa si no es cerrable', async () => {
     const user = userEvent.setup();
-    const { onClose } = renderStrip();
+    const { onClose } = renderStrip('home');
 
     screen.getByRole('tab', { name: 'Inicio' }).focus();
+    await user.keyboard('{Delete}');
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('Supr no cierra la pestaña enfocada si no hay activa', async () => {
+    const user = userEvent.setup();
+    const { onClose } = renderStrip(undefined);
+
+    screen.getByRole('tab', { name: 'Mundo Ámbar' }).focus();
     await user.keyboard('{Delete}');
 
     expect(onClose).not.toHaveBeenCalled();
@@ -237,7 +306,7 @@ describe('TabStrip', () => {
   });
 
   it('el icono es decorativo y no cambia el nombre accesible', () => {
-    renderStrip();
+    renderStrip('home');
 
     const tab = screen.getByRole('tab', { name: 'Mundo Ámbar' });
     const icon = within(tab).getByTestId('icon-world');
@@ -248,7 +317,7 @@ describe('TabStrip', () => {
   });
 
   it('aplica data-tab-tone con el tono indicado en cada pestaña', () => {
-    renderStrip();
+    renderStrip('home');
 
     const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
     const hero = screen.getByRole('tab', { name: 'Ficha del héroe' });
@@ -264,7 +333,7 @@ describe('TabStrip', () => {
   });
 
   it('una pestaña sin icono ni tono no renderiza ni uno ni otro', () => {
-    const { container } = renderStrip();
+    const { container } = renderStrip('home');
 
     const home = screen.getByRole('tab', { name: 'Inicio' });
 

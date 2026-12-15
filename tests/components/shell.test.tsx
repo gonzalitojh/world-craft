@@ -467,13 +467,16 @@ describe('AppShell', () => {
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
-  it('sin clave activa marca la primera pestaña de la tira', () => {
+  it('sin clave activa ninguna pestaña está seleccionada', () => {
     renderShell({ tabs: openTabs });
 
-    expect(screen.getByRole('tab', { name: homeTab.title })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    const home = screen.getByRole('tab', { name: homeTab.title });
+    const world = screen.getByRole('tab', { name: worldTab.title });
+
+    expect(home).toHaveAttribute('aria-selected', 'false');
+    expect(home).toHaveAttribute('tabindex', '0');
+    expect(world).toHaveAttribute('aria-selected', 'false');
+    expect(world).toHaveAttribute('tabindex', '-1');
   });
 
   it('la fila no pinta el botón Atrás y la tira sigue activando y cerrando', async () => {

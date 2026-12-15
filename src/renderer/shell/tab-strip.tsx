@@ -32,8 +32,8 @@ export interface TabStripItem {
 
 export interface TabStripProps {
   readonly items: readonly TabStripItem[];
-  /** Clave de la pestaña activa; siempre corresponde a un ítem. */
-  readonly activeKey: string;
+  /** Clave de la pestaña activa; si falta, ninguna pestaña queda activa. */
+  readonly activeKey?: string | undefined;
   /** Nombre accesible de la tira de pestañas. */
   readonly label: string;
   /** Nombre accesible del botón de cierre a partir del título de la pestaña. */
@@ -68,9 +68,10 @@ function CloseIcon() {
  * componente a las claves de i18n.
  *
  * Sigue el patrón ARIA `tablist`/`tab` con tabindex móvil: solo la pestaña
- * activa entra en el orden de tabulación. Las flechas Izquierda/Derecha (con
- * vuelta) e Inicio/Fin mueven el foco; Enter y Espacio activan la pestaña
- * enfocada, y Supr cierra la activa si es cerrable. Cada pestaña cerrable lleva
+ * activa entra en el orden de tabulación (o la primera si no hay activa).
+ * Las flechas Izquierda/Derecha (con vuelta) e Inicio/Fin mueven el foco;
+ * Enter y Espacio activan la pestaña enfocada, y Supr cierra la activa si es
+ * cerrable. Cada pestaña cerrable lleva
  * su botón de cierre como hermano del área de activación, con nombre accesible
  * propio, para no anidar acciones.
  */
@@ -87,6 +88,10 @@ export function TabStrip({
   // La tira desborda en horizontal: al cambiar la activa se desplaza para
   // dejarla visible, sin mover el foco del usuario.
   useEffect(() => {
+    if (activeKey === undefined) {
+      return;
+    }
+
     tabRefs.current.get(activeKey)?.scrollIntoView?.({
       block: 'nearest',
       inline: 'nearest',
@@ -138,6 +143,8 @@ export function TabStrip({
     }
   };
 
+  const hasActive = items.some((item) => item.key === activeKey);
+
   return (
     <div className="wc-tab-strip" role="tablist" aria-label={label}>
       {items.map((item, index) => {
@@ -165,7 +172,7 @@ export function TabStrip({
               role="tab"
               className="wc-tab-strip__tab"
               aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
+              tabIndex={selected || (!hasActive && index === 0) ? 0 : -1}
               onClick={() => {
                 onActivate(item.key);
               }}

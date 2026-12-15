@@ -77,7 +77,7 @@ export interface AppShellProps {
    * cierran). Sin pestañas no se pinta la fila.
    */
   readonly tabs?: readonly TabStripItem[] | undefined;
-  /** Clave de la pestaña activa; por defecto, la primera de la tira. */
+  /** Clave de la pestaña activa; si falta, ninguna pestaña queda seleccionada. */
   readonly activeTabKey?: string | undefined;
   readonly onActivateTab?: ((key: string) => void) | undefined;
   readonly onCloseTab?: ((key: string) => void) | undefined;
@@ -406,10 +406,6 @@ export function AppShell({
   const collapseLabel = isCollapsed
     ? messages.shell.expand
     : messages.shell.collapse;
-  // TabStrip exige que la clave activa corresponda a un ítem; la primera es un
-  // respaldo válido mientras App no fije una explícita (#246).
-  const resolvedActiveTabKey = activeTabKey ?? tabs[0]?.key ?? '';
-
   const toggleCollapsed = (): void => {
     const next = !isCollapsed;
 
@@ -707,7 +703,7 @@ export function AppShell({
               <div className="wc-shell__tabs">
                 <TabStrip
                   items={tabs}
-                  activeKey={resolvedActiveTabKey}
+                  activeKey={activeTabKey}
                   label={messages.shell.tabs.label}
                   closeLabel={messages.shell.tabs.close}
                   onActivate={onActivateTab ?? noop}
