@@ -2,7 +2,7 @@
 description: Subagente especializado en implementar lógica de negocio, APIs, servicios y acceso a datos siguiendo estándares de calidad.
 mode: subagent
 # model: opencode-go/deepseek-v4.1-flash # Modelo de Opencode Go
-model: opencode/deepseek-v4.1-flash-free # Modelo gratuito
+model: opencode/muse-ember-1.1-free # Modelo gratuito
 permission:
   bash:
     "*": deny
