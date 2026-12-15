@@ -85,7 +85,7 @@ function makeEdge(overrides: EdgeOverrides = {}): RelationEdge {
 }
 
 describe('buildRelationView', () => {
-  it('separa salientes y backlinks y elige la contraparte correcta', () => {
+  it('conviven salientes y backlinks en la misma colección y eligen la contraparte correcta', () => {
     const outgoing = makeEdge();
     const incoming = makeEdge({
       id: 'incoming',
@@ -94,24 +94,128 @@ describe('buildRelationView', () => {
     });
 
     const view = buildRelationView([outgoing, incoming], SELF, 'es');
+    const items = flattenRelationItems(view);
+    const outItem = items.find((item) => item.counterpart.id === ALPHA);
+    const inItem = items.find((item) => item.counterpart.id === BETA);
 
-    expect(view.outgoing.count).toBe(1);
-    expect(view.incoming.count).toBe(1);
+    // Etiquetas efectivas distintas: no se fusionan pese a compartir tipo.
+    expect(view.groups).toHaveLength(2);
+    expect(view.groups.map((group) => group.effectiveLabel).sort()).toEqual([
+      'Contiene',
+      'Ubicado en',
+    ]);
     expect(view.total).toBe(2);
+    expect(new Set(items.map((item) => item.relation.id)).size).toBe(2);
 
-    const outItem = view.outgoing.groups[0]?.items[0];
-    const inItem = view.incoming.groups[0]?.items[0];
-
+    expect(outItem?.direction).toBe('outgoing');
     expect(outItem?.counterpart.id).toBe(ALPHA);
     expect(outItem?.isBacklink).toBe(false);
     expect(outItem?.effectiveLabel).toBe('Ubicado en');
     expect(outItem?.reciprocalLabel).toBe('Contiene');
 
     // El backlink se lee al revés y navega al origen.
+    expect(inItem?.direction).toBe('incoming');
     expect(inItem?.counterpart.id).toBe(BETA);
     expect(inItem?.isBacklink).toBe(true);
     expect(inItem?.effectiveLabel).toBe('Contiene');
     expect(inItem?.reciprocalLabel).toBe('Ubicado en');
+  });
+
+  it('fusiona en un mismo grupo una saliente y una entrante con la misma pareja de etiquetas', () => {
+    const outgoing = makeEdge({
+      id: 'fusion-outgoing',
+      label: 'Aliada',
+      inverseLabel: 'Alianza',
+      target: entityRef(ALPHA, 'Puerto Sal'),
+    });
+    const incoming = makeEdge({
+      id: 'fusion-incoming',
+      label: 'Alianza',
+      inverseLabel: 'Aliada',
+      source: entityRef(BETA, 'Altar de sal'),
+      target: entityRef(SELF, 'Mara Viento'),
+    });
+
+    const view = buildRelationView([outgoing, incoming], SELF, 'es');
+    const group = view.groups.find(
+      (candidate) =>
+        candidate.effectiveLabel === 'Aliada' &&
+        candidate.reciprocalLabel === 'Alianza',
+    );
+
+    expect(view.total).toBe(2);
+    expect(
+      view.groups.filter(
+        (candidate) =>
+          candidate.effectiveLabel === 'Aliada' &&
+          candidate.reciprocalLabel === 'Alianza',
+      ),
+    ).toHaveLength(1);
+    expect(group?.items).toHaveLength(2);
+
+    const flattenedIds = flattenRelationItems(view).map(
+      (item) => item.relation.id,
+    );
+    expect(flattenedIds.filter((id) => id === 'fusion-outgoing')).toHaveLength(
+      1,
+    );
+    expect(flattenedIds.filter((id) => id === 'fusion-incoming')).toHaveLength(
+      1,
+    );
+
+    const alphaItem = group?.items.find(
+      (item) => item.counterpart.id === ALPHA,
+    );
+    expect(alphaItem?.direction).toBe('outgoing');
+    expect(alphaItem?.isBacklink).toBe(false);
+
+    const betaItem = group?.items.find((item) => item.counterpart.id === BETA);
+    expect(betaItem?.direction).toBe('incoming');
+    expect(betaItem?.isBacklink).toBe(true);
+  });
+
+  it('calcula showTypeName de un grupo fusionado sin depender del orden de entrada', () => {
+    const outgoing = makeEdge({
+      id: 'determinism-outgoing',
+      label: 'Ubicado en',
+      inverseLabel: 'Ubicado en',
+      target: entityRef(ALPHA, 'Puerto Sal'),
+    });
+    const incoming = makeEdge({
+      id: 'determinism-incoming',
+      label: 'Ubicado en',
+      inverseLabel: 'Ubicado en',
+      source: entityRef(BETA, 'Altar de sal'),
+      target: entityRef(SELF, 'Mara Viento'),
+    });
+
+    const forward = buildRelationView([outgoing, incoming], SELF, 'es');
+    const reversed = buildRelationView([incoming, outgoing], SELF, 'es');
+
+    expect(forward.total).toBe(2);
+    expect(reversed.total).toBe(2);
+    expect(forward.groups).toHaveLength(1);
+    expect(reversed.groups).toHaveLength(1);
+
+    // El ítem entrante difiere de su etiqueta de tipo por defecto ('Contiene').
+    expect(forward.groups[0]?.showTypeName).toBe(true);
+    expect(reversed.groups[0]?.showTypeName).toBe(true);
+    expect(reversed.groups[0]?.showTypeName).toBe(
+      forward.groups[0]?.showTypeName,
+    );
+
+    const forwardIds = flattenRelationItems(forward).map(
+      (item) => item.relation.id,
+    );
+    const reversedIds = flattenRelationItems(reversed).map(
+      (item) => item.relation.id,
+    );
+
+    expect(reversedIds).toEqual(forwardIds);
+    expect(forwardIds).toEqual([
+      'determinism-incoming',
+      'determinism-outgoing',
+    ]);
   });
 
   it('usa las sobrescrituras de etiqueta en ambas direcciones', () => {
@@ -123,12 +227,10 @@ describe('buildRelationView', () => {
     const outgoing = buildRelationView([edge], SELF, 'es');
     const incoming = buildRelationView([edge], ALPHA, 'es');
 
-    expect(outgoing.outgoing.groups[0]?.effectiveLabel).toBe(
-      'Aliada desde la infancia',
-    );
-    expect(outgoing.outgoing.groups[0]?.reciprocalLabel).toBe('Aliada de');
-    expect(incoming.incoming.groups[0]?.effectiveLabel).toBe('Aliada de');
-    expect(incoming.incoming.groups[0]?.showTypeName).toBe(true);
+    expect(outgoing.groups[0]?.effectiveLabel).toBe('Aliada desde la infancia');
+    expect(outgoing.groups[0]?.reciprocalLabel).toBe('Aliada de');
+    expect(incoming.groups[0]?.effectiveLabel).toBe('Aliada de');
+    expect(incoming.groups[0]?.showTypeName).toBe(true);
   });
 
   it('separa dos etiquetas sobrescritas del mismo tipo en dos grupos', () => {
@@ -147,12 +249,10 @@ describe('buildRelationView', () => {
 
     const view = buildRelationView([first, second], SELF, 'es');
 
-    expect(view.outgoing.groups).toHaveLength(2);
-    expect(view.outgoing.groups.map((group) => group.items.length)).toEqual([
-      1, 1,
-    ]);
+    expect(view.groups).toHaveLength(2);
+    expect(view.groups.map((group) => group.items.length)).toEqual([1, 1]);
 
-    for (const group of view.outgoing.groups) {
+    for (const group of view.groups) {
       expect(group.showTypeName).toBe(true);
     }
   });
@@ -171,10 +271,11 @@ describe('buildRelationView', () => {
 
     const view = buildRelationView([first, second], SELF, 'es');
 
-    expect(view.outgoing.groups).toHaveLength(2);
-    expect(
-      view.outgoing.groups.map((group) => group.reciprocalLabel).sort(),
-    ).toEqual(['Alberga', 'Contiene']);
+    expect(view.groups).toHaveLength(2);
+    expect(view.groups.map((group) => group.reciprocalLabel).sort()).toEqual([
+      'Alberga',
+      'Contiene',
+    ]);
   });
 
   it('no repite la recíproca cuando el tipo es simétrico', () => {
@@ -186,7 +287,7 @@ describe('buildRelationView', () => {
     });
 
     const view = buildRelationView([edge], SELF, 'es');
-    const group = view.outgoing.groups[0];
+    const group = view.groups[0];
 
     expect(group?.effectiveLabel).toBe('Relacionado con');
     expect(group?.reciprocalLabel).toBe('Relacionado con');
@@ -223,14 +324,14 @@ describe('buildRelationView', () => {
 
     const view = buildRelationView(groupEdges, SELF, 'es');
 
-    expect(view.outgoing.groups.map((group) => group.effectiveLabel)).toEqual([
+    expect(view.groups.map((group) => group.effectiveLabel)).toEqual([
       'Árbol',
       'Bosque',
       'Caverna 2',
       'Caverna 10',
     ]);
 
-    const names = view.outgoing.groups
+    const names = view.groups
       .flatMap((group) => group.items)
       .map((item) => item.counterpart.name);
 
@@ -246,15 +347,15 @@ describe('buildRelationView', () => {
     ];
 
     const view = buildRelationView(edges, SELF, 'es');
-    const names = view.outgoing.groups
+    const names = view.groups
       .flatMap((group) => group.items)
       .map((item) => item.counterpart.name);
 
-    expect(view.outgoing.groups).toHaveLength(1);
+    expect(view.groups).toHaveLength(1);
     expect(names).toEqual(['Álvaro', 'Beatriz', 'Ficha 2', 'Ficha 10']);
   });
 
-  it('no muta la lista original y una lista vacía devuelve dos direcciones', () => {
+  it('no muta la lista original y una lista vacía devuelve una colección vacía', () => {
     const list = [makeEdge({ id: 'b' }), makeEdge({ id: 'a' })];
     const snapshot = list.map((edge) => edge.id);
 
@@ -266,8 +367,7 @@ describe('buildRelationView', () => {
     const empty = buildRelationView([], SELF, 'es');
 
     expect(empty.total).toBe(0);
-    expect(empty.outgoing.groups).toEqual([]);
-    expect(empty.incoming.groups).toEqual([]);
+    expect(empty.groups).toEqual([]);
   });
 
   it('conserva nombres de 200+ caracteres y etiquetas de 80', () => {
@@ -283,7 +383,7 @@ describe('buildRelationView', () => {
       'es',
     );
 
-    const group = view.outgoing.groups[0];
+    const group = view.groups[0];
     const item = group?.items[0];
 
     expect(group?.effectiveLabel).toHaveLength(80);
@@ -295,9 +395,7 @@ describe('buildRelationView', () => {
       'es',
     );
 
-    expect(atLimit.outgoing.groups[0]?.items[0]?.counterpart.name).toHaveLength(
-      120,
-    );
+    expect(atLimit.groups[0]?.items[0]?.counterpart.name).toHaveLength(120);
   });
 
   it('resuelve 500 relaciones sin perder ni duplicar ninguna', () => {
@@ -324,16 +422,17 @@ describe('buildRelationView', () => {
     const items = flattenRelationItems(view);
     const ids = items.map((item) => item.relation.id);
 
-    expect(view.outgoing.count).toBe(250);
-    expect(view.incoming.count).toBe(250);
     expect(view.total).toBe(500);
+    expect(items.filter((item) => item.direction === 'outgoing')).toHaveLength(
+      250,
+    );
+    expect(items.filter((item) => item.direction === 'incoming')).toHaveLength(
+      250,
+    );
     expect(new Set(ids).size).toBe(500);
     expect(
-      view.outgoing.groups.reduce(
-        (count, group) => count + group.items.length,
-        0,
-      ),
-    ).toBe(250);
+      view.groups.reduce((count, group) => count + group.items.length, 0),
+    ).toBe(500);
   });
 
   it('clasifica una autorelación solo como saliente y la cuenta una vez', () => {
@@ -344,14 +443,16 @@ describe('buildRelationView', () => {
       'es',
     );
 
-    expect(view.outgoing.count).toBe(1);
-    expect(view.incoming.count).toBe(0);
+    const items = flattenRelationItems(view);
+
     expect(view.total).toBe(1);
-    expect(view.outgoing.groups[0]?.items[0]?.isBacklink).toBe(false);
-    expect(view.outgoing.groups[0]?.items[0]?.counterpart.id).toBe(SELF);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.direction).toBe('outgoing');
+    expect(items[0]?.isBacklink).toBe(false);
+    expect(items[0]?.counterpart.id).toBe(SELF);
   });
 
-  it('aplana en orden visible: salientes primero y después backlinks', () => {
+  it('aplana en orden visible por etiqueta efectiva de cada grupo', () => {
     const view = buildRelationView(
       [
         makeEdge({
@@ -368,9 +469,10 @@ describe('buildRelationView', () => {
       'es',
     );
 
+    // 'Contiene' (backlink) precede a 'Ubicado en' (saliente) por etiqueta.
     expect(flattenRelationItems(view).map((item) => item.relation.id)).toEqual([
-      'outgoing',
       'incoming',
+      'outgoing',
     ]);
   });
 });

@@ -1,11 +1,13 @@
 /**
  * Modelo de vista de las relaciones de una ficha.
  *
- * Es un módulo puro: no importa React, Electron ni Node. Separa las aristas
- * salientes de los backlinks, elige la contraparte correcta, agrupa por tipo
- * con la etiqueta efectiva en esta ficha y ordena de forma determinista con
- * `Intl.Collator`. El componente solo pinta lo que este módulo resuelve; los
- * textos de interfaz viven en el catálogo de mensajes.
+ * Es un módulo puro: no importa React, Electron ni Node. Reúne las aristas
+ * salientes y los backlinks en un único conjunto, elige la contraparte
+ * correcta, agrupa por tipo con la etiqueta efectiva en esta ficha y ordena
+ * de forma determinista con `Intl.Collator`. La dirección (`direction` /
+ * `isBacklink`) queda registrada por ítem. El componente solo pinta lo que
+ * este módulo resuelve; los textos de interfaz viven en el catálogo de
+ * mensajes.
  */
 import { toIntlLocale, type Locale } from '../../shared/contracts/locale';
 import {
@@ -39,20 +41,18 @@ export interface RelationTypeGroup {
   readonly typeColor: RelationColor;
   readonly effectiveLabel: string;
   readonly reciprocalLabel: string;
-  /** La etiqueta efectiva es una sobrescritura del nombre del tipo. */
+  /**
+   * La etiqueta efectiva es una sobrescritura del nombre del tipo en alguna
+   * dirección presente en el grupo. En grupos de una sola dirección equivale
+   * al cálculo por esa dirección; en grupos fusionados es independiente del
+   * orden de entrada.
+   */
   readonly showTypeName: boolean;
   readonly items: readonly RelationViewItem[];
 }
 
-export interface RelationDirectionView {
-  readonly direction: RelationDirection;
-  readonly groups: readonly RelationTypeGroup[];
-  readonly count: number;
-}
-
 export interface RelationView {
-  readonly outgoing: RelationDirectionView;
-  readonly incoming: RelationDirectionView;
+  readonly groups: readonly RelationTypeGroup[];
   readonly total: number;
 }
 
@@ -63,7 +63,6 @@ interface MutableGroup {
   readonly typeColor: RelationColor;
   readonly effectiveLabel: string;
   readonly reciprocalLabel: string;
-  readonly showTypeName: boolean;
   readonly items: RelationViewItem[];
 }
 
@@ -118,13 +117,16 @@ function compareText(left: string, right: string): number {
 }
 
 /**
- * Proyecta una lista de aristas en dos direcciones con sus grupos de tipo.
+ * Proyecta una lista de aristas en un único conjunto con sus grupos de tipo.
  *
  * - No muta la lista original.
  * - El orden de grupos y entradas no depende de `updatedAt`.
  * - Dos grupos pueden compartir etiqueta efectiva: la clave incluye también la
- *   recíproca, el tipo y la dirección, de modo que nunca se mezclan relaciones
- *   que se leen distinto.
+ *   recíproca y el tipo, de modo que nunca se mezclan relaciones que se leen
+ *   distinto.
+ * - Una arista entrante y otra saliente con el mismo tipo y la misma pareja de
+ *   etiquetas se fusionan en un mismo grupo; `direction` / `isBacklink`
+ *   quedan registrados por ítem.
  */
 export function buildRelationView(
   relations: readonly RelationEdge[],
@@ -135,10 +137,7 @@ export function buildRelationView(
     sensitivity: 'base',
     numeric: true,
   });
-  const groups: Record<RelationDirection, Map<string, MutableGroup>> = {
-    outgoing: new Map(),
-    incoming: new Map(),
-  };
+  const groups = new Map<string, MutableGroup>();
 
   for (const relation of relations) {
     const item = resolveItem(relation, entityId);
@@ -148,76 +147,64 @@ export function buildRelationView(
     }
 
     const key = JSON.stringify([
-      item.direction,
       relation.typeId,
       item.effectiveLabel,
       item.reciprocalLabel,
     ]);
-    const existing = groups[item.direction].get(key);
+    const existing = groups.get(key);
 
     if (existing !== undefined) {
       existing.items.push(item);
       continue;
     }
 
-    groups[item.direction].set(key, {
+    groups.set(key, {
       key,
       typeId: relation.typeId,
       typeName: relation.typeName,
       typeColor: relation.typeColor,
       effectiveLabel: item.effectiveLabel,
       reciprocalLabel: item.reciprocalLabel,
-      showTypeName:
-        item.effectiveLabel !== directionTypeLabel(relation, item.direction),
       items: [item],
     });
   }
 
-  const finalize = (direction: RelationDirection): RelationDirectionView => {
-    const directionGroups = [...groups[direction].values()]
-      .map<RelationTypeGroup>((group) => ({
-        ...group,
-        items: [...group.items].sort(
-          (left, right) =>
-            collator.compare(left.counterpart.name, right.counterpart.name) ||
-            compareText(left.relation.id, right.relation.id),
-        ),
-      }))
-      .sort(
-        (left, right) =>
-          collator.compare(left.effectiveLabel, right.effectiveLabel) ||
-          collator.compare(left.typeName, right.typeName) ||
-          compareText(left.key, right.key),
-      );
-
-    return {
-      direction,
-      groups: directionGroups,
-      count: directionGroups.reduce(
-        (count, group) => count + group.items.length,
-        0,
+  const finalizedGroups = [...groups.values()]
+    .map<RelationTypeGroup>((group) => ({
+      ...group,
+      showTypeName: group.items.some(
+        (item) =>
+          item.effectiveLabel !==
+          directionTypeLabel(item.relation, item.direction),
       ),
-    };
-  };
-
-  const outgoing = finalize('outgoing');
-  const incoming = finalize('incoming');
+      items: [...group.items].sort(
+        (left, right) =>
+          collator.compare(left.counterpart.name, right.counterpart.name) ||
+          compareText(left.relation.id, right.relation.id),
+      ),
+    }))
+    .sort(
+      (left, right) =>
+        collator.compare(left.effectiveLabel, right.effectiveLabel) ||
+        collator.compare(left.typeName, right.typeName) ||
+        compareText(left.key, right.key),
+    );
 
   return {
-    outgoing,
-    incoming,
-    total: outgoing.count + incoming.count,
+    groups: finalizedGroups,
+    total: finalizedGroups.reduce(
+      (total, group) => total + group.items.length,
+      0,
+    ),
   };
 }
 
 /**
- * Orden visible aplanado: salientes (grupos y entradas en orden) y después
- * backlinks. Es la base para calcular el foco siguiente o anterior al borrar.
+ * Orden visible aplanado: grupos y entradas en orden. Es la base para
+ * calcular el foco siguiente o anterior al borrar.
  */
 export function flattenRelationItems(
   view: RelationView,
 ): readonly RelationViewItem[] {
-  return [view.outgoing, view.incoming].flatMap((direction) =>
-    direction.groups.flatMap((group) => group.items),
-  );
+  return view.groups.flatMap((group) => group.items);
 }
