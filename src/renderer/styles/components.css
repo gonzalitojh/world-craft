@@ -327,10 +327,6 @@
   scrollbar-width: thin;
 }
 
-/*
- * `position: relative` ancla la franja de tono (dibujada con `::before`) al
- * ítem sin que entre en el layout del flex.
- */
 .wc-tab-strip__item {
   position: relative;
   display: flex;
@@ -414,53 +410,6 @@
 .wc-tab-strip__icon svg {
   inline-size: 100%;
   block-size: 100%;
-}
-
-/*
- * Franja de tono de 3 px en el borde izquierdo del ítem. Va a la izquierda
- * para no mezclarse con el acento superior (box-shadow inset) de la pestaña
- * activa, y nunca es el único indicador del tipo: convive con el icono y el
- * título. La pestaña activa intensifica la franja y la inactiva la atenúa.
- */
-.wc-tab-strip__item[data-tab-tone]::before {
-  content: '';
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
-  inline-size: 3px;
-  border-start-start-radius: var(--radius-md);
-  background-color: var(--tab-tone);
-  opacity: 0.65;
-  pointer-events: none;
-  transition: opacity var(--motion-fast) var(--ease-standard);
-}
-
-.wc-tab-strip__item--active[data-tab-tone]::before {
-  opacity: 1;
-}
-
-.wc-tab-strip__item[data-tab-tone='world'] {
-  --tab-tone: var(--accent);
-}
-
-.wc-tab-strip__item[data-tab-tone='map'] {
-  --tab-tone: var(--accent-strong);
-}
-
-.wc-tab-strip__item[data-tab-tone='moss'] {
-  --tab-tone: var(--entity-moss);
-}
-
-.wc-tab-strip__item[data-tab-tone='ochre'] {
-  --tab-tone: var(--entity-ochre);
-}
-
-.wc-tab-strip__item[data-tab-tone='danger'] {
-  --tab-tone: var(--entity-danger);
-}
-
-.wc-tab-strip__item[data-tab-tone='prussian'] {
-  --tab-tone: var(--entity-prussian);
 }
 
 .wc-tab-strip__close {
