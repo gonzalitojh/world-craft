@@ -429,38 +429,40 @@ describe('AppShell', () => {
     );
   });
 
-  it('Atrás se deshabilita con solo Inicio y cierra la activa cuando puede', async () => {
+  it('la fila no pinta el botón Atrás y la tira sigue activando y cerrando', async () => {
     const user = userEvent.setup();
-    const onBack = vi.fn();
-    const { unmount } = renderShell({
-      tabs: [homeTab],
-      activeTabKey: homeTab.key,
-      canGoBack: false,
-      onBack,
-    });
-    const disabled = screen.getByRole('button', {
-      name: messages.shell.tabs.back,
-    });
+    const onActivateTab = vi.fn();
+    const onCloseTab = vi.fn();
 
-    expect(disabled).toBeDisabled();
-
-    await user.click(disabled);
-
-    expect(onBack).not.toHaveBeenCalled();
-    unmount();
-
-    renderShell({
+    const { container } = renderShell({
       tabs: openTabs,
-      activeTabKey: worldTab.key,
-      canGoBack: true,
-      onBack,
+      activeTabKey: homeTab.key,
+      onActivateTab,
+      onCloseTab,
     });
+    const row = container.querySelector('.wc-shell__tabs');
+
+    expect(row).not.toBeNull();
+    expect(
+      screen.queryByRole('button', { name: messages.shell.tabs.back }),
+    ).toBeNull();
+    expect((row as HTMLElement).children.length).toBe(1);
+
+    const strip = screen.getByRole('tablist', {
+      name: messages.shell.tabs.label,
+    });
+
+    await user.click(within(strip).getByRole('tab', { name: worldTab.title }));
+
+    expect(onActivateTab).toHaveBeenCalledWith(worldTab.key);
 
     await user.click(
-      screen.getByRole('button', { name: messages.shell.tabs.back }),
+      screen.getByRole('button', {
+        name: messages.shell.tabs.close(worldTab.title),
+      }),
     );
 
-    expect(onBack).toHaveBeenCalledOnce();
+    expect(onCloseTab).toHaveBeenCalledWith(worldTab.key);
   });
 
   it('activa y cierra pestañas desde la tira con nombres accesibles', async () => {

@@ -359,18 +359,16 @@ describe('conexión de la tira de pestañas con App', () => {
     expect(within(strip()).queryByRole('tab', { name: world.name })).toBeNull();
   });
 
-  it('Atrás se deshabilita en Inicio y cierra la pestaña activa', async () => {
+  it('no pinta el botón Atrás y cerrar la activa se hace desde la tira', async () => {
     const world = makeWorld();
     installApi([world]);
     const user = userEvent.setup();
 
     renderApp();
 
-    const back = screen.getByRole('button', {
-      name: messages.shell.tabs.back,
-    });
-
-    expect(back).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: messages.shell.tabs.back }),
+    ).toBeNull();
 
     await user.click(
       await screen.findByRole('button', {
@@ -379,9 +377,15 @@ describe('conexión de la tira de pestañas con App', () => {
     );
     await screen.findByRole('heading', { level: 1, name: world.name });
 
-    expect(back).toBeEnabled();
+    expect(
+      screen.queryByRole('button', { name: messages.shell.tabs.back }),
+    ).toBeNull();
 
-    await user.click(back);
+    await user.click(
+      within(strip()).getByRole('button', {
+        name: messages.shell.tabs.close(world.name),
+      }),
+    );
 
     expect(
       await screen.findByRole('heading', {
@@ -389,7 +393,6 @@ describe('conexión de la tira de pestañas con App', () => {
         name: messages.shell.views.home,
       }),
     ).toBeInTheDocument();
-    expect(back).toBeDisabled();
     expect(within(strip()).queryByRole('tab', { name: world.name })).toBeNull();
   });
 

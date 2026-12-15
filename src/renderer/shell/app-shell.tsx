@@ -69,10 +69,6 @@ export interface AppShellProps {
   readonly activeTabKey?: string | undefined;
   readonly onActivateTab?: ((key: string) => void) | undefined;
   readonly onCloseTab?: ((key: string) => void) | undefined;
-  /** Cierra la pestaña activa; Atrás no usa el historial de navegación. */
-  readonly onBack?: (() => void) | undefined;
-  /** Habilita Atrás cuando hay algo más que la pestaña fija de Inicio. */
-  readonly canGoBack?: boolean | undefined;
   /**
    * Secciones del mundo activo para el rail. `App` no la pasa cuando no hay
    * mundo activo y entonces el grupo contextual no se pinta.
@@ -197,23 +193,6 @@ function CollapseIcon({ collapsed }: { readonly collapsed: boolean }) {
       focusable="false"
     >
       <path d={collapsed ? 'm9 6 6 6-6 6' : 'm15 6-6 6 6 6'} />
-    </svg>
-  );
-}
-
-function BackIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M19 12H5m6-6-6 6 6 6" />
     </svg>
   );
 }
@@ -380,8 +359,7 @@ const WORLDS_VIEWS: readonly AppView[] = [
  * La vista, el tema, las acciones y las pestañas las controla `App`; el rail
  * recuerda su estado plegado mientras dura la sesión salvo que se controle
  * desde fuera. La fila de pestañas se pinta entre la barra superior y `main`
- * solo cuando hay pestañas: el botón Atrás cierra la activa y se deshabilita
- * con `canGoBack`.
+ * solo cuando hay pestañas: la tira gestiona la activación y el cierre.
  * Semántica: `aside` para el rail, `nav` para la navegación, `header` para la
  * barra superior y `main` como destino del enlace de salto, con `tabIndex={-1}`
  * para poder enfocarlo.
@@ -402,8 +380,6 @@ export function AppShell({
   activeTabKey,
   onActivateTab,
   onCloseTab,
-  onBack,
-  canGoBack = false,
   worldNav,
   children,
 }: AppShellProps) {
@@ -712,14 +688,6 @@ export function AppShell({
 
             {tabs.length === 0 ? null : (
               <div className="wc-shell__tabs">
-                <IconButton
-                  className="wc-shell__tabs-back"
-                  label={messages.shell.tabs.back}
-                  tooltip={messages.shell.tabs.back}
-                  icon={<BackIcon />}
-                  disabled={!canGoBack}
-                  onClick={onBack}
-                />
                 <TabStrip
                   items={tabs}
                   activeKey={resolvedActiveTabKey}

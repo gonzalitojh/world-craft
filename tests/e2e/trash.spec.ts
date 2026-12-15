@@ -291,8 +291,9 @@ test('restaurar una ficha exige restaurar antes su mundo', async ({ page }) => {
   await createEntity(page, SECOND_ENTITY);
   await deleteEntityFromDetail(page, SECOND_ENTITY);
 
-  // Atrás del shell cierra la pestaña de fichas y reactiva la del mundo.
-  await page.getByRole('button', { name: messages.shell.tabs.back }).click();
+  // Supr sobre la pestaña activa cierra la de fichas y reactiva la del mundo.
+  await page.getByRole('tab', { selected: true }).focus();
+  await page.keyboard.press('Delete');
   await openWorld(page);
 
   await page

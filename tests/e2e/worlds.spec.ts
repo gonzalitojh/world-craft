@@ -546,13 +546,14 @@ test('la navegación del mundo vive en la barra lateral', async ({ page }) => {
   ).toBeVisible();
   await dismissToasts(page);
 
-  // Atrás del shell cierra las pestañas de ficha y fichas hasta el mundo.
-  const shellBack = page.getByRole('button', {
-    name: messages.shell.tabs.back,
-  });
+  // Supr sobre la pestaña activa cierra la de ficha y después la de fichas
+  // hasta dejar el mundo activo.
+  const activeTab = page.getByRole('tab', { selected: true });
 
-  await shellBack.click();
-  await shellBack.click();
+  await activeTab.focus();
+  await page.keyboard.press('Delete');
+  await activeTab.focus();
+  await page.keyboard.press('Delete');
 
   await expect(
     page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),

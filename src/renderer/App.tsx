@@ -1523,7 +1523,7 @@ export function App({ initialPreferences }: AppProps) {
   }, [openTabs, worldNameOf, preferences.recentLocation, messages]);
 
   /**
-   * Pide cerrar una pestaña desde la tira o desde Atrás.
+   * Pide cerrar una pestaña desde la tira.
    *
    * Respeta las guardias de cierre. Al cerrarse Ajustes se retira su hash para
    * que recargar la ventana no la reabra, y cerrar la pestaña activa abandona
@@ -1566,10 +1566,6 @@ export function App({ initialPreferences }: AppProps) {
   const goBack = useCallback((): void => {
     closeTabByKey(activeKey);
   }, [activeKey, closeTabByKey]);
-
-  // Atrás cierra la pestaña activa: Inicio nunca se cierra, así que no hay
-  // historial cerrable que recuperar mientras está activa.
-  const canGoBack = activeTab !== undefined && activeTab.kind !== 'home';
 
   const title =
     (view === 'world' ||
@@ -1725,8 +1721,6 @@ export function App({ initialPreferences }: AppProps) {
         activeTabKey={activeKey}
         onActivateTab={activateTabByKey}
         onCloseTab={closeTabByKey}
-        onBack={goBack}
-        canGoBack={canGoBack}
         worldNav={worldNav}
       >
         {view === 'home' ? (

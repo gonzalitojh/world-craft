@@ -416,9 +416,9 @@
 }
 
 /*
- * Fila de pestañas del armazón: Atrás a la izquierda y la tira ocupando el
- * resto del ancho. La banda visual (fondo y borde inferior) es de la fila
- * completa para que el botón Atrás quede dentro de ella.
+ * Fila de pestañas del armazón: la tira ocupa todo el ancho. La banda visual
+ * (fondo y borde inferior) es de la fila completa; el aire lateral lo pone la
+ * propia tira, así no queda hueco cuando solo hay una pestaña.
  */
 .wc-shell__tabs {
   position: sticky;
@@ -428,7 +428,6 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  padding-inline-start: var(--space-2);
   background-color: var(--surface);
   border-block-end: 1px solid var(--border);
 }

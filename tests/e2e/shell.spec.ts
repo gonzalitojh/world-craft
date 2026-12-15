@@ -650,37 +650,42 @@ test('la tira de pestañas refleja la navegación y cierra documentos', async ({
   const strip = page.getByRole('tablist', {
     name: messages.shell.tabs.label,
   });
-  const back = page.getByRole('button', { name: messages.shell.tabs.back });
   const homeTab = strip.getByRole('tab', {
     name: messages.shell.views.home,
   });
   const worldTab = strip.getByRole('tab', { name: 'Las Mareas Grises' });
+  const closeWorld = strip.getByRole('button', {
+    name: messages.shell.tabs.close('Las Mareas Grises'),
+  });
 
   await expect(homeTab).toBeVisible();
   await expect(worldTab).toHaveAttribute('aria-selected', 'true');
-  await expect(back).toBeEnabled();
+  await expect(closeWorld).toBeVisible();
 
-  // Activar Inicio deja Atrás sin destino: Inicio nunca se cierra.
+  // Activar Inicio deja su pestaña fija: no lleva botón de cierre.
   await homeTab.click();
   await expect(
     page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
   ).toBeVisible();
   await expect(homeTab).toHaveAttribute('aria-selected', 'true');
-  await expect(back).toBeDisabled();
+  await expect(
+    strip.getByRole('button', {
+      name: messages.shell.tabs.close(messages.shell.views.home),
+    }),
+  ).toHaveCount(0);
 
-  // Reactivar el mundo y cerrarlo con Atrás libera su pestaña.
+  // Reactivar el mundo y cerrarlo con la X libera su pestaña.
   await worldTab.click();
   await expect(
     page.getByRole('heading', { level: 1, name: 'Las Mareas Grises' }),
   ).toBeVisible();
   await expect(worldTab).toHaveAttribute('aria-selected', 'true');
 
-  await back.click();
+  await closeWorld.click();
   await expect(worldTab).toHaveCount(0);
   await expect(
     page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
   ).toBeVisible();
-  await expect(back).toBeDisabled();
 
   // Cerrar Ajustes desde su pestaña retira el hash interno de la URL.
   await page
