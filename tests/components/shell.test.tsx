@@ -126,32 +126,23 @@ function worldNavGroup(): HTMLElement {
 }
 
 describe('AppShell', () => {
-  it('muestra Inicio, Mundos y Papelera, sin Muestras, lema ni versión', () => {
+  it('muestra Mundos y Papelera, sin Inicio, Muestras, lema ni versión', () => {
     renderShell();
 
     const items = within(nav()).getAllByRole('button');
 
     expect(items.map((item) => item.textContent)).toEqual([
-      messages.shell.views.home,
       messages.shell.views.worlds,
       messages.shell.views.trash,
     ]);
+    expect(
+      screen.queryByRole('button', { name: messages.shell.views.home }),
+    ).toBeNull();
     expect(
       screen.queryByRole('button', { name: messages.shell.views.samples }),
     ).toBeNull();
     expect(screen.queryByText('Taller de cartógrafo')).toBeNull();
     expect(document.querySelector('.wc-shell__version')).toBeNull();
-  });
-
-  it('marca Inicio como página actual', () => {
-    renderShell();
-
-    expect(
-      within(nav()).getByRole('button', { name: messages.shell.views.home }),
-    ).toHaveAttribute('aria-current', 'page');
-    expect(
-      within(nav()).getByRole('button', { name: messages.shell.views.worlds }),
-    ).not.toHaveAttribute('aria-current');
   });
 
   it('marca Mundos como actual también en mundo, fichas y ficha', () => {
@@ -199,17 +190,17 @@ describe('AppShell', () => {
 
     expect(expanded).toHaveAttribute('aria-expanded', 'false');
 
-    const home = within(nav()).getByRole('button', {
-      name: messages.shell.views.home,
+    const worlds = within(nav()).getByRole('button', {
+      name: messages.shell.views.worlds,
     });
 
-    expect(home).toHaveAttribute('aria-label', messages.shell.views.home);
-    expect(screen.queryByText(messages.shell.views.home)).toBeNull();
+    expect(worlds).toHaveAttribute('aria-label', messages.shell.views.worlds);
+    expect(screen.queryByText(messages.shell.views.worlds)).toBeNull();
 
-    home.focus();
+    worlds.focus();
 
     expect(
-      await screen.findByRole('tooltip', { name: messages.shell.views.home }),
+      await screen.findByRole('tooltip', { name: messages.shell.views.worlds }),
     ).toBeInTheDocument();
   });
 

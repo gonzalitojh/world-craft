@@ -328,6 +328,11 @@ describe('paleta de comandos', () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Muestras/ })).toBeNull();
+    expect(
+      screen.queryByRole('option', {
+        name: new RegExp(messages.palette.commands.home),
+      }),
+    ).toBeNull();
   });
 
   it('expone el patrón combobox y ejecuta el primer comando con Enter', async () => {
@@ -344,7 +349,7 @@ describe('paleta de comandos', () => {
     await user.keyboard('{Enter}');
 
     expect(props.onClose).toHaveBeenCalled();
-    expect(props.onNavigate).toHaveBeenCalledWith('home');
+    expect(props.onOpenSearch).toHaveBeenCalledWith('');
   });
 
   it('filtra comandos y abre un resultado rápido con flechas y Enter', async () => {

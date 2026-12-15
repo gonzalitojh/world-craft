@@ -110,13 +110,6 @@ export function CommandPalette({
   const commands = useMemo<readonly PaletteCommand[]>(
     () => [
       {
-        id: 'go-home',
-        label: messages.palette.commands.home,
-        run: () => {
-          onNavigate('home');
-        },
-      },
-      {
         id: 'go-search',
         label: messages.palette.commands.search,
         run: () => {

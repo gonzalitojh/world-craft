@@ -83,24 +83,6 @@ const NO_TABS: readonly TabStripItem[] = [];
 /** Acción de reserva mientras App no conecte las pestañas (issue #246). */
 const noop = (): void => {};
 
-function HomeIcon() {
-  return (
-    <svg
-      className="wc-nav-item__icon"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1Z" />
-    </svg>
-  );
-}
-
 function SearchIcon({
   className = 'wc-nav-item__icon',
 }: {
@@ -339,7 +321,6 @@ const WORLD_SECTION_ICONS: Readonly<Record<WorldNavSectionId, ReactNode>> = {
 };
 
 const NAV_ITEMS = [
-  { id: 'home', icon: <HomeIcon /> },
   { id: 'worlds', icon: <WorldsIcon /> },
   { id: 'trash', icon: <TrashIcon /> },
 ] as const;
@@ -409,13 +390,11 @@ export function AppShell({
   };
 
   const isCurrent = (id: AppNavView): boolean =>
-    id === 'home'
-      ? view === 'home'
-      : id === 'trash'
-        ? view === 'trash'
-        : id === 'settings'
-          ? view === 'settings'
-          : WORLDS_VIEWS.includes(view);
+    id === 'trash'
+      ? view === 'trash'
+      : id === 'settings'
+        ? view === 'settings'
+        : WORLDS_VIEWS.includes(view);
 
   const renderNavButton = (
     id: AppNavView,
