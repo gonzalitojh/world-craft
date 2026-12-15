@@ -26,9 +26,10 @@ export interface MapCardProps {
 /**
  * Tarjeta de un mapa en la lista del mundo.
  *
- * La tarjeta no es clicable entera: «Abrir» y el menú `⋯` son los únicos
- * controles, igual que en la tarjeta de mundo. La miniatura es decorativa y cae
- * en la marca procedural si falta o falla la imagen, sin mostrar un icono roto.
+ * El botón «Abrir» estira su área con `::after` sobre toda la tarjeta; el menú
+ * `⋯` queda elevado y no abre. La miniatura es decorativa y cae en la marca
+ * procedural si falta o falla la imagen, sin mostrar un icono roto. El
+ * `article` no es interactivo: sin `role` ni `onClick`.
  */
 export function MapCard({ map, actions, now }: MapCardProps) {
   const { messages, formats } = useI18n();
@@ -98,6 +99,7 @@ export function MapCard({ map, actions, now }: MapCardProps) {
       <div className="wc-map-card__actions">
         <Button
           variant="secondary"
+          className="wc-map-card__open"
           data-map-open={map.id}
           aria-label={messages.maps.card.openNamed(map.name)}
           onClick={() => {

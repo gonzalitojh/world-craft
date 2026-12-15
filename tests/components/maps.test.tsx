@@ -144,11 +144,20 @@ describe('tarjeta de mapa', () => {
     expect(screen.getByText('1 capa')).toBeInTheDocument();
     expect(screen.getByText('Sin elementos')).toBeInTheDocument();
 
+    // En jsdom no hay hit-testing del `::after`; la clase es el proxy del overlay.
+    const open = screen.getByRole('button', {
+      name: messages.maps.card.openNamed(map.name),
+    });
+    expect(open).toHaveClass('wc-map-card__open');
+
     await user.click(
       screen.getByRole('button', {
         name: messages.maps.card.actionsNamed(map.name),
       }),
     );
+
+    // Abrir el menú no dispara la apertura del mapa.
+    expect(actions.onOpen).not.toHaveBeenCalled();
 
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
@@ -163,6 +172,7 @@ describe('tarjeta de mapa', () => {
       screen.getByRole('menuitem', { name: messages.maps.card.convert }),
     );
     expect(actions.onConvert).toHaveBeenCalledWith(map);
+    expect(actions.onOpen).not.toHaveBeenCalled();
 
     await user.click(
       screen.getByRole('button', {
@@ -173,12 +183,67 @@ describe('tarjeta de mapa', () => {
       screen.getByRole('menuitem', { name: messages.maps.card.duplicate }),
     );
     expect(actions.onDuplicate).toHaveBeenCalledWith(map);
+    expect(actions.onOpen).not.toHaveBeenCalled();
 
-    fireEvent.click(
+    await user.click(
       screen.getByRole('button', {
-        name: messages.maps.card.openNamed(map.name),
+        name: messages.maps.card.actionsNamed(map.name),
       }),
     );
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.maps.card.edit }),
+    );
+    expect(actions.onEdit).toHaveBeenCalledWith(map);
+    expect(actions.onOpen).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.card.actionsNamed(map.name),
+      }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.maps.card.delete }),
+    );
+    expect(actions.onDelete).toHaveBeenCalledWith(map);
+    expect(actions.onOpen).not.toHaveBeenCalled();
+
+    fireEvent.click(open);
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
+    expect(actions.onOpen).toHaveBeenCalledWith(map);
+  });
+
+  it('abre el mapa con Enter y Espacio tras llegar con Tabulación al botón Abrir', async () => {
+    const user = userEvent.setup();
+    const map = makeSummary();
+    const actions = {
+      onOpen: vi.fn(),
+      onEdit: vi.fn(),
+      onDuplicate: vi.fn(),
+      onConvert: vi.fn(),
+      onDelete: vi.fn(),
+    };
+
+    renderWithI18n(<MapCard map={map} actions={actions} now={BASE_TIME} />);
+
+    const open = screen.getByRole('button', {
+      name: messages.maps.card.openNamed(map.name),
+    });
+
+    await user.tab();
+
+    expect(open).toHaveFocus();
+    expect(document.activeElement).toBe(open);
+
+    await user.keyboard('{Enter}');
+
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
+    expect(actions.onOpen).toHaveBeenCalledWith(map);
+
+    actions.onOpen.mockClear();
+
+    await user.keyboard(' ');
+
+    expect(actions.onOpen).toHaveBeenCalledTimes(1);
     expect(actions.onOpen).toHaveBeenCalledWith(map);
   });
 

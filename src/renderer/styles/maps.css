@@ -41,6 +41,7 @@
 }
 
 .wc-map-card {
+  position: relative;
   display: flex;
   flex-direction: column;
   block-size: 100%;
@@ -54,6 +55,50 @@
 .wc-map-card:hover,
 .wc-map-card:focus-within {
   background-color: var(--surface-raised);
+}
+
+/* El botón Abrir estira su clic sobre toda la tarjeta con un
+ * pseudo-elemento absoluto; el menú de acciones se eleva por encima. */
+.wc-map-card:has(.wc-map-card__open) {
+  cursor: pointer;
+}
+
+.wc-map-card:has(.wc-map-card__open:focus-visible) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+/* Abrir cubre la tarjeta entera: un clic en cualquier zona (salvo el menú
+ * elevado) abre el mapa. */
+.wc-map-card__open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+/* La tarjeta pinta el anillo de foco visible sobre el botón Abrir; el botón
+ * mantiene el suyo con color transparente para que forced-colors lo siga
+ * mostrando. */
+.wc-map-card__open:focus-visible {
+  outline-color: transparent;
+}
+
+/* Solo se eleva el menú, nunca __actions: Abrir vive dentro y su ::after debe
+ * anclarse a la tarjeta, no al pie. */
+.wc-map-card__actions .wc-menu {
+  position: relative;
+  z-index: 1;
+}
+
+/* Al pasar el ratón por la tarjeta, Abrir entra en :hover por su ::after y
+ * .wc-button--secondary oscurecería solo su caja pequeña; se restaura el
+ * fondo base secondary. La pulsación conserva el fondo :active secondary. */
+.wc-map-card .wc-map-card__open:hover:not(:disabled) {
+  background-color: var(--surface-raised);
+}
+
+.wc-map-card .wc-map-card__open:active:not(:disabled) {
+  background-color: var(--surface-sunken);
 }
 
 .wc-map-card__media {
