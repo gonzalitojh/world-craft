@@ -1344,8 +1344,7 @@ describe('página de mundo', () => {
 });
 
 describe('lista de mundos', () => {
-  it('filtra por texto y por estado sin mezclar mundos', async () => {
-    const user = userEvent.setup();
+  it('muestra la rejilla sin búsqueda, filtros ni recuento', () => {
     const active = makeWorld();
     const archived = makeWorld({
       id: '01900000-0000-7000-8000-000000000002',
@@ -1373,30 +1372,14 @@ describe('lista de mundos', () => {
       />,
     );
 
-    expect(screen.getByText('2 mundos')).toBeInTheDocument();
-
-    await user.type(
-      screen.getByLabelText(messages.worlds.list.searchLabel),
-      'faro',
-    );
-
+    expect(
+      screen.getByRole('heading', { level: 3, name: active.name }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 3, name: archived.name }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { level: 3, name: active.name }),
-    ).not.toBeInTheDocument();
-
-    await user.clear(screen.getByLabelText(messages.worlds.list.searchLabel));
-    fireEvent.change(screen.getByLabelText(messages.worlds.list.statusLabel), {
-      target: { value: 'archived' },
-    });
-
-    expect(
-      screen.getByRole('heading', { level: 3, name: archived.name }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { level: 3, name: active.name }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByText('2 mundos')).not.toBeInTheDocument();
   });
 });

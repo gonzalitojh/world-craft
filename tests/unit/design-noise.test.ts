@@ -166,7 +166,6 @@ const CONTENT_SELECTORS = [
   '.wc-activity__item',
   '.wc-type-list__item',
   '.wc-field-group',
-  '.wc-toolbar',
   '.wc-filters',
   '.wc-disclosure',
   '.wc-empty',

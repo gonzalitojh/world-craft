@@ -242,9 +242,6 @@ test('crea, edita, duplica, archiva, restaura y elimina un mundo', async ({
   ).toBeVisible();
   await dismissToasts(page);
 
-  await page
-    .getByLabel(messages.worlds.list.statusLabel)
-    .selectOption('archived');
   await expect(
     page.getByRole('heading', { level: 3, name: WORLD_NAME, exact: true }),
   ).toBeVisible();
@@ -263,11 +260,10 @@ test('crea, edita, duplica, archiva, restaura y elimina un mundo', async ({
   ).toBeVisible();
   await expect(
     page.getByRole('heading', { level: 3, name: WORLD_NAME, exact: true }),
-  ).not.toBeVisible();
+  ).toBeVisible();
   await dismissToasts(page);
 
   // Eliminación con confirmación de la copia.
-  await page.getByLabel(messages.worlds.list.statusLabel).selectOption('all');
   await openCardMenu(page, COPY_NAME);
   await page
     .getByRole('menuitem', { name: messages.worlds.card.delete })

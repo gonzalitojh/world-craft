@@ -2413,29 +2413,6 @@
   color: var(--fg);
 }
 
-.wc-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-3);
-  min-width: 0;
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-}
-
-.wc-toolbar > .wc-field {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-
-.wc-toolbar__count {
-  flex: 0 0 auto;
-  margin-inline-start: auto;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
 .wc-alert {
   display: flex;
   flex-direction: column;

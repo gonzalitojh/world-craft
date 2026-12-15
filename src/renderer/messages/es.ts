@@ -106,25 +106,9 @@ export const es = {
       retry: 'Volver a intentar',
     },
     list: {
-      lead: 'Todos los mundos de este equipo. Puedes buscar por nombre o resumen y filtrar por estado.',
-      searchLabel: 'Buscar mundos',
-      searchPlaceholder: 'Nombre o resumen',
-      statusLabel: 'Estado',
-      statusAll: 'Todos',
-      statusActive: 'Activos',
-      statusArchived: 'Archivados',
-      count: {
-        one: '{count} mundo',
-        other: '{count} mundos',
-      },
-      resultsTitle: 'Resultados de mundos',
       emptyTitle: 'Todavía no hay ningún mundo',
       emptyDescription:
         'Crea el primer mundo para empezar a reunir fichas, mapas y manuscritos en un mismo lugar.',
-      emptyFilterTitle: 'Ningún mundo coincide con el filtro',
-      emptyFilterDescription:
-        'Prueba con otro texto o cambia el filtro de estado para ver más mundos.',
-      clearFilters: 'Quitar filtros',
       loading: 'Cargando la lista de mundos…',
       errorTitle: 'No se pudo cargar la lista de mundos',
       errorDescription:
