@@ -1089,13 +1089,12 @@ describe('pestañas persistidas entre arranques', () => {
     expect(mapTab).toHaveAccessibleName(messages.shell.views.map);
     expect(mapTab).not.toHaveAccessibleName(world.name);
     expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
-    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(mapTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'map',
     );
   });
 
-  it('nombra la ficha abierta desde la lista con su nombre, icono y tono del tipo', async () => {
+  it('nombra la ficha abierta desde la lista con su nombre e icono', async () => {
     const world = makeWorld();
     const entity = makeEntity({ worldId: world.id });
 
@@ -1128,7 +1127,7 @@ describe('pestañas persistidas entre arranques', () => {
     ).toBeInTheDocument();
 
     // La lista entrega el resumen de la ficha al abrirla: la pestaña nace con
-    // su nombre, su icono y el tono de su tipo sin esperar a que cargue.
+    // su nombre y su icono sin esperar a que cargue.
     const user = userEvent.setup();
 
     await user.click(
@@ -1146,14 +1145,13 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(entityTab).toHaveAccessibleName(entity.name);
     expect(entityTab).not.toHaveAccessibleName(world.name);
-    expect(entityTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(entityTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      entity.typeColor,
     );
     expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
   });
 
-  it('nombra la pestaña del mapa abierto desde la lista con su nombre, icono y tono', async () => {
+  it('nombra la pestaña del mapa abierto desde la lista con su nombre e icono', async () => {
     const world = makeWorld();
     const map = makeMapSummary({ worldId: world.id });
     const renamed = { ...map, name: 'Costa renombrada' };
@@ -1218,14 +1216,13 @@ describe('pestañas persistidas entre arranques', () => {
     expect(mapTab).toHaveAccessibleName(map.name);
     expect(mapTab).not.toHaveAccessibleName(world.name);
     expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
-    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(mapTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'map',
     );
     expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
 
     // Reabrir el mismo mapa no duplica la pestaña: el nombre fresco sustituye
-    // al anterior y el tono de mapa permanece.
+    // al anterior.
     await user.click(
       within(worldNavGroup()).getByRole('button', {
         name: messages.shell.worldNav.maps,
@@ -1243,9 +1240,8 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(renamedTab).toHaveAccessibleName(renamed.name);
     expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
-    expect(renamedTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(renamedTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'map',
     );
   });
 
@@ -1296,14 +1292,13 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(mapTab).toHaveAccessibleName(map.name);
     expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
-    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(mapTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'map',
     );
     expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
   });
 
-  it('abre un mapa desde la búsqueda con su título genérico, tono mapa y sin duplicar', async () => {
+  it('abre un mapa desde la búsqueda con su título genérico y sin duplicar', async () => {
     const world = makeWorld();
     const hit: SearchHit = {
       id: `map:${MAP_ID}`,
@@ -1360,9 +1355,8 @@ describe('pestañas persistidas entre arranques', () => {
     expect(mapTab).toHaveAccessibleName(messages.shell.views.map);
     expect(mapTab).not.toHaveAccessibleName(hit.title);
     expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
-    expect(mapTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(mapTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'map',
     );
     expect(mapTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
 
@@ -1406,9 +1400,8 @@ describe('pestañas persistidas entre arranques', () => {
 
     expect(entityTab).toHaveAccessibleName(entity.name);
     expect(entityTab).not.toHaveAccessibleName(messages.shell.views.entity);
-    expect(entityTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(entityTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      entity.typeColor,
     );
     expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
     expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
@@ -1464,13 +1457,11 @@ describe('pestañas persistidas entre arranques', () => {
     expect(firstTab).toHaveAccessibleName(first.name);
     expect(secondTab).toHaveAccessibleName(second.name);
     expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
-    expect(firstTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(firstTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      first.typeColor,
     );
-    expect(secondTab.closest('[role="presentation"]')).toHaveAttribute(
+    expect(secondTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      second.typeColor,
     );
     expect(firstTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
     expect(secondTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();

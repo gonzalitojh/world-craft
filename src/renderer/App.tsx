@@ -61,7 +61,7 @@ import {
 } from './shell/app-shell';
 import { useUiPreferences } from './preferences/use-ui-preferences';
 import { SETTINGS_HASH, isPersistedView, resolveAppView } from './shell/routes';
-import type { TabStripItem, TabStripTone } from './shell/tab-strip';
+import type { TabStripItem } from './shell/tab-strip';
 import {
   tabKey,
   type TabMeta,
@@ -209,28 +209,6 @@ function tabIconOf(tab: ElementTab, meta: TabMeta | undefined): ReactNode {
       }
 
       return <TypeIcon name="scroll" />;
-    }
-  }
-}
-
-/**
- * Tono de la franja de color de una pestaña de elemento.
- *
- * El mapa usa su tono propio; las fichas, el color de su tipo cuando es un
- * color válido (`WorldMarkTone` es numérico y no cabe en la tira). Sin tono
- * resuelto, la ficha queda neutra.
- */
-function tabToneOf(
-  tab: ElementTab,
-  meta: TabMeta | undefined,
-): TabStripTone | undefined {
-  switch (tab.kind) {
-    case 'map':
-      return 'map';
-    case 'entity': {
-      const color = meta?.color;
-
-      return typeof color === 'string' ? color : undefined;
     }
   }
 }
@@ -1749,7 +1727,7 @@ export function App({ initialPreferences }: AppProps) {
    * visible (#286): sigue siendo el ancla interna del modelo y del snapshot
    * persistido —nunca se cierra—, pero la tira solo muestra las pestañas de
    * ficha y mapa abiertas, que permanecen aunque la base esté activa. Fichas
-   * y mapas usan sus metadatos de sesión (título, icono y tono) y, sin título
+   * y mapas usan sus metadatos de sesión (título e icono) y, sin título
    * propio, la ficha cae al nombre recordado del destino reciente y, en último
    * término, a la etiqueta de la vista; el mapa, directamente a su etiqueta.
    */
@@ -1781,18 +1759,12 @@ export function App({ initialPreferences }: AppProps) {
           title = meta?.title ?? label;
         }
 
-        const tone = tabToneOf(tab, meta);
-        const item = {
+        return {
           key,
           title,
           closable: true,
           icon: tabIconOf(tab, meta),
         };
-
-        // Sin tono resuelto (ficha cuyo color aún no se conoce) se omite la
-        // franja: el color nunca es el único indicador y la tira la pinta solo
-        // si el ítem la trae.
-        return tone === undefined ? item : { ...item, tone };
       });
   }, [
     currentWorldId,

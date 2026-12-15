@@ -14,14 +14,12 @@ const items: readonly TabStripItem[] = [
     title: 'Mundo Ámbar',
     closable: true,
     icon: <svg data-testid="icon-world" viewBox="0 0 16 16" />,
-    tone: 'world',
   },
   {
     key: 'entity:1:2',
     title: 'Ficha del héroe',
     closable: true,
     icon: <svg data-testid="icon-hero" viewBox="0 0 16 16" />,
-    tone: 'moss',
   },
 ];
 
@@ -316,23 +314,21 @@ describe('TabStrip', () => {
     expect(tab).toHaveAccessibleName('Mundo Ámbar');
   });
 
-  it('aplica data-tab-tone con el tono indicado en cada pestaña', () => {
+  it('no expone data-tab-tone en ninguna pestaña', () => {
     renderStrip('home');
 
     const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
     const hero = screen.getByRole('tab', { name: 'Ficha del héroe' });
 
-    expect(world.closest('[role="presentation"]')).toHaveAttribute(
+    expect(world.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'world',
     );
-    expect(hero.closest('[role="presentation"]')).toHaveAttribute(
+    expect(hero.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
-      'moss',
     );
   });
 
-  it('una pestaña sin icono ni tono no renderiza ni uno ni otro', () => {
+  it('una pestaña sin icono no renderiza icono', () => {
     const { container } = renderStrip('home');
 
     const home = screen.getByRole('tab', { name: 'Inicio' });
@@ -342,7 +338,7 @@ describe('TabStrip', () => {
     expect(home.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
     );
-    expect(container.querySelectorAll('[data-tab-tone]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-tab-tone]')).toHaveLength(0);
   });
 
   it('navega, activa y cierra con teclado una pestaña con icono', async () => {
