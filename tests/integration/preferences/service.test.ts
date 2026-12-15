@@ -31,6 +31,19 @@ const ASSET_ID = '01900000-0000-7000-8000-000000000004';
 const RELATION_TYPE_ID = '01900000-0000-7000-8000-000000000005';
 const RELATION_ID = '01900000-0000-7000-8000-000000000006';
 
+const WORLD_TABS = {
+  currentWorldId: WORLD_ID,
+  entries: {
+    [WORLD_ID]: {
+      tabs: [
+        { kind: 'world', worldId: WORLD_ID, section: 'summary' },
+        { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
+      ],
+      activeKey: `entity:${ENTITY_ID}`,
+    },
+  },
+} as const;
+
 interface Context {
   readonly temp: TempDatabase;
   readonly client: DatabaseClient;
@@ -280,6 +293,44 @@ describe('servicio de preferencias', () => {
     expect(ctx.service.get().recentLocation).toBeNull();
   });
 
+  it('persiste worldTabs validado y no lo reescribe si no cambia', async () => {
+    const ctx = await createContext();
+
+    ctx.setClock(1111);
+    ctx.service.update({ worldTabs: WORLD_TABS });
+
+    const row = ctx.repository.readAll().get(UI_PREFERENCE_KEYS.worldTabs);
+
+    expect(JSON.parse(row ?? '')).toEqual(WORLD_TABS);
+    expect(ctx.service.get().worldTabs).toEqual(WORLD_TABS);
+
+    ctx.setClock(2222);
+    ctx.service.update({ worldTabs: WORLD_TABS });
+
+    const timestamps = ctx.client.sqlite
+      .prepare('select updated_at from app_settings where key = ?')
+      .all(UI_PREFERENCE_KEYS.worldTabs) as readonly {
+      readonly updated_at: number;
+    }[];
+
+    expect(timestamps).toEqual([{ updated_at: 1111 }]);
+  });
+
+  it('borra la fila cuando worldTabs es null', async () => {
+    const ctx = await createContext();
+
+    ctx.service.update({ worldTabs: WORLD_TABS });
+    expect(ctx.repository.readAll().has(UI_PREFERENCE_KEYS.worldTabs)).toBe(
+      true,
+    );
+
+    ctx.service.update({ worldTabs: null });
+    expect(ctx.repository.readAll().has(UI_PREFERENCE_KEYS.worldTabs)).toBe(
+      false,
+    );
+    expect(ctx.service.get().worldTabs).toBeNull();
+  });
+
   it('no reescribe ni cambia updated_at al repetir el mismo valor', async () => {
     const ctx = await createContext();
 
@@ -315,6 +366,7 @@ describe('servicio de preferencias', () => {
       NOW,
     );
     insert.run(UI_PREFERENCE_KEYS.recentLocation, '{"kind":"entity"}', NOW);
+    insert.run(UI_PREFERENCE_KEYS.worldTabs, '{"entries":', NOW);
 
     const preferences = ctx.service.get();
 
@@ -325,8 +377,12 @@ describe('servicio de preferencias', () => {
     expect(preferences.entityView.propertiesWidth).toBe(320);
     expect(preferences.entityView.sections.relations).toBe(true);
     expect(preferences.recentLocation).toBeNull();
+    expect(preferences.worldTabs).toBeNull();
     expect(ctx.repository.readAll().get(UI_PREFERENCE_KEYS.theme)).toBe(
       '"sepia"',
+    );
+    expect(ctx.repository.readAll().get(UI_PREFERENCE_KEYS.worldTabs)).toBe(
+      '{"entries":',
     );
   });
 
@@ -338,6 +394,7 @@ describe('servicio de preferencias', () => {
       theme: 'dark',
       railCollapsed: true,
       recentLocation: { kind: 'world', worldId: WORLD_ID },
+      worldTabs: WORLD_TABS,
     });
 
     const backupFile = join(ctx.paths.dailyBackupsDir, 'copia-test.txt');

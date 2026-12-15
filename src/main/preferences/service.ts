@@ -10,7 +10,8 @@
  * - Leer no crea filas ni repara valores.
  * - Escribir solo toca las claves cuyo JSON cambia y agrupa todo en una
  *   transacción.
- * - `recentLocation: null` borra la fila, nunca guarda `null`.
+ * - `recentLocation: null` y `worldTabs: null` borran la fila, nunca guardan
+ *   `null`.
  * - `reset` borra solo `ui.*` y devuelve los valores por defecto.
  */
 import type { WorldCraftDatabase } from '../db/client';
@@ -57,8 +58,8 @@ interface StoredEntry {
 /**
  * Serializa el snapshot canónico.
  *
- * `recentLocation` ausente significa «borrar la fila»; el resto de claves
- * siempre se serializan para poder comparar con lo almacenado.
+ * `recentLocation` y `worldTabs` ausentes significan «borrar la fila»; el resto
+ * de claves siempre se serializan para poder comparar con lo almacenado.
  */
 function toStoredEntries(preferences: UiPreferences): StoredEntry[] {
   const entries: StoredEntry[] = [
@@ -92,6 +93,13 @@ function toStoredEntries(preferences: UiPreferences): StoredEntry[] {
     entries.push({
       key: UI_PREFERENCE_KEYS.recentLocation,
       value: JSON.stringify(preferences.recentLocation),
+    });
+  }
+
+  if (preferences.worldTabs !== null) {
+    entries.push({
+      key: UI_PREFERENCE_KEYS.worldTabs,
+      value: JSON.stringify(preferences.worldTabs),
     });
   }
 
@@ -214,6 +222,15 @@ export function createPreferencesService(
         );
       }
 
+      if (next.worldTabs !== null) {
+        writeIfChanged(
+          UI_PREFERENCE_KEYS.worldTabs,
+          entries.get(UI_PREFERENCE_KEYS.worldTabs) ?? '',
+          JSON.stringify(current.worldTabs) !== JSON.stringify(next.worldTabs),
+          parsed.data.worldTabs !== undefined,
+        );
+      }
+
       const deletes: UiPreferenceKey[] = [];
 
       if (
@@ -222,6 +239,14 @@ export function createPreferencesService(
         stored.has(UI_PREFERENCE_KEYS.recentLocation)
       ) {
         deletes.push(UI_PREFERENCE_KEYS.recentLocation);
+      }
+
+      if (
+        next.worldTabs === null &&
+        parsed.data.worldTabs !== undefined &&
+        stored.has(UI_PREFERENCE_KEYS.worldTabs)
+      ) {
+        deletes.push(UI_PREFERENCE_KEYS.worldTabs);
       }
 
       if (writes.length > 0 || deletes.length > 0) {
