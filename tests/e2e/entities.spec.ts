@@ -1800,9 +1800,7 @@ test('matriz 1024/1280/1600 × temas × panel abierto/cerrado sin desbordar y co
   await expect(
     page.getByRole('heading', { level: 2, name: LONG_NAME }),
   ).toBeVisible();
-  await expect(page.locator('.wc-document-header__slug')).toHaveText(
-    'a'.repeat(80),
-  );
+  await expect(page.locator('.wc-document-header__slug')).toHaveCount(0);
 
   const aliases = page.locator('.wc-document-header__aliases');
 

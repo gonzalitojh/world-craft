@@ -107,18 +107,11 @@ async function fillWorldForm(
     readonly summary?: string;
     readonly description?: string;
     readonly genres?: string;
-    readonly slug?: string;
   },
 ) {
   await page
     .getByLabel(messages.worlds.form.nameLabel, { exact: false })
     .fill(values.name);
-
-  if (values.slug !== undefined) {
-    await page
-      .getByLabel(messages.worlds.form.slugLabel, { exact: false })
-      .fill(values.slug);
-  }
 
   if (values.summary !== undefined) {
     await page
@@ -144,7 +137,6 @@ async function createWorld(
     readonly summary?: string;
     readonly description?: string;
     readonly genres?: string;
-    readonly slug?: string;
   },
 ) {
   await openCreateDialog(page);
@@ -498,8 +490,6 @@ test('la vista de mundo no desborda ni rompe el contraste con contenido largo', 
 }) => {
   const longName =
     'Crónica de la expedición al archipiélago de las Mareas Grises y los pactos de sal del alba';
-  const longSlug =
-    'cronica-de-la-expedicion-al-archipielago-mareas-grises-pactos-de-sal';
   const description =
     'La expedición recorrió las islas del norte, levantó actas de cada desembarco y dibujó a mano las líneas de bajamar que el atlas oficial daba por definitivas. '
       .repeat(40)
@@ -516,12 +506,10 @@ test('la vista de mundo no desborda ni rompe el contraste con contenido largo', 
   ];
 
   expect(longName.length).toBeLessThanOrEqual(120);
-  expect(longSlug.length).toBeLessThanOrEqual(80);
   expect(description).toHaveLength(4_000);
 
   await createWorld(page, {
     name: longName,
-    slug: longSlug,
     description,
     genres: genres.join(', '),
   });
@@ -548,7 +536,6 @@ test('la vista de mundo no desborda ni rompe el contraste con contenido largo', 
         await expect(page.locator('.wc-world-header__genres li')).toHaveCount(
           8,
         );
-        await expect(page.getByText(longSlug)).toBeVisible();
 
         const descriptionNode = page.locator('.wc-world-description');
 

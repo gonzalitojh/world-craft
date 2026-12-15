@@ -345,7 +345,6 @@ describe('formulario de mundo', () => {
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith({
         name: 'Las Mareas Grises',
-        slug: undefined,
         summary: 'Una historia de mareas',
         description: null,
         genres: ['Fantasía', 'Aventura'],
@@ -405,9 +404,7 @@ describe('formulario de mundo', () => {
     expect(
       screen.getByLabelText(messages.worlds.form.nameLabel, { exact: false }),
     ).toHaveValue(world.name);
-    expect(screen.getByLabelText(messages.worlds.form.slugLabel)).toHaveValue(
-      world.slug,
-    );
+    expect(screen.queryByLabelText(messages.worlds.form.slugLabel)).toBeNull();
 
     fireEvent.click(
       screen.getByRole('button', { name: messages.worlds.form.submitEdit }),

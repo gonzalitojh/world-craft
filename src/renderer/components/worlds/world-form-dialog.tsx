@@ -8,8 +8,6 @@ import {
   WORLD_LANGUAGES,
   WORLD_DESCRIPTION_TEXT_MAX_LENGTH,
   WORLD_NAME_MAX_LENGTH,
-  WORLD_SLUG_MAX_LENGTH,
-  WORLD_SLUG_PATTERN,
   WORLD_SUMMARY_MAX_LENGTH,
   type WorldCreateInput,
   type WorldDetail,
@@ -55,7 +53,6 @@ export interface WorldFormDialogProps {
 
 interface FormValues {
   readonly name: string;
-  readonly slug: string;
   readonly summary: string;
   readonly description: WorldRichTextDocument | null;
   readonly genres: string;
@@ -65,7 +62,6 @@ interface FormValues {
 
 interface FormErrors {
   name?: string;
-  slug?: string;
   genres?: string;
   description?: string;
   form?: string;
@@ -73,7 +69,6 @@ interface FormErrors {
 
 const EMPTY_VALUES: FormValues = {
   name: '',
-  slug: '',
   summary: '',
   description: null,
   genres: '',
@@ -89,7 +84,6 @@ function toFormValues(world: WorldDetail | null | undefined): FormValues {
 
   return {
     name: world.name,
-    slug: world.slug,
     summary: world.summary ?? '',
     description: world.description,
     genres: world.genres.join(', '),
@@ -129,7 +123,6 @@ export function WorldFormDialog({
   const { messages, formats } = useI18n();
   const formId = useId();
   const nameId = useId();
-  const slugId = useId();
   const genresId = useId();
   const formErrorRef = useRef<HTMLParagraphElement | null>(null);
   const editorRef = useRef<Editor | null>(null);
@@ -163,16 +156,11 @@ export function WorldFormDialog({
     event.preventDefault();
 
     const name = values.name.trim();
-    const slug = values.slug.trim();
     const genres = splitGenres(values.genres);
     const nextErrors: FormErrors = {};
 
     if (name.length === 0) {
       nextErrors.name = messages.worlds.form.nameRequired;
-    }
-
-    if (slug.length > 0 && !WORLD_SLUG_PATTERN.test(slug)) {
-      nextErrors.slug = messages.worlds.form.slugInvalid;
     }
 
     if (
@@ -214,8 +202,6 @@ export function WorldFormDialog({
 
       if (nextErrors.name !== undefined) {
         document.getElementById(nameId)?.focus();
-      } else if (nextErrors.slug !== undefined) {
-        document.getElementById(slugId)?.focus();
       } else if (nextErrors.description !== undefined) {
         editorRef.current?.commands.focus();
       } else if (nextErrors.genres !== undefined) {
@@ -227,7 +213,6 @@ export function WorldFormDialog({
 
     const common = {
       name,
-      slug: slug.length > 0 ? slug : undefined,
       summary: values.summary.trim().length > 0 ? values.summary : null,
       description: values.description,
       genres,
@@ -297,19 +282,6 @@ export function WorldFormDialog({
           maxLength={WORLD_NAME_MAX_LENGTH}
           required
           error={errors.name}
-        />
-
-        <TextField
-          id={slugId}
-          label={messages.worlds.form.slugLabel}
-          hint={messages.worlds.form.slugHint}
-          value={values.slug}
-          onChange={(event) => {
-            setValue('slug', event.target.value);
-          }}
-          maxLength={WORLD_SLUG_MAX_LENGTH}
-          autoComplete="off"
-          error={errors.slug}
         />
 
         <TextAreaField

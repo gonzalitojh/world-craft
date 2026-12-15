@@ -245,10 +245,6 @@ export function EntityDocumentHeader({
         <time dateTime={new Date(entity.updatedAt).toISOString()}>
           {messages.entities.card.updated(formats.formatDate(entity.updatedAt))}
         </time>
-        <span className="wc-document-header__separator" aria-hidden="true">
-          ·
-        </span>
-        <code className="wc-document-header__slug">{entity.slug}</code>
       </p>
     </header>
   );

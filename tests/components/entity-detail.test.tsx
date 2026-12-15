@@ -532,6 +532,8 @@ describe('ficha como documento vivo', () => {
         selector: '.wc-badge',
       }),
     ).toBeNull();
+    // La cabecera ya no muestra el slug de la ficha.
+    expect(document.querySelector('.wc-document-header__slug')).toBeNull();
 
     // El editor de lectura no conserva el rol de formulario de Tiptap.
     const editor = document.querySelector<HTMLElement>('.wc-editor__content');
