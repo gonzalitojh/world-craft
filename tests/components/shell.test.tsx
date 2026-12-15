@@ -311,6 +311,64 @@ describe('AppShell', () => {
     expect(container.querySelector('h1')).toBe(heading);
   });
 
+  it('sin acción de vuelta la barra superior no pinta Atrás', () => {
+    const { container } = renderShell();
+    const topbar = container.querySelector('.wc-topbar') as HTMLElement;
+
+    expect(
+      screen.queryByRole('button', { name: messages.shell.tabs.back }),
+    ).toBeNull();
+    // El título sigue siendo el primer elemento de la barra.
+    expect(topbar.firstElementChild).toBe(
+      screen.getByRole('heading', { level: 1 }),
+    );
+  });
+
+  it('con acción de vuelta pinta Atrás antes del título y ejecuta el callback', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const { container } = renderShell({
+      backAction: { label: messages.shell.tabs.back, onSelect },
+    });
+
+    const back = screen.getByRole('button', {
+      name: messages.shell.tabs.back,
+    });
+    const heading = screen.getByRole('heading', { level: 1 });
+    const actions = container.querySelector(
+      '.wc-topbar__actions',
+    ) as HTMLElement;
+
+    expect(back).toHaveClass('wc-icon-button--ghost');
+    expect(
+      back.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      heading.compareDocumentPosition(actions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    back.focus();
+
+    expect(back).toHaveFocus();
+
+    await user.click(back);
+
+    expect(onSelect).toHaveBeenCalledOnce();
+
+    // Las acciones de búsqueda y tema siguen presentes junto a Atrás.
+    expect(
+      screen.getByRole('button', { name: messages.shell.searchTrigger }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: messages.shell.theme.switchLabel(
+          messages.shell.theme.currentLight,
+        ),
+      }),
+    ).toBeInTheDocument();
+  });
+
   it('muestra Ajustes en el pie encima de plegar y lo marca actual', () => {
     const { container } = renderShell({ view: 'settings' });
     const footer = container.querySelector('.wc-shell__rail-footer');

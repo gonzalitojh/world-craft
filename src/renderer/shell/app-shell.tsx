@@ -43,11 +43,23 @@ export interface WorldNav {
   readonly sections: readonly WorldNavSection[];
 }
 
+/** Acción de vuelta contextual de la barra superior. */
+export interface ShellBackAction {
+  /** Nombre accesible del botón; el icono por sí solo no describe la acción. */
+  readonly label: string;
+  readonly onSelect: () => void;
+}
+
 export interface AppShellProps {
   readonly view: AppView;
   /** Título de la barra superior; puede ser el nombre de un mundo. */
   readonly title: string;
   readonly onNavigate: (view: AppNavView) => void;
+  /**
+   * Acción de vuelta de la vista; se pinta al inicio de la barra superior,
+   * antes del título. Sin ella la barra se comporta como siempre.
+   */
+  readonly backAction?: ShellBackAction | undefined;
   /** Acción primaria de la vista; como máximo una por pantalla. */
   readonly primaryAction?: ShellPrimaryAction | undefined;
   /** Acciones secundarias de la vista; se muestran en el menú «⋯». */
@@ -82,6 +94,24 @@ const NO_TABS: readonly TabStripItem[] = [];
 
 /** Acción de reserva mientras App no conecte las pestañas (issue #246). */
 const noop = (): void => {};
+
+/** Icono decorativo de Atrás: cheurón a la izquierda. */
+function BackIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M12 5l-5 5 5 5" />
+    </svg>
+  );
+}
 
 function SearchIcon({
   className = 'wc-nav-item__icon',
@@ -349,6 +379,7 @@ export function AppShell({
   view,
   title,
   onNavigate,
+  backAction,
   primaryAction,
   secondaryActions,
   onOpenPalette,
@@ -602,6 +633,13 @@ export function AppShell({
 
           <div className="wc-shell__workspace">
             <header className="wc-topbar">
+              {backAction === undefined ? null : (
+                <IconButton
+                  label={backAction.label}
+                  icon={<BackIcon />}
+                  onClick={backAction.onSelect}
+                />
+              )}
               <h1 className="wc-topbar__title" title={title}>
                 {title}
               </h1>
