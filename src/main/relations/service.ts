@@ -7,8 +7,8 @@
  *
  * Reglas:
  * - Una relación une dos fichas vivas del mismo mundo; no admite origen igual a
- *   destino ni duplicados exactos. Un tipo simétrico (mismo nombre directo e
- *   inverso) tampoco admite la arista inversa duplicada.
+ *   destino ni duplicados exactos, ni la misma relación con el mismo tipo en
+ *   sentido contrario entre las mismas dos fichas.
  * - El tipo es del sistema o de ese mismo mundo; los del sistema no se editan
  *   ni se borran.
  * - Las etiquetas vacías se guardan como `null` y la interfaz usa el nombre del
@@ -126,9 +126,6 @@ export function createRelationsService(
     return entity;
   };
 
-  const isSymmetric = (type: RelationTypeRecord): boolean =>
-    type.name === type.inverseName;
-
   const assertNotDuplicate = (
     worldId: string,
     sourceId: string,
@@ -149,7 +146,6 @@ export function createRelationsService(
     }
 
     if (
-      isSymmetric(type) &&
       repository.findDuplicate(
         worldId,
         targetId,
@@ -159,7 +155,7 @@ export function createRelationsService(
       ) !== null
     ) {
       throw new RelationInputError(
-        'Esa relación simétrica ya existe en el sentido contrario.',
+        'Esa relación ya existe en el sentido contrario.',
       );
     }
   };

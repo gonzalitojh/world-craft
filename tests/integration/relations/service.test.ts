@@ -203,7 +203,7 @@ describe('servicio de relaciones', () => {
     }
   });
 
-  it('rechaza duplicados, simétricos invertidos y autorreferencias', async () => {
+  it('rechaza duplicados, inversos y autorreferencias', async () => {
     const fixture = await createFixture();
 
     try {
@@ -232,6 +232,23 @@ describe('servicio de relaciones', () => {
       expect(() =>
         fixture.relations.create({
           worldId: world.id,
+          sourceId: puerto,
+          targetId: mara,
+          typeId: ally?.id ?? '',
+        }),
+      ).toThrow(RelationInputError);
+      expect(() =>
+        fixture.relations.create({
+          worldId: world.id,
+          sourceId: puerto,
+          targetId: mara,
+          typeId: ally?.id ?? '',
+        }),
+      ).toThrow('Esa relación ya existe en el sentido contrario.');
+
+      expect(() =>
+        fixture.relations.create({
+          worldId: world.id,
           sourceId: mara,
           targetId: mara,
           typeId: ally?.id ?? '',
@@ -253,6 +270,216 @@ describe('servicio de relaciones', () => {
           typeId: related?.id ?? '',
         }),
       ).toThrow(RelationInputError);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('permite tipos distintos en sentidos opuestos', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Sentidos opuestos' });
+      const { mara, puerto } = createEntities(fixture, world.id);
+      const types = fixture.relations.listTypes(world.id);
+      const ally = types.find((type) => type.key === 'ally-of');
+      const enemy = types.find((type) => type.key === 'enemy-of');
+
+      fixture.relations.create({
+        worldId: world.id,
+        sourceId: mara,
+        targetId: puerto,
+        typeId: ally?.id ?? '',
+      });
+
+      const reverse = fixture.relations.create({
+        worldId: world.id,
+        sourceId: puerto,
+        targetId: mara,
+        typeId: enemy?.id ?? '',
+      });
+
+      expect(reverse.typeKey).toBe('enemy-of');
+      expect(reverse.source.id).toBe(puerto);
+      expect(reverse.target.id).toBe(mara);
+      expect(fixture.relations.list({ worldId: world.id })).toHaveLength(2);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('las etiquetas sobrescritas no eluden la inversa', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Etiquetas propias' });
+      const { mara, puerto } = createEntities(fixture, world.id);
+      const types = fixture.relations.listTypes(world.id);
+      const ally = types.find((type) => type.key === 'ally-of');
+      const enemy = types.find((type) => type.key === 'enemy-of');
+
+      const edge = fixture.relations.create({
+        worldId: world.id,
+        sourceId: mara,
+        targetId: puerto,
+        typeId: ally?.id ?? '',
+        label: 'Alianza del faro',
+        inverseLabel: 'Faro aliado de Mara',
+      });
+
+      expect(edge.label).toBe('Alianza del faro');
+      expect(edge.inverseLabel).toBe('Faro aliado de Mara');
+
+      expect(() =>
+        fixture.relations.create({
+          worldId: world.id,
+          sourceId: puerto,
+          targetId: mara,
+          typeId: ally?.id ?? '',
+        }),
+      ).toThrow(RelationInputError);
+
+      const reverse = fixture.relations.create({
+        worldId: world.id,
+        sourceId: puerto,
+        targetId: mara,
+        typeId: enemy?.id ?? '',
+      });
+
+      expect(reverse.typeKey).toBe('enemy-of');
+      expect(fixture.relations.list({ worldId: world.id })).toHaveLength(2);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('permite el mismo tipo entre pares de fichas distintas', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Pares distintos' });
+      const { mara, puerto } = createEntities(fixture, world.id);
+      const character = fixture.entityTypes
+        .list(world.id)
+        .find((type) => type.key === 'character');
+      const iris = fixture.entities.create({
+        worldId: world.id,
+        typeId: character?.id ?? '',
+        name: 'Iris Faro',
+      });
+      const vega = fixture.entities.create({
+        worldId: world.id,
+        typeId: character?.id ?? '',
+        name: 'Vega Alta',
+      });
+      const ally = fixture.relations
+        .listTypes(world.id)
+        .find((type) => type.key === 'ally-of');
+
+      fixture.relations.create({
+        worldId: world.id,
+        sourceId: mara,
+        targetId: puerto,
+        typeId: ally?.id ?? '',
+      });
+      fixture.relations.create({
+        worldId: world.id,
+        sourceId: iris.id,
+        targetId: vega.id,
+        typeId: ally?.id ?? '',
+      });
+      fixture.relations.create({
+        worldId: world.id,
+        sourceId: vega.id,
+        targetId: mara,
+        typeId: ally?.id ?? '',
+      });
+
+      expect(fixture.relations.list({ worldId: world.id })).toHaveLength(3);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('al actualizar no choca consigo misma ni con la inversa', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Actualizar tipos' });
+      const { mara, puerto } = createEntities(fixture, world.id);
+      const types = fixture.relations.listTypes(world.id);
+      const ally = types.find((type) => type.key === 'ally-of');
+      const enemy = types.find((type) => type.key === 'enemy-of');
+      const knows = types.find((type) => type.key === 'knows');
+
+      const forward = fixture.relations.create({
+        worldId: world.id,
+        sourceId: mara,
+        targetId: puerto,
+        typeId: ally?.id ?? '',
+      });
+      const reverse = fixture.relations.create({
+        worldId: world.id,
+        sourceId: puerto,
+        targetId: mara,
+        typeId: enemy?.id ?? '',
+      });
+
+      const updated = fixture.relations.update({
+        worldId: world.id,
+        id: forward.id,
+        typeId: ally?.id ?? '',
+        label: 'Alianza renovada',
+        inverseLabel: 'Aliado renovado',
+        notes: null,
+        strength: 3,
+        metadata: {},
+      });
+
+      expect(updated?.typeKey).toBe('ally-of');
+      expect(updated?.label).toBe('Alianza renovada');
+      expect(updated?.inverseLabel).toBe('Aliado renovado');
+
+      expect(() =>
+        fixture.relations.update({
+          worldId: world.id,
+          id: forward.id,
+          typeId: enemy?.id ?? '',
+          label: null,
+          inverseLabel: null,
+          notes: null,
+          strength: 1,
+          metadata: {},
+        }),
+      ).toThrow(RelationInputError);
+
+      const changed = fixture.relations.update({
+        worldId: world.id,
+        id: forward.id,
+        typeId: knows?.id ?? '',
+        label: null,
+        inverseLabel: null,
+        notes: null,
+        strength: 1,
+        metadata: {},
+      });
+
+      expect(changed?.typeKey).toBe('knows');
+
+      expect(() =>
+        fixture.relations.update({
+          worldId: world.id,
+          id: reverse.id,
+          typeId: knows?.id ?? '',
+          label: null,
+          inverseLabel: null,
+          notes: null,
+          strength: 1,
+          metadata: {},
+        }),
+      ).toThrow(RelationInputError);
+
+      expect(fixture.relations.list({ worldId: world.id })).toHaveLength(2);
     } finally {
       await fixture.close();
     }
