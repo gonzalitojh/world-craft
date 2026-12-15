@@ -2025,6 +2025,11 @@ export function App({ initialPreferences }: AppProps) {
             onOpenEntity={(entityId) => {
               void openWorldDescriptionEntity(entityId);
             }}
+            onEdit={() => {
+              if (activeWorld !== null) {
+                void openEdit(activeWorld);
+              }
+            }}
             onChangeCover={(assetId) => {
               void setWorldCover(assetId);
             }}

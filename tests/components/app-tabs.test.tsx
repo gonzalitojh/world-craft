@@ -16,7 +16,8 @@ import {
 } from '@/shared/contracts/preferences';
 import { createIdleUpdateSnapshot } from '@/shared/contracts/updates';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
-import type { WorldDetail } from '@/shared/contracts/worlds';
+import type { WorldDetail, WorldUpdateInput } from '@/shared/contracts/worlds';
+import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
 const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
 
@@ -130,9 +131,36 @@ function installApi(
 ): {
   readonly remove: ReturnType<typeof vi.fn>;
   readonly update: ReturnType<typeof vi.fn>;
+  readonly updateWorld: ReturnType<typeof vi.fn>;
 } {
   const remove = vi.fn(async () => ({ ok: true, data: { deleted: true } }));
   const update = vi.fn(async (patch: unknown) => ({ ok: true, data: patch }));
+  // Almacén mutable para que `updateWorld` (worlds.update) y `get`/`list`
+  // reflejen lo guardado al refrescar la biblioteca y el mundo seleccionado,
+  // como hace la API real.
+  const worldStore: WorldDetail[] = [...worlds];
+  const updateWorld = vi.fn(async (input: WorldUpdateInput) => {
+    const index = worldStore.findIndex((world) => world.id === input.id);
+
+    if (index === -1) {
+      return { ok: true, data: null };
+    }
+
+    const current = worldStore[index];
+
+    if (current === undefined) {
+      return { ok: true, data: null };
+    }
+
+    const patch = Object.fromEntries(
+      Object.entries(input).filter(([, value]) => value !== undefined),
+    );
+    const updated = { ...current, ...patch } as WorldDetail;
+
+    worldStore[index] = updated;
+
+    return { ok: true, data: updated };
+  });
   const api = {
     appInfo: { name: 'World Craft', version: '0.1.0' },
     shell: { openExternal: vi.fn() },
@@ -148,12 +176,13 @@ function installApi(
       reset: vi.fn(async () => ({ ok: true, data: idlePreferences() })),
     },
     worlds: {
-      list: vi.fn(async () => ({ ok: true, data: worlds })),
+      list: vi.fn(async () => ({ ok: true, data: worldStore })),
       get: vi.fn(async (id: string) => ({
         ok: true,
-        data: worlds.find((world) => world.id === id) ?? null,
+        data: worldStore.find((world) => world.id === id) ?? null,
       })),
       listActivity: vi.fn(async () => ({ ok: true, data: [] })),
+      update: updateWorld,
       remove,
     },
     entities: {
@@ -241,7 +270,7 @@ function installApi(
     value: api,
   });
 
-  return { remove, update };
+  return { remove, update, updateWorld };
 }
 
 function renderApp(preferences: UiPreferences = idlePreferences()) {
@@ -945,6 +974,74 @@ describe('grupo contextual del mundo en el rail', () => {
   });
 });
 
+describe('edición desde el Resumen del mundo', () => {
+  it('abre el diálogo desde el Resumen y guardar actualiza la vista', async () => {
+    const world = makeWorld({
+      slug: 'cronica-de-las-mareas',
+      language: 'es',
+      summary: 'Resumen original',
+      description: plainTextToRichTextDocument('Descripción original.'),
+      genres: ['Fantasía'],
+    });
+    const { updateWorld } = installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', {
+      level: 2,
+      name: messages.worlds.detail.summaryTitle,
+    });
+
+    const user = userEvent.setup();
+
+    // Entrada directa desde el Resumen (#287), sin abrir el menú superior.
+    await user.click(
+      screen.getByRole('button', { name: messages.worlds.card.edit }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.worlds.form.editTitle(world.name),
+    });
+
+    expect(dialog).toBeVisible();
+    expect(
+      within(dialog).getByLabelText(messages.worlds.form.nameLabel, {
+        exact: false,
+      }),
+    ).toHaveValue(world.name);
+
+    const summary = within(dialog).getByLabelText(
+      messages.worlds.form.summaryLabel,
+      { exact: false },
+    );
+
+    await user.clear(summary);
+    await user.type(summary, 'Resumen actualizado');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.worlds.form.submitEdit }),
+    );
+
+    await waitFor(() => {
+      expect(updateWorld).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: world.id,
+          summary: 'Resumen actualizado',
+        }),
+      );
+    });
+    expect(
+      screen.queryByRole('dialog', {
+        name: messages.worlds.form.editTitle(world.name),
+      }),
+    ).toBeNull();
+
+    // refreshLibrary + refreshSelected dejan el nuevo resumen en la vista.
+    expect(await screen.findByText('Resumen actualizado')).toBeInTheDocument();
+    expect(screen.queryByText('Resumen original')).toBeNull();
+  });
+});
+
 describe('pestañas persistidas entre arranques', () => {
   function preferencesWith(worldTabs: WorldTabsPreference): UiPreferences {
     return { ...idlePreferences(), worldTabs };
@@ -1432,9 +1529,7 @@ describe('pestañas persistidas entre arranques', () => {
 
     await waitFor(() => {
       expect(removeEntity).toHaveBeenCalled();
-      expect(
-        screen.queryByRole('tab', { name: entity.name }),
-      ).toBeNull();
+      expect(screen.queryByRole('tab', { name: entity.name })).toBeNull();
     });
     // Al borrarse la única pestaña de elemento, la vista cae a la sección
     // base: no hay tira ni pestaña del mundo visible (#286).

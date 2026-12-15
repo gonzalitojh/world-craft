@@ -819,6 +819,7 @@ describe('página de mundo', () => {
         onRetry={noop}
         onRetryActivity={noop}
         onOpenEntity={noop}
+        onEdit={noop}
         onChangeCover={noop}
         {...overrides}
       />
@@ -869,7 +870,7 @@ describe('página de mundo', () => {
     ).toBeVisible();
   });
 
-  it('no repite el nombre ni las acciones de la barra superior', () => {
+  it('no repite el nombre ni las acciones secundarias de la barra superior', () => {
     const world = makeWorld();
 
     renderPage({ world });
@@ -879,9 +880,10 @@ describe('página de mundo', () => {
       screen.queryByRole('heading', { level: 2, name: world.name }),
     ).toBeNull();
 
-    // Las acciones secundarias viven en el menú «⋯» de la barra superior.
+    // Duplicar, archivar y eliminar viven solo en el menú «⋯» de la barra
+    // superior. Editar es la excepción deliberada (#287): se ofrece también en
+    // el Resumen, en contexto, y lo cubre el test siguiente.
     for (const action of [
-      messages.worlds.card.edit,
       messages.worlds.card.duplicate,
       messages.worlds.card.archive,
       messages.worlds.card.delete,
@@ -896,6 +898,62 @@ describe('página de mundo', () => {
     expect(mark).toHaveAttribute('data-tone');
     expect(mark?.textContent).toBe('');
     expect(document.querySelector('.wc-world-hero__initial')).toBeNull();
+  });
+
+  it('ofrece Editar en el Resumen, enfocable y activable por teclado', async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+
+    renderPage({ onEdit });
+
+    const edit = screen.getByRole('button', {
+      name: messages.worlds.card.edit,
+    });
+
+    // El botón vive en la cabecera de la sección Resumen, junto a su título.
+    expect(edit.closest('.wc-section-heading')).not.toBeNull();
+    expect(
+      within(edit.closest('.wc-section-heading') as HTMLElement).getByRole(
+        'heading',
+        { level: 2, name: messages.worlds.detail.summaryTitle },
+      ),
+    ).toBeInTheDocument();
+
+    edit.focus();
+    expect(edit).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+
+    expect(onEdit).toHaveBeenCalledOnce();
+  });
+
+  it('invoca la edición al pulsar el botón Editar del Resumen', async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+
+    renderPage({ onEdit });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.worlds.card.edit }),
+    );
+
+    expect(onEdit).toHaveBeenCalledOnce();
+  });
+
+  it('ofrece Editar también en un mundo archivado', async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+
+    renderPage({
+      world: makeWorld({ status: 'archived', archivedAt: BASE_TIME }),
+      onEdit,
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.worlds.card.edit }),
+    );
+
+    expect(onEdit).toHaveBeenCalledOnce();
   });
 
   it('encuadra la portada en un hero con la acción sobre la imagen', () => {
@@ -1126,6 +1184,10 @@ describe('página de mundo', () => {
     );
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
+    // Editar solo existe en el estado ready.
+    expect(
+      screen.queryByRole('button', { name: messages.worlds.card.edit }),
+    ).toBeNull();
   });
 
   it('muestra el estado de error con reintento y vuelta', () => {
@@ -1141,6 +1203,10 @@ describe('página de mundo', () => {
       screen.getByRole('button', { name: messages.worlds.detail.errorBack }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).toBeNull();
+    // Editar solo existe en el estado ready.
+    expect(
+      screen.queryByRole('button', { name: messages.worlds.card.edit }),
+    ).toBeNull();
   });
 
   it('formatea el recuento de palabras con Intl y anuncia su etiqueta', () => {

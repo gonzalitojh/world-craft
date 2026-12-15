@@ -28,6 +28,7 @@ export interface WorldPageProps {
   readonly onRetry: () => void;
   readonly onRetryActivity: () => void;
   readonly onOpenEntity: (entityId: string) => void;
+  readonly onEdit: () => void;
   /**
    * Persiste la portada elegida o quitada en la página. Un fallo lo comunica el
    * poseedor con el aviso global; la cabecera conserva la portada anterior.
@@ -83,11 +84,12 @@ function WorldActivitySection({
 /**
  * Marco de un mundo.
  *
- * La identidad (marca, estado, resumen y géneros) no repite el nombre ni las
- * acciones de la barra superior. El Resumen reúne la descripción y los datos,
- * la Preparación el progreso y la Actividad queda al final, plegada, como
- * información secundaria. La navegación entre Fichas y Mapas vive en la barra
- * lateral.
+ * La identidad (marca, estado, resumen y géneros) no repite el nombre de la
+ * barra superior. El Resumen reúne la descripción y los datos y ofrece
+ * Editar en contexto, también presente en el menú superior; las demás
+ * acciones siguen solo allí. La Preparación reúne el progreso y la Actividad
+ * queda al final, plegada, como información secundaria. La navegación entre
+ * Fichas y Mapas vive en la barra lateral.
  */
 export function WorldPage({
   world,
@@ -98,6 +100,7 @@ export function WorldPage({
   onRetry,
   onRetryActivity,
   onOpenEntity,
+  onEdit,
   onChangeCover,
 }: WorldPageProps) {
   const { messages, formats } = useI18n();
@@ -255,6 +258,9 @@ export function WorldPage({
           <h2 className="wc-page__section-title" id={summaryId}>
             {messages.worlds.detail.summaryTitle}
           </h2>
+          <Button variant="secondary" size="sm" onClick={onEdit}>
+            {messages.worlds.card.edit}
+          </Button>
           {descriptionEmpty ? null : (
             <p className="wc-page__section-meta">
               <span className="wc-visually-hidden">
