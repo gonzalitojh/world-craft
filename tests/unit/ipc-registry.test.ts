@@ -195,6 +195,7 @@ describe('createIpcHandlers', () => {
         },
         lastView: 'home',
         recentLocation: null,
+        worldTabs: null,
       },
     });
 

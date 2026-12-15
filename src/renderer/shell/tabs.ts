@@ -8,8 +8,15 @@
  * demás sin mezclarlos.
  */
 
-/** Sección del mundo que muestra la pestaña base. */
-export type WorldSection = 'summary' | 'entities' | 'maps';
+import type { WorldSection } from '../../shared/contracts/preferences';
+
+/**
+ * Sección del mundo que muestra la pestaña base.
+ *
+ * Se reexporta el tipo del contrato compartido para que el modelo y las
+ * preferencias usen exactamente los mismos literales.
+ */
+export type { WorldSection };
 
 /**
  * Pestaña abierta dentro de un mundo.

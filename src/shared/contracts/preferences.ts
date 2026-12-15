@@ -37,6 +37,17 @@ export const ENTITY_SECTION_IDS = [
 
 export type EntitySectionId = (typeof ENTITY_SECTION_IDS)[number];
 
+/**
+ * Secciones de la pestaña base de un mundo.
+ *
+ * Vive en `shared` para que el modelo de pestañas del shell y el contrato de
+ * preferencias compartan los mismos literales: una sección nueva se añade una
+ * sola vez y ambos lados la ven.
+ */
+export const WORLD_SECTIONS = ['summary', 'entities', 'maps'] as const;
+
+export type WorldSection = (typeof WORLD_SECTIONS)[number];
+
 /** Ancho mínimo, máximo y por defecto del panel de propiedades, en píxeles. */
 export const PROPERTIES_WIDTH_MIN = 280;
 export const PROPERTIES_WIDTH_MAX = 360;
@@ -93,6 +104,55 @@ export type RecentLocationPreference =
       readonly entityName: string | null;
     };
 
+/**
+ * Límites del snapshot de pestañas.
+ *
+ * `app_settings` es una tabla clave-valor y esta preferencia se reescribe
+ * entera en cada parche: acotar mundos y pestañas evita que un uso prolongado
+ * infle la fila. Lo que excede los límites se descarta al leer.
+ */
+export const WORLD_TABS_MAX_WORLDS = 50;
+export const WORLD_TABS_MAX_TABS_PER_WORLD = 20;
+export const WORLD_TABS_ACTIVE_KEY_MAX_LENGTH = 120;
+
+/**
+ * Pestaña persistida.
+ *
+ * Es la réplica serializable del modelo del shell: la pestaña base guarda su
+ * sección, la ficha su `entityId` y el mapa su `mapId`. Todas llevan `worldId`
+ * para que una entrada no mezcle pestañas de mundos distintos.
+ */
+export type PersistedWorldTab =
+  | {
+      readonly kind: 'world';
+      readonly worldId: string;
+      readonly section: WorldSection;
+    }
+  | {
+      readonly kind: 'entity';
+      readonly worldId: string;
+      readonly entityId: string;
+    }
+  | { readonly kind: 'map'; readonly worldId: string; readonly mapId: string };
+
+/** Pestañas guardadas de un mundo y la clave de la activa. */
+export interface WorldTabsEntry {
+  readonly tabs: readonly PersistedWorldTab[];
+  readonly activeKey: string;
+}
+
+/**
+ * Snapshot serializable de pestañas por mundo.
+ *
+ * `entries` se indexa por id de mundo y `currentWorldId` recuerda el último
+ * mundo seleccionado. El parche reemplaza el snapshot completo: no hay merge
+ * profundo entre mundos ni entre pestañas.
+ */
+export interface WorldTabsPreference {
+  readonly currentWorldId: string | null;
+  readonly entries: Readonly<Record<string, WorldTabsEntry>>;
+}
+
 /** Snapshot completo de preferencias de interfaz. */
 export interface UiPreferences {
   readonly theme: ThemePreference;
@@ -102,6 +162,7 @@ export interface UiPreferences {
   readonly entityView: EntityViewPreferences;
   readonly lastView: PersistedAppView;
   readonly recentLocation: RecentLocationPreference | null;
+  readonly worldTabs: WorldTabsPreference | null;
 }
 
 /** Parche parcial: las claves ausentes conservan su valor actual. */
@@ -113,6 +174,7 @@ export interface UiPreferencesPatch {
   readonly entityView?: EntityViewPatch | undefined;
   readonly lastView?: PersistedAppView | undefined;
   readonly recentLocation?: RecentLocationPreference | null | undefined;
+  readonly worldTabs?: WorldTabsPreference | null | undefined;
 }
 
 const DEFAULT_SECTIONS: Readonly<Record<EntitySectionId, boolean>> =
@@ -138,6 +200,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = Object.freeze({
   entityView: DEFAULT_ENTITY_VIEW,
   lastView: 'home',
   recentLocation: null,
+  worldTabs: null,
 });
 
 /** Crea una copia mutable de los valores por defecto. */
@@ -154,6 +217,7 @@ export function createDefaultUiPreferences(): UiPreferences {
     },
     lastView: 'home',
     recentLocation: null,
+    worldTabs: null,
   };
 }
 
@@ -205,7 +269,8 @@ export function applyEntityViewPatch(
  * Fusiona un parche de preferencias sin mutar el estado actual.
  *
  * `recentLocation: null` es un valor explícito (borra el destino) y no se
- * confunde con una clave ausente.
+ * confunde con una clave ausente. `worldTabs` se reemplaza entero: no hay
+ * merge profundo entre mundos ni entre pestañas.
  */
 export function applyUiPreferencesPatch(
   current: UiPreferences,
@@ -225,6 +290,10 @@ export function applyUiPreferencesPatch(
       patch.recentLocation === undefined
         ? current.recentLocation
         : patch.recentLocation,
+    // Reemplazo completo a propósito: un parche de pestañas nunca mezcla
+    // mundos ni pestañas con el snapshot anterior. `null` borra el snapshot.
+    worldTabs:
+      patch.worldTabs === undefined ? current.worldTabs : patch.worldTabs,
   };
 }
 
@@ -277,6 +346,14 @@ export function isPersistedAppView(value: unknown): value is PersistedAppView {
   return (
     typeof value === 'string' &&
     (PERSISTED_APP_VIEWS as readonly string[]).includes(value)
+  );
+}
+
+/** Indica si un valor es una sección de mundo admitida. */
+export function isWorldSection(value: unknown): value is WorldSection {
+  return (
+    typeof value === 'string' &&
+    (WORLD_SECTIONS as readonly string[]).includes(value)
   );
 }
 
@@ -341,6 +418,118 @@ export function isRecentLocationPreference(
   return false;
 }
 
+/** Comprueba la forma estricta de una pestaña persistida. */
+export function isPersistedWorldTab(
+  value: unknown,
+): value is PersistedWorldTab {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  const worldId = value.worldId;
+
+  if (typeof worldId !== 'string' || !UUID_V7_PATTERN.test(worldId)) {
+    return false;
+  }
+
+  switch (value.kind) {
+    case 'world':
+      return (
+        hasExactKeys(value, ['kind', 'worldId', 'section']) &&
+        isWorldSection(value.section)
+      );
+    case 'entity':
+      return (
+        hasExactKeys(value, ['kind', 'worldId', 'entityId']) &&
+        typeof value.entityId === 'string' &&
+        UUID_V7_PATTERN.test(value.entityId)
+      );
+    case 'map':
+      return (
+        hasExactKeys(value, ['kind', 'worldId', 'mapId']) &&
+        typeof value.mapId === 'string' &&
+        UUID_V7_PATTERN.test(value.mapId)
+      );
+    default:
+      return false;
+  }
+}
+
+/**
+ * Comprueba la forma estricta de las pestañas de un mundo.
+ *
+ * Si se conoce el `worldId` de la entrada, toda pestaña debe pertenecer a él:
+ * una pestaña de otro mundo no se puede restaurar sin mezclar espacios.
+ */
+export function isWorldTabsEntry(
+  value: unknown,
+  worldId?: string,
+): value is WorldTabsEntry {
+  if (!isRecord(value) || !hasExactKeys(value, ['tabs', 'activeKey'])) {
+    return false;
+  }
+
+  const tabs = value.tabs;
+
+  if (
+    !Array.isArray(tabs) ||
+    tabs.length === 0 ||
+    tabs.length > WORLD_TABS_MAX_TABS_PER_WORLD
+  ) {
+    return false;
+  }
+
+  if (
+    typeof value.activeKey !== 'string' ||
+    value.activeKey.length === 0 ||
+    value.activeKey.length > WORLD_TABS_ACTIVE_KEY_MAX_LENGTH
+  ) {
+    return false;
+  }
+
+  return tabs.every(
+    (tab) =>
+      isPersistedWorldTab(tab) &&
+      (worldId === undefined || tab.worldId === worldId),
+  );
+}
+
+/** Comprueba la forma estricta del snapshot de pestañas por mundo. */
+export function isWorldTabsPreference(
+  value: unknown,
+): value is WorldTabsPreference {
+  if (!isRecord(value) || !hasExactKeys(value, ['currentWorldId', 'entries'])) {
+    return false;
+  }
+
+  const currentWorldId = value.currentWorldId;
+
+  if (
+    currentWorldId !== null &&
+    (typeof currentWorldId !== 'string' ||
+      !UUID_V7_PATTERN.test(currentWorldId))
+  ) {
+    return false;
+  }
+
+  const entries = value.entries;
+
+  if (!isRecord(entries)) {
+    return false;
+  }
+
+  const worldIds = Object.keys(entries);
+
+  return (
+    worldIds.length <= WORLD_TABS_MAX_WORLDS &&
+    worldIds.every(
+      (worldId) =>
+        UUID_V7_PATTERN.test(worldId) &&
+        isWorldTabsEntry(entries[worldId], worldId),
+    )
+  );
+}
+
 /**
  * Guarda estricta del snapshot de preferencias.
  *
@@ -361,6 +550,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
       'entityView',
       'lastView',
       'recentLocation',
+      'worldTabs',
     ])
   ) {
     return false;
@@ -374,6 +564,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
     isEntityViewPreferences(value.entityView) &&
     isPersistedAppView(value.lastView) &&
     (value.recentLocation === null ||
-      isRecentLocationPreference(value.recentLocation))
+      isRecentLocationPreference(value.recentLocation)) &&
+    (value.worldTabs === null || isWorldTabsPreference(value.worldTabs))
   );
 }

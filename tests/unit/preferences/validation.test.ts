@@ -5,10 +5,46 @@ import {
   uiPreferencesPatchSchema,
 } from '@/main/preferences/validation';
 import { UI_PREFERENCE_KEYS } from '@/main/preferences/keys';
-import { createDefaultUiPreferences } from '@/shared/contracts/preferences';
+import {
+  WORLD_TABS_MAX_TABS_PER_WORLD,
+  WORLD_TABS_MAX_WORLDS,
+  createDefaultUiPreferences,
+  type WorldTabsPreference,
+} from '@/shared/contracts/preferences';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const ENTITY_ID = '01900000-0000-7000-8000-000000000002';
+const MAP_ID = '01900000-0000-7000-8000-000000000003';
+const OTHER_WORLD_ID = '01900000-0000-7000-8000-000000000004';
+
+const EMPTY_WORLD_TABS: WorldTabsPreference = {
+  currentWorldId: null,
+  entries: {},
+};
+
+function worldIdAt(index: number): string {
+  return `01900000-0000-7000-8000-${String(index).padStart(12, '0')}`;
+}
+
+function createWorldTabs(): WorldTabsPreference {
+  return {
+    currentWorldId: WORLD_ID,
+    entries: {
+      [WORLD_ID]: {
+        tabs: [
+          { kind: 'world', worldId: WORLD_ID, section: 'entities' },
+          { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
+          { kind: 'map', worldId: WORLD_ID, mapId: MAP_ID },
+        ],
+        activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
+      },
+      [OTHER_WORLD_ID]: {
+        tabs: [{ kind: 'world', worldId: OTHER_WORLD_ID, section: 'summary' }],
+        activeKey: `world:${OTHER_WORLD_ID}`,
+      },
+    },
+  };
+}
 
 describe('validación estricta de escritura', () => {
   it('acepta parches parciales válidos', () => {
@@ -30,6 +66,9 @@ describe('validación estricta de escritura', () => {
           entityName: 'Mara Viento',
         },
       },
+      { worldTabs: null },
+      { worldTabs: EMPTY_WORLD_TABS },
+      { worldTabs: createWorldTabs() },
     ]) {
       expect(
         uiPreferencesPatchSchema.safeParse(patch).success,
@@ -78,6 +117,103 @@ describe('validación estricta de escritura', () => {
           entityName: 'x'.repeat(121),
         },
       },
+      { worldTabs: { currentWorldId: 'world-1', entries: {} } },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                { kind: 'world', worldId: WORLD_ID, section: 'desconocida' },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [{ kind: 'entity', worldId: WORLD_ID }],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                { kind: 'world', worldId: OTHER_WORLD_ID, section: 'summary' },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'summary' }],
+              activeKey: '',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'summary' }],
+              activeKey: 'x',
+              extra: true,
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: Object.fromEntries(
+            Array.from({ length: WORLD_TABS_MAX_WORLDS + 1 }, (_, index) => {
+              const worldId = worldIdAt(index);
+
+              return [
+                worldId,
+                {
+                  tabs: [{ kind: 'world', worldId, section: 'summary' }],
+                  activeKey: `world:${worldId}`,
+                },
+              ];
+            }),
+          ),
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: Array.from(
+                { length: WORLD_TABS_MAX_TABS_PER_WORLD + 1 },
+                () => ({
+                  kind: 'world',
+                  worldId: WORLD_ID,
+                  section: 'summary',
+                }),
+              ),
+              activeKey: 'x',
+            },
+          },
+        },
+      },
     ]) {
       expect(
         uiPreferencesPatchSchema.safeParse(patch).success,
@@ -106,6 +242,7 @@ describe('lectura tolerante', () => {
       [UI_PREFERENCE_KEYS.lastView, '"samples"'],
       [UI_PREFERENCE_KEYS.recentLocation, '{"kind":"entity"}'],
       [UI_PREFERENCE_KEYS.entityView, '{"propertiesWidth":999}'],
+      [UI_PREFERENCE_KEYS.worldTabs, 'no-json'],
     ]);
     const preferences = readStoredPreferences(entries);
 
@@ -116,6 +253,7 @@ describe('lectura tolerante', () => {
     expect(preferences.lastView).toBe('home');
     expect(preferences.recentLocation).toBeNull();
     expect(preferences.entityView.propertiesWidth).toBe(320);
+    expect(preferences.worldTabs).toBeNull();
   });
 
   it('recupera por campo una vista de ficha parcialmente inválida', () => {
@@ -165,6 +303,7 @@ describe('lectura tolerante', () => {
       'railCollapsed',
       'recentLocation',
       'theme',
+      'worldTabs',
     ]);
   });
 
@@ -198,5 +337,113 @@ describe('lectura tolerante', () => {
       entityId: ENTITY_ID,
       entityName: null,
     });
+  });
+
+  it('sanea y recorta las pestañas guardadas al leer', () => {
+    const validTab = {
+      kind: 'world',
+      worldId: WORLD_ID,
+      section: 'entities',
+    } as const;
+    const entries = new Map<string, string>([
+      [
+        UI_PREFERENCE_KEYS.worldTabs,
+        JSON.stringify({
+          currentWorldId: OTHER_WORLD_ID,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                validTab,
+                {
+                  kind: 'entity',
+                  worldId: OTHER_WORLD_ID,
+                  entityId: ENTITY_ID,
+                },
+                { kind: 'world', worldId: WORLD_ID, section: 'desconocida' },
+                ...Array.from(
+                  { length: WORLD_TABS_MAX_TABS_PER_WORLD },
+                  () => validTab,
+                ),
+              ],
+              activeKey: 'x',
+            },
+            'no-es-un-mundo': {
+              tabs: [validTab],
+              activeKey: 'x',
+            },
+            [OTHER_WORLD_ID]: {
+              tabs: [
+                { kind: 'world', worldId: OTHER_WORLD_ID, section: 'summary' },
+              ],
+              activeKey: `world:${OTHER_WORLD_ID}`,
+            },
+          },
+        }),
+      ],
+    ]);
+    const worldTabs = readStoredPreferences(entries).worldTabs;
+
+    expect(worldTabs?.currentWorldId).toBe(OTHER_WORLD_ID);
+    expect(Object.keys(worldTabs?.entries ?? {})).toEqual([
+      WORLD_ID,
+      OTHER_WORLD_ID,
+    ]);
+    expect(worldTabs?.entries[WORLD_ID]?.tabs).toHaveLength(
+      WORLD_TABS_MAX_TABS_PER_WORLD,
+    );
+    expect(
+      worldTabs?.entries[WORLD_ID]?.tabs.every(
+        (tab) => tab.worldId === WORLD_ID,
+      ),
+    ).toBe(true);
+  });
+
+  it('olvida el mundo actual si su entrada no sobrevive', () => {
+    const entries = new Map<string, string>([
+      [
+        UI_PREFERENCE_KEYS.worldTabs,
+        JSON.stringify({
+          currentWorldId: OTHER_WORLD_ID,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'summary' }],
+              activeKey: `world:${WORLD_ID}`,
+            },
+          },
+        }),
+      ],
+    ]);
+
+    expect(readStoredPreferences(entries).worldTabs?.currentWorldId).toBeNull();
+  });
+
+  it('descarta los mundos que exceden el límite al leer', () => {
+    const entries = new Map<string, string>([
+      [
+        UI_PREFERENCE_KEYS.worldTabs,
+        JSON.stringify({
+          currentWorldId: worldIdAt(WORLD_TABS_MAX_WORLDS),
+          entries: Object.fromEntries(
+            Array.from({ length: WORLD_TABS_MAX_WORLDS + 1 }, (_, index) => {
+              const worldId = worldIdAt(index);
+
+              return [
+                worldId,
+                {
+                  tabs: [{ kind: 'world', worldId, section: 'summary' }],
+                  activeKey: `world:${worldId}`,
+                },
+              ];
+            }),
+          ),
+        }),
+      ],
+    ]);
+    const worldTabs = readStoredPreferences(entries).worldTabs;
+
+    expect(Object.keys(worldTabs?.entries ?? {})).toHaveLength(
+      WORLD_TABS_MAX_WORLDS,
+    );
+    expect(worldTabs?.currentWorldId).toBeNull();
   });
 });

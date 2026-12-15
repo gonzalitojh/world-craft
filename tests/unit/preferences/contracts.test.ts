@@ -5,17 +5,53 @@ import {
   PROPERTIES_WIDTH_DEFAULT,
   PROPERTIES_WIDTH_MAX,
   PROPERTIES_WIDTH_MIN,
+  WORLD_TABS_ACTIVE_KEY_MAX_LENGTH,
+  WORLD_TABS_MAX_TABS_PER_WORLD,
+  WORLD_TABS_MAX_WORLDS,
   applyEntityViewPatch,
   applyUiPreferencesPatch,
   clampPropertiesWidth,
   createDefaultUiPreferences,
   isPersistedAppView,
   isUiPreferences,
+  isWorldTabsPreference,
   type UiPreferences,
+  type WorldTabsPreference,
 } from '@/shared/contracts/preferences';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const ENTITY_ID = '01900000-0000-7000-8000-000000000002';
+const MAP_ID = '01900000-0000-7000-8000-000000000003';
+const OTHER_WORLD_ID = '01900000-0000-7000-8000-000000000004';
+
+const EMPTY_WORLD_TABS: WorldTabsPreference = {
+  currentWorldId: null,
+  entries: {},
+};
+
+function worldIdAt(index: number): string {
+  return `01900000-0000-7000-8000-${String(index).padStart(12, '0')}`;
+}
+
+function createWorldTabs(): WorldTabsPreference {
+  return {
+    currentWorldId: WORLD_ID,
+    entries: {
+      [WORLD_ID]: {
+        tabs: [
+          { kind: 'world', worldId: WORLD_ID, section: 'entities' },
+          { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
+          { kind: 'map', worldId: WORLD_ID, mapId: MAP_ID },
+        ],
+        activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
+      },
+      [OTHER_WORLD_ID]: {
+        tabs: [{ kind: 'world', worldId: OTHER_WORLD_ID, section: 'summary' }],
+        activeKey: `world:${OTHER_WORLD_ID}`,
+      },
+    },
+  };
+}
 
 function createPreferences(
   overrides: Partial<UiPreferences> = {},
@@ -226,6 +262,147 @@ describe('contrato de preferencias', () => {
       },
     ]) {
       expect(isUiPreferences(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  it('hace round-trip de worldTabs vacío y con varios mundos', () => {
+    for (const worldTabs of [EMPTY_WORLD_TABS, createWorldTabs()]) {
+      const preferences = createPreferences({ worldTabs });
+      const roundTrip = JSON.parse(
+        JSON.stringify(preferences),
+      ) as UiPreferences;
+
+      expect(isUiPreferences(roundTrip)).toBe(true);
+      expect(roundTrip.worldTabs).toEqual(worldTabs);
+    }
+  });
+
+  it('reemplaza el snapshot de pestañas completo y null lo borra', () => {
+    const current = createPreferences({ worldTabs: createWorldTabs() });
+
+    expect(
+      applyUiPreferencesPatch(current, { theme: 'dark' }).worldTabs,
+    ).toEqual(createWorldTabs());
+    expect(
+      applyUiPreferencesPatch(current, { worldTabs: EMPTY_WORLD_TABS })
+        .worldTabs,
+    ).toEqual(EMPTY_WORLD_TABS);
+    expect(
+      applyUiPreferencesPatch(current, { worldTabs: null }).worldTabs,
+    ).toBeNull();
+  });
+
+  it('rechaza snapshots de pestañas inválidos', () => {
+    const valid = createPreferences({ worldTabs: createWorldTabs() });
+    const entry = createWorldTabs().entries[WORLD_ID];
+    const baseTab = {
+      kind: 'world',
+      worldId: WORLD_ID,
+      section: 'summary',
+    } as const;
+
+    expect(entry).toBeDefined();
+    expect(isWorldTabsPreference(EMPTY_WORLD_TABS)).toBe(true);
+    expect(isWorldTabsPreference(createWorldTabs())).toBe(true);
+
+    const tooManyWorlds = {
+      currentWorldId: null,
+      entries: Object.fromEntries(
+        Array.from({ length: WORLD_TABS_MAX_WORLDS + 1 }, (_, index) => {
+          const worldId = worldIdAt(index);
+
+          return [
+            worldId,
+            {
+              tabs: [{ kind: 'world', worldId, section: 'summary' }],
+              activeKey: `world:${worldId}`,
+            },
+          ];
+        }),
+      ),
+    };
+
+    for (const invalid of [
+      { ...EMPTY_WORLD_TABS, extra: true },
+      { currentWorldId: 'world-1', entries: {} },
+      { currentWorldId: null, entries: { 'no-es-un-mundo': entry } },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [{ kind: 'world', worldId: WORLD_ID }],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [
+              { kind: 'world', worldId: WORLD_ID, section: 'desconocida' },
+            ],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [{ kind: 'entity', worldId: WORLD_ID }],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [{ ...baseTab, worldId: OTHER_WORLD_ID }],
+          },
+        },
+      },
+      { currentWorldId: null, entries: { [WORLD_ID]: { ...entry, tabs: [] } } },
+      {
+        currentWorldId: null,
+        entries: { [WORLD_ID]: { ...entry, activeKey: '' } },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            activeKey: 'x'.repeat(WORLD_TABS_ACTIVE_KEY_MAX_LENGTH + 1),
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: { [WORLD_ID]: { ...entry, extra: true } },
+      },
+      tooManyWorlds,
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: Array.from(
+              { length: WORLD_TABS_MAX_TABS_PER_WORLD + 1 },
+              () => baseTab,
+            ),
+          },
+        },
+      },
+    ]) {
+      expect(isWorldTabsPreference(invalid), JSON.stringify(invalid)).toBe(
+        false,
+      );
+      expect(
+        isUiPreferences({ ...valid, worldTabs: invalid }),
+        JSON.stringify(invalid),
+      ).toBe(false);
     }
   });
 });

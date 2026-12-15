@@ -86,6 +86,7 @@ function createPreferences(theme: 'light' | 'dark'): UiPreferences {
     },
     lastView: 'home',
     recentLocation: null,
+    worldTabs: null,
   };
 }
 
@@ -551,6 +552,7 @@ describe('world-craft-api', () => {
         entityId: '01900000-0000-7000-8000-000000000077',
         entityName: 'Mara Viento',
       },
+      worldTabs: null,
     } as const;
     const invoke = vi.fn(async (): Promise<unknown> => ({
       ok: true,
@@ -595,6 +597,10 @@ describe('world-craft-api', () => {
       {
         ...createPreferences('light'),
         recentLocation: { kind: 'entity', worldId: world.id },
+      },
+      {
+        ...createPreferences('light'),
+        worldTabs: { currentWorldId: 'world-1', entries: {} },
       },
       { ...createPreferences('light'), extra: true },
     ]) {

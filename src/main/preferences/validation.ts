@@ -20,9 +20,15 @@ import {
   PROPERTIES_WIDTH_MAX,
   PROPERTIES_WIDTH_MIN,
   THEME_PREFERENCES,
+  WORLD_SECTIONS,
+  WORLD_TABS_ACTIVE_KEY_MAX_LENGTH,
+  WORLD_TABS_MAX_TABS_PER_WORLD,
+  WORLD_TABS_MAX_WORLDS,
   createDefaultUiPreferences,
   type EntityViewPreferences,
   type UiPreferences,
+  type WorldTabsEntry,
+  type WorldTabsPreference,
 } from '../../shared/contracts/preferences';
 import { UI_PREFERENCE_KEYS } from './keys';
 
@@ -59,6 +65,47 @@ const entityViewInputSchema = z.strictObject({
     .optional(),
 });
 
+const worldTabInputSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('world'),
+    worldId: entityIdSchema,
+    section: z.enum(WORLD_SECTIONS),
+  }),
+  z.strictObject({
+    kind: z.literal('entity'),
+    worldId: entityIdSchema,
+    entityId: entityIdSchema,
+  }),
+  z.strictObject({
+    kind: z.literal('map'),
+    worldId: entityIdSchema,
+    mapId: entityIdSchema,
+  }),
+]);
+
+const worldTabsEntryInputSchema = z.strictObject({
+  tabs: z.array(worldTabInputSchema).min(1).max(WORLD_TABS_MAX_TABS_PER_WORLD),
+  activeKey: z.string().min(1).max(WORLD_TABS_ACTIVE_KEY_MAX_LENGTH),
+});
+
+/** Snapshot estricto de pestañas por mundo dentro de un parche. */
+export const worldTabsInputSchema = z
+  .strictObject({
+    currentWorldId: entityIdSchema.nullable(),
+    entries: z.record(entityIdSchema, worldTabsEntryInputSchema),
+  })
+  .refine(
+    (value) => Object.keys(value.entries).length <= WORLD_TABS_MAX_WORLDS,
+    { message: 'Demasiados mundos con pestañas guardadas.' },
+  )
+  .refine(
+    (value) =>
+      Object.entries(value.entries).every(([worldId, entry]) =>
+        entry.tabs.every((tab) => tab.worldId === worldId),
+      ),
+    { message: 'Una pestaña no pertenece al mundo de su entrada.' },
+  );
+
 /** Parche estricto de `preferences:update`; al menos una clave. */
 export const uiPreferencesPatchSchema = z
   .strictObject({
@@ -69,6 +116,7 @@ export const uiPreferencesPatchSchema = z
     entityView: entityViewInputSchema.optional(),
     lastView: z.enum(PERSISTED_APP_VIEWS).optional(),
     recentLocation: recentLocationInputSchema.nullable().optional(),
+    worldTabs: worldTabsInputSchema.nullable().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'El parche de preferencias no puede estar vacío.',
@@ -130,6 +178,95 @@ const recentLocationReadSchema = z
   ])
   .nullable()
   .catch(null);
+
+const worldTabReadSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('world'),
+    worldId: entityIdSchema,
+    section: z.enum(WORLD_SECTIONS).catch('summary'),
+  }),
+  z.object({
+    kind: z.literal('entity'),
+    worldId: entityIdSchema,
+    entityId: entityIdSchema,
+  }),
+  z.object({
+    kind: z.literal('map'),
+    worldId: entityIdSchema,
+    mapId: entityIdSchema,
+  }),
+]);
+
+const worldTabsEntryReadSchema = z.object({
+  tabs: z.array(worldTabReadSchema).catch([]),
+  activeKey: z.string().min(1).max(WORLD_TABS_ACTIVE_KEY_MAX_LENGTH).catch(''),
+});
+
+interface WorldTabsReadValue {
+  readonly currentWorldId: string | null;
+  readonly entries: Readonly<Record<string, WorldTabsEntry | null>>;
+}
+
+/**
+ * Sanea el snapshot leído sin reparar la base.
+ *
+ * Descarta entradas con clave que no es un mundo, pestañas de otro mundo y
+ * entradas sin pestañas, y recorta a los límites del contrato. Si el mundo
+ * actual no sobrevive, la selección vuelve a `null`.
+ */
+function normalizeWorldTabs(
+  value: WorldTabsReadValue | null,
+): WorldTabsPreference | null {
+  if (value === null) {
+    return null;
+  }
+
+  const entries: Record<string, WorldTabsEntry> = {};
+
+  for (const [worldId, entry] of Object.entries(value.entries)) {
+    if (
+      entry === null ||
+      entry.activeKey.length === 0 ||
+      !UUID_V7_PATTERN.test(worldId)
+    ) {
+      continue;
+    }
+
+    const tabs = entry.tabs
+      .filter((tab) => tab.worldId === worldId)
+      .slice(0, WORLD_TABS_MAX_TABS_PER_WORLD);
+
+    if (tabs.length === 0) {
+      continue;
+    }
+
+    entries[worldId] = { tabs, activeKey: entry.activeKey };
+
+    if (Object.keys(entries).length >= WORLD_TABS_MAX_WORLDS) {
+      break;
+    }
+  }
+
+  return {
+    currentWorldId:
+      value.currentWorldId !== null &&
+      Object.hasOwn(entries, value.currentWorldId)
+        ? value.currentWorldId
+        : null,
+    entries,
+  };
+}
+
+const worldTabsReadSchema = z
+  .object({
+    currentWorldId: entityIdSchema.nullable().catch(null),
+    entries: z
+      .record(z.string(), worldTabsEntryReadSchema.nullable().catch(null))
+      .catch({}),
+  })
+  .nullable()
+  .catch(null)
+  .transform((value) => normalizeWorldTabs(value));
 
 function readKey<T>(
   entries: ReadonlyMap<string, string>,
@@ -209,6 +346,12 @@ export function readStoredPreferences(
       UI_PREFERENCE_KEYS.recentLocation,
       recentLocationReadSchema,
       defaults.recentLocation,
+    ),
+    worldTabs: readKey(
+      entries,
+      UI_PREFERENCE_KEYS.worldTabs,
+      worldTabsReadSchema,
+      defaults.worldTabs,
     ),
   };
 }

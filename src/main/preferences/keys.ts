@@ -15,6 +15,7 @@ export const UI_PREFERENCE_KEYS = {
   entityView: 'ui.entity-view',
   lastView: 'ui.last-view',
   recentLocation: 'ui.recent-location',
+  worldTabs: 'ui.world-tabs',
 } as const;
 
 export type UiPreferenceKey =
