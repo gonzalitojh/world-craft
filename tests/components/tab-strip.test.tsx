@@ -9,8 +9,20 @@ import {
 
 const items: readonly TabStripItem[] = [
   { key: 'home', title: 'Inicio', closable: false },
-  { key: 'world:1', title: 'Mundo Ámbar', closable: true },
-  { key: 'entity:1:2', title: 'Ficha del héroe', closable: true },
+  {
+    key: 'world:1',
+    title: 'Mundo Ámbar',
+    closable: true,
+    icon: <svg data-testid="icon-world" viewBox="0 0 16 16" />,
+    tone: 'world',
+  },
+  {
+    key: 'entity:1:2',
+    title: 'Ficha del héroe',
+    closable: true,
+    icon: <svg data-testid="icon-hero" viewBox="0 0 16 16" />,
+    tone: 'moss',
+  },
 ];
 
 const closeLabel = (title: string): string => `Cerrar ${title}`;
@@ -222,5 +234,64 @@ describe('TabStrip', () => {
 
     await user.keyboard('{Enter}');
     expect(onActivate).toHaveBeenCalledWith('home');
+  });
+
+  it('el icono es decorativo y no cambia el nombre accesible', () => {
+    renderStrip();
+
+    const tab = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const icon = within(tab).getByTestId('icon-world');
+
+    expect(icon.parentElement).toHaveClass('wc-tab-strip__icon');
+    expect(icon.parentElement).toHaveAttribute('aria-hidden', 'true');
+    expect(tab).toHaveAccessibleName('Mundo Ámbar');
+  });
+
+  it('aplica data-tab-tone con el tono indicado en cada pestaña', () => {
+    renderStrip();
+
+    const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const hero = screen.getByRole('tab', { name: 'Ficha del héroe' });
+
+    expect(world.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'world',
+    );
+    expect(hero.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      'moss',
+    );
+  });
+
+  it('una pestaña sin icono ni tono no renderiza ni uno ni otro', () => {
+    const { container } = renderStrip();
+
+    const home = screen.getByRole('tab', { name: 'Inicio' });
+
+    expect(home.querySelector('.wc-tab-strip__icon')).toBeNull();
+    expect(container.querySelectorAll('.wc-tab-strip__icon')).toHaveLength(2);
+    expect(home.closest('[role="presentation"]')).not.toHaveAttribute(
+      'data-tab-tone',
+    );
+    expect(container.querySelectorAll('[data-tab-tone]')).toHaveLength(2);
+  });
+
+  it('navega, activa y cierra con teclado una pestaña con icono', async () => {
+    const user = userEvent.setup();
+    const { onActivate, onClose } = renderStrip('world:1');
+
+    const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+    const hero = screen.getByRole('tab', { name: 'Ficha del héroe' });
+    world.focus();
+
+    await user.keyboard('{ArrowRight}');
+    expect(hero).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(onActivate).toHaveBeenCalledWith('entity:1:2');
+
+    await user.keyboard('{ArrowLeft}{Delete}');
+    expect(world).toHaveFocus();
+    expect(onClose).toHaveBeenCalledWith('world:1');
   });
 });

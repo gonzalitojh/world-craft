@@ -1,6 +1,14 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+
+import type { EntityTypeColor } from '../../shared/contracts/entity-types';
 
 import { cx } from '../lib/class-names';
+
+/**
+ * Tonos de la franja de color de una pestaña: las categorías propias del
+ * shell (`world` y `map`) más los colores de tipo de entidad.
+ */
+export type TabStripTone = 'world' | 'map' | EntityTypeColor;
 
 /** Pestaña presentada en la tira del shell. */
 export interface TabStripItem {
@@ -10,6 +18,16 @@ export interface TabStripItem {
   readonly title: string;
   /** Si la pestaña ofrece botón de cierre. */
   readonly closable: boolean;
+  /**
+   * Icono decorativo previo al título; el nombre accesible sigue siendo el
+   * título. Si falta, no se pinta ningún icono.
+   */
+  readonly icon?: ReactNode;
+  /**
+   * Tono de la franja de color del borde izquierdo. Si falta, no se pinta
+   * franja (el color nunca es el único indicador: convive con icono y título).
+   */
+  readonly tone?: TabStripTone;
 }
 
 export interface TabStripProps {
@@ -44,7 +62,8 @@ function CloseIcon() {
  * Tira de pestañas del shell.
  *
  * Es presentacional: no conoce el modelo de pestañas ni decide qué se cierra;
- * recibe los ítems ya resueltos (clave, título y si son cerrables) y avisa con
+ * recibe los ítems ya resueltos (clave, título, icono y tono opcionales y si son
+ * cerrables) y avisa con
  * `onActivate` y `onClose`. Toda la copia llega por props para no atar el
  * componente a las claves de i18n.
  *
@@ -128,6 +147,7 @@ export function TabStrip({
           <div
             key={item.key}
             role="presentation"
+            data-tab-tone={item.tone}
             className={cx(
               'wc-tab-strip__item',
               selected && 'wc-tab-strip__item--active',
@@ -153,6 +173,11 @@ export function TabStrip({
                 handleKeyDown(event, index);
               }}
             >
+              {item.icon === undefined ? null : (
+                <span className="wc-tab-strip__icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+              )}
               <span className="wc-tab-strip__title">{item.title}</span>
             </button>
             {item.closable ? (
