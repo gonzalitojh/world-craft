@@ -23,7 +23,7 @@ describe('rutas por hash del shell', () => {
 
   it('nunca persiste las vistas internas en lastView', () => {
     expect(isPersistedView('samples')).toBe(false);
-    expect(isPersistedView('home')).toBe(true);
+    expect(isPersistedView('worlds')).toBe(true);
     expect(isPersistedView('settings')).toBe(true);
     expect(isPersistedView('maps')).toBe(true);
     expect(isPersistedView('map')).toBe(true);

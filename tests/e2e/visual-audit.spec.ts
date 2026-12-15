@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+﻿import type { Page } from '@playwright/test';
 
 import { createFormatters } from '../../src/renderer/i18n/formats';
 import { es as messages } from '../../src/renderer/messages/es';
@@ -21,7 +21,7 @@ import {
   measureView,
   openAuditEntities,
   openAuditEntity,
-  openAuditHome,
+  openAuditSelector,
   openAuditSamples,
   openAuditSearch,
   openAuditWorld,
@@ -139,12 +139,12 @@ async function capture({
   return record;
 }
 
-async function seedAndOpenHome(page: Page): Promise<AuditSeed> {
+async function seedAndOpenSelector(page: Page): Promise<AuditSeed> {
   const seed = await seedAuditData(page);
 
   await page.reload();
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
 
   return seed;
@@ -292,40 +292,12 @@ for (const theme of THEMES) {
   }) => {
     test.setTimeout(30 * 60_000);
 
-    const seed = await seedAndOpenHome(page);
+    const seed = await seedAndOpenSelector(page);
 
     await applyAuditTheme(page, theme.mode);
 
     for (const width of AUDIT_WIDTHS) {
       await setAuditViewport(electronApp, page, width);
-
-      await openAuditHome(page);
-      await capture({
-        page,
-        view: 'home',
-        state: 'ready',
-        theme: theme.mode,
-        width,
-      });
-
-      if (width === 1280) {
-        await capture({
-          page,
-          view: 'home',
-          state: 'activity',
-          theme: theme.mode,
-          width,
-          notes: ['Captura desplazada a la actividad para evidenciar C2.'],
-          scrollSelector: '.wc-home-activity',
-        });
-        await page.evaluate(() => {
-          const main = document.getElementById('wc-main');
-
-          if (main !== null) {
-            main.scrollTop = 0;
-          }
-        });
-      }
 
       await openAuditWorlds(page);
       await capture({
@@ -354,7 +326,7 @@ for (const theme of THEMES) {
         width,
       });
 
-      await openAuditHome(page);
+      await openAuditSelector(page);
       await openAuditWorld(page, seed.primaryWorldName);
       await openAuditEntities(page);
       await openAuditEntity(page, seed.longEntityName);
@@ -414,12 +386,12 @@ for (const theme of THEMES) {
       });
       await restoreAuditEntity(page, seed.longEntityName);
 
-      await openAuditHome(page);
+      await openAuditSelector(page);
     }
 
     for (const width of OVERLAY_WIDTHS) {
       await setAuditViewport(electronApp, page, width);
-      await openAuditHome(page);
+      await openAuditSelector(page);
 
       await page.keyboard.press('Control+k');
       await expect(
@@ -547,7 +519,7 @@ for (const theme of THEMES) {
         .first()
         .click();
 
-      await openAuditHome(page);
+      await openAuditSelector(page);
       await openAuditWorld(page, seed.primaryWorldName);
       await openAuditEntities(page);
       await openAuditEntity(page, seed.longEntityName);
@@ -659,11 +631,11 @@ for (const theme of THEMES) {
         .last()
         .click();
 
-      await openAuditHome(page);
+      await openAuditSelector(page);
     }
 
     await setAuditViewport(electronApp, page, 1024);
-    await openAuditHome(page);
+    await openAuditSelector(page);
     await page.getByRole('button', { name: messages.shell.collapse }).click();
     await expect(
       page.getByRole('button', { name: messages.shell.expand }),
@@ -691,30 +663,9 @@ test('estados vacíos y filtros sin resultados', async ({
     for (const width of OVERLAY_WIDTHS) {
       await setAuditViewport(electronApp, page, width);
 
-      // Cada anchura empieza en Inicio: la app no debe heredar la vista de la
-      // iteración anterior (Mundos comparte el texto del estado vacío).
-      await openAuditHome(page);
-      await expect(
-        page.getByRole('heading', {
-          level: 1,
-          name: messages.shell.views.home,
-        }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole('heading', {
-          level: 2,
-          name: messages.home.emptyTitle,
-        }),
-      ).toBeVisible();
-      await capture({
-        page,
-        view: 'home',
-        state: 'empty',
-        theme: theme.mode,
-        width,
-      });
-
-      await openAuditWorlds(page);
+      // Cada anchura empieza en el selector: la app no debe heredar la vista
+      // de la iteración anterior.
+      await openAuditSelector(page);
       await expect(
         page.getByRole('heading', {
           level: 1,
@@ -735,10 +686,10 @@ test('estados vacíos y filtros sin resultados', async ({
       });
     }
 
-    await openAuditHome(page);
+    await openAuditSelector(page);
   }
 
-  const seed = await seedAndOpenHome(page);
+  const seed = await seedAndOpenSelector(page);
 
   for (const theme of THEMES) {
     await applyAuditTheme(page, theme.mode);
@@ -776,7 +727,7 @@ test('estados vacíos y filtros sin resultados', async ({
         width,
       });
 
-      await openAuditHome(page);
+      await openAuditSelector(page);
     }
   }
 });
@@ -788,7 +739,7 @@ for (const theme of THEMES) {
   }) => {
     test.setTimeout(10 * 60_000);
 
-    const seed = await seedAndOpenHome(page);
+    const seed = await seedAndOpenSelector(page);
 
     await applyAuditTheme(page, theme.mode);
     await setAuditViewport(electronApp, page, 1280);
@@ -804,17 +755,17 @@ for (const theme of THEMES) {
       ).toBeGreaterThanOrEqual(entry.minimum);
     }
 
-    await openAuditHome(page);
-    const home = await auditFocus(page);
-    await recordFocus(`${theme.mode}-home`, home);
+    await openAuditSelector(page);
+    const selector = await auditFocus(page);
+    await recordFocus(`${theme.mode}-selector`, selector);
     expect(
-      home.minControl ?? 0,
-      `objetivo mínimo en Inicio (${home.minControlLabel ?? 'sin control'})`,
+      selector.minControl ?? 0,
+      `objetivo mínimo en el selector (${selector.minControlLabel ?? 'sin control'})`,
     ).toBeGreaterThanOrEqual(28);
-    if (home.minPrimary !== null) {
+    if (selector.minPrimary !== null) {
       expect(
-        home.minPrimary,
-        `primario de 32 px en Inicio (${home.minPrimaryLabel ?? 'sin primario'})`,
+        selector.minPrimary,
+        `primario de 32 px en el selector (${selector.minPrimaryLabel ?? 'sin primario'})`,
       ).toBeGreaterThanOrEqual(32);
     }
 
@@ -830,7 +781,7 @@ for (const theme of THEMES) {
     const entities = await auditFocus(page);
     await recordFocus(`${theme.mode}-entities`, entities);
 
-    await openAuditHome(page);
+    await openAuditSelector(page);
     await openAuditWorld(page, seed.primaryWorldName);
     await openAuditEntities(page);
     await openAuditEntity(page, seed.longEntityName);
@@ -841,7 +792,7 @@ for (const theme of THEMES) {
     const search = await auditFocus(page);
     await recordFocus(`${theme.mode}-search`, search);
 
-    for (const result of [home, worlds, world, entities, entity, search]) {
+    for (const result of [selector, worlds, world, entities, entity, search]) {
       expect(result.failures, 'anillo de foco').toEqual([]);
       expect(result.orderFailures, 'orden de tabulación').toEqual([]);
       expect(result.stops, 'paradas de tabulación').toBe(result.expectedStops);
@@ -866,11 +817,11 @@ test('movimiento reducido y navegación de producto', async ({
 }) => {
   test.setTimeout(10 * 60_000);
 
-  const seed = await seedAndOpenHome(page);
+  const seed = await seedAndOpenSelector(page);
 
   await applyAuditTheme(page, 'light');
   await setAuditViewport(electronApp, page, 1024);
-  await openAuditHome(page);
+  await openAuditSelector(page);
 
   const motion = await auditReducedMotion(page);
 
@@ -879,8 +830,8 @@ test('movimiento reducido y navegación de producto', async ({
     'movimiento',
     `Transiciones ≤ 0,02 ms; rail plegado a ${motion.railCollapsedWidth} px en ${motion.railCollapseDuration} ms; sin bucles.`,
   );
-  await openAuditHome(page);
-  await assertTimeElements(page, 'Inicio');
+  await openAuditSelector(page);
+  await assertTimeElements(page, 'Mundos');
 
   const navigation = await page.evaluate(() => {
     const navigation = document.querySelector<HTMLElement>('#wc-navigation');
@@ -909,7 +860,6 @@ test('movimiento reducido y navegación de producto', async ({
   });
 
   expect(navigation.navItems).toEqual([
-    messages.shell.views.home,
     messages.shell.views.worlds,
     messages.shell.views.trash,
   ]);
@@ -958,7 +908,7 @@ test('movimiento reducido y navegación de producto', async ({
 
   await recordCheck(
     'navegacion.rail',
-    'Rail solo Inicio y Mundos; sin lema, versión ni campana.',
+    'Rail solo Mundos, Papelera y Ajustes; sin lema, versión ni campana.',
   );
   await recordCheck('navegacion.paleta', 'Paleta de comandos sin «Muestras».');
   await recordCheck(
@@ -971,7 +921,7 @@ test('movimiento reducido y navegación de producto', async ({
   );
   await recordCheck(
     'textos.fechas',
-    'Inicio: tarjetas relativas recalculadas con Intl.RelativeTimeFormat (±2 minutos) y actividad con Intl.DateTimeFormat; Mundos: tarjetas relativas recalculadas. Todas las <time> llevan dateTime ISO y las tarjetas, title.',
+    'Mundos: tarjetas relativas recalculadas con Intl.RelativeTimeFormat (±2 minutos). Todas las <time> llevan dateTime ISO y las tarjetas, title.',
   );
   await recordCheck(
     'textos.catalogo',
@@ -988,7 +938,7 @@ test('movimiento reducido y navegación de producto', async ({
 test('rendimiento con contenido largo', async ({ electronApp, page }) => {
   test.setTimeout(20 * 60_000);
 
-  const seed = await seedAndOpenHome(page);
+  const seed = await seedAndOpenSelector(page);
 
   await applyAuditTheme(page, 'light');
   await setAuditViewport(electronApp, page, 1280);
@@ -1011,7 +961,6 @@ test('rendimiento con contenido largo', async ({ electronApp, page }) => {
       longTaskMaxMs > 1_000 ||
       longestBlockMs > 2_000 ||
       mountMs > mountLimitMs ||
-      (view === 'home' && domNodes > 1_500) ||
       (view === 'worlds' && domNodes > 3_000) ||
       (view === 'world' && domNodes > 3_000) ||
       (view === 'entities-200' && domNodes > 12_000) ||
@@ -1037,22 +986,7 @@ test('rendimiento con contenido largo', async ({ electronApp, page }) => {
     }
   };
 
-  await openAuditHome(page);
-  await measure(
-    'home',
-    async () => {
-      await openAuditHome(page);
-      await expect(
-        page.getByRole('heading', {
-          level: 2,
-          name: messages.home.recentTitle,
-        }),
-      ).toBeVisible();
-    },
-    '.wc-world-card',
-    '1.500 nodos / 1.000 ms / 500 ms / 2 s',
-  );
-
+  await openAuditSelector(page);
   await measure(
     'worlds',
     async () => {
@@ -1075,7 +1009,7 @@ test('rendimiento con contenido largo', async ({ electronApp, page }) => {
   await extendAuditEntities(page, seed.primaryWorldId, 140);
   await page.reload();
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
   await setAuditViewport(electronApp, page, 1280);
 
@@ -1093,7 +1027,7 @@ test('rendimiento con contenido largo', async ({ electronApp, page }) => {
   await measure(
     'entity-50k',
     async () => {
-      await openAuditHome(page);
+      await openAuditSelector(page);
       await openAuditWorld(page, seed.primaryWorldName);
       await openAuditEntities(page);
       await openAuditEntity(page, seed.extremeEntityName);

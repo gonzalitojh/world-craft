@@ -19,7 +19,8 @@ const INTERNAL_VIEWS: Readonly<Record<string, AppView>> = {
  *
  * El hash se compara sin distinguir mayúsculas y sin espacios sobrantes para
  * tolerar enlaces escritos a mano. Cualquier otro hash devuelve `null`: el
- * consumidor decide la vista de respaldo (Inicio), nunca una vista interna.
+ * consumidor decide la vista de respaldo (el selector de mundo), nunca una
+ * vista interna.
  */
 export function resolveInternalView(hash: string): AppView | null {
   const normalized = hash.trim().toLowerCase();

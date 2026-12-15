@@ -39,7 +39,10 @@ async function dismissToasts(page: Page) {
 }
 
 async function createWorld(page: Page): Promise<void> {
-  await page.getByRole('button', { name: messages.home.emptyAction }).click();
+  await page
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first()
+    .click();
   const dialog = page.getByRole('dialog');
 
   await dialog
@@ -187,7 +190,7 @@ async function expectAxeWithoutSerious(page: Page, context: string) {
   ).toEqual([]);
 }
 
-test('persiste tema, rail, panel, secciones y Continuar tras reiniciar', async ({
+test('persiste tema, rail, panel y secciones tras reiniciar', async ({
   userDataDir,
 }) => {
   const first = await launch(userDataDir);
@@ -259,30 +262,26 @@ test('persiste tema, rail, panel, secciones y Continuar tras reiniciar', async (
   await expect(
     reloaded
       .getByRole('navigation', { name: messages.shell.navigationLabel })
-      .getByRole('button', { name: messages.shell.views.home }),
-  ).toHaveAttribute('aria-label', messages.shell.views.home);
+      .getByRole('button', { name: messages.shell.views.worlds }),
+  ).toHaveAttribute('aria-label', messages.shell.views.worlds);
 
-  // La aplicación abre en Inicio y «Continuar» retoma la ficha con su nombre.
+  // La aplicación abre en el selector de mundo, nunca en la última vista.
   await expect(
     reloaded.getByRole('heading', {
       level: 1,
-      name: messages.shell.views.home,
+      name: messages.shell.views.worlds,
     }),
   ).toBeVisible();
 
-  const continueRegion = reloaded.getByRole('region', {
-    name: messages.home.continueTitle,
-  });
-
-  await expect(
-    continueRegion.getByRole('heading', {
-      level: 3,
-      name: ENTITY_NAME,
-    }),
-  ).toBeVisible();
-
-  await continueRegion
-    .getByRole('button', { name: messages.home.continueEntityAction })
+  // La ficha se reabre desde la biblioteca: mundo → Fichas → ficha.
+  await reloaded
+    .getByRole('button', { name: messages.worlds.card.openNamed(WORLD_NAME) })
+    .click();
+  await openEntities(reloaded);
+  await reloaded
+    .getByRole('button', {
+      name: messages.entities.card.openNamed(ENTITY_NAME),
+    })
     .click();
 
   await expect(
@@ -362,8 +361,8 @@ test('el reset por API vuelve a los defectos sin borrar mundos ni fichas', async
     page.getByRole('button', { name: messages.shell.collapse }),
   ).toHaveAttribute('aria-expanded', 'true');
   await expect(
-    page.getByRole('region', { name: messages.home.continueTitle }),
-  ).toHaveCount(0);
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
+  ).toBeVisible();
 
   // El mundo y la ficha siguen existiendo: se abren desde la biblioteca.
   await page

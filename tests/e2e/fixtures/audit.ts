@@ -485,7 +485,6 @@ export async function measureView(
       '.wc-entity-card',
       '.wc-entity-grid',
       '.wc-panel',
-      '.wc-continue__panel',
       '.wc-entity-properties',
       '.wc-activity__item',
       '.wc-type-list__item',
@@ -496,7 +495,6 @@ export async function measureView(
       '.wc-empty',
       '.wc-world-header',
       '.wc-world-data',
-      '.wc-home-activity',
       '.wc-world-activity',
       '.wc-relation-item',
     ];
@@ -1885,13 +1883,13 @@ export async function openAuditWorlds(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
-export async function openAuditHome(page: Page): Promise<void> {
+export async function openAuditSelector(page: Page): Promise<void> {
   await page
     .getByRole('navigation', { name: messages.shell.navigationLabel })
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
 }
 

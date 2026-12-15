@@ -35,8 +35,12 @@ export function resolveAppView(hash: string): AppView | null {
  *
  * Las vistas internas (Muestras) nunca se persisten: son herramientas de
  * desarrollo y no deben restaurarse como última pantalla de producto. También
- * actúa de guarda de tipo para el parche de preferencias.
+ * actúa de guarda de tipo para el parche de preferencias: `home` sigue en el
+ * contrato persistido por compatibilidad con datos antiguos, pero ya no es una
+ * vista de la aplicación (#269).
  */
-export function isPersistedView(view: AppView): view is PersistedAppView {
-  return (PERSISTED_APP_VIEWS as readonly AppView[]).includes(view);
+export function isPersistedView(
+  view: AppView,
+): view is Extract<PersistedAppView, AppView> {
+  return (PERSISTED_APP_VIEWS as readonly string[]).includes(view);
 }

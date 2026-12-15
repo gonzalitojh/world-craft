@@ -128,8 +128,58 @@ function renderApp() {
   );
 }
 
-describe('navegación por pestañas de la aplicación', () => {
-  it('restaura Ajustes desde el hash y limpia la URL al volver a Inicio', async () => {
+function rail() {
+  return screen.getByRole('navigation', {
+    name: messages.shell.navigationLabel,
+  });
+}
+
+function worldNavGroup(): HTMLElement {
+  return screen.getByRole('navigation', {
+    name: messages.shell.worldNav.label,
+  });
+}
+
+function strip(): HTMLElement {
+  return screen.getByRole('tablist', { name: messages.shell.tabs.label });
+}
+
+async function openWorldCard(name: string): Promise<void> {
+  const user = userEvent.setup();
+
+  await user.click(
+    await screen.findByRole('button', {
+      name: messages.worlds.card.openNamed(name),
+    }),
+  );
+}
+
+describe('vistas globales y selector de mundo', () => {
+  it('arranca en el selector de mundo, sin pestaña Inicio ni grupo de mundo', async () => {
+    installApi([makeWorld()]);
+
+    renderApp();
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.worlds,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('tablist', { name: messages.shell.tabs.label }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('navigation', {
+        name: messages.shell.worldNav.label,
+      }),
+    ).toBeNull();
+    expect(
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('restaura Ajustes desde el hash y limpia la URL al volver al selector', async () => {
     installApi([]);
     window.location.hash = '#/settings';
     const user = userEvent.setup();
@@ -142,21 +192,22 @@ describe('navegación por pestañas de la aplicación', () => {
         name: messages.shell.views.settings,
       }),
     ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/settings');
 
     await user.click(
-      screen.getByRole('button', { name: messages.shell.views.home }),
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
     );
 
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: messages.shell.views.home,
+        name: messages.shell.views.worlds,
       }),
     ).toBeInTheDocument();
     expect(window.location.hash).toBe('');
   });
 
-  it('reactiva la pestaña de Ajustes si el hash vuelve a pedirla', async () => {
+  it('reactiva Ajustes si el hash vuelve a pedirla', async () => {
     installApi([]);
     window.location.hash = '#/settings';
 
@@ -169,11 +220,11 @@ describe('navegación por pestañas de la aplicación', () => {
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole('button', { name: messages.shell.views.home }),
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
     );
     await screen.findByRole('heading', {
       level: 1,
-      name: messages.shell.views.home,
+      name: messages.shell.views.worlds,
     });
 
     window.location.hash = '#/settings';
@@ -200,7 +251,7 @@ describe('navegación por pestañas de la aplicación', () => {
     ).toBeInTheDocument();
   });
 
-  it('un hash desconocido cae en Inicio', async () => {
+  it('un hash desconocido cae en el selector de mundo', async () => {
     installApi([]);
     window.location.hash = '#/desconocido';
 
@@ -209,27 +260,145 @@ describe('navegación por pestañas de la aplicación', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: messages.shell.views.home,
+        name: messages.shell.views.worlds,
       }),
     ).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
   });
+});
 
-  it('al borrar el mundo abierto cierra sus pestañas y vuelve a Inicio', async () => {
-    const world = makeWorld();
-    const { remove } = installApi([world]);
-    const user = userEvent.setup();
+describe('conexión de la tira de pestañas con App', () => {
+  it('solo muestra las pestañas del mundo actual y la base no se cierra', async () => {
+    const first = makeWorld();
+    const second = makeWorld({
+      id: '01900000-0000-7000-8000-000000000002',
+      name: 'Crónica del Faro',
+    });
+
+    installApi([first, second]);
 
     renderApp();
+    await openWorldCard(first.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: first.name }),
+    ).toBeInTheDocument();
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expect(
+      within(strip()).getByRole('tab', { name: first.name }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(strip()).queryByRole('button', {
+        name: messages.shell.tabs.close(first.name),
+      }),
+    ).toBeNull();
+
+    const user = userEvent.setup();
+
+    // El selector es una vista global: la tira desaparece y el mundo sigue
+    // siendo el actual hasta que se elija otro.
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
+    );
+    expect(
+      screen.queryByRole('tablist', { name: messages.shell.tabs.label }),
+    ).toBeNull();
+
+    await openWorldCard(second.name);
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expect(
+      within(strip()).getByRole('tab', { name: second.name }),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // Volver al primer mundo restaura sus pestañas guardadas.
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
+    );
+    await openWorldCard(first.name);
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expect(
+      within(strip()).getByRole('tab', { name: first.name }),
+    ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('cambiar de sección en el rail no crea pestañas', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    for (const label of [
+      messages.shell.worldNav.entities,
+      messages.shell.worldNav.maps,
+      messages.shell.worldNav.summary,
+    ]) {
+      await user.click(
+        within(worldNavGroup()).getByRole('button', { name: new RegExp(`^${label}`) }),
+      );
+
+      expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    }
+  });
+
+  it('Ajustes se muestra fuera de la tira y el rail retira su hash al salir', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+
+    const user = userEvent.setup();
 
     await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
+      screen.getByRole('button', {
+        name: messages.shell.views.settings,
+        exact: true,
       }),
     );
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: world.name }),
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.settings,
+      }),
     ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/settings');
+    expect(
+      screen.queryByRole('tablist', { name: messages.shell.tabs.label }),
+    ).toBeNull();
+
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: messages.shell.views.worlds,
+      }),
+    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('al borrar el mundo abierto olvida sus pestañas y vuelve al selector', async () => {
+    const world = makeWorld();
+    const { remove } = installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
 
     await user.click(
       screen.getByRole('button', { name: messages.shell.viewMenuLabel }),
@@ -249,7 +418,7 @@ describe('navegación por pestañas de la aplicación', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: messages.shell.views.home,
+        name: messages.shell.views.worlds,
       }),
     ).toBeInTheDocument();
     expect(
@@ -258,186 +427,11 @@ describe('navegación por pestañas de la aplicación', () => {
   });
 });
 
-describe('conexión de la tira de pestañas con App', () => {
-  function strip(): HTMLElement {
-    return screen.getByRole('tablist', { name: messages.shell.tabs.label });
-  }
-
-  it('refleja las pestañas abiertas, marca la activa y no deja cerrar Inicio', async () => {
-    const world = makeWorld();
-    installApi([world]);
-    const user = userEvent.setup();
-
-    renderApp();
-
-    expect(
-      within(strip()).getByRole('tab', { name: messages.shell.views.home }),
-    ).toHaveAttribute('aria-selected', 'true');
-    expect(
-      within(strip()).queryByRole('button', {
-        name: messages.shell.tabs.close(messages.shell.views.home),
-      }),
-    ).toBeNull();
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
-      }),
-    );
-
-    expect(
-      within(strip()).getByRole('tab', { name: world.name }),
-    ).toHaveAttribute('aria-selected', 'true');
-    expect(
-      within(strip()).getByRole('tab', { name: messages.shell.views.home }),
-    ).toHaveAttribute('aria-selected', 'false');
-    expect(
-      within(strip()).getByRole('button', {
-        name: messages.shell.tabs.close(world.name),
-      }),
-    ).toBeInTheDocument();
-  });
-
-  it('activar una pestaña devuelve a su vista', async () => {
-    const world = makeWorld();
-    installApi([world]);
-    const user = userEvent.setup();
-
-    renderApp();
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
-      }),
-    );
-    await screen.findByRole('heading', { level: 1, name: world.name });
-
-    await user.click(
-      within(strip()).getByRole('tab', { name: messages.shell.views.home }),
-    );
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: messages.shell.views.home,
-      }),
-    ).toBeInTheDocument();
-
-    await user.click(within(strip()).getByRole('tab', { name: world.name }));
-
-    expect(
-      await screen.findByRole('heading', { level: 1, name: world.name }),
-    ).toBeInTheDocument();
-  });
-
-  it('cerrar la pestaña activa vuelve a la de respaldo', async () => {
-    const world = makeWorld();
-    installApi([world]);
-    const user = userEvent.setup();
-
-    renderApp();
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
-      }),
-    );
-    await screen.findByRole('heading', { level: 1, name: world.name });
-
-    await user.click(
-      within(strip()).getByRole('button', {
-        name: messages.shell.tabs.close(world.name),
-      }),
-    );
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: messages.shell.views.home,
-      }),
-    ).toBeInTheDocument();
-    expect(within(strip()).queryByRole('tab', { name: world.name })).toBeNull();
-  });
-
-  it('no pinta el botón Atrás y cerrar la activa se hace desde la tira', async () => {
-    const world = makeWorld();
-    installApi([world]);
-    const user = userEvent.setup();
-
-    renderApp();
-
-    expect(
-      screen.queryByRole('button', { name: messages.shell.tabs.back }),
-    ).toBeNull();
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
-      }),
-    );
-    await screen.findByRole('heading', { level: 1, name: world.name });
-
-    expect(
-      screen.queryByRole('button', { name: messages.shell.tabs.back }),
-    ).toBeNull();
-
-    await user.click(
-      within(strip()).getByRole('button', {
-        name: messages.shell.tabs.close(world.name),
-      }),
-    );
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: messages.shell.views.home,
-      }),
-    ).toBeInTheDocument();
-    expect(within(strip()).queryByRole('tab', { name: world.name })).toBeNull();
-  });
-
-  it('cerrar Ajustes desde la tira retira su hash de la URL', async () => {
-    installApi([]);
-    window.location.hash = '#/settings';
-    const user = userEvent.setup();
-
-    renderApp();
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: messages.shell.views.settings,
-      }),
-    ).toBeInTheDocument();
-    expect(window.location.hash).toBe('#/settings');
-
-    await user.click(
-      within(strip()).getByRole('button', {
-        name: messages.shell.tabs.close(messages.shell.views.settings),
-      }),
-    );
-
-    expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: messages.shell.views.home,
-      }),
-    ).toBeInTheDocument();
-    expect(window.location.hash).toBe('');
-  });
-});
-
 describe('grupo contextual del mundo en el rail', () => {
-  function worldNavGroup(): HTMLElement {
-    return screen.getByRole('navigation', {
-      name: messages.shell.worldNav.label,
-    });
-  }
-
-  it('aparece con el mundo activo y sigue a la pestaña desde el rail', async () => {
+  it('aparece con el mundo abierto y sigue a la sección desde el rail', async () => {
     const world = makeWorld();
+
     installApi([world]);
-    const user = userEvent.setup();
 
     renderApp();
 
@@ -447,11 +441,7 @@ describe('grupo contextual del mundo en el rail', () => {
       }),
     ).toBeNull();
 
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
-      }),
-    );
+    await openWorldCard(world.name);
     await screen.findByRole('heading', { level: 1, name: world.name });
 
     const group = worldNavGroup();
@@ -465,6 +455,8 @@ describe('grupo contextual del mundo en el rail', () => {
     expect(
       within(group).getByRole('button', { name: /^Fichas/ }),
     ).toHaveTextContent('0');
+
+    const user = userEvent.setup();
 
     await user.click(within(group).getByRole('button', { name: /^Fichas/ }));
 
@@ -497,30 +489,20 @@ describe('grupo contextual del mundo en el rail', () => {
     ).toHaveAttribute('aria-current', 'page');
   });
 
-  it('desaparece al cerrar la última pestaña del mundo', async () => {
+  it('se oculta al volver al selector sin olvidar el mundo actual', async () => {
     const world = makeWorld();
+
     installApi([world]);
-    const user = userEvent.setup();
 
     renderApp();
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.worlds.card.openNamed(world.name),
-      }),
-    );
+    await openWorldCard(world.name);
     await screen.findByRole('heading', { level: 1, name: world.name });
-
     expect(worldNavGroup()).toBeInTheDocument();
 
-    const strip = screen.getByRole('tablist', {
-      name: messages.shell.tabs.label,
-    });
+    const user = userEvent.setup();
 
     await user.click(
-      within(strip).getByRole('button', {
-        name: messages.shell.tabs.close(world.name),
-      }),
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
     );
 
     expect(
@@ -528,11 +510,12 @@ describe('grupo contextual del mundo en el rail', () => {
         name: messages.shell.worldNav.label,
       }),
     ).toBeNull();
+
+    await openWorldCard(world.name);
+
+    expect(worldNavGroup()).toBeInTheDocument();
     expect(
-      await screen.findByRole('heading', {
-        level: 1,
-        name: messages.shell.views.home,
-      }),
+      await screen.findByRole('heading', { level: 1, name: world.name }),
     ).toBeInTheDocument();
   });
 });

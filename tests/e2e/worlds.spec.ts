@@ -20,15 +20,11 @@ async function dismissToasts(page: Page) {
 }
 
 async function openCreateDialog(page: Page) {
-  await page.getByRole('button', { name: messages.home.emptyAction }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-}
-
-async function goHome(page: Page) {
   await page
-    .getByRole('navigation', { name: messages.shell.navigationLabel })
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first()
     .click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 }
 
 async function goWorlds(page: Page) {
@@ -42,39 +38,6 @@ function worldNavGroup(page: Page) {
   return page.getByRole('navigation', {
     name: messages.shell.worldNav.label,
   });
-}
-
-async function openEntities(page: Page) {
-  await worldNavGroup(page)
-    .getByRole('button', { name: messages.shell.worldNav.entities })
-    .click();
-  await expect(
-    page.getByRole('heading', { level: 2, name: messages.entities.list.title }),
-  ).toBeVisible();
-}
-
-async function createEntity(page: Page, name: string) {
-  await openEntities(page);
-
-  await page
-    .locator('#wc-main')
-    .getByRole('button', { name: messages.entities.list.create })
-    .first()
-    .click();
-
-  const dialog = page.getByRole('dialog');
-
-  await dialog
-    .getByLabel(messages.entities.create.nameLabel, { exact: false })
-    .fill(name);
-  await dialog
-    .getByRole('button', { name: messages.entities.create.submit })
-    .click();
-
-  await expect(
-    page.getByRole('heading', { level: 2, name, exact: true }),
-  ).toBeVisible();
-  await dismissToasts(page);
 }
 
 async function openCardMenu(page: Page, name: string) {
@@ -324,9 +287,9 @@ test('crea, edita, duplica, archiva, restaura y elimina un mundo', async ({
 test('el diálogo se abre y se cierra por teclado y devuelve el foco', async ({
   page,
 }) => {
-  const createButton = page.getByRole('button', {
-    name: messages.home.emptyAction,
-  });
+  const createButton = page
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first();
 
   await createButton.focus();
   await page.keyboard.press('Enter');
@@ -357,92 +320,12 @@ test('el diálogo se abre y se cierra por teclado y devuelve el foco', async ({
   await expect(createButton).toBeFocused();
 });
 
-test('Continúa con el último mundo y se conserva al recargar', async ({
+test('al borrar el mundo abierto se vuelve al selector sin vistas huérfanas', async ({
   page,
 }) => {
   await createWorld(page, { name: WORLD_NAME });
-  await goHome(page);
-
-  const continueRegion = page.getByRole('region', {
-    name: messages.home.continueTitle,
-  });
-
-  await expect(continueRegion).toBeVisible();
-  await expect(
-    continueRegion.getByRole('heading', { level: 3, name: WORLD_NAME }),
-  ).toBeVisible();
-
-  await continueRegion
-    .getByRole('button', { name: messages.home.continueWorldAction })
-    .click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),
-  ).toBeVisible();
-  await expect(worldNavGroup(page)).toBeVisible();
-
-  await goHome(page);
-  await expect(
-    page.getByRole('region', { name: messages.home.continueTitle }),
-  ).toBeVisible();
-
-  // La preferencia persiste: al recargar, «Continuar» sigue apuntando al mundo
-  // y la aplicación abre en Inicio (nunca en la última vista).
-  await page.reload();
-  await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: messages.home.continueTitle }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole('region', { name: messages.home.continueTitle })
-      .getByRole('heading', { level: 3, name: WORLD_NAME, exact: true }),
-  ).toBeVisible();
-});
-
-test('Continúa con la última ficha abierta y vuelve a ella', async ({
-  page,
-}) => {
-  const entityName = 'Aldo Varela';
-
-  await createWorld(page, { name: WORLD_NAME });
-  await createEntity(page, entityName);
-  await goHome(page);
-
-  const continueRegion = page.getByRole('region', {
-    name: messages.home.continueTitle,
-  });
-
-  await expect(
-    continueRegion.getByRole('heading', { level: 3, name: entityName }),
-  ).toBeVisible();
-  await expect(
-    continueRegion.getByText(messages.home.continueEntityMeta(WORLD_NAME)),
-  ).toBeVisible();
-
-  await continueRegion
-    .getByRole('button', { name: messages.home.continueEntityAction })
-    .click();
-
-  await expect(
-    page.getByRole('heading', { level: 2, name: entityName, exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('heading', { level: 1, name: WORLD_NAME, exact: true }),
-  ).toBeVisible();
-});
-
-test('Continuar desaparece si se elimina el mundo recordado', async ({
-  page,
-}) => {
-  await createWorld(page, { name: WORLD_NAME });
-  await goHome(page);
-  await expect(
-    page.getByRole('region', { name: messages.home.continueTitle }),
-  ).toBeVisible();
-
   await goWorlds(page);
+
   await openCardMenu(page, WORLD_NAME);
   await page
     .getByRole('menuitem', { name: messages.worlds.card.delete })
@@ -452,23 +335,24 @@ test('Continuar desaparece si se elimina el mundo recordado', async ({
     .getByRole('button', { name: messages.worlds.confirm.deleteSubmit })
     .click();
 
-  // Al borrar el mundo abierto, App vuelve a Inicio y el destino deja de existir.
+  // El mundo borrado no deja pestañas ni cabeceras apuntando a un id que ya no
+  // existe: la aplicación vuelve al selector.
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
   await expect(
-    page.getByRole('region', { name: messages.home.continueTitle }),
+    page.getByRole('tablist', { name: messages.shell.tabs.label }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole('heading', { level: 2, name: messages.home.emptyTitle }),
-  ).toBeVisible();
+    page.getByRole('heading', { level: 3, name: WORLD_NAME, exact: true }),
+  ).toHaveCount(0);
 });
 
 test('el menú de la tarjeta funciona con teclado y devuelve el foco', async ({
   page,
 }) => {
   await createWorld(page, { name: WORLD_NAME });
-  await goHome(page);
+  await goWorlds(page);
 
   const trigger = page.getByRole('button', {
     name: messages.worlds.card.actionsNamed(WORLD_NAME),
@@ -717,7 +601,7 @@ test('la vista de mundo no desborda ni rompe el contraste con contenido largo', 
   await setRail(page, false);
 });
 
-test('Inicio envuelve el contenido largo sin scroll horizontal con el rail expandido y plegado', async ({
+test('el selector de mundo envuelve el contenido largo sin scroll horizontal con el rail expandido y plegado', async ({
   page,
   electronApp,
 }) => {
@@ -750,12 +634,9 @@ test('Inicio envuelve el contenido largo sin scroll horizontal con el rail expan
     summary: longSummary,
     genres: genres.join(', '),
   });
-  await goHome(page);
+  await goWorlds(page);
 
-  const recent = page.getByRole('region', {
-    name: messages.home.recentTitle,
-  });
-  const card = recent.getByRole('article');
+  const card = page.locator('.wc-world-grid').getByRole('article');
   const summary = card.locator('.wc-world-card__summary');
 
   await expect(
@@ -771,10 +652,10 @@ test('Inicio envuelve el contenido largo sin scroll horizontal con el rail expan
     ),
   ).toBe('2');
 
-  // axe sin críticos ni graves en Inicio, en los dos temas.
+  // axe sin críticos ni graves en el selector, en los dos temas.
   for (const theme of ['light', 'dark'] as const) {
     await setTheme(page, theme);
-    await goHome(page);
+    await goWorlds(page);
 
     const results = await analyzeWithAxe(page, {
       runOnly: {
@@ -806,7 +687,7 @@ test('Inicio envuelve el contenido largo sin scroll horizontal con el rail expan
 
       for (const width of [1024, 1280, 1600] as const) {
         await setContentWidth(electronApp, page, width);
-        await goHome(page);
+        await goWorlds(page);
 
         const metrics = await page.evaluate(() => ({
           clientWidth: document.documentElement.clientWidth,
@@ -822,7 +703,7 @@ test('Inicio envuelve el contenido largo sin scroll horizontal con el rail expan
 
         await expect(
           page
-            .getByRole('region', { name: messages.home.recentTitle })
+            .locator('.wc-world-grid')
             .getByRole('heading', { level: 3, name: longName, exact: true }),
         ).toBeVisible();
         await expect(
@@ -919,14 +800,13 @@ test('elige, persiste, cambia y quita la portada del mundo', async ({
 
   await dismissToasts(page);
 
-  // La portada persiste al recargar y se recupera con «Continuar».
+  // La portada persiste al recargar y se recupera reabriendo el mundo.
   await page.reload();
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
   await page
-    .getByRole('region', { name: messages.home.continueTitle })
-    .getByRole('button', { name: messages.home.continueWorldAction })
+    .getByRole('button', { name: messages.worlds.card.openNamed(WORLD_NAME) })
     .click();
   await expect(coverImage).toHaveAttribute('src', coverSrc ?? '');
 
@@ -1021,8 +901,7 @@ test('elige, persiste, cambia y quita la portada del mundo', async ({
   // Tras recargar sigue sin portada y la imagen se conserva en el selector.
   await page.reload();
   await page
-    .getByRole('region', { name: messages.home.continueTitle })
-    .getByRole('button', { name: messages.home.continueWorldAction })
+    .getByRole('button', { name: messages.worlds.card.openNamed(WORLD_NAME) })
     .click();
   await expect(page.locator('.wc-world-header__cover img')).toHaveCount(0);
 
@@ -1045,7 +924,7 @@ test('la portada de un mundo no mezcla imágenes de otro mundo', async ({
 
   await createWorld(page, { name: WORLD_NAME });
   await dismissToasts(page);
-  await goHome(page);
+  await goWorlds(page);
 
   // Segundo mundo con una imagen propia y portada.
   await page

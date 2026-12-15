@@ -5,7 +5,6 @@
  * puedan importarlos sin arrastrar el renderer de React.
  */
 export type AppView =
-  | 'home'
   | 'search'
   | 'worlds'
   | 'world'
@@ -17,8 +16,12 @@ export type AppView =
   | 'settings'
   | 'samples';
 
-/** Vistas con entrada propia en la navegación del rail. */
-export type AppNavView = 'home' | 'worlds' | 'trash' | 'settings';
+/**
+ * Vistas con entrada propia en la navegación del rail.
+ *
+ * `worlds` representa el selector de mundo, primera entrada desde #268.
+ */
+export type AppNavView = 'worlds' | 'trash' | 'settings';
 
 /** Acción primaria contextual de la barra superior. */
 export interface ShellPrimaryAction {

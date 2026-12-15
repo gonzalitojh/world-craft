@@ -20,7 +20,10 @@ async function dismissToasts(page: Page): Promise<void> {
 }
 
 async function createWorld(page: Page): Promise<void> {
-  await page.getByRole('button', { name: messages.home.emptyAction }).click();
+  await page
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first()
+    .click();
   const dialog = page.getByRole('dialog');
 
   await dialog

@@ -52,7 +52,10 @@ function toMilliseconds(value: string): number {
 }
 
 async function createWorld(page: Page) {
-  await page.getByRole('button', { name: messages.home.emptyAction }).click();
+  await page
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first()
+    .click();
   const dialog = page.getByRole('dialog');
 
   await dialog
@@ -120,8 +123,11 @@ async function createEntity(
 }
 
 async function backToEntities(page: Page) {
+  // La ficha es una pestaña propia y la lista vive en la sección Fichas de la
+  // pestaña base del mundo; desde #250 no hay botón Volver en la cabecera.
   await page
-    .getByRole('button', { name: messages.entities.detail.back })
+    .getByRole('navigation', { name: messages.shell.worldNav.label })
+    .getByRole('button', { name: messages.shell.worldNav.entities })
     .click();
   await expect(
     page.getByRole('heading', { level: 2, name: messages.entities.list.title }),
@@ -1625,15 +1631,21 @@ test('documento vivo: lectura, foco, secciones, panel, separador y preferencias 
   ).toHaveAttribute('aria-expanded', 'false');
 
   // Ya no es memoria de sesión: tras recargar se conserva el panel cerrado,
-  // Descripción plegada y el ancho 336. «Continuar» reabre la ficha.
+  // Descripción plegada y el ancho 336. La ficha se reabre desde la biblioteca.
   await page.reload();
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
 
   await page
-    .getByRole('region', { name: messages.home.continueTitle })
-    .getByRole('button', { name: messages.home.continueEntityAction })
+    .getByRole('button', { name: messages.worlds.card.openNamed(WORLD_NAME) })
+    .click();
+  await page
+    .getByRole('navigation', { name: messages.shell.worldNav.label })
+    .getByRole('button', { name: messages.shell.worldNav.entities })
+    .click();
+  await page
+    .getByRole('button', { name: messages.entities.card.openNamed('Mara Viento') })
     .click();
   await expect(
     page.getByRole('heading', { level: 2, name: 'Mara Viento' }),

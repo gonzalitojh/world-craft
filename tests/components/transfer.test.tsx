@@ -611,7 +611,7 @@ describe('acciones de transferencia en la aplicación', () => {
 
     renderApp();
 
-    await screen.findByText(messages.home.emptyTitle);
+    await screen.findByText(messages.worlds.list.emptyTitle);
     await user.click(
       screen.getByRole('button', { name: messages.shell.viewMenuLabel }),
     );

@@ -60,10 +60,10 @@ async function stubDialogs(
   }, paths);
 }
 
-async function goHome(page: Page): Promise<void> {
+async function goWorlds(page: Page): Promise<void> {
   await page
     .getByRole('navigation', { name: messages.shell.navigationLabel })
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
 }
 
@@ -833,7 +833,7 @@ test('exporta, inspecciona e importa un mundo completo sin tocar el perfil de de
     const warningPath = join(secondUserData, 'con-avisos.zip');
 
     await buildWarningArchive(exportPath, warningPath);
-    await goHome(second.page);
+    await goWorlds(second.page);
     await stubDialogs(second.electronApp, {
       openPath: warningPath,
       savePath: null,
@@ -891,7 +891,7 @@ test('exporta, inspecciona e importa un mundo completo sin tocar el perfil de de
       openPath: traversalPath,
       savePath: null,
     });
-    await goHome(second.page);
+    await goWorlds(second.page);
     const worldsBefore = await second.page.evaluate(async () => {
       const result = await window.worldCraft.worlds.list();
       return result.ok ? result.data.length : -1;

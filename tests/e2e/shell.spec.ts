@@ -42,7 +42,7 @@ async function createWorld(page: Page, name: string): Promise<void> {
   });
 
   await navigation
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
   await page
     .getByRole('button', { name: messages.worlds.actions.create })
@@ -73,8 +73,9 @@ test('abre la ventana con el shell, sin versión en la navegación', async ({
   page,
   userDataDir,
 }) => {
+  // La aplicación arranca en el selector de mundo, sin pestaña Inicio (#269).
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: messages.shell.navigationLabel }),
@@ -128,7 +129,7 @@ test('abre la ventana con el shell, sin versión en la navegación', async ({
   expect(userDataDir).toContain('world-craft-e2e-');
 });
 
-test('navega entre Inicio y Mundos y mantiene Muestras fuera de producto', async ({
+test('navega entre el selector de mundo, Papelera y Ajustes sin Muestras', async ({
   page,
 }) => {
   const navigation = page.getByRole('navigation', {
@@ -139,10 +140,7 @@ test('navega entre Inicio y Mundos y mantiene Muestras fuera de producto', async
     navigation.getByRole('button', { name: messages.shell.views.samples }),
   ).toHaveCount(0);
 
-  await navigation
-    .getByRole('button', { name: messages.shell.views.worlds })
-    .click();
-
+  // La aplicación arranca en el selector de mundo.
   await expect(
     page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
@@ -151,15 +149,26 @@ test('navega entre Inicio y Mundos y mantiene Muestras fuera de producto', async
   ).toHaveAttribute('aria-current', 'page');
 
   await navigation
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.trash })
     .click();
 
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.trash }),
   ).toBeVisible();
   await expect(
-    navigation.getByRole('button', { name: messages.shell.views.home }),
+    navigation.getByRole('button', { name: messages.shell.views.trash }),
   ).toHaveAttribute('aria-current', 'page');
+
+  await page
+    .getByRole('button', { name: messages.shell.views.settings, exact: true })
+    .click();
+
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: messages.shell.views.settings,
+    }),
+  ).toBeVisible();
 
   // Muestras tampoco aparece en la paleta.
   await page.keyboard.press('Control+K');
@@ -191,25 +200,25 @@ test('abre Muestras solo por hash y limpia la URL al salir', async ({
 
   await page
     .getByRole('navigation', { name: messages.shell.navigationLabel })
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
 
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
   expect(await page.evaluate(() => window.location.hash)).toBe('');
 
   await page.reload();
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
 
-  // Un hash desconocido también vuelve a Inicio, nunca a Muestras.
+  // Un hash desconocido también vuelve al selector, nunca a Muestras.
   await page.evaluate(() => {
     window.location.hash = '#/desconocido';
   });
   await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
   ).toBeVisible();
 });
 
@@ -376,16 +385,14 @@ test('mantiene una sola primaria por vista de producto', async ({ page }) => {
   // Mundo actual.
   await expect(page.locator('.wc-button--primary:visible')).toHaveCount(1);
 
-  // Inicio y Mundos con al menos un mundo: la primaria es «Crear mundo».
-  for (const view of ['home', 'worlds'] as const) {
-    await navigation
-      .getByRole('button', { name: messages.shell.views[view] })
-      .click();
-    await expect(
-      page.getByRole('heading', { level: 1, name: messages.shell.views[view] }),
-    ).toBeVisible();
-    await expect(page.locator('.wc-button--primary:visible')).toHaveCount(1);
-  }
+  // El selector con al menos un mundo: la primaria es «Crear mundo».
+  await navigation
+    .getByRole('button', { name: messages.shell.views.worlds })
+    .click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
+  ).toBeVisible();
+  await expect(page.locator('.wc-button--primary:visible')).toHaveCount(1);
 
   // Búsqueda: sin primaria.
   await page.keyboard.press('Control+K');
@@ -642,7 +649,7 @@ test('Muestras sigue disponible para contenido largo sin desbordar', async ({
   );
 });
 
-test('la tira de pestañas refleja la navegación y cierra documentos', async ({
+test('la tira de pestañas sigue al mundo y a las vistas globales', async ({
   page,
 }) => {
   await createWorld(page, 'Las Mareas Grises');
@@ -650,59 +657,45 @@ test('la tira de pestañas refleja la navegación y cierra documentos', async ({
   const strip = page.getByRole('tablist', {
     name: messages.shell.tabs.label,
   });
-  const homeTab = strip.getByRole('tab', {
-    name: messages.shell.views.home,
-  });
   const worldTab = strip.getByRole('tab', { name: 'Las Mareas Grises' });
-  const closeWorld = strip.getByRole('button', {
-    name: messages.shell.tabs.close('Las Mareas Grises'),
-  });
 
-  await expect(homeTab).toBeVisible();
+  // La pestaña base del mundo siempre está y no se cierra.
   await expect(worldTab).toHaveAttribute('aria-selected', 'true');
-  await expect(closeWorld).toBeVisible();
-
-  // Activar Inicio deja su pestaña fija: no lleva botón de cierre.
-  await homeTab.click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
-  ).toBeVisible();
-  await expect(homeTab).toHaveAttribute('aria-selected', 'true');
   await expect(
     strip.getByRole('button', {
-      name: messages.shell.tabs.close(messages.shell.views.home),
+      name: messages.shell.tabs.close('Las Mareas Grises'),
     }),
   ).toHaveCount(0);
 
-  // Reactivar el mundo y cerrarlo con la X libera su pestaña.
-  await worldTab.click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Las Mareas Grises' }),
-  ).toBeVisible();
-  await expect(worldTab).toHaveAttribute('aria-selected', 'true');
+  // Cambiar de sección desde el rail no crea pestañas.
+  await page
+    .getByRole('navigation', { name: messages.shell.worldNav.label })
+    .getByRole('button', { name: messages.shell.worldNav.entities })
+    .click();
+  await expect(strip.getByRole('tab')).toHaveCount(1);
 
-  await closeWorld.click();
-  await expect(worldTab).toHaveCount(0);
-  await expect(
-    page.getByRole('heading', { level: 1, name: messages.shell.views.home }),
-  ).toBeVisible();
-
-  // Cerrar Ajustes desde su pestaña retira el hash interno de la URL.
+  // Ajustes es una vista global: se muestra fuera de la tira y conserva hash.
   await page
     .getByRole('button', { name: messages.shell.views.settings, exact: true })
     .click();
   await expect(
-    strip.getByRole('tab', { name: messages.shell.views.settings }),
-  ).toHaveAttribute('aria-selected', 'true');
+    page.getByRole('heading', {
+      level: 1,
+      name: messages.shell.views.settings,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('tablist', { name: messages.shell.tabs.label }),
+  ).toHaveCount(0);
   expect(await page.evaluate(() => window.location.hash)).toBe('#/settings');
 
-  await strip
-    .getByRole('button', {
-      name: messages.shell.tabs.close(messages.shell.views.settings),
-    })
+  // Volver al selector retira el hash interno y oculta la tira.
+  await page
+    .getByRole('navigation', { name: messages.shell.navigationLabel })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
   await expect(
-    strip.getByRole('tab', { name: messages.shell.views.settings }),
-  ).toHaveCount(0);
+    page.getByRole('heading', { level: 1, name: messages.shell.views.worlds }),
+  ).toBeVisible();
   expect(await page.evaluate(() => window.location.hash)).toBe('');
 });

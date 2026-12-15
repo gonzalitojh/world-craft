@@ -412,7 +412,7 @@ test('navegación, apariencia y persistencia de Ajustes', async ({
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: messages.shell.views.home,
+      name: messages.shell.views.worlds,
     }),
   ).toBeVisible();
 
@@ -444,15 +444,15 @@ test('navegación, apariencia y persistencia de Ajustes', async ({
     'large',
   );
 
-  // Hash directo desde Inicio.
+  // Hash directo desde el selector.
   await page
     .getByRole('navigation', { name: messages.shell.navigationLabel })
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
   await expect(
     page.getByRole('heading', {
       level: 1,
-      name: messages.shell.views.home,
+      name: messages.shell.views.worlds,
     }),
   ).toBeVisible();
   await page.evaluate(() => {
@@ -468,7 +468,7 @@ test('navegación, apariencia y persistencia de Ajustes', async ({
   // Desde la paleta de comandos.
   await page
     .getByRole('navigation', { name: messages.shell.navigationLabel })
-    .getByRole('button', { name: messages.shell.views.home })
+    .getByRole('button', { name: messages.shell.views.worlds })
     .click();
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -494,13 +494,13 @@ test('navegación, apariencia y persistencia de Ajustes', async ({
 
   await stop(first.electronApp);
 
-  // Un arranque limpio vuelve a Inicio, pero conserva la apariencia.
+  // Un arranque limpio vuelve al selector, pero conserva la apariencia.
   const second = await launch(userDataDir);
 
   await expect(
     second.page.getByRole('heading', {
       level: 1,
-      name: messages.shell.views.home,
+      name: messages.shell.views.worlds,
     }),
   ).toBeVisible();
   await expect(second.page.locator('html')).toHaveAttribute(
@@ -1218,7 +1218,7 @@ test('borra todos los datos, conserva la copia y arranca limpio', async ({
   await expect(
     relaunched.page.getByRole('heading', {
       level: 1,
-      name: messages.shell.views.home,
+      name: messages.shell.views.worlds,
     }),
   ).toBeVisible();
 

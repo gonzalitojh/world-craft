@@ -515,8 +515,8 @@ export function AppShell({
           onClick={(event) => {
             // El enlace conserva `href` por semántica, pero no cambia el hash:
             // `#wc-main` lo interpretaría el listener de hashchange de `App`
-            // como una vista desconocida y devolvería a Inicio. Se enfoca el
-            // destino a mano, que también cubre la activación con Enter.
+            // como una vista desconocida y devolvería al selector. Se enfoca
+            // el destino a mano, que también cubre la activación con Enter.
             event.preventDefault();
             document.getElementById('wc-main')?.focus();
           }}

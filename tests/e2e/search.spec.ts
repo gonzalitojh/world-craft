@@ -16,7 +16,10 @@ async function dismissToasts(page: Page) {
 }
 
 async function createWorld(page: Page) {
-  await page.getByRole('button', { name: messages.home.emptyAction }).click();
+  await page
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first()
+    .click();
   const dialog = page.getByRole('dialog');
 
   await dialog
@@ -118,7 +121,10 @@ async function expectNoOverflow(page: Page): Promise<void> {
 }
 
 test('Ctrl+K no se abre con un diálogo modal abierto', async ({ page }) => {
-  await page.getByRole('button', { name: messages.home.emptyAction }).click();
+  await page
+    .getByRole('button', { name: messages.worlds.actions.create })
+    .first()
+    .click();
 
   const worldDialog = page.getByRole('dialog', {
     name: messages.worlds.form.createTitle,
