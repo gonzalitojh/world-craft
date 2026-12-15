@@ -33,7 +33,11 @@ import {
 } from '../../shared/contracts/relations';
 import type { AssetSummary } from '../../shared/contracts/assets';
 import type { WorldDetail } from '../../shared/contracts/worlds';
-import type { EntityTypeSummary } from '../../shared/contracts/entity-types';
+import type {
+  EntityTypeColor,
+  EntityTypeIcon,
+  EntityTypeSummary,
+} from '../../shared/contracts/entity-types';
 import {
   validateEntityFieldValues,
   type EntityFieldValue,
@@ -132,10 +136,15 @@ export interface EntityDetailPageProps {
   readonly entityId: string;
   readonly onBack: () => void;
   readonly onOpenEntity: (entityId: string) => void;
-  /** Avisa del nombre cargado para completar el destino de Inicio. */
+  /**
+   * Avisa del nombre cargado para completar el destino de Inicio y alimenta
+   * los metadatos de la pestaña: nombre, icono y color del tipo.
+   */
   readonly onEntityLoaded?: (entity: {
     readonly id: string;
     readonly name: string;
+    readonly typeIcon: EntityTypeIcon;
+    readonly typeColor: EntityTypeColor;
   }) => void;
   /** Avisa del borrado para limpiar un destino «Continuar» obsoleto. */
   readonly onEntityRemoved?: (entityId: string) => void;
@@ -259,7 +268,12 @@ export function EntityDetailPage({
 
   useEffect(() => {
     if (entity !== null) {
-      onEntityLoaded?.({ id: entity.id, name: entity.name });
+      onEntityLoaded?.({
+        id: entity.id,
+        name: entity.name,
+        typeIcon: entity.typeIcon,
+        typeColor: entity.typeColor,
+      });
     }
   }, [entity, onEntityLoaded]);
 

@@ -1050,9 +1050,17 @@ export function App({ initialPreferences }: AppProps) {
     [entitiesApi, messages, notify, openEntity],
   );
 
-  /** Completa el nombre de la ficha recordada cuando su página termina de cargarla. */
+  /**
+   * Completa el nombre de la ficha recordada y los metadatos de su pestaña
+   * (nombre, icono y color del tipo) cuando su página termina de cargarla.
+   */
   const handleEntityLoaded = useCallback(
-    (entity: { readonly id: string; readonly name: string }) => {
+    (entity: {
+      readonly id: string;
+      readonly name: string;
+      readonly typeIcon: EntityTypeIcon;
+      readonly typeColor: EntityTypeColor;
+    }) => {
       const location = preferences.recentLocation;
 
       if (
@@ -1064,11 +1072,26 @@ export function App({ initialPreferences }: AppProps) {
           recentLocation: { ...location, entityName: entity.name },
         });
       }
+
+      // Actualiza solo la pestaña de esta ficha (coincide por mundo y entidad);
+      // al repetirse el efecto tras un renombrado guardado refresca el título.
+      const worldId = selectedWorldIdRef.current;
+
+      if (worldId !== null) {
+        updateTabMeta(
+          tabKey({ kind: 'entity', worldId, entityId: entity.id }),
+          {
+            title: entity.name,
+            icon: entity.typeIcon,
+            color: entity.typeColor,
+          },
+        );
+      }
     },
-    [preferences.recentLocation, updatePreferences],
+    [preferences.recentLocation, updatePreferences, updateTabMeta],
   );
 
-  /** Limpia o degrada el destino al borrar una ficha desde su página. */
+  /** Limpia o degrada el destino y cierra la pestaña al borrar una ficha. */
   const handleEntityRemoved = useCallback(
     (removedId: string) => {
       const location = preferences.recentLocation;
@@ -1076,8 +1099,17 @@ export function App({ initialPreferences }: AppProps) {
       if (location?.kind === 'entity' && location.entityId === removedId) {
         updatePreferences({ recentLocation: null });
       }
+
+      // Cierra la pestaña de la ficha borrada para no dejar un título colgado.
+      const worldId = selectedWorldIdRef.current;
+
+      if (worldId !== null) {
+        requestCloseTab(
+          tabKey({ kind: 'entity', worldId, entityId: removedId }),
+        );
+      }
     },
-    [preferences.recentLocation, updatePreferences],
+    [preferences.recentLocation, updatePreferences, requestCloseTab],
   );
 
   // Con la biblioteca lista se valida el destino persistido: se refresca el

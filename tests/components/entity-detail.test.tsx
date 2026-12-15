@@ -393,6 +393,7 @@ function renderPage(options: ApiOptions = {}) {
   const onBack = vi.fn();
   const onNotify = vi.fn();
   const onOpenEntity = vi.fn();
+  const onEntityLoaded = vi.fn();
   const onEntityRemoved = vi.fn();
 
   function Harness() {
@@ -411,6 +412,7 @@ function renderPage(options: ApiOptions = {}) {
         onBack={onBack}
         onOpenEntity={onOpenEntity}
         onNotify={onNotify}
+        onEntityLoaded={onEntityLoaded}
         onEntityRemoved={onEntityRemoved}
         entityView={entityView}
         onEntityViewChange={onEntityViewChange}
@@ -430,6 +432,7 @@ function renderPage(options: ApiOptions = {}) {
     onBack,
     onNotify,
     onOpenEntity,
+    onEntityLoaded,
     onEntityRemoved,
   };
 }
@@ -557,6 +560,18 @@ describe('ficha como documento vivo', () => {
     expect(attributesSection?.querySelector('dl')).not.toBeNull();
     expect(attributesSection?.querySelector('table')).toBeNull();
     expect(screen.getByText('Origen')).toBeVisible();
+  });
+
+  it('avisar al cargar incluye nombre, icono y color del tipo', async () => {
+    const { onEntityLoaded } = renderPage();
+    await waitForEntity();
+
+    expect(onEntityLoaded).toHaveBeenCalledWith({
+      id: ENTITY_ID,
+      name: 'Mara Viento',
+      typeIcon: 'user-round',
+      typeColor: 'moss',
+    });
   });
 
   it.each(['draft', 'archived'] as const)(
@@ -729,6 +744,29 @@ describe('ficha como documento vivo', () => {
         { exact: false },
       ),
     ).toBeNull();
+  });
+
+  it('vuelve a avisar con el nombre nuevo tras renombrar y guardar', async () => {
+    const user = userEvent.setup();
+    const { onEntityLoaded } = renderPage();
+    await waitForEntity();
+
+    onEntityLoaded.mockClear();
+    const name = await enterEdit(user);
+    await user.clear(name);
+    await user.type(name, 'Mara de las Nieblas');
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.done }),
+    );
+
+    await waitFor(() => {
+      expect(onEntityLoaded).toHaveBeenCalledWith({
+        id: ENTITY_ID,
+        name: 'Mara de las Nieblas',
+        typeIcon: 'user-round',
+        typeColor: 'moss',
+      });
+    });
   });
 
   it('Guardar ahora llama a update y el autoguardado conserva la última edición', async () => {

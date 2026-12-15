@@ -6,6 +6,7 @@ import { App } from '@/renderer/App';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import type { EntityDetail } from '@/shared/contracts/entities';
+import type { EntityTypeSummary } from '@/shared/contracts/entity-types';
 import type { MapSummary } from '@/shared/contracts/maps';
 import type { SearchHit } from '@/shared/contracts/search';
 import {
@@ -145,6 +146,14 @@ function installApi(
         ok: true,
         data: entities.find((entity) => entity.id === id) ?? null,
       })),
+      // El autoguardado silencioso del desmontaje siempre llama a update.
+      update: vi.fn(async (input: { readonly id: string }) => {
+        const entity = entities.find((entry) => entry.id === input.id);
+
+        return entity === undefined
+          ? { ok: true, data: null }
+          : { ok: true, data: { ...entity, ...input } };
+      }),
       list: vi.fn(async () => ({ ok: true, data: entities })),
     },
     entityTypes: {
@@ -234,6 +243,56 @@ async function openWorldCard(name: string): Promise<void> {
   await user.click(
     await screen.findByRole('button', {
       name: messages.worlds.card.openNamed(name),
+    }),
+  );
+}
+
+function makeType(entity: EntityDetail): EntityTypeSummary {
+  return {
+    id: entity.typeId,
+    worldId: entity.worldId,
+    key: entity.typeKey,
+    name: entity.typeName,
+    icon: entity.typeIcon,
+    color: entity.typeColor,
+    isSystem: true,
+    fields: [],
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_000_000,
+  };
+}
+
+function entityHit(entity: EntityDetail, world: WorldDetail): SearchHit {
+  return {
+    id: `entity:${entity.id}`,
+    kind: 'entity',
+    sourceId: entity.id,
+    contextId: null,
+    worldId: world.id,
+    worldName: world.name,
+    title: entity.name,
+    titleHighlight: entity.name,
+    snippet: '',
+    status: 'active',
+    isFavorite: false,
+    updatedAt: 1_760_000_000_000,
+  };
+}
+
+async function openSearchHitFromPalette(
+  hit: SearchHit,
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  await user.click(
+    screen.getByRole('button', { name: messages.shell.searchTrigger }),
+  );
+  await user.type(
+    screen.getByRole('combobox', { name: messages.palette.inputLabel }),
+    hit.title,
+  );
+  await user.click(
+    await screen.findByRole('option', {
+      name: new RegExp(`${hit.title}.*${messages.search.kinds[hit.kind]}`),
     }),
   );
 }
@@ -942,6 +1001,223 @@ describe('pestañas persistidas entre arranques', () => {
     expect(
       within(strip()).getByRole('tab', { name: messages.shell.views.map }),
     ).toBeInTheDocument();
+  });
+
+  it('titula la ficha abierta desde la búsqueda cuando termina de cargar', async () => {
+    const world = makeWorld();
+    const entity = makeEntity({ worldId: world.id });
+    const hit = entityHit(entity, world);
+
+    installApi([world], [entity]);
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: { items: [hit], total: 1, tookMs: 1, fuzzyTerms: [] },
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await openSearchHitFromPalette(hit, user);
+
+    // La búsqueda no entrega descriptor: sin el aviso de carga la pestaña se
+    // quedaría con la etiqueta genérica (caso cubierto más abajo).
+    const entityTab = await within(strip()).findByRole('tab', {
+      name: entity.name,
+    });
+
+    expect(entityTab).toHaveAccessibleName(entity.name);
+    expect(entityTab).not.toHaveAccessibleName(messages.shell.views.entity);
+    expect(entityTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      entity.typeColor,
+    );
+    expect(entityTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+  });
+
+  it('actualiza solo la pestaña de la ficha que carga', async () => {
+    const world = makeWorld();
+    const first = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e3',
+      name: 'Mara Viento',
+      typeIcon: 'user-round',
+      typeColor: 'moss',
+    });
+    const second = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e4',
+      name: 'Puerto Sal',
+      typeIcon: 'building-2',
+      typeColor: 'ochre',
+    });
+    const firstHit = entityHit(first, world);
+    const secondHit = entityHit(second, world);
+
+    installApi([world], [first, second]);
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: {
+        items: [firstHit, secondHit],
+        total: 2,
+        tookMs: 1,
+        fuzzyTerms: [],
+      },
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await openSearchHitFromPalette(firstHit, user);
+    const firstTab = await within(strip()).findByRole('tab', {
+      name: first.name,
+    });
+
+    await openSearchHitFromPalette(secondHit, user);
+    const secondTab = await within(strip()).findByRole('tab', {
+      name: second.name,
+    });
+
+    expect(firstTab).toHaveAccessibleName(first.name);
+    expect(secondTab).toHaveAccessibleName(second.name);
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(3);
+    expect(firstTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      first.typeColor,
+    );
+    expect(secondTab.closest('[role="presentation"]')).toHaveAttribute(
+      'data-tab-tone',
+      second.typeColor,
+    );
+    expect(firstTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+    expect(secondTab.querySelector('.wc-tab-strip__icon svg')).not.toBeNull();
+  });
+
+  it('borrar la ficha cierra su pestaña sin dejar título colgado', async () => {
+    const world = makeWorld();
+    const entity = makeEntity({ worldId: world.id });
+    const hit = entityHit(entity, world);
+    const removeEntity = vi.fn(async () => ({
+      ok: true as const,
+      data: { deleted: true },
+    }));
+    const type = makeType(entity);
+
+    installApi([world], [entity]);
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: { items: [hit], total: 1, tookMs: 1, fuzzyTerms: [] },
+    }));
+    // Sin tipo resuelto la ficha no dibuja la cabecera con el menú de acciones.
+    window.worldCraft.entityTypes.list = vi.fn(async () => ({
+      ok: true as const,
+      data: [type],
+    }));
+    window.worldCraft.entities.remove = removeEntity;
+
+    renderApp();
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await openSearchHitFromPalette(hit, user);
+    await within(strip()).findByRole('tab', { name: entity.name });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.entities.detail.delete }),
+    );
+
+    const dialog = screen.getByRole('dialog', {
+      name: messages.entities.detail.deleteTitle(entity.name),
+    });
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.entities.detail.deleteSubmit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(removeEntity).toHaveBeenCalled();
+      expect(
+        within(strip()).queryByRole('tab', { name: entity.name }),
+      ).toBeNull();
+    });
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expect(
+      within(strip()).getByRole('tab', { name: world.name }),
+    ).toBeInTheDocument();
+  });
+
+  it('renombrar la ficha actualiza el título de su pestaña', async () => {
+    const world = makeWorld();
+    const entity = makeEntity({ worldId: world.id });
+    const hit = entityHit(entity, world);
+    const renamed = 'Mara de las Nieblas';
+
+    installApi([world], [entity]);
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: { items: [hit], total: 1, tookMs: 1, fuzzyTerms: [] },
+    }));
+    window.worldCraft.entityTypes.list = vi.fn(async () => ({
+      ok: true as const,
+      data: [makeType(entity)],
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await openSearchHitFromPalette(hit, user);
+    await within(strip()).findByRole('tab', { name: entity.name });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.edit }),
+    );
+
+    const header = document.querySelector<HTMLElement>('.wc-document-header');
+    const name = within(header as HTMLElement).getByLabelText(
+      messages.entities.detail.nameLabel,
+      { exact: false },
+    );
+
+    await user.clear(name);
+    await user.type(name, renamed);
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.done }),
+    );
+
+    // El efecto de carga se repite con la ficha guardada: el título de la
+    // pestaña se refresca sin lógica extra de renombrado.
+    expect(
+      await within(strip()).findByRole('tab', { name: renamed }),
+    ).toBeInTheDocument();
+    expect(
+      within(strip()).queryByRole('tab', { name: entity.name }),
+    ).toBeNull();
   });
 
   it('usa la etiqueta de Ficha como respaldo sin metadatos ni destino recordado', async () => {
