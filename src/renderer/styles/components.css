@@ -421,6 +421,9 @@
  * completa para que el botón Atrás quede dentro de ella.
  */
 .wc-shell__tabs {
+  position: sticky;
+  inset-block-start: var(--topbar-height);
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   gap: var(--space-1);

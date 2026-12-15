@@ -946,6 +946,14 @@ describe('shell v2', () => {
     expect(body).not.toMatch(/border-block-end/);
   });
 
+  it('fija la fila de pestañas bajo la barra superior con apilamiento sticky', () => {
+    const body = blockBody('.wc-shell__tabs');
+
+    expect(body).toMatch(/position:\s*sticky/);
+    expect(body).toMatch(/inset-block-start:\s*var\(--topbar-height\)/);
+    expect(body).toMatch(/z-index:\s*var\(--z-sticky\)/);
+  });
+
   it('trunca el título a una línea', () => {
     const body = blockBody('.wc-topbar__title');
 
