@@ -489,7 +489,9 @@ export function App({ initialPreferences }: AppProps) {
 
   useEffect(() => {
     // No se roba el foco al arrancar: el primer Tab debe mostrar el enlace de
-    // salto. Solo se enfoca el contenido cuando el usuario cambia de vista.
+    // salto. Solo se enfoca el contenido cuando el usuario cambia de vista
+    // o de pestaña activa (abrir otra ficha o mapa sin cambiar de vista
+    // también cuenta como navegación), y tampoco hay salto de scroll.
     if (firstRender.current) {
       firstRender.current = false;
       return;
@@ -499,11 +501,24 @@ export function App({ initialPreferences }: AppProps) {
 
     if (view === 'search') {
       main?.querySelector<HTMLElement>('input[type="search"]')?.focus();
-      return;
+    } else {
+      main?.focus();
     }
 
-    main?.focus();
-  }, [view]);
+    // La vista nueva empieza arriba del todo: se reinicia la ventana y el
+    // contenedor principal (hoy sin overflow propio, pero destino posible
+    // del scroll). El desplazamiento es instantáneo y sin animación, así
+    // que no depende de `prefers-reduced-motion`. Va después de decidir el
+    // foco para no pelearse con él. `scrollTo` puede no existir en algunos
+    // entornos; el ajuste directo de `scrollTop`/`scrollLeft` lo cubre.
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+
+    if (main !== null) {
+      main.scrollTo?.({ top: 0, left: 0, behavior: 'instant' });
+      main.scrollTop = 0;
+      main.scrollLeft = 0;
+    }
+  }, [activeKey, view]);
 
   const notify = useCallback((tone: ToastTone, message: string) => {
     nextToastId.current += 1;

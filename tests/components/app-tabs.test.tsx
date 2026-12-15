@@ -20,6 +20,11 @@ import type { WorldDetail } from '@/shared/contracts/worlds';
 
 const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
 
+// El shell reinicia el scroll al cambiar de vista: jsdom no implementa
+// `scrollTo` en los elementos y el de la ventana es un stub sin efecto.
+const windowScrollTo = vi.fn();
+const elementScrollTo = vi.fn();
+
 function makeWorld(overrides: Partial<WorldDetail> = {}): WorldDetail {
   return {
     id: '01900000-0000-7000-8000-000000000001',
@@ -103,10 +108,20 @@ beforeAll(() => {
     configurable: true,
     value: vi.fn(),
   });
+  Object.defineProperty(window, 'scrollTo', {
+    configurable: true,
+    value: windowScrollTo,
+  });
+  Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
+    configurable: true,
+    value: elementScrollTo,
+  });
 });
 
 afterEach(() => {
   window.history.replaceState(null, '', '/');
+  windowScrollTo.mockClear();
+  elementScrollTo.mockClear();
 });
 
 function installApi(
@@ -1581,5 +1596,143 @@ describe('pestañas persistidas entre arranques', () => {
         }),
       }),
     );
+  });
+});
+
+describe('reinicio del scroll al cambiar de vista', () => {
+  function main(): HTMLElement {
+    const el = document.getElementById('wc-main');
+
+    expect(el).not.toBeNull();
+
+    return el as HTMLElement;
+  }
+
+  /**
+   * Deja el contenedor desplazado y las llamadas a `scrollTo` a cero para
+   * poder atribuir el siguiente reinicio a la navegación que viene.
+   */
+  function prepareScroll(): HTMLElement {
+    const el = main();
+
+    el.scrollTop = 240;
+    el.scrollLeft = 32;
+    windowScrollTo.mockClear();
+    elementScrollTo.mockClear();
+
+    return el;
+  }
+
+  function expectScrollReset(el: HTMLElement): void {
+    expect(windowScrollTo).toHaveBeenCalledWith({
+      top: 0,
+      left: 0,
+      behavior: 'instant',
+    });
+    expect(elementScrollTo).toHaveBeenCalledWith({
+      top: 0,
+      left: 0,
+      behavior: 'instant',
+    });
+    expect(el.scrollTop).toBe(0);
+    expect(el.scrollLeft).toBe(0);
+  }
+
+  it('en el primer render no roba el foco ni reinicia el scroll', async () => {
+    installApi([makeWorld()]);
+
+    renderApp();
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.worlds,
+    });
+
+    const el = main();
+
+    el.scrollTop = 240;
+
+    expect(windowScrollTo).not.toHaveBeenCalled();
+    expect(elementScrollTo).not.toHaveBeenCalled();
+    expect(el.scrollTop).toBe(240);
+    expect(document.activeElement).not.toBe(el);
+  });
+
+  it('al cambiar de sección o de vista global reinicia ventana y contenedor', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+    const el = prepareScroll();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+
+    await waitFor(() => {
+      expectScrollReset(el);
+      expect(el).toHaveFocus();
+    });
+
+    // Ajustes es una vista global: también empieza arriba del todo.
+    prepareScroll();
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.shell.views.settings,
+        exact: true,
+      }),
+    );
+    await screen.findByRole('heading', {
+      level: 1,
+      name: messages.shell.views.settings,
+    });
+
+    expectScrollReset(el);
+  });
+
+  it('abrir otra ficha con la misma vista también reinicia el scroll', async () => {
+    const world = makeWorld();
+    const first = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e3',
+      name: 'Mara Viento',
+    });
+    const second = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e4',
+      name: 'Puerto Sal',
+      typeIcon: 'building-2',
+      typeColor: 'ochre',
+    });
+
+    installApi([world], [first, second]);
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: {
+        items: [entityHit(first, world), entityHit(second, world)],
+        total: 2,
+        tookMs: 1,
+        fuzzyTerms: [],
+      },
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await openSearchHitFromPalette(entityHit(first, world), user);
+    await within(strip()).findByRole('tab', { name: first.name });
+
+    const el = prepareScroll();
+
+    // La vista sigue siendo `entity`: manda el cambio de pestaña activa.
+    await openSearchHitFromPalette(entityHit(second, world), user);
+    await within(strip()).findByRole('tab', { name: second.name });
+
+    expectScrollReset(el);
   });
 });
