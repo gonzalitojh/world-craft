@@ -5,8 +5,6 @@ import { useI18n } from '../../i18n/provider';
 import {
   buildRelationView,
   flattenRelationItems,
-  type RelationDirection,
-  type RelationDirectionView,
   type RelationTypeGroup,
 } from '../../lib/relation-groups';
 import { Button } from '../button';
@@ -41,50 +39,14 @@ type FocusIntent =
   | { readonly kind: 'retry-loading' }
   | { readonly kind: 'retry-result' };
 
-function OutgoingIcon() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M4 10h11M11 6l4 4-4 4" />
-    </svg>
-  );
-}
-
-function IncomingIcon() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M16 10H5M9 6l-4 4 4 4" />
-    </svg>
-  );
-}
-
 function RelationTypeGroupSection({
   group,
-  direction,
   pending,
   onOpenEntity,
   onEdit,
   onRemove,
 }: {
   readonly group: RelationTypeGroup;
-  readonly direction: RelationDirection;
   readonly pending: boolean;
   readonly onOpenEntity: (entityId: string) => void;
   readonly onEdit: (relation: RelationEdge) => void;
@@ -96,6 +58,13 @@ function RelationTypeGroupSection({
   const metaId = useId();
   const showReciprocal = group.effectiveLabel !== group.reciprocalLabel;
   const hasMeta = showReciprocal || group.showTypeName;
+  const reciprocalText = group.items.every(
+    (item) => item.direction === 'outgoing',
+  )
+    ? relations.groupInverse(group.reciprocalLabel)
+    : group.items.every((item) => item.direction === 'incoming')
+      ? relations.groupForward(group.reciprocalLabel)
+      : group.reciprocalLabel;
 
   return (
     <section
@@ -108,9 +77,9 @@ function RelationTypeGroupSection({
           className={`wc-type-mark wc-type-color--${group.typeColor}`}
           aria-hidden="true"
         />
-        <h5 className="wc-relation-type-group__title" id={headingId}>
+        <h4 className="wc-relation-type-group__title" id={headingId}>
           {group.effectiveLabel}
-        </h5>
+        </h4>
         <span className="wc-relation-type-group__count">
           {relations.groupCount(group.items.length)}
         </span>
@@ -118,13 +87,7 @@ function RelationTypeGroupSection({
 
       {hasMeta ? (
         <p className="wc-relation-type-group__meta" id={metaId}>
-          {showReciprocal ? (
-            <span>
-              {direction === 'outgoing'
-                ? relations.groupInverse(group.reciprocalLabel)
-                : relations.groupForward(group.reciprocalLabel)}
-            </span>
-          ) : null}
+          {showReciprocal ? <span>{reciprocalText}</span> : null}
           {showReciprocal && group.showTypeName ? (
             <span aria-hidden="true">·</span>
           ) : null}
@@ -150,72 +113,6 @@ function RelationTypeGroupSection({
   );
 }
 
-function RelationDirectionSection({
-  directionView,
-  pending,
-  onOpenEntity,
-  onEdit,
-  onRemove,
-}: {
-  readonly directionView: RelationDirectionView;
-  readonly pending: boolean;
-  readonly onOpenEntity: (entityId: string) => void;
-  readonly onEdit: (relation: RelationEdge) => void;
-  readonly onRemove: (relation: RelationEdge) => void;
-}) {
-  const { messages } = useI18n();
-  const relations = messages.entities.relations;
-  const headingId = useId();
-  const leadId = useId();
-  const direction = directionView.direction;
-  const isOutgoing = direction === 'outgoing';
-  const heading = isOutgoing
-    ? relations.outgoingTitle
-    : relations.incomingTitle;
-  const lead = isOutgoing ? relations.outgoingLead : relations.incomingLead;
-  const empty = isOutgoing ? relations.outgoingEmpty : relations.incomingEmpty;
-
-  return (
-    <section
-      className="wc-relation-direction"
-      data-direction={direction}
-      aria-labelledby={headingId}
-      aria-describedby={leadId}
-    >
-      <div className="wc-relation-direction__head">
-        <span className="wc-relation-direction__icon" aria-hidden="true">
-          {isOutgoing ? <OutgoingIcon /> : <IncomingIcon />}
-        </span>
-        <h4 className="wc-relation-direction__title" id={headingId}>
-          {heading}
-        </h4>
-        <span className="wc-relation-direction__count">
-          {relations.groupCount(directionView.count)}
-        </span>
-      </div>
-      <p className="wc-relation-direction__lead" id={leadId}>
-        {lead}
-      </p>
-
-      {directionView.groups.length === 0 ? (
-        <p className="wc-relation-direction__empty">{empty}</p>
-      ) : (
-        directionView.groups.map((group) => (
-          <RelationTypeGroupSection
-            key={group.key}
-            group={group}
-            direction={direction}
-            pending={pending}
-            onOpenEntity={onOpenEntity}
-            onEdit={onEdit}
-            onRemove={onRemove}
-          />
-        ))
-      )}
-    </section>
-  );
-}
-
 function focusAddRelation(): void {
   const add = document.getElementById('wc-entity-add-relation');
 
@@ -234,9 +131,10 @@ function focusAddRelation(): void {
 /**
  * Sección de relaciones de una ficha como red de lore legible.
  *
- * La dirección es el primer nivel y el tipo el segundo; dentro, cada relación
- * es una entrada con su contraparte, fuerza, notas y acciones. El modelo de
- * vista puro resuelve etiquetas, contrapartes y orden. El foco se restaura
+ * Una sola colección agrupada por tipo y etiqueta efectiva, con la dirección
+ * registrada por entrada dentro de cada grupo; cada relación es una entrada
+ * con su contraparte, fuerza, notas y acciones. El modelo de vista puro
+ * resuelve etiquetas, contrapartes y orden. El foco se restaura
  * después del commit con una intención explícita, porque al borrar o cambiar
  * de grupo el disparador que abrió el diálogo se desmonta (C3).
  */
@@ -453,22 +351,16 @@ export function EntityRelationsPanel({
             description={copy.emptyDescription}
           />
         ) : (
-          <div className="wc-relations__directions">
-            <RelationDirectionSection
-              directionView={view.outgoing}
+          view.groups.map((group) => (
+            <RelationTypeGroupSection
+              key={group.key}
+              group={group}
               pending={pending}
               onOpenEntity={onOpenEntity}
               onEdit={onEdit}
               onRemove={openRemove}
             />
-            <RelationDirectionSection
-              directionView={view.incoming}
-              pending={pending}
-              onOpenEntity={onOpenEntity}
-              onEdit={onEdit}
-              onRemove={openRemove}
-            />
-          </div>
+          ))
         )}
       </div>
 

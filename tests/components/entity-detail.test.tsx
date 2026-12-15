@@ -1184,7 +1184,7 @@ describe('ficha como documento vivo', () => {
     expect(screen.queryByText(messages.entities.detail.saveError)).toBeNull();
   });
 
-  it('integra relaciones por dirección, navega al backlink y borra sin tocar fichas', async () => {
+  it('integra relaciones, navega al backlink y borra sin tocar fichas', async () => {
     const user = userEvent.setup();
     const { remove, removeRelation, onOpenEntity } = renderPage({
       relations: [outgoingRelation, backlinkRelation],
@@ -1204,15 +1204,25 @@ describe('ficha como documento vivo', () => {
     expect(section).not.toBeNull();
 
     expect(
+      within(section as HTMLElement).queryByRole('heading', {
+        name: messages.entities.relations.outgoingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      within(section as HTMLElement).queryByRole('heading', {
+        name: messages.entities.relations.incomingTitle,
+      }),
+    ).toBeNull();
+    expect(
       within(section as HTMLElement).getByRole('heading', {
         level: 4,
-        name: messages.entities.relations.outgoingTitle,
+        name: 'Ubicado en',
       }),
     ).toBeInTheDocument();
     expect(
       within(section as HTMLElement).getByRole('heading', {
         level: 4,
-        name: messages.entities.relations.incomingTitle,
+        name: 'Contiene',
       }),
     ).toBeInTheDocument();
     expect(section?.querySelector('.wc-disclosure__meta')?.textContent).toBe(

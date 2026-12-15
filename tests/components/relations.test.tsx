@@ -311,18 +311,26 @@ function manualAnimationFrames() {
 }
 
 describe('panel de relaciones', () => {
-  it('pinta dirección, grupo, contador y etiqueta recíproca', () => {
-    renderPanel();
+  it('pinta grupo, contador y etiqueta recíproca, sin headings de dirección', () => {
+    const { container } = renderPanel();
 
     expect(
-      screen.getByRole('heading', {
-        level: 4,
+      screen.queryByRole('heading', {
         name: messages.entities.relations.outgoingTitle,
       }),
-    ).toBeInTheDocument();
+    ).toBeNull();
     expect(
-      screen.getByRole('heading', { level: 5, name: 'Ubicado en' }),
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.incomingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'Ubicado en' }),
     ).toBeInTheDocument();
+    expect(container.querySelectorAll('.wc-relation-type-group')).toHaveLength(
+      1,
+    );
+    expect(screen.getByText('Saliente')).toBeInTheDocument();
     expect(
       screen.getByText(messages.entities.relations.groupInverse('Contiene')),
     ).toBeInTheDocument();
@@ -334,17 +342,24 @@ describe('panel de relaciones', () => {
 
   it('muestra el backlink con su etiqueta inversa y navega al origen', async () => {
     const user = userEvent.setup();
-    const { props } = renderPanel({ relations: [backlink] });
+    const { container, props } = renderPanel({ relations: [backlink] });
 
     expect(
-      screen.getByRole('heading', {
-        level: 4,
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.outgoingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('heading', {
         name: messages.entities.relations.incomingTitle,
       }),
-    ).toBeInTheDocument();
+    ).toBeNull();
     expect(
-      screen.getByRole('heading', { level: 5, name: 'Contiene' }),
+      screen.getByRole('heading', { level: 4, name: 'Contiene' }),
     ).toBeInTheDocument();
+    expect(container.querySelectorAll('.wc-relation-type-group')).toHaveLength(
+      1,
+    );
     expect(screen.getByText('Backlink')).toBeInTheDocument();
     expect(
       screen.getByText(messages.entities.relations.groupForward('Ubicado en')),
@@ -388,7 +403,7 @@ describe('panel de relaciones', () => {
 
     expect(
       screen.getByRole('heading', {
-        level: 5,
+        level: 4,
         name: 'Aliada desde la infancia',
       }),
     ).toBeInTheDocument();
@@ -405,6 +420,161 @@ describe('panel de relaciones', () => {
         messages.entities.relations.groupInverse('Relacionado con'),
       ),
     ).toBeNull();
+  });
+
+  it('con ambas direcciones y etiquetas distintas pinta dos grupos, cada relación una vez y ambas insignias', () => {
+    const { container } = renderPanel({ relations: [edge, backlink] });
+
+    expect(
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.outgoingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.incomingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'Ubicado en' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { level: 4, name: 'Contiene' }),
+    ).toBeInTheDocument();
+    expect(container.querySelectorAll('.wc-relation-type-group')).toHaveLength(
+      2,
+    );
+
+    const items = [
+      ...container.querySelectorAll<HTMLElement>('li[data-relation-id]'),
+    ];
+
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.getAttribute('data-relation-id'))).toEqual(
+      expect.arrayContaining([RELATION_ID, BACKLINK_ID]),
+    );
+    expect(
+      items.filter(
+        (item) => item.getAttribute('data-relation-id') === RELATION_ID,
+      ),
+    ).toHaveLength(1);
+    expect(
+      items.filter(
+        (item) => item.getAttribute('data-relation-id') === BACKLINK_ID,
+      ),
+    ).toHaveLength(1);
+
+    const outgoingItem = items.find(
+      (item) => item.getAttribute('data-relation-id') === RELATION_ID,
+    ) as HTMLElement;
+    const incomingItem = items.find(
+      (item) => item.getAttribute('data-relation-id') === BACKLINK_ID,
+    ) as HTMLElement;
+
+    expect(within(outgoingItem).getByText('Saliente')).toBeInTheDocument();
+    expect(within(incomingItem).getByText('Backlink')).toBeInTheDocument();
+    expect(screen.getByText('Saliente')).toBeInTheDocument();
+    expect(screen.getByText('Backlink')).toBeInTheDocument();
+  });
+
+  it('fusiona saliente y entrante con la misma pareja de etiquetas en un solo grupo', () => {
+    const fusedOutgoing: RelationEdge = {
+      ...edge,
+      id: 'fusion-outgoing',
+      label: 'Aliada',
+      inverseLabel: 'Alianza',
+      notes: null,
+    };
+    const fusedIncoming: RelationEdge = {
+      ...backlink,
+      id: 'fusion-incoming',
+      label: 'Alianza',
+      inverseLabel: 'Aliada',
+    };
+
+    const { container } = renderPanel({
+      relations: [fusedOutgoing, fusedIncoming],
+    });
+
+    expect(
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.outgoingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.incomingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getAllByRole('heading', { level: 4, name: 'Aliada' }),
+    ).toHaveLength(1);
+    expect(container.querySelectorAll('.wc-relation-type-group')).toHaveLength(
+      1,
+    );
+
+    const items = [
+      ...container.querySelectorAll<HTMLElement>('li[data-relation-id]'),
+    ];
+
+    expect(items).toHaveLength(2);
+    expect(items.map((item) => item.getAttribute('data-relation-id'))).toEqual(
+      expect.arrayContaining(['fusion-outgoing', 'fusion-incoming']),
+    );
+
+    const outgoingItem = items.find(
+      (item) => item.getAttribute('data-relation-id') === 'fusion-outgoing',
+    ) as HTMLElement;
+    const incomingItem = items.find(
+      (item) => item.getAttribute('data-relation-id') === 'fusion-incoming',
+    ) as HTMLElement;
+
+    expect(within(outgoingItem).getByText('Saliente')).toBeInTheDocument();
+    expect(within(incomingItem).getByText('Backlink')).toBeInTheDocument();
+
+    // Grupo mixto: la meta recíproca es la etiqueta sin prefijo de dirección.
+    expect(screen.getByText('Alianza')).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages.entities.relations.groupInverse('Alianza')),
+    ).toBeNull();
+    expect(
+      screen.queryByText(messages.entities.relations.groupForward('Alianza')),
+    ).toBeNull();
+  });
+
+  it('muestra la autorrelación una sola vez con insignia Saliente', () => {
+    const selfEdge: RelationEdge = {
+      ...edge,
+      id: 'self-relation',
+      target: { ...edge.source },
+    };
+
+    const { container } = renderPanel({ relations: [selfEdge] });
+
+    expect(
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.outgoingTitle,
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('heading', {
+        name: messages.entities.relations.incomingTitle,
+      }),
+    ).toBeNull();
+
+    const items = [
+      ...container.querySelectorAll<HTMLElement>('li[data-relation-id]'),
+    ];
+
+    expect(items).toHaveLength(1);
+    expect(items[0]?.getAttribute('data-relation-id')).toBe('self-relation');
+    expect(screen.getByText('Saliente')).toBeInTheDocument();
+    expect(screen.queryByText('Backlink')).toBeNull();
+    expect(
+      screen.getByRole('button', {
+        name: messages.entities.relations.openEntityNamed('Mara Viento'),
+      }),
+    ).toBeInTheDocument();
   });
 
   it('no usa tabla ni roles de tabla y no menciona el grafo', () => {

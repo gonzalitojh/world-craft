@@ -1119,21 +1119,19 @@ test('relaciones legibles: dos tipos, etiqueta inversa, teclado, foco y ausencia
     `${LONG_NAME} · Ciudad`,
   );
 
-  // Dirección, grupo por tipo, etiqueta recíproca y sobrescritura visible.
+  // Grupo por tipo, etiqueta recíproca y sobrescritura visible, sin headings de dirección.
   await expect(
     panel.getByRole('heading', {
-      level: 4,
       name: messages.entities.relations.outgoingTitle,
     }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
     panel.getByRole('heading', {
-      level: 4,
       name: messages.entities.relations.incomingTitle,
     }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
-    panel.getByRole('heading', { level: 5, name: relationLabel }),
+    panel.getByRole('heading', { level: 4, name: relationLabel }),
   ).toBeVisible();
   await expect(
     panel.getByText(messages.entities.relations.groupInverse('Aliada de')),
@@ -1142,7 +1140,7 @@ test('relaciones legibles: dos tipos, etiqueta inversa, teclado, foco y ausencia
     panel.getByText(messages.entities.relations.groupType('Ubicado en')),
   ).toBeVisible();
   await expect(
-    panel.getByRole('heading', { level: 5, name: 'Relacionado con' }),
+    panel.getByRole('heading', { level: 4, name: 'Relacionado con' }),
   ).toBeVisible();
   await expect(
     panel.getByText(
@@ -1189,7 +1187,7 @@ test('relaciones legibles: dos tipos, etiqueta inversa, teclado, foco y ausencia
         const overflowing = await panel.evaluate((section) =>
           [
             ...section.querySelectorAll<HTMLElement>(
-              '.wc-relations, .wc-relation-direction, .wc-relation-type-group, .wc-relation-item',
+              '.wc-relations, .wc-relation-type-group, .wc-relation-item',
             ),
           ]
             .filter((element) => element.scrollWidth > element.clientWidth + 1)
@@ -1386,13 +1384,17 @@ test('relaciones legibles: dos tipos, etiqueta inversa, teclado, foco y ausencia
 
   await expect(
     backlinks.getByRole('heading', {
-      level: 4,
+      name: messages.entities.relations.outgoingTitle,
+    }),
+  ).toHaveCount(0);
+  await expect(
+    backlinks.getByRole('heading', {
       name: messages.entities.relations.incomingTitle,
     }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(backlinks.getByText('Backlink', { exact: true })).toBeVisible();
   await expect(
-    backlinks.getByRole('heading', { level: 5, name: 'Aliada de' }),
+    backlinks.getByRole('heading', { level: 4, name: 'Aliada de' }),
   ).toBeVisible();
   await expect(
     backlinks.getByText(
