@@ -8,14 +8,18 @@
 import { useCallback, useMemo, useReducer } from 'react';
 
 import {
-  HOME_TAB_KEY,
   INITIAL_SHELL_TABS_STATE,
   activateTab,
   closeTab,
+  currentWorldTabs,
   openTab,
+  removeWorld,
+  selectWorld,
+  setSection,
   tabKey,
-  type ShellTab,
   type ShellTabsState,
+  type WorldSection,
+  type WorldTab,
 } from './tabs';
 
 /**
@@ -79,9 +83,12 @@ function canCloseTab(key: string): boolean {
 }
 
 type ShellTabsAction =
-  | { readonly type: 'open'; readonly tab: ShellTab }
+  | { readonly type: 'selectWorld'; readonly worldId: string }
+  | { readonly type: 'open'; readonly tab: WorldTab }
   | { readonly type: 'activate'; readonly key: string }
-  | { readonly type: 'close'; readonly key: string };
+  | { readonly type: 'setSection'; readonly section: WorldSection }
+  | { readonly type: 'close'; readonly key: string }
+  | { readonly type: 'removeWorld'; readonly worldId: string };
 
 /** Reduce las acciones del hook al modelo puro de pestañas. */
 function shellTabsReducer(
@@ -89,33 +96,50 @@ function shellTabsReducer(
   action: ShellTabsAction,
 ): ShellTabsState {
   switch (action.type) {
+    case 'selectWorld':
+      return selectWorld(state, action.worldId);
     case 'open':
       return openTab(state, action.tab);
     case 'activate':
       return activateTab(state, action.key);
+    case 'setSection':
+      return setSection(state, action.section);
     case 'close':
       return closeTab(state, action.key);
+    case 'removeWorld':
+      return removeWorld(state, action.worldId);
     default:
       return state;
   }
 }
 
+/** Pestañas vacías estables mientras no hay mundo seleccionado. */
+const NO_TABS: readonly WorldTab[] = [];
+
 /** API que expone el hook a las vistas del shell. */
 export interface ShellTabsController {
-  readonly tabs: readonly ShellTab[];
-  readonly activeKey: string;
+  readonly currentWorldId: string | null;
+  /** Pestañas del mundo actual; vacío sin mundo seleccionado. */
+  readonly tabs: readonly WorldTab[];
+  /** Clave activa del mundo actual; null sin mundo seleccionado. */
+  readonly activeKey: string | null;
   /** Pestaña activa resuelta; `undefined` solo con un estado incoherente. */
-  readonly activeTab: ShellTab | undefined;
-  readonly openTab: (tab: ShellTab) => void;
+  readonly activeTab: WorldTab | undefined;
+  readonly selectWorld: (worldId: string) => void;
+  readonly openTab: (tab: WorldTab) => void;
   readonly activateTab: (key: string) => void;
+  /** Cambia la sección de la pestaña base del mundo actual y la activa. */
+  readonly setSection: (section: WorldSection) => void;
   /**
-   * Pide cerrar una pestaña.
+   * Pide cerrar una pestaña del mundo actual.
    *
    * Consulta las guardias registradas para su clave y no la cierra si alguna
-   * veta el cierre. Devuelve si la pestaña llegó a cerrarse; Inicio nunca se
-   * cierra.
+   * veta el cierre. Devuelve si la pestaña llegó a cerrarse; la pestaña base
+   * del mundo nunca se cierra.
    */
   readonly requestCloseTab: (key: string) => boolean;
+  /** Olvida las pestañas de un mundo borrado. */
+  readonly removeWorld: (worldId: string) => void;
 }
 
 /** Hook que gestiona las pestañas del shell y sus guardias de cierre. */
@@ -125,7 +149,11 @@ export function useShellTabs(): ShellTabsController {
     INITIAL_SHELL_TABS_STATE,
   );
 
-  const open = useCallback((tab: ShellTab): void => {
+  const select = useCallback((worldId: string): void => {
+    dispatch({ type: 'selectWorld', worldId });
+  }, []);
+
+  const open = useCallback((tab: WorldTab): void => {
     dispatch({ type: 'open', tab });
   }, []);
 
@@ -133,36 +161,48 @@ export function useShellTabs(): ShellTabsController {
     dispatch({ type: 'activate', key });
   }, []);
 
+  const changeSection = useCallback((section: WorldSection): void => {
+    dispatch({ type: 'setSection', section });
+  }, []);
+
+  const forgetWorld = useCallback((worldId: string): void => {
+    dispatch({ type: 'removeWorld', worldId });
+  }, []);
+
+  const bundle = currentWorldTabs(state);
+
   const requestCloseTab = useCallback(
     (key: string): boolean => {
-      if (
-        key === HOME_TAB_KEY ||
-        !state.tabs.some((tab) => tabKey(tab) === key)
-      ) {
-        return false;
-      }
+      const tab = bundle?.tabs.find((open) => tabKey(open) === key);
 
-      if (!canCloseTab(key)) {
+      if (tab === undefined || tab.kind === 'world' || !canCloseTab(key)) {
         return false;
       }
 
       dispatch({ type: 'close', key });
       return true;
     },
-    [state.tabs],
+    [bundle],
   );
 
-  const activeTab = useMemo(
-    () => state.tabs.find((tab) => tabKey(tab) === state.activeKey),
-    [state],
-  );
+  const activeTab = useMemo(() => {
+    if (bundle === undefined) {
+      return undefined;
+    }
+
+    return bundle.tabs.find((tab) => tabKey(tab) === bundle.activeKey);
+  }, [bundle]);
 
   return {
-    tabs: state.tabs,
-    activeKey: state.activeKey,
+    currentWorldId: state.currentWorldId,
+    tabs: bundle?.tabs ?? NO_TABS,
+    activeKey: bundle?.activeKey ?? null,
     activeTab,
+    selectWorld: select,
     openTab: open,
     activateTab: activate,
+    setSection: changeSection,
     requestCloseTab,
+    removeWorld: forgetWorld,
   };
 }
