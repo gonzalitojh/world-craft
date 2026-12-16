@@ -54,6 +54,7 @@ export const es = {
       menuLabel: 'Acciones de la pestaña',
       closeAll: 'Cerrar todas',
       closeOthers: 'Cerrar las demás',
+      closeBlocked: 'No se cerraron las pestañas: hay cambios pendientes.',
       back: 'Atrás',
     },
     theme: {

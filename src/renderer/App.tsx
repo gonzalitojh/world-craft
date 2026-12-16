@@ -362,6 +362,8 @@ export function App({ initialPreferences }: AppProps) {
     activateTab,
     setSection,
     requestCloseTab,
+    requestCloseAllTabs,
+    requestCloseOtherTabs,
     removeWorld,
   } = useShellTabs({
     initial: initialWorldTabs,
@@ -413,6 +415,10 @@ export function App({ initialPreferences }: AppProps) {
       : 'loading';
 
   const [reloadToken, setReloadToken] = useState(0);
+  // Token que dispara la restauración de foco tras un cierre masivo: el
+  // cierre se resuelve en el mismo evento y aún no se puede leer la pestaña
+  // activa resultante.
+  const [tabCloseFocusToken, setTabCloseFocusToken] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteKey, setPaletteKey] = useState(0);
   const [searchSeed, setSearchSeed] = useState('');
@@ -482,6 +488,27 @@ export function App({ initialPreferences }: AppProps) {
       main.scrollLeft = 0;
     }
   }, [activeKey, view]);
+
+  // Tras un cierre masivo, la pestaña activa resultante puede ser la base
+  // (sin ítem visible en la tira): se devuelve el foco a la pestaña activa o
+  // al contenido principal. El token evita leer el estado antes de que el
+  // cierre se haya aplicado.
+  useEffect(() => {
+    if (tabCloseFocusToken === 0) {
+      return;
+    }
+
+    const activeTabElement = document.querySelector<HTMLElement>(
+      '.wc-tab-strip [role="tab"][aria-selected="true"]',
+    );
+
+    if (activeTabElement !== null) {
+      activeTabElement.focus();
+      return;
+    }
+
+    document.getElementById('wc-main')?.focus();
+  }, [tabCloseFocusToken]);
 
   const notify = useCallback((tone: ToastTone, message: string) => {
     nextToastId.current += 1;
@@ -1806,6 +1833,36 @@ export function App({ initialPreferences }: AppProps) {
     [activateTab],
   );
 
+  /**
+   * Cierra pestañas en bloque desde el menú contextual.
+   *
+   * Una guardia que veta deja todas las pestañas intactas: se avisa y no se
+   * mueve el foco. Si el cierre se aplica, el token restaura el foco cuando el
+   * DOM ya refleja la pestaña activa resultante.
+   */
+  const runBulkClose = useCallback(
+    (close: () => boolean): void => {
+      if (!close()) {
+        notify('error', messages.shell.tabs.closeBlocked);
+        return;
+      }
+
+      setTabCloseFocusToken((current) => current + 1);
+    },
+    [messages, notify],
+  );
+
+  const closeAllTabs = useCallback((): void => {
+    runBulkClose(requestCloseAllTabs);
+  }, [requestCloseAllTabs, runBulkClose]);
+
+  const closeOtherTabs = useCallback(
+    (key: string): void => {
+      runBulkClose(() => requestCloseOtherTabs(key));
+    },
+    [requestCloseOtherTabs, runBulkClose],
+  );
+
   const goBack = useCallback((): void => {
     if (activeKey !== null) {
       closeTabByKey(activeKey);
@@ -1963,6 +2020,8 @@ export function App({ initialPreferences }: AppProps) {
         activeTabKey={visibleActiveTabKey}
         onActivateTab={activateTabByKey}
         onCloseTab={closeTabByKey}
+        onCloseAllTabs={closeAllTabs}
+        onCloseOtherTabs={closeOtherTabs}
         worldNav={worldNav}
       >
         {view === 'worlds' ? (

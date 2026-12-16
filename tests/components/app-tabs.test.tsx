@@ -1,10 +1,18 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { App } from '@/renderer/App';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
+import { tabKey } from '@/renderer/shell/tabs';
+import { registerCloseGuard } from '@/renderer/shell/use-shell-tabs';
 import type { EntityDetail } from '@/shared/contracts/entities';
 import type { EntityTypeSummary } from '@/shared/contracts/entity-types';
 import type { MapSummary } from '@/shared/contracts/maps';
@@ -915,6 +923,137 @@ describe('conexión de la tira de pestañas con App', () => {
     expect(
       screen.queryByRole('heading', { level: 1, name: world.name }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('cierre masivo desde el menú contextual de la tira', () => {
+  const WORLD = makeWorld();
+  const FIRST = makeEntity({
+    id: '01900000-0000-7000-8000-0000000000e1',
+    worldId: WORLD.id,
+    name: 'Mara Viento',
+  });
+  const SECOND = makeEntity({
+    id: '01900000-0000-7000-8000-0000000000e2',
+    worldId: WORLD.id,
+    name: 'Puerto Sal',
+  });
+
+  /**
+   * Preferencias con las dos fichas abiertas en el mundo y la clave indicada
+   * activa: la base o una de las fichas.
+   */
+  function tabsPreferences(active: 'base' | 'first' | 'second'): UiPreferences {
+    const activeKeys = {
+      base: `world:${WORLD.id}`,
+      first: `entity:${WORLD.id}:${FIRST.id}`,
+      second: `entity:${WORLD.id}:${SECOND.id}`,
+    };
+
+    return {
+      ...idlePreferences(),
+      worldTabs: {
+        currentWorldId: WORLD.id,
+        entries: {
+          [WORLD.id]: {
+            tabs: [
+              { kind: 'world', worldId: WORLD.id, section: 'summary' },
+              { kind: 'entity', worldId: WORLD.id, entityId: FIRST.id },
+              { kind: 'entity', worldId: WORLD.id, entityId: SECOND.id },
+            ],
+            activeKey: activeKeys[active],
+          },
+        },
+      },
+    };
+  }
+
+  async function openTabsApp(active: 'base' | 'first' | 'second') {
+    installApi([WORLD], [FIRST, SECOND]);
+    renderApp(tabsPreferences(active));
+    await openWorldCard(WORLD.name);
+    await screen.findByRole('heading', { level: 1, name: WORLD.name });
+  }
+
+  it('cerrar todas elimina las pestañas de elemento y enfoca el contenido', async () => {
+    await openTabsApp('first');
+
+    const firstTab = await within(strip()).findByRole('tab', {
+      name: FIRST.name,
+    });
+
+    fireEvent.contextMenu(firstTab, { clientX: 10, clientY: 10 });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.shell.tabs.closeAll }),
+    );
+
+    expectNoTabStrip();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.getElementById('wc-main')).toHaveFocus();
+  });
+
+  it('cerrar las demás conserva la pulsada, la activa y le devuelve el foco', async () => {
+    await openTabsApp('first');
+
+    // La pulsada no es la activa: cerrar las demás cierra la activa y deja
+    // esta como pestaña activa resultante. Se espera a que la activa cargue
+    // para que la única pestaña con título genérico sea esta.
+    await within(strip()).findByRole('tab', { name: FIRST.name });
+
+    const secondTab = within(strip()).getByRole('tab', {
+      name: messages.shell.views.entity,
+    });
+
+    fireEvent.contextMenu(secondTab, { clientX: 10, clientY: 10 });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('menuitem', { name: messages.shell.tabs.closeOthers }),
+    );
+
+    // Al quedar activa, la ficha termina de cargar y la pestaña recupera su
+    // nombre real sin perder el foco.
+    const remaining = await within(strip()).findByRole('tab', {
+      name: SECOND.name,
+    });
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expect(remaining).toHaveAttribute('aria-selected', 'true');
+    expect(remaining).toHaveFocus();
+  });
+
+  it('una guardia que veta mantiene todas las pestañas y muestra un aviso', async () => {
+    await openTabsApp('first');
+
+    const firstTab = await within(strip()).findByRole('tab', {
+      name: FIRST.name,
+    });
+    const unregister = registerCloseGuard(
+      tabKey({ kind: 'entity', worldId: WORLD.id, entityId: SECOND.id }),
+      () => false,
+    );
+
+    try {
+      fireEvent.contextMenu(firstTab, { clientX: 10, clientY: 10 });
+
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('menuitem', { name: messages.shell.tabs.closeAll }),
+      );
+
+      expect(
+        await screen.findByText(messages.shell.tabs.closeBlocked),
+      ).toBeInTheDocument();
+      expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+      expect(firstTab).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      unregister();
+    }
   });
 });
 
