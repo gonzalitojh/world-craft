@@ -7,9 +7,11 @@ import {
 import {
   entitiesListPayloadSchema,
   entityCreatePayloadSchema,
+  entityDuplicatePayloadSchema,
   entityUpdatePayloadSchema,
   tagCreatePayloadSchema,
 } from '@/main/ipc/schemas/entities';
+import { ENTITY_NAME_MAX_LENGTH } from '@/shared/contracts/entities';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const TYPE_ID = '01900000-0000-7000-8000-000000000002';
@@ -110,6 +112,83 @@ describe('esquemas IPC de fichas, etiquetas y assets', () => {
         id: ENTITY_ID,
         name: 'Mara',
         typeId: TYPE_ID,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('valida el duplicado de una ficha con y sin nombre explícito', () => {
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'Mara (copia)',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'x'.repeat(ENTITY_NAME_MAX_LENGTH),
+      }).success,
+    ).toBe(true);
+
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'Mara (copia)',
+        extra: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        id: ENTITY_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: 'no-es-uuid',
+        id: ENTITY_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: 'no-es-uuid',
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: '',
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: '   ',
+      }).success,
+    ).toBe(false);
+    expect(
+      entityDuplicatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'x'.repeat(ENTITY_NAME_MAX_LENGTH + 1),
       }).success,
     ).toBe(false);
   });

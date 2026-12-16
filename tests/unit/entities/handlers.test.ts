@@ -247,6 +247,46 @@ describe('handlers IPC de fichas y assets', () => {
     expect(entities.duplicate).not.toHaveBeenCalled();
   });
 
+  it('devuelve null al duplicar una ficha inexistente', async () => {
+    const entities = createEntitiesService({
+      duplicate: vi.fn(() => null),
+    });
+    const route = createRoute({ entities });
+
+    await expect(
+      route(IPC_CHANNELS.entitiesDuplicate, {
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      }),
+    ).resolves.toEqual({ ok: true, data: null });
+    expect(entities.duplicate).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      id: ENTITY_ID,
+    });
+  });
+
+  it('traduce el error de dominio al duplicar a INVALID_INPUT', async () => {
+    const entities = createEntitiesService({
+      duplicate: vi.fn(() => {
+        throw new EntityInputError('referencia inválida');
+      }),
+    });
+    const route = createRoute({ entities });
+
+    await expect(
+      route(IPC_CHANNELS.entitiesDuplicate, {
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'Mara (copia)',
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+    expect(entities.duplicate).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      id: ENTITY_ID,
+      name: 'Mara (copia)',
+    });
+  });
+
   it('importa desde el selector nativo y devuelve vacío al cancelar', async () => {
     const assets = createAssetsService({
       importFiles: vi.fn(async () => [
