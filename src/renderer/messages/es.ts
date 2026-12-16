@@ -1742,6 +1742,12 @@ export const es = {
         `Quitar ${alt || 'la imagen'} de la galería`,
       removeCoverNamed: (alt: string): string =>
         `Quitar ${alt || 'la imagen'} de la galería y de la portada`,
+      removeTitle: (name: string): string => `Quitar «${name}»`,
+      removeBody: 'La imagen dejará de aparecer en la galería de la ficha.',
+      removeCoverWarning:
+        'Es la portada actual: también se quitará de la portada.',
+      removeSubmit: 'Quitar imagen',
+      removeCancel: 'Cancelar',
       imageOption: (index: number): string => `Imagen ${index}`,
       menuLabel: 'Acciones de la ficha',
       generateImagePrompt: 'Generar prompt de dibujo',

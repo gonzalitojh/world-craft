@@ -139,6 +139,20 @@ describe('catálogo de mensajes', () => {
     );
   });
 
+  it('expone las claves de confirmación al quitar un recurso (#313)', () => {
+    const detail = es.entities.detail;
+
+    expect(detail.removeTitle('Retrato')).toBe('Quitar «Retrato»');
+    expect(detail.removeBody).toBe(
+      'La imagen dejará de aparecer en la galería de la ficha.',
+    );
+    expect(detail.removeCoverWarning).toBe(
+      'Es la portada actual: también se quitará de la portada.',
+    );
+    expect(detail.removeSubmit).toBe('Quitar imagen');
+    expect(detail.removeCancel).toBe('Cancelar');
+  });
+
   it('expone las claves de sección de campo de tipo (#310)', () => {
     const types = es.entities.types;
 
