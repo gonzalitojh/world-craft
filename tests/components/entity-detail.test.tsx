@@ -216,6 +216,46 @@ const baseType: EntityTypeSummary = {
   updatedAt: BASE_TIME,
 };
 
+/**
+ * Plantilla de #311 con las secciones entrelazadas a propósito:
+ * general (`origen`) → «Trayectoria» (`edad`) → general (`fundacion`) →
+ * «Trayectoria» (`rango`) → «Vínculos» (`aliado`). Al agrupar, los dos campos
+ * generales deben fusionarse en su primera posición y «Trayectoria» reunirse
+ * en un solo grupo, sin que `baseType` cambie para el resto de la suite.
+ */
+const sectionedType: EntityTypeSummary = {
+  ...baseType,
+  fields: [
+    { key: 'origen', label: 'Origen', type: 'text', required: false },
+    {
+      key: 'edad',
+      label: 'Edad',
+      type: 'number',
+      required: false,
+      section: 'Trayectoria',
+    },
+    { key: 'fundacion', label: 'Fundación', type: 'date', required: false },
+    {
+      key: 'rango',
+      label: 'Rango',
+      type: 'select',
+      required: false,
+      section: 'Trayectoria',
+      options: [
+        { value: 'capitana', label: 'Capitana' },
+        { value: 'piloto', label: 'Piloto' },
+      ],
+    },
+    {
+      key: 'aliado',
+      label: 'Aliado',
+      type: 'reference',
+      required: false,
+      section: 'Vínculos',
+    },
+  ],
+};
+
 const baseEntity: EntityDetail = {
   id: ENTITY_ID,
   worldId: WORLD_ID,
@@ -775,6 +815,58 @@ function expectAttributesInEdit(): void {
   expect(attributeControl()).not.toBeNull();
   expect(attributesSection().querySelector('dl')).toBeNull();
   expect(attributesSection().querySelector('.wc-form-grid')).not.toBeNull();
+}
+
+/** Despliega la sección de atributos (arranca plegada en lectura). */
+async function expandAttributesSection(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  await user.click(
+    screen.getByRole('button', {
+      name: new RegExp(messages.entities.detail.attributesTitle),
+    }),
+  );
+}
+
+/**
+ * Grupos de sección dentro de la ficha técnica (#311), en orden de aparición.
+ * `querySelectorAll` no incluye el propio elemento, así que no cuenta la
+ * sección exterior de atributos, solo los `<section>` de cada grupo.
+ */
+function attributeGroupSections(): HTMLElement[] {
+  return Array.from(
+    attributesSection().querySelectorAll<HTMLElement>('section'),
+  );
+}
+
+function attributeGroupAt(index: number): HTMLElement {
+  const group = attributeGroupSections()[index];
+
+  if (group === undefined) {
+    throw new Error(`No se encontró el grupo de atributos ${index}.`);
+  }
+
+  return group;
+}
+
+/** Grupo de sección nombrado, localizado por su `<h4>` de sección. */
+function attributeGroupByHeading(name: string): HTMLElement {
+  const heading = within(attributesSection()).getByRole('heading', {
+    level: 4,
+    name,
+  });
+  const group = heading.closest('section');
+
+  if (group === null) {
+    throw new Error(`El encabezado «${name}» no está en un grupo.`);
+  }
+
+  return group;
+}
+
+/** Etiquetas (`dt`) de un grupo de lectura, en su orden. */
+function attributeGroupLabels(group: HTMLElement): (string | null)[] {
+  return Array.from(group.querySelectorAll('dt'), (term) => term.textContent);
 }
 
 function expectHeaderInRead(): void {
@@ -3388,5 +3480,334 @@ describe('ficha como documento vivo', () => {
     }).format(new Date('2026-01-01T00:00:00Z'));
 
     expect(screen.getByText(expected)).toBeVisible();
+  });
+
+  it('la ficha técnica agrupa los campos entrelazados por sección en lectura', async () => {
+    const user = userEvent.setup();
+    renderPage({ type: sectionedType });
+    await waitForEntity();
+    await expandAttributesSection(user);
+
+    const section = within(attributesSection());
+
+    // Un solo `<h4>` por sección nombrada, en orden de primera aparición.
+    expect(
+      section.getAllByRole('heading', { level: 4 }).map((h) => h.textContent),
+    ).toEqual(['Trayectoria', 'Vínculos']);
+
+    // Tres grupos: el general fusionado, «Trayectoria» y «Vínculos».
+    expect(attributeGroupSections()).toHaveLength(3);
+
+    const general = attributeGroupAt(0);
+    const trayectoria = attributeGroupByHeading('Trayectoria');
+    const vinculos = attributeGroupByHeading('Vínculos');
+
+    expect(attributeGroupAt(1)).toBe(trayectoria);
+    expect(attributeGroupAt(2)).toBe(vinculos);
+
+    // El grupo sin nombre ocupa su primera posición (la de `origen`), sin
+    // encabezado, y reúne también `fundacion`, que en la plantilla aparece
+    // tras un campo de «Trayectoria».
+    expect(general.querySelector('h4')).toBeNull();
+    expect(attributeGroupLabels(general)).toEqual(['Origen', 'Fundación']);
+    expect(within(general).getByText('Puerto Sal')).toBeVisible();
+    expect(general.querySelectorAll('dl')).toHaveLength(1);
+
+    // «Trayectoria» reúne `edad` y `rango` pese al campo general intermedio.
+    expect(attributeGroupLabels(trayectoria)).toEqual(['Edad', 'Rango']);
+    expect(within(trayectoria).getByText('Capitana')).toBeVisible();
+    expect(trayectoria.querySelectorAll('dl')).toHaveLength(1);
+
+    expect(attributeGroupLabels(vinculos)).toEqual(['Aliado']);
+    expect(
+      within(vinculos).getByRole('button', { name: 'Puerto Sal' }),
+    ).toBeVisible();
+    expect(vinculos.querySelectorAll('dl')).toHaveLength(1);
+  });
+
+  it('la ficha técnica agrupa los campos entrelazados por sección en edición', async () => {
+    const user = userEvent.setup();
+    renderPage({ type: sectionedType });
+    await waitForEntity();
+
+    await enterAttributesEdit(user);
+    expectAttributesInEdit();
+
+    const section = within(attributesSection());
+
+    expect(
+      section.getAllByRole('heading', { level: 4 }).map((h) => h.textContent),
+    ).toEqual(['Trayectoria', 'Vínculos']);
+    expect(attributeGroupSections()).toHaveLength(3);
+    expect(attributesSection().querySelectorAll('.wc-form-grid')).toHaveLength(
+      3,
+    );
+
+    const general = attributeGroupAt(0);
+    const trayectoria = attributeGroupByHeading('Trayectoria');
+    const vinculos = attributeGroupByHeading('Vínculos');
+
+    // El grupo general no tiene encabezado y comparte una única rejilla
+    // para `origen` y `fundacion`, aunque estén entrelazadas en la plantilla.
+    expect(general.querySelector('h4')).toBeNull();
+    expect(attributeControl('origen')?.closest('.wc-form-grid')).not.toBeNull();
+    expect(attributeControl('fundacion')?.closest('.wc-form-grid')).toBe(
+      attributeControl('origen')?.closest('.wc-form-grid'),
+    );
+    expect(general.contains(attributeControl('origen'))).toBe(true);
+    expect(general.contains(attributeControl('fundacion'))).toBe(true);
+
+    // Cada `<h4>` queda fuera de la rejilla de su grupo, y los controles de
+    // la sección comparten esa rejilla (los ids se conservan).
+    for (const [group, name] of [
+      [trayectoria, 'Trayectoria'],
+      [vinculos, 'Vínculos'],
+    ] as const) {
+      const heading = within(group).getByRole('heading', {
+        level: 4,
+        name,
+      });
+      const grid = group.querySelector('.wc-form-grid');
+
+      expect(grid).not.toBeNull();
+      expect(grid?.contains(heading)).toBe(false);
+      expect(group.querySelectorAll('.wc-form-grid')).toHaveLength(1);
+    }
+
+    expect(attributeControl('rango')?.closest('.wc-form-grid')).toBe(
+      attributeControl('edad')?.closest('.wc-form-grid'),
+    );
+    expect(trayectoria.contains(attributeControl('edad'))).toBe(true);
+    expect(trayectoria.contains(attributeControl('rango'))).toBe(true);
+    expect(vinculos.contains(attributeControl('aliado'))).toBe(true);
+    expect(trayectoria.contains(attributeControl('aliado'))).toBe(false);
+  });
+
+  it('la ficha técnica oculta la sección sin valores en lectura y la muestra en edición', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      type: sectionedType,
+      entity: {
+        ...baseEntity,
+        attributes: {
+          origen: 'Puerto Sal',
+          edad: 34,
+          fundacion: '2026-01-01',
+          rango: 'capitana',
+          // `aliado` (sección «Vínculos») queda vacío a propósito.
+        },
+      },
+    });
+    await waitForEntity();
+    await expandAttributesSection(user);
+
+    const section = within(attributesSection());
+
+    // Sin valores visibles no hay encabezado huérfano ni `<dl>` vacío.
+    expect(
+      section.queryByRole('heading', { level: 4, name: 'Vínculos' }),
+    ).toBeNull();
+    expect(attributeGroupSections()).toHaveLength(2);
+    expect(attributesSection().querySelectorAll('dl')).toHaveLength(2);
+    expect(section.queryByText('Aliado')).toBeNull();
+
+    // En edición la sección sí aparece, con su campo vacío editable.
+    await enterAttributesEdit(user);
+
+    expect(
+      within(attributesSection()).getByRole('heading', {
+        level: 4,
+        name: 'Vínculos',
+      }),
+    ).toBeVisible();
+    expect(attributeGroupSections()).toHaveLength(3);
+    expect(attributeControl('aliado')).not.toBeNull();
+    expect(
+      attributeGroupByHeading('Vínculos').contains(attributeControl('aliado')),
+    ).toBe(true);
+    expect(attributeControl('aliado')).toHaveValue('');
+  });
+
+  it('la ficha técnica conserva la sección de una referencia rota', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      type: sectionedType,
+      entity: {
+        ...baseEntity,
+        attributes: {
+          origen: 'Puerto Sal',
+          aliado: '01900000-0000-7000-8000-000000000999',
+        },
+      },
+    });
+    await waitForEntity();
+    await expandAttributesSection(user);
+
+    const vinculos = attributeGroupByHeading('Vínculos');
+
+    expect(attributeGroupLabels(vinculos)).toEqual(['Aliado']);
+    expect(
+      within(vinculos).getByText(messages.entities.detail.referenceMissing),
+    ).toBeVisible();
+  });
+
+  it('en la ficha técnica, un error en un campo de una sección conserva mensaje, aria-invalid y foco', async () => {
+    const sectionRequiredType: EntityTypeSummary = {
+      ...baseType,
+      fields: [
+        { key: 'origen', label: 'Origen', type: 'text', required: false },
+        {
+          key: 'edad',
+          label: 'Edad',
+          type: 'number',
+          required: true,
+          section: 'Trayectoria',
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      type: sectionRequiredType,
+      entity: {
+        ...baseEntity,
+        attributes: { origen: 'Puerto Sal' },
+      },
+    });
+    await waitForEntity();
+
+    await enterAttributesEdit(user);
+    await user.click(sectionDoneButton(attributesSection()));
+
+    const edad = attributeControl('edad');
+
+    expect(edad).not.toBeNull();
+    await waitFor(() => {
+      expect(edad).toHaveFocus();
+    });
+    expect(edad).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      within(attributesSection()).getByText(
+        messages.entities.attributes.errors.required,
+      ),
+    ).toBeVisible();
+    expect(update).not.toHaveBeenCalled();
+
+    // El campo inválido sigue dentro de la rejilla de su sección.
+    const trayectoria = attributeGroupByHeading('Trayectoria');
+
+    expect(trayectoria.contains(edad)).toBe(true);
+    expect(trayectoria.querySelector('.wc-form-grid')?.contains(edad)).toBe(
+      true,
+    );
+    expect(
+      screen
+        .getByRole('button', {
+          name: new RegExp(messages.entities.detail.attributesTitle),
+        })
+        .getAttribute('aria-expanded'),
+    ).toBe('true');
+  });
+
+  it('la ficha técnica sin secciones usa un solo dl/grid y ningún h4 de sección', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+    await expandAttributesSection(user);
+
+    expect(attributesSection().querySelectorAll('dl')).toHaveLength(1);
+    expect(attributesSection().querySelectorAll('h4')).toHaveLength(0);
+
+    await enterAttributesEdit(user);
+
+    expect(attributesSection().querySelectorAll('.wc-form-grid')).toHaveLength(
+      1,
+    );
+    expect(attributesSection().querySelectorAll('h4')).toHaveLength(0);
+    expect(attributeControl('origen')).not.toBeNull();
+  });
+
+  it('la ficha técnica conserva en lectura el orden de la plantilla aunque el primer campo de una sección esté vacío', async () => {
+    // Plantilla mínima que discrimina el refinamiento de #311: la sección
+    // «Trayectoria» abre la plantilla (`edad`, que queda vacía), sigue el
+    // grupo general (`origen`, visible) y la sección se repite (`rango`,
+    // visible). Si la lectura filtrara antes de agrupar, el grupo general
+    // pasaría delante; al agrupar primero, «Trayectoria» conserva su sitio.
+    const sectionFirstType: EntityTypeSummary = {
+      ...baseType,
+      fields: [
+        {
+          key: 'edad',
+          label: 'Edad',
+          type: 'number',
+          required: false,
+          section: 'Trayectoria',
+        },
+        { key: 'origen', label: 'Origen', type: 'text', required: false },
+        {
+          key: 'rango',
+          label: 'Rango',
+          type: 'select',
+          required: false,
+          section: 'Trayectoria',
+          options: [
+            { value: 'capitana', label: 'Capitana' },
+            { value: 'piloto', label: 'Piloto' },
+          ],
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    renderPage({
+      type: sectionFirstType,
+      entity: {
+        ...baseEntity,
+        attributes: {
+          origen: 'Puerto Sal',
+          rango: 'capitana',
+          // `edad` (primer campo de «Trayectoria») queda vacío a propósito.
+        },
+      },
+    });
+    await waitForEntity();
+    await expandAttributesSection(user);
+
+    // Lectura: orden de la plantilla —«Trayectoria» (solo `rango` visible)
+    // antes que el grupo general—, igual que en edición.
+    expect(
+      within(attributesSection())
+        .getAllByRole('heading', { level: 4 })
+        .map((h) => h.textContent),
+    ).toEqual(['Trayectoria']);
+    expect(attributeGroupSections()).toHaveLength(2);
+
+    const trayectoria = attributeGroupByHeading('Trayectoria');
+    const general = attributeGroupAt(1);
+
+    expect(attributeGroupAt(0)).toBe(trayectoria);
+    expect(attributeGroupLabels(trayectoria)).toEqual(['Rango']);
+    expect(within(trayectoria).getByText('Capitana')).toBeVisible();
+    expect(general.querySelector('h4')).toBeNull();
+    expect(attributeGroupLabels(general)).toEqual(['Origen']);
+
+    // Edición: el mismo orden de grupos, con `edad` ya editable en el
+    // primer grupo (y por eso con el foco al entrar, no `origen`).
+    await user.click(
+      within(attributesSection()).getByRole('button', {
+        name: messages.entities.detail.editFields,
+      }),
+    );
+    await waitFor(() => {
+      expect(attributeControl('edad')).toHaveFocus();
+    });
+
+    const trayectoriaEdit = attributeGroupByHeading('Trayectoria');
+    const generalEdit = attributeGroupAt(1);
+
+    expect(attributeGroupSections()).toHaveLength(2);
+    expect(attributeGroupAt(0)).toBe(trayectoriaEdit);
+    expect(trayectoriaEdit.contains(attributeControl('edad'))).toBe(true);
+    expect(trayectoriaEdit.contains(attributeControl('rango'))).toBe(true);
+    expect(generalEdit.querySelector('h4')).toBeNull();
+    expect(generalEdit.contains(attributeControl('origen'))).toBe(true);
   });
 });
