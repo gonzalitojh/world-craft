@@ -37,6 +37,7 @@
     "src/renderer/lib/entity-count.ts",
     "src/renderer/lib/entity-view-memory.ts",
     "src/renderer/lib/relation-groups.ts",
+    "src/renderer/graph/graph-model.ts",
     "src/renderer/lib/floating-panel.ts",
     "src/renderer/maps/editor/**/*.ts",
     "src/renderer/raster/camera.ts",
