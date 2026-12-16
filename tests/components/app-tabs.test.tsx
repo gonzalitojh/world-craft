@@ -132,7 +132,13 @@ function installApi(
   readonly remove: ReturnType<typeof vi.fn>;
   readonly update: ReturnType<typeof vi.fn>;
   readonly updateWorld: ReturnType<typeof vi.fn>;
+  readonly addEntity: (entity: EntityDetail) => void;
+  readonly removeEntity: (entityId: string) => void;
 } {
+  // Almacén mutable de fichas: `addEntity`/`removeEntity` simulan el alta,
+  // el duplicado o la baja ya persistidos fuera de la navegación del shell,
+  // para comprobar que el recuento del rail se refresca sin remontar App.
+  const entityStore: EntityDetail[] = [...entities];
   const remove = vi.fn(async () => ({ ok: true, data: { deleted: true } }));
   const update = vi.fn(async (patch: unknown) => ({ ok: true, data: patch }));
   // Almacén mutable para que `updateWorld` (worlds.update) y `get`/`list`
@@ -188,17 +194,20 @@ function installApi(
     entities: {
       get: vi.fn(async ({ id }: { readonly id: string }) => ({
         ok: true,
-        data: entities.find((entity) => entity.id === id) ?? null,
+        data: entityStore.find((entity) => entity.id === id) ?? null,
       })),
       // El autoguardado silencioso del desmontaje siempre llama a update.
       update: vi.fn(async (input: { readonly id: string }) => {
-        const entity = entities.find((entry) => entry.id === input.id);
+        const entity = entityStore.find((entry) => entry.id === input.id);
 
         return entity === undefined
           ? { ok: true, data: null }
           : { ok: true, data: { ...entity, ...input } };
       }),
-      list: vi.fn(async () => ({ ok: true, data: entities })),
+      list: vi.fn(async ({ worldId }: { readonly worldId: string }) => ({
+        ok: true,
+        data: entityStore.filter((entity) => entity.worldId === worldId),
+      })),
     },
     entityTypes: {
       list: vi.fn(async () => ({ ok: true, data: [] })),
@@ -270,7 +279,21 @@ function installApi(
     value: api,
   });
 
-  return { remove, update, updateWorld };
+  return {
+    remove,
+    update,
+    updateWorld,
+    addEntity: (entity: EntityDetail) => {
+      entityStore.push(entity);
+    },
+    removeEntity: (entityId: string) => {
+      const index = entityStore.findIndex((entity) => entity.id === entityId);
+
+      if (index !== -1) {
+        entityStore.splice(index, 1);
+      }
+    },
+  };
 }
 
 function renderApp(preferences: UiPreferences = idlePreferences()) {
@@ -290,6 +313,20 @@ function rail() {
 function worldNavGroup(): HTMLElement {
   return screen.getByRole('navigation', {
     name: messages.shell.worldNav.label,
+  });
+}
+
+async function expectRailEntityCount(count: string): Promise<void> {
+  // Regex anclada al texto completo del botón («Fichas 1», «Fichas 200+»):
+  // un substring suelto pasaría con conteos como '10' o '12' buscando '1'.
+  const label = messages.shell.worldNav.entities;
+  const escapedCount = count.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const countPattern = new RegExp(`^${label}\\s*${escapedCount}$`);
+
+  await waitFor(() => {
+    expect(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    ).toHaveTextContent(countPattern);
   });
 }
 
@@ -906,9 +943,7 @@ describe('grupo contextual del mundo en el rail', () => {
         name: messages.shell.worldNav.summary,
       }),
     ).toHaveAttribute('aria-current', 'page');
-    expect(
-      within(group).getByRole('button', { name: /^Fichas/ }),
-    ).toHaveTextContent('0');
+    await expectRailEntityCount('0');
 
     const user = userEvent.setup();
 
@@ -941,6 +976,167 @@ describe('grupo contextual del mundo en el rail', () => {
         name: messages.shell.worldNav.summary,
       }),
     ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('refresca el contador al abrir una ficha nueva y al bajarla al cambiar de vista', async () => {
+    const world = makeWorld();
+    const first = makeEntity({ worldId: world.id });
+    const second = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e5',
+      worldId: world.id,
+      name: 'Ficha Duplicada',
+      slug: 'ficha-duplicada',
+    });
+    const { addEntity, removeEntity } = installApi([world], [first]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+    await expectRailEntityCount('1');
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    await screen.findByRole('button', {
+      name: messages.entities.card.openNamed(first.name),
+    });
+
+    // Alta ya persistida (crear o duplicar): sin remontar App y sin
+    // recargar la ventana, el cambio de vista vuelve a leer el recuento.
+    addEntity(second);
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.summary,
+      }),
+    );
+    await expectRailEntityCount('2');
+
+    // Al volver a la lista la ficha nueva ya aparece y abrirla mantiene
+    // el contador refrescado en el rail.
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.entities.card.openNamed(second.name),
+      }),
+    );
+    await within(strip()).findByRole('tab', { name: second.name });
+    await expectRailEntityCount('2');
+
+    // Baja ya persistida (mover a la papelera): se refleja al cambiar de
+    // pestaña/vista, sin recargar.
+    removeEntity(second.id);
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.summary,
+      }),
+    );
+    await expectRailEntityCount('1');
+  });
+
+  it('abrir otra ficha con la misma vista entity refresca el contador por la pestaña activa', async () => {
+    const world = makeWorld();
+    const first = makeEntity({ worldId: world.id });
+    const second = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e8',
+      worldId: world.id,
+      name: 'Ficha Copia',
+      slug: 'ficha-copia',
+    });
+    const { addEntity } = installApi([world], [first]);
+
+    // La copia se abre desde la paleta, sin pasar por la lista ni cambiar
+    // de vista: la vista sigue siendo 'entity' y solo cambia la pestaña
+    // activa (así importa activeKey en la clave de refresco).
+    window.worldCraft.search.query = vi.fn(async () => ({
+      ok: true,
+      data: {
+        items: [entityHit(second, world)],
+        total: 1,
+        tookMs: 1,
+        fuzzyTerms: [],
+      },
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+    await expectRailEntityCount('1');
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', { name: /^Fichas/ }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.entities.card.openNamed(first.name),
+      }),
+    );
+    await within(strip()).findByRole('tab', { name: first.name });
+    await expectRailEntityCount('1');
+
+    // Duplicado ya persistido; abrir su ficha activa su pestaña sin
+    // cambiar de vista, lo que debe refrescar el recuento a 2.
+    addEntity(second);
+
+    await openSearchHitFromPalette(entityHit(second, world), user);
+
+    const secondTab = await within(strip()).findByRole('tab', {
+      name: second.name,
+    });
+
+    expect(secondTab).toHaveAttribute('aria-selected', 'true');
+    await expectRailEntityCount('2');
+  });
+
+  it('al cambiar de mundo muestra el recuento del nuevo mundo, no el anterior', async () => {
+    const firstWorld = makeWorld();
+    const secondWorld = makeWorld({
+      id: '01900000-0000-7000-8000-000000000002',
+      name: 'Crónica del Faro',
+    });
+    const entityA = makeEntity({ worldId: firstWorld.id });
+    const entityB1 = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e6',
+      worldId: secondWorld.id,
+      name: 'Ficha del Faro Uno',
+      slug: 'ficha-del-faro-uno',
+    });
+    const entityB2 = makeEntity({
+      id: '01900000-0000-7000-8000-0000000000e7',
+      worldId: secondWorld.id,
+      name: 'Ficha del Faro Dos',
+      slug: 'ficha-del-faro-dos',
+    });
+
+    installApi([firstWorld, secondWorld], [entityA, entityB1, entityB2]);
+
+    renderApp();
+    await openWorldCard(firstWorld.name);
+    await screen.findByRole('heading', { level: 1, name: firstWorld.name });
+    await expectRailEntityCount('1');
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
+    );
+    await openWorldCard(secondWorld.name);
+    await screen.findByRole('heading', { level: 1, name: secondWorld.name });
+    await expectRailEntityCount('2');
+
+    await user.click(
+      within(rail()).getByRole('button', { name: messages.shell.views.worlds }),
+    );
+    await openWorldCard(firstWorld.name);
+    await screen.findByRole('heading', { level: 1, name: firstWorld.name });
+    await expectRailEntityCount('1');
   });
 
   it('se oculta al volver al selector sin olvidar el mundo actual', async () => {

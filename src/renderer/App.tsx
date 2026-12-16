@@ -382,7 +382,11 @@ export function App({ initialPreferences }: AppProps) {
   const entityId = activeTab?.kind === 'entity' ? activeTab.entityId : null;
   const selectedMapId = activeTab?.kind === 'map' ? activeTab.mapId : null;
   // Recuento de fichas del mundo activo para el grupo contextual del rail.
-  const worldEntityCount = useEntityCount(selectedWorldId);
+  const entityCountRefreshKey = `${activeKey ?? ''}:${view}`;
+  const worldEntityCount = useEntityCount(
+    selectedWorldId,
+    entityCountRefreshKey,
+  );
   const [toasts, setToasts] = useState<readonly Toast[]>([]);
   const nextToastId = useRef(0);
 

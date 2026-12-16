@@ -15,15 +15,19 @@ interface CountState {
 /**
  * Recuento de fichas de un mundo para la navegación modular.
  *
- * Se lee una sola vez por montaje con el canal existente `entities.list`. Al
- * volver de Fichas, `WorldPage` se remonta y el recuento se refresca. Si el
- * puente no existe, la promesa falla o la componente se desmonta, el resultado
- * se descarta: la página sigue usable y el recuento simplemente no se pinta.
+ * Se lee con el canal existente `entities.list` al cambiar de mundo o al
+ * cambiar la clave de refresco (pestaña activa y vista actual), de modo que
+ * crear, duplicar o borrar una ficha se refleja al navegar sin recargar. Si
+ * el puente no existe, la promesa falla o la componente se desmonta, el
+ * resultado se descarta: la página sigue usable y el recuento no se pinta.
  *
  * El estado se etiqueta con el mundo al que pertenece, de modo que al cambiar
  * de mundo se vuelve a «cargando» sin escribir en el efecto.
  */
-export function useEntityCount(worldId: string | null): EntityCountSnapshot {
+export function useEntityCount(
+  worldId: string | null,
+  refreshKey?: string,
+): EntityCountSnapshot {
   const [state, setState] = useState<CountState>({
     worldId: null,
     snapshot: ENTITY_COUNT_INITIAL,
@@ -67,7 +71,7 @@ export function useEntityCount(worldId: string | null): EntityCountSnapshot {
     return () => {
       cancelled = true;
     };
-  }, [worldId]);
+  }, [worldId, refreshKey]);
 
   return state.worldId === worldId ? state.snapshot : ENTITY_COUNT_INITIAL;
 }
