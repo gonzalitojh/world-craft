@@ -9,6 +9,7 @@ import {
 import type { EntityTypeSummary } from '../../../shared/contracts/entity-types';
 import { Badge, type BadgeTone } from '../badge';
 import { Button } from '../button';
+import { IconButton } from '../icon-button';
 import { Menu } from '../menu';
 import { TextAreaField } from '../text-area-field';
 import { TextField } from '../text-field';
@@ -46,6 +47,23 @@ const STATUS_TONES: Readonly<Record<EntityStatus, BadgeTone>> = {
   draft: 'warning',
   archived: 'neutral',
 };
+
+function EditIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M4 16l1-4 8.5-8.5a1.8 1.8 0 012.5 2.5L7.5 14.5 4 16z" />
+      <path d="M11.5 5.5l3 3" />
+    </svg>
+  );
+}
 
 /**
  * Cabecera del documento de una ficha.
@@ -150,14 +168,15 @@ export function EntityDocumentHeader({
             {messages.entities.detail.favoriteLabel}
           </Button>
           {mode === 'read' ? (
-            <Button
+            <IconButton
               id="wc-entity-edit-trigger"
+              label={messages.entities.detail.edit}
+              tooltip={messages.entities.detail.edit}
+              icon={<EditIcon />}
               variant="secondary"
               size="sm"
               onClick={onEdit}
-            >
-              {messages.entities.detail.edit}
-            </Button>
+            />
           ) : (
             <>
               <Button

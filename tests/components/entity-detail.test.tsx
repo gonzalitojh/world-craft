@@ -673,6 +673,34 @@ async function enterAttributesEdit(
   return control;
 }
 
+/**
+ * Disparador de edición como IconButton: solo icono SVG, sin texto visible.
+ * El nombre accesible se verifica al localizarlo con `getByRole`.
+ */
+function expectEditIconTrigger(trigger: HTMLElement): void {
+  expect(trigger.textContent).toBe('');
+  expect(trigger.querySelector('svg')).not.toBeNull();
+  expect(trigger).toHaveClass('wc-icon-button');
+}
+
+/** El foco muestra el tooltip del disparador y lo referencia por id. */
+async function expectEditTriggerTooltip(
+  trigger: HTMLElement,
+  label: string,
+): Promise<void> {
+  trigger.focus();
+
+  const tooltip = await screen.findByRole('tooltip', { name: label });
+
+  expect(tooltip).toHaveTextContent(label);
+  expect(trigger).toHaveAttribute('aria-describedby', tooltip.id);
+
+  trigger.blur();
+  await waitFor(() => {
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+}
+
 /** Primer campo de la plantilla base (`origen`); solo existe en edición. */
 function attributeControl(key = 'origen'): HTMLElement | null {
   return document.getElementById(`wc-attribute-${key}`);
@@ -770,9 +798,14 @@ describe('ficha como documento vivo', () => {
         exact: true,
       }),
     ).toHaveAttribute('aria-pressed', 'false');
-    expect(
-      screen.getByRole('button', { name: messages.entities.detail.edit }),
-    ).toBeVisible();
+    const editTrigger = screen.getByRole('button', {
+      name: messages.entities.detail.edit,
+    });
+
+    expect(editTrigger).toBeVisible();
+    expect(editTrigger).toHaveAttribute('id', 'wc-entity-edit-trigger');
+    expectEditIconTrigger(editTrigger);
+    await expectEditTriggerTooltip(editTrigger, messages.entities.detail.edit);
     // Activa es el estado por defecto: no se muestra insignia de estado.
     expect(
       screen.queryByText(messages.entities.status.active, {
@@ -1144,9 +1177,21 @@ describe('ficha como documento vivo', () => {
     await waitForEntity();
 
     expectDescriptionReadOnly();
-    expect(
-      document.getElementById('wc-entity-edit-description-trigger'),
-    ).not.toBeNull();
+
+    const descriptionTrigger = within(descriptionSection()).getByRole(
+      'button',
+      { name: messages.entities.detail.editDescription },
+    );
+
+    expect(descriptionTrigger).toHaveAttribute(
+      'id',
+      'wc-entity-edit-description-trigger',
+    );
+    expectEditIconTrigger(descriptionTrigger);
+    await expectEditTriggerTooltip(
+      descriptionTrigger,
+      messages.entities.detail.editDescription,
+    );
 
     const editor = await enterDescriptionEdit(user);
 
@@ -1184,11 +1229,22 @@ describe('ficha como documento vivo', () => {
         messages.entities.detail.descriptionEmpty,
       ),
     ).toBeVisible();
-    expect(
-      within(descriptionSection()).getByRole('button', {
+    const addDescriptionTrigger = within(descriptionSection()).getByRole(
+      'button',
+      {
         name: messages.entities.detail.addDescription,
-      }),
-    ).toHaveAttribute('id', 'wc-entity-edit-description-trigger');
+      },
+    );
+
+    expect(addDescriptionTrigger).toHaveAttribute(
+      'id',
+      'wc-entity-edit-description-trigger',
+    );
+    expectEditIconTrigger(addDescriptionTrigger);
+    await expectEditTriggerTooltip(
+      addDescriptionTrigger,
+      messages.entities.detail.addDescription,
+    );
     expect(
       descriptionSection().querySelector('.wc-editor__content'),
     ).toBeNull();
@@ -1220,9 +1276,20 @@ describe('ficha como documento vivo', () => {
     await waitForEntity();
 
     expectAttributesInView();
-    expect(
-      document.getElementById('wc-entity-edit-attributes-trigger'),
-    ).not.toBeNull();
+
+    const attributesTrigger = within(attributesSection()).getByRole('button', {
+      name: messages.entities.detail.editFields,
+    });
+
+    expect(attributesTrigger).toHaveAttribute(
+      'id',
+      'wc-entity-edit-attributes-trigger',
+    );
+    expectEditIconTrigger(attributesTrigger);
+    await expectEditTriggerTooltip(
+      attributesTrigger,
+      messages.entities.detail.editFields,
+    );
 
     const control = await enterAttributesEdit(user);
 
@@ -2627,6 +2694,15 @@ describe('ficha como documento vivo', () => {
     expect(
       screen.getByText(messages.entities.detail.attributesEmpty),
     ).toBeVisible();
+    // Sin campos no hay disparador de edición de atributos.
+    expect(
+      document.getElementById('wc-entity-edit-attributes-trigger'),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: messages.entities.detail.editFields,
+      }),
+    ).toBeNull();
   });
 
   it('formatea las fechas de campo en UTC sin desplazar el día', async () => {

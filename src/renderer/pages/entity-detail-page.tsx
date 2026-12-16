@@ -188,6 +188,23 @@ function PanelIcon() {
   );
 }
 
+function EditIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M4 16l1-4 8.5-8.5a1.8 1.8 0 012.5 2.5L7.5 14.5 4 16z" />
+      <path d="M11.5 5.5l3 3" />
+    </svg>
+  );
+}
+
 /**
  * Detalle de una ficha como documento vivo.
  *
@@ -1575,18 +1592,25 @@ export function EntityDetailPage({
                   {messages.entities.detail.done}
                 </Button>
               ) : (
-                <Button
+                <IconButton
                   id="wc-entity-edit-description-trigger"
+                  label={
+                    descriptionEmpty
+                      ? messages.entities.detail.addDescription
+                      : messages.entities.detail.editDescription
+                  }
+                  tooltip={
+                    descriptionEmpty
+                      ? messages.entities.detail.addDescription
+                      : messages.entities.detail.editDescription
+                  }
+                  icon={<EditIcon />}
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     enterSectionEdit('description');
                   }}
-                >
-                  {descriptionEmpty
-                    ? messages.entities.detail.addDescription
-                    : messages.entities.detail.editDescription}
-                </Button>
+                />
               )
             }
           >
@@ -1677,16 +1701,17 @@ export function EntityDetailPage({
                   {messages.entities.detail.done}
                 </Button>
               ) : fields.length > 0 ? (
-                <Button
+                <IconButton
                   id="wc-entity-edit-attributes-trigger"
+                  label={messages.entities.detail.editFields}
+                  tooltip={messages.entities.detail.editFields}
+                  icon={<EditIcon />}
                   variant="ghost"
                   size="sm"
                   onClick={() => {
                     enterSectionEdit('attributes');
                   }}
-                >
-                  {messages.entities.detail.editFields}
-                </Button>
+                />
               ) : undefined
             }
           >
