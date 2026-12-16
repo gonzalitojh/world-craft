@@ -7,11 +7,17 @@
  *
  * Las filas se leen con la plantilla del tipo como JSON; si una fila manipulada
  * no cumple la forma, se degrada a un valor vacío en lugar de romper la lista.
+ * Lo mismo se aplica a las secciones y campos propios de la ficha: se guardan
+ * como arrays JSON y se devuelven vacíos si su contenido no es válido.
  */
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import {
+  isEntityCustomFieldList,
+  isEntityCustomSectionList,
   isEntityStatus,
+  type EntityCustomField,
+  type EntityCustomSection,
   type EntityGalleryItem,
   type EntityStatus,
   type EntityTag,
@@ -86,6 +92,16 @@ export interface EntityRecord {
   readonly descriptionText: string | null;
   readonly imageAssetId: string | null;
   readonly attributes: Readonly<Record<string, EntityFieldValue>>;
+  /**
+   * Secciones propias leídas de su columna JSON, en el orden guardado.
+   *
+   * Opcionales por compatibilidad con los llamadores que aún no las
+   * transportan: al escribir se tratan como una lista vacía y al leer siempre
+   * se devuelve un array (vacío si la columna no tiene la forma esperada).
+   */
+  readonly customSections?: readonly EntityCustomSection[] | undefined;
+  /** Campos propios, con la misma tolerancia y compatibilidad. */
+  readonly customFields?: readonly EntityCustomField[] | undefined;
   readonly status: EntityStatus;
   readonly isFavorite: boolean;
   readonly tags: readonly EntityTag[];
@@ -281,6 +297,8 @@ export function createEntityRepository(
           descriptionText: record.descriptionText,
           imageAssetId: record.imageAssetId,
           attributes: JSON.stringify(record.attributes),
+          customSections: JSON.stringify(record.customSections ?? []),
+          customFields: JSON.stringify(record.customFields ?? []),
           status: record.status,
           isFavorite: record.isFavorite ? 1 : 0,
           createdAt: record.createdAt,
@@ -302,6 +320,8 @@ export function createEntityRepository(
           descriptionText: record.descriptionText,
           imageAssetId: record.imageAssetId,
           attributes: JSON.stringify(record.attributes),
+          customSections: JSON.stringify(record.customSections ?? []),
+          customFields: JSON.stringify(record.customFields ?? []),
           status: record.status,
           updatedAt: record.updatedAt,
         })
@@ -576,6 +596,8 @@ function fullColumns() {
     description: entities.description,
     descriptionText: entities.descriptionText,
     attributes: entities.attributes,
+    customSections: entities.customSections,
+    customFields: entities.customFields,
     deletedAt: entities.deletedAt,
   };
 }
@@ -604,6 +626,8 @@ interface DetailRow extends SummaryRow {
     readonly description: string | null;
     readonly descriptionText: string | null;
     readonly attributes: string;
+    readonly customSections: string;
+    readonly customFields: string;
     readonly deletedAt: number | null;
   };
 }
@@ -645,6 +669,8 @@ function toEntityRecord(
     description: row.full.description,
     descriptionText: row.full.descriptionText,
     attributes: parseAttributes(row.full.attributes),
+    customSections: parseCustomSections(row.full.customSections),
+    customFields: parseCustomFields(row.full.customFields),
     gallery,
     deletedAt: row.full.deletedAt,
   };
@@ -716,6 +742,18 @@ function parseAttributes(
   }
 
   return attributes;
+}
+
+function parseCustomSections(raw: string): readonly EntityCustomSection[] {
+  const value = parseJson(raw);
+
+  return isEntityCustomSectionList(value) ? value : [];
+}
+
+function parseCustomFields(raw: string): readonly EntityCustomField[] {
+  const value = parseJson(raw);
+
+  return isEntityCustomFieldList(value) ? value : [];
 }
 
 function parseFields(raw: string): readonly EntityFieldDefinition[] {
