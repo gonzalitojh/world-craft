@@ -223,7 +223,7 @@ export function EntityDocumentHeader({
           </p>
           <Button
             className="wc-document-header__favorite"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             aria-pressed={entity.isFavorite}
             aria-label={

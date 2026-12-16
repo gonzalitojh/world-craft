@@ -2847,9 +2847,23 @@
   gap: var(--space-2);
 }
 
+/* Favorita como icono compacto: sin recuadro en reposo (la variante ghost ya
+ * es transparente) y sin padding, pero conservando 2.25rem de área de
+ * pulsación. El hover/active sutil y el anillo de foco siguen intactos. */
 .wc-document-header__favorite {
   min-inline-size: 2.25rem;
   min-block-size: 2.25rem;
+  padding: 0;
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+/* El estado disabled del botón base pinta borde y fondo: la favorita sigue
+ * siendo un icono suelto y solo el color de la estrella indica el estado. */
+.wc-document-header__favorite:disabled {
+  border-color: transparent;
+  background-color: transparent;
 }
 
 .wc-document-header__star {

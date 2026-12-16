@@ -2690,6 +2690,15 @@ describe('ficha como documento vivo', () => {
       exact: true,
     });
 
+    // Sin CSS en los tests se valida por clases del primitivo Button: variante
+    // fantasma (sin borde ni fondo en reposo), tamaño sm intacto y clase propia.
+    expect(favorite).toHaveClass(
+      'wc-button--ghost',
+      'wc-button--sm',
+      'wc-document-header__favorite',
+    );
+    expect(favorite).not.toHaveClass('wc-button--secondary');
+
     await user.click(favorite);
     await waitFor(() => {
       expect(setFavorite).toHaveBeenCalledWith({
