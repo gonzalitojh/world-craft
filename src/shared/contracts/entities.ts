@@ -37,6 +37,11 @@ export const ENTITY_DESCRIPTION_JSON_MAX_LENGTH = 200_000;
 export const ENTITY_TAGS_MAX = 12;
 export const ENTITY_TAG_NAME_MAX_LENGTH = 40;
 export const ENTITY_GALLERY_MAX = 20;
+export const ENTITY_CUSTOM_SECTIONS_MAX = 12;
+export const ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH = 80;
+export const ENTITY_CUSTOM_FIELDS_MAX = 20;
+export const ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH = 60;
+export const ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH = 500;
 export const ENTITY_SEARCH_MAX_LENGTH = 200;
 export const ENTITY_LIST_LIMIT_DEFAULT = 200;
 export const ENTITY_LIST_LIMIT_MAX = 500;
@@ -85,6 +90,25 @@ export interface EntityRichTextDocument {
   readonly content?: readonly EntityRichTextNode[] | undefined;
 }
 
+/**
+ * Sección propia de una ficha, independiente de la plantilla de su tipo.
+ *
+ * El identificador es opaco: lo genera la interfaz y solo se usa para
+ * emparejar la sección entre el borrador y el documento guardado.
+ */
+export interface EntityCustomSection {
+  readonly id: string;
+  readonly title: string;
+  readonly document: EntityRichTextDocument;
+}
+
+/** Campo propio de una ficha, añadido durante su edición. */
+export interface EntityCustomField {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+}
+
 /** Resumen de una ficha para listas y tarjetas. */
 export interface EntitySummary {
   readonly id: string;
@@ -111,6 +135,15 @@ export interface EntityDetail extends EntitySummary {
   readonly description: EntityRichTextDocument | null;
   readonly attributes: Readonly<Record<string, string | number>>;
   readonly gallery: readonly EntityGalleryItem[];
+  /**
+   * Secciones propias de la ficha.
+   *
+   * Opcionales por compatibilidad: una respuesta antigua del detalle puede
+   * omitirlas y el consumidor debe tratarlas como una lista vacía.
+   */
+  readonly customSections?: readonly EntityCustomSection[] | undefined;
+  /** Campos propios de la ficha; opcionales por la misma compatibilidad. */
+  readonly customFields?: readonly EntityCustomField[] | undefined;
 }
 
 /** Filtro de la lista de fichas de un mundo. */
@@ -164,6 +197,15 @@ export interface EntityUpdateInput {
   readonly galleryAssetIds: readonly string[];
   readonly tagIds: readonly string[];
   readonly status: EntityStatus;
+  /**
+   * Secciones propias que reemplazan a las guardadas.
+   *
+   * Opcionales por compatibilidad con los clientes antiguos que no las envían;
+   * un array vacío significa borrarlas todas. No se aceptan al crear.
+   */
+  readonly customSections?: readonly EntityCustomSection[] | undefined;
+  /** Campos propios que reemplazan a los guardados; vacío los borra todos. */
+  readonly customFields?: readonly EntityCustomField[] | undefined;
 }
 
 /** Cambio de favorito. */
@@ -259,6 +301,85 @@ function isTimestamp(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Comprueba la raíz de un documento enriquecido.
+ *
+ * Solo valida la forma mínima; el esquema cerrado de nodos y marcas vive en el
+ * proceso principal y se reutiliza para la descripción y las secciones propias.
+ */
+export function isEntityRichTextDocument(
+  value: unknown,
+): value is EntityRichTextDocument {
+  return isRecord(value) && value.type === 'doc';
+}
+
+/** Comprueba la forma de una sección propia de la ficha. */
+export function isEntityCustomSection(
+  value: unknown,
+): value is EntityCustomSection {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    typeof value.title === 'string' &&
+    isEntityRichTextDocument(value.document)
+  );
+}
+
+/** Comprueba la forma de un campo propio de la ficha. */
+export function isEntityCustomField(
+  value: unknown,
+): value is EntityCustomField {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    typeof value.label === 'string' &&
+    typeof value.value === 'string'
+  );
+}
+
+/** Comprueba la forma de una lista de secciones propias. */
+export function isEntityCustomSectionList(
+  value: unknown,
+): value is readonly EntityCustomSection[] {
+  return Array.isArray(value) && value.every(isEntityCustomSection);
+}
+
+/** Comprueba la forma de una lista de campos propios. */
+export function isEntityCustomFieldList(
+  value: unknown,
+): value is readonly EntityCustomField[] {
+  return Array.isArray(value) && value.every(isEntityCustomField);
+}
+
+/**
+ * Normaliza el título de una sección propia.
+ *
+ * Recorta los extremos y colapsa espacios, tabuladores y saltos de línea: el
+ * título es una etiqueta de una sola línea.
+ */
+export function normalizeEntityCustomSectionTitle(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+/** Normaliza la etiqueta de un campo propio igual que un título de sección. */
+export function normalizeEntityCustomFieldLabel(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Normaliza el valor de un campo propio.
+ *
+ * Unifica los saltos de línea a LF, pero conserva los saltos internos y el
+ * espaciado del texto: el valor puede ser multilínea.
+ */
+export function normalizeEntityCustomFieldValue(raw: string): string {
+  return raw.replace(/\r\n?/g, '\n').trim();
+}
+
 /** Indica si un valor es un estado de ficha admitido. */
 export function isEntityStatus(value: unknown): value is EntityStatus {
   return (
@@ -336,14 +457,17 @@ export function isEntityDetail(value: unknown): value is EntityDetail {
 
   return (
     (candidate.description === null ||
-      (isRecord(candidate.description) &&
-        candidate.description.type === 'doc')) &&
+      isEntityRichTextDocument(candidate.description)) &&
     isRecord(candidate.attributes) &&
     Object.values(candidate.attributes).every(
       (entry) => typeof entry === 'string' || typeof entry === 'number',
     ) &&
     Array.isArray(candidate.gallery) &&
-    candidate.gallery.every(isEntityGalleryItem)
+    candidate.gallery.every(isEntityGalleryItem) &&
+    (candidate.customSections === undefined ||
+      isEntityCustomSectionList(candidate.customSections)) &&
+    (candidate.customFields === undefined ||
+      isEntityCustomFieldList(candidate.customFields))
   );
 }
 
