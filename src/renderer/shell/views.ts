@@ -2,7 +2,8 @@
  * Tipos de navegación del shell.
  *
  * Viven en un módulo `.ts` sin JSX para que las pruebas unitarias de Node
- * puedan importarlos sin arrastrar el renderer de React.
+ * puedan importarlos sin arrastrar el renderer de React. `graph` es una
+ * sección del mundo, no un destino global del rail.
  */
 export type AppView =
   | 'search'
@@ -12,6 +13,7 @@ export type AppView =
   | 'entity'
   | 'maps'
   | 'map'
+  | 'graph'
   | 'trash'
   | 'settings'
   | 'samples';

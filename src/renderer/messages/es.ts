@@ -29,6 +29,7 @@ export const es = {
       entity: 'Ficha',
       maps: 'Mapas',
       map: 'Mapa',
+      graph: 'Grafo',
       trash: 'Papelera',
       settings: 'Ajustes',
       samples: 'Muestras',

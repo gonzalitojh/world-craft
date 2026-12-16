@@ -21,6 +21,14 @@ describe('rutas por hash del shell', () => {
     expect(resolveAppView('#/INTERNAL/SAMPLES\n')).toBe('samples');
   });
 
+  it('no trata Grafo como vista global del shell', () => {
+    // `graph` es una sección del mundo, no un destino del rail: no tiene hash
+    // propio ni se recuerda como última vista. Su registro en la navegación se
+    // cubre en otra issue (#330).
+    expect(resolveAppView('#/graph')).toBeNull();
+    expect(isPersistedView('graph')).toBe(false);
+  });
+
   it('nunca persiste las vistas internas en lastView', () => {
     expect(isPersistedView('samples')).toBe(false);
     expect(isPersistedView('worlds')).toBe(true);
