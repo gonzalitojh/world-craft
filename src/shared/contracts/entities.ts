@@ -221,6 +221,9 @@ export interface WorldCraftEntitiesApi {
   readonly update: (
     input: EntityUpdateInput,
   ) => Promise<IpcResult<EntityDetail | null>>;
+  readonly duplicate: (
+    input: EntityDuplicateInput,
+  ) => Promise<IpcResult<EntityDuplicateResult>>;
   readonly setFavorite: (
     input: EntitySetFavoriteInput,
   ) => Promise<IpcResult<EntityDetail | null>>;

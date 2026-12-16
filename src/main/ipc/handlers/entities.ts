@@ -17,6 +17,7 @@ import { defineIpcHandler, type IpcHandlers } from '../registry';
 import {
   entitiesListPayloadSchema,
   entityCreatePayloadSchema,
+  entityDuplicatePayloadSchema,
   entityGetPayloadSchema,
   entityRemovePayloadSchema,
   entitySetFavoritePayloadSchema,
@@ -25,6 +26,7 @@ import {
   tagsListPayloadSchema,
   type EntitiesListPayload,
   type EntityCreatePayload,
+  type EntityDuplicatePayload,
   type EntityGetPayload,
   type EntityRemovePayload,
   type EntitySetFavoritePayload,
@@ -40,6 +42,7 @@ export type EntitiesIpcHandlers = Pick<
   | typeof IPC_CHANNELS.entitiesGet
   | typeof IPC_CHANNELS.entitiesCreate
   | typeof IPC_CHANNELS.entitiesUpdate
+  | typeof IPC_CHANNELS.entitiesDuplicate
   | typeof IPC_CHANNELS.entitiesSetFavorite
   | typeof IPC_CHANNELS.entitiesRemove
   | typeof IPC_CHANNELS.tagsList
@@ -84,6 +87,13 @@ export function createEntityIpcHandlers(
       handle: (payload) =>
         runEntityOperation(() => service.update(payload as EntityUpdateInput)),
     }),
+
+    [IPC_CHANNELS.entitiesDuplicate]:
+      defineIpcHandler<EntityDuplicatePayload>({
+        schema: entityDuplicatePayloadSchema,
+        handle: (payload) =>
+          runEntityOperation(() => service.duplicate(payload)),
+      }),
 
     [IPC_CHANNELS.entitiesSetFavorite]:
       defineIpcHandler<EntitySetFavoritePayload>({

@@ -145,6 +145,13 @@ export const entityUpdatePayloadSchema = z.strictObject({
   status: z.enum(ENTITY_STATUSES),
 });
 
+/** Payload de `entities:duplicate`; sin nombre se usa «Copia de …». */
+export const entityDuplicatePayloadSchema = z.strictObject({
+  worldId: worldIdSchema,
+  id: entityIdSchema,
+  name: entityNameSchema.optional(),
+});
+
 /** Payload de `entities:setFavorite`. */
 export const entitySetFavoritePayloadSchema = z.strictObject({
   worldId: worldIdSchema,
@@ -174,6 +181,9 @@ export type EntitiesListPayload = z.infer<typeof entitiesListPayloadSchema>;
 export type EntityGetPayload = z.infer<typeof entityGetPayloadSchema>;
 export type EntityCreatePayload = z.infer<typeof entityCreatePayloadSchema>;
 export type EntityUpdatePayload = z.infer<typeof entityUpdatePayloadSchema>;
+export type EntityDuplicatePayload = z.infer<
+  typeof entityDuplicatePayloadSchema
+>;
 export type EntitySetFavoritePayload = z.infer<
   typeof entitySetFavoritePayloadSchema
 >;

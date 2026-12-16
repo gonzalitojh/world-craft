@@ -38,6 +38,7 @@ export const IPC_CHANNELS = {
   entitiesGet: 'entities:get',
   entitiesCreate: 'entities:create',
   entitiesUpdate: 'entities:update',
+  entitiesDuplicate: 'entities:duplicate',
   entitiesSetFavorite: 'entities:setFavorite',
   entitiesRemove: 'entities:remove',
   tagsList: 'tags:list',

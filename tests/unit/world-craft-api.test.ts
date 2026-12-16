@@ -5,12 +5,13 @@ import {
   WORLD_CRAFT_API_KEY,
 } from '@/shared/contracts/world-craft-api';
 import { APP_VERSION } from '@/shared/app-info';
-import { IPC_CHANNELS } from '@/shared/contracts/channels';
+import { IPC_CHANNELS, isIpcChannel } from '@/shared/contracts/channels';
 import {
   createIdleUpdateSnapshot,
   UPDATE_STATE_CHANGED_CHANNEL,
 } from '@/shared/contracts/updates';
 import type { EntityTypeSummary } from '@/shared/contracts/entity-types';
+import type { EntityDetail } from '@/shared/contracts/entities';
 import type { UiPreferences } from '@/shared/contracts/preferences';
 import type {
   WorldActivityEntry,
@@ -66,6 +67,29 @@ const activity: WorldActivityEntry = {
   entityType: 'world',
   entityId: world.id,
   createdAt: 1_760_000_001_000,
+};
+
+const duplicatedEntity: EntityDetail = {
+  id: '01900000-0000-7000-8000-000000000042',
+  worldId: world.id,
+  typeId: entityType.id,
+  typeKey: entityType.key,
+  typeName: entityType.name,
+  typeIcon: entityType.icon,
+  typeColor: entityType.color,
+  name: 'Copia de Mara',
+  slug: 'copia-de-mara',
+  aliases: [],
+  summary: null,
+  imageAssetId: null,
+  isFavorite: false,
+  status: 'active',
+  tags: [],
+  createdAt: 1_760_000_001_000,
+  updatedAt: 1_760_000_001_000,
+  description: null,
+  attributes: {},
+  gallery: [],
 };
 
 function createPreferences(theme: 'light' | 'dark'): UiPreferences {
@@ -939,6 +963,70 @@ describe('world-craft-api', () => {
       ok: false,
       error: { code: 'INTERNAL_ERROR' },
     });
+  });
+
+  it('envía duplicar una ficha por su canal con el payload exacto', async () => {
+    const input = {
+      worldId: world.id,
+      id: '01900000-0000-7000-8000-000000000077',
+      name: 'Copia de Mara',
+    };
+    const invoke = vi.fn(async () => ({ ok: true, data: duplicatedEntity }));
+    const api = createWorldCraftApi({ invoke });
+
+    expect(IPC_CHANNELS.entitiesDuplicate).toBe('entities:duplicate');
+    expect(isIpcChannel(IPC_CHANNELS.entitiesDuplicate)).toBe(true);
+    expect(isIpcChannel('entities:duplicate')).toBe(true);
+
+    await expect(api.entities.duplicate(input)).resolves.toEqual({
+      ok: true,
+      data: duplicatedEntity,
+    });
+    expect(invoke.mock.calls).toEqual([
+      [IPC_CHANNELS.entitiesDuplicate, input],
+    ]);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('entities:duplicate', input);
+  });
+
+  it('devuelve null al duplicar una ficha inexistente', async () => {
+    const input = {
+      worldId: world.id,
+      id: '01900000-0000-7000-8000-000000000077',
+    };
+    const invoke = vi.fn(async () => ({ ok: true, data: null }));
+    const api = createWorldCraftApi({ invoke });
+
+    await expect(api.entities.duplicate(input)).resolves.toEqual({
+      ok: true,
+      data: null,
+    });
+    expect(invoke.mock.calls).toEqual([
+      [IPC_CHANNELS.entitiesDuplicate, input],
+    ]);
+  });
+
+  it('degrada a INTERNAL_ERROR un detalle de ficha duplicada incoherente', async () => {
+    const input = {
+      worldId: world.id,
+      id: '01900000-0000-7000-8000-000000000077',
+      name: 'Copia de Mara',
+    };
+    const api = createWorldCraftApi({
+      invoke: async () => ({
+        ok: true,
+        data: { ...duplicatedEntity, status: 'inventado' },
+      }),
+    });
+
+    const result = await api.entities.duplicate(input);
+
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR' },
+    });
+    expect(JSON.stringify(result)).not.toContain('inventado');
+    expect(JSON.stringify(result)).not.toContain(duplicatedEntity.id);
   });
 
   it('expone papelera y versiones con guardas y objetos congelados', async () => {

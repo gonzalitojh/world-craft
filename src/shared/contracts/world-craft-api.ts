@@ -49,6 +49,7 @@ import {
   isEntityTagList,
   type EntityCreateInput,
   type EntityDetail,
+  type EntityDuplicateInput,
   type EntityGetInput,
   type EntityListInput,
   type EntityRemoveInput,
@@ -589,6 +590,12 @@ export function createWorldCraftApi(
     update: (input: EntityUpdateInput) =>
       invokeWorldCommand(
         IPC_CHANNELS.entitiesUpdate,
+        input,
+        isNullableEntityDetail,
+      ),
+    duplicate: (input: EntityDuplicateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.entitiesDuplicate,
         input,
         isNullableEntityDetail,
       ),

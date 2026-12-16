@@ -16,7 +16,11 @@ import { createUnavailableUpdatesService } from '@/main/updates/service';
 import { createUnavailableVersionsService } from '@/main/versions/service';
 import { createUnavailableWorldsService } from '@/main/worlds/service';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
-import type { EntityDetail, EntityTag } from '@/shared/contracts/entities';
+import {
+  ENTITY_NAME_MAX_LENGTH,
+  type EntityDetail,
+  type EntityTag,
+} from '@/shared/contracts/entities';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const TYPE_ID = '01900000-0000-7000-8000-000000000002';
@@ -190,6 +194,57 @@ describe('handlers IPC de fichas y assets', () => {
         id: ENTITY_ID,
       }),
     ).resolves.toEqual({ ok: true, data: { deleted: true } });
+  });
+
+  it('duplica una ficha con y sin nombre explícito', async () => {
+    const entities = createEntitiesService();
+    const route = createRoute({ entities });
+
+    await expect(
+      route(IPC_CHANNELS.entitiesDuplicate, {
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      }),
+    ).resolves.toEqual({ ok: true, data: detail });
+    expect(entities.duplicate).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      id: ENTITY_ID,
+    });
+
+    await expect(
+      route(IPC_CHANNELS.entitiesDuplicate, {
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'Mara (copia)',
+      }),
+    ).resolves.toEqual({ ok: true, data: detail });
+    expect(entities.duplicate).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      id: ENTITY_ID,
+      name: 'Mara (copia)',
+    });
+    expect(entities.duplicate).toHaveBeenCalledTimes(2);
+  });
+
+  it('rechaza un payload de duplicado inválido antes de llamar al servicio', async () => {
+    const entities = createEntitiesService();
+    const route = createRoute({ entities });
+
+    for (const payload of [
+      { worldId: WORLD_ID, id: ENTITY_ID, name: 'Mara', extra: true },
+      { worldId: WORLD_ID, id: 'no-es-uuid' },
+      {
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        name: 'x'.repeat(ENTITY_NAME_MAX_LENGTH + 1),
+      },
+      { worldId: WORLD_ID, id: ENTITY_ID, name: '   ' },
+    ]) {
+      await expect(
+        route(IPC_CHANNELS.entitiesDuplicate, payload),
+      ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+    }
+    expect(entities.duplicate).not.toHaveBeenCalled();
   });
 
   it('importa desde el selector nativo y devuelve vacío al cancelar', async () => {
