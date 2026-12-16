@@ -635,10 +635,10 @@ describe('migraciones', () => {
       try {
         const migrated = upgraded.client.sqlite;
 
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(3);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(4);
         expect(upgraded.backup).not.toBeNull();
-        expect(migrated.pragma('user_version', { simple: true })).toBe(11);
+        expect(migrated.pragma('user_version', { simple: true })).toBe(12);
         expect(migrated.pragma('integrity_check', { simple: true })).toBe('ok');
 
         const read = (
@@ -780,6 +780,16 @@ describe('migraciones', () => {
       try {
         database.exec(
           await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
+              '0011_entity_custom_sections.down.sql',
+            ),
+            'utf8',
+          ),
+        );
+        database.exec(
+          await readFile(
             join(REPOSITORY_MIGRATIONS_DIR, 'rollback', '0010_maps.down.sql'),
             'utf8',
           ),
@@ -883,6 +893,16 @@ describe('migraciones', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(
+          await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
+              '0011_entity_custom_sections.down.sql',
+            ),
+            'utf8',
+          ),
+        );
         database.exec(
           await readFile(
             join(REPOSITORY_MIGRATIONS_DIR, 'rollback', '0010_maps.down.sql'),
@@ -1060,12 +1080,12 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(10);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(11);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite.pragma('user_version', { simple: true }),
-        ).toBe(11);
+        ).toBe(12);
         expect(
           upgraded.client.sqlite
             .prepare('SELECT value FROM app_settings WHERE key = ?')
@@ -1075,7 +1095,7 @@ describe('migraciones', () => {
           upgraded.client.sqlite
             .prepare('SELECT count(*) AS total FROM schema_migrations')
             .get(),
-        ).toEqual({ total: 11 });
+        ).toEqual({ total: 12 });
 
         expect(
           upgraded.client.sqlite
@@ -1228,8 +1248,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(8);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(9);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite
@@ -1335,8 +1355,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(7);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(8);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite
@@ -1464,14 +1484,43 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(6);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(7);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite
             .prepare('SELECT name FROM entities WHERE id = ?')
             .get('01900000-0000-7000-8000-000000000003'),
         ).toEqual({ name: 'Mara Viento' });
+        // La migración es aditiva: la ficha antigua recibe los valores por
+        // defecto de las columnas nuevas sin reescribirse.
+        expect(
+          upgraded.client.sqlite
+            .prepare(
+              'SELECT custom_sections, custom_fields FROM entities WHERE id = ?',
+            )
+            .get('01900000-0000-7000-8000-000000000003'),
+        ).toEqual({ custom_sections: '[]', custom_fields: '[]' });
+        // Las columnas nuevas solo admiten arrays JSON.
+        expect(() =>
+          upgraded.client.sqlite
+            .prepare('UPDATE entities SET custom_sections = ? WHERE id = ?')
+            .run('{}', '01900000-0000-7000-8000-000000000003'),
+        ).toThrow();
+        expect(() =>
+          upgraded.client.sqlite
+            .prepare('UPDATE entities SET custom_fields = ? WHERE id = ?')
+            .run('no-json', '01900000-0000-7000-8000-000000000003'),
+        ).toThrow();
+        upgraded.client.sqlite
+          .prepare(
+            'UPDATE entities SET custom_sections = ?, custom_fields = ? WHERE id = ?',
+          )
+          .run(
+            '[{"id":"s1"}]',
+            '[{"id":"f1"}]',
+            '01900000-0000-7000-8000-000000000003',
+          );
         expect(
           upgraded.client.sqlite
             .prepare('SELECT name FROM worlds WHERE id = ?')
@@ -1644,8 +1693,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(5);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(6);
         expect(upgraded.backup).not.toBeNull();
 
         const upgradedSqlite = upgraded.client.sqlite;
@@ -1925,10 +1974,10 @@ describe('migraciones', () => {
       try {
         const migrated = upgraded.client.sqlite;
 
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(4);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(5);
         expect(upgraded.backup).not.toBeNull();
-        expect(migrated.pragma('user_version', { simple: true })).toBe(11);
+        expect(migrated.pragma('user_version', { simple: true })).toBe(12);
 
         expect(
           migrated
@@ -2150,6 +2199,16 @@ describe('migraciones', () => {
         // anteriores.
         database.exec(
           await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
+              '0011_entity_custom_sections.down.sql',
+            ),
+            'utf8',
+          ),
+        );
+        database.exec(
+          await readFile(
             join(REPOSITORY_MIGRATIONS_DIR, 'rollback', '0010_maps.down.sql'),
             'utf8',
           ),
@@ -2196,8 +2255,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(11);
-        expect(reapplied.appliedMigrations).toBe(10);
+        expect(reapplied.schemaVersion).toBe(12);
+        expect(reapplied.appliedMigrations).toBe(11);
         expect(reapplied.backup).not.toBeNull();
       } finally {
         closeDatabase(reapplied.client.sqlite);

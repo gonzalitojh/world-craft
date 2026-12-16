@@ -52,6 +52,10 @@ export const entities = sqliteTable(
     }),
     /** JSON de valores de la plantilla del tipo, validado con Zod. */
     attributes: text('attributes').notNull().default('{}'),
+    /** Secciones propias de la ficha, ajenas a la plantilla del tipo. */
+    customSections: text('custom_sections').notNull().default('[]'),
+    /** Campos propios de la ficha, añadidos durante su edición. */
+    customFields: text('custom_fields').notNull().default('[]'),
     status: text('status').notNull().default('active'),
     isFavorite: integer('is_favorite').notNull().default(0),
     createdAt: integer('created_at').notNull(),
@@ -86,6 +90,14 @@ export const entities = sqliteTable(
     check(
       'entities_attributes_check',
       sql`json_valid(${table.attributes}) AND json_type(${table.attributes}) = 'object'`,
+    ),
+    check(
+      'entities_custom_sections_check',
+      sql`json_valid(${table.customSections}) AND json_type(${table.customSections}) = 'array'`,
+    ),
+    check(
+      'entities_custom_fields_check',
+      sql`json_valid(${table.customFields}) AND json_type(${table.customFields}) = 'array'`,
     ),
     check(
       'entities_description_check',

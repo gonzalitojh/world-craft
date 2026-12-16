@@ -175,7 +175,16 @@ function seedV10(sqlite: ReturnType<typeof openDatabase>): void {
 function captureRows(sqlite: ReturnType<typeof openDatabase>): unknown {
   return {
     worlds: sqlite.prepare('SELECT * FROM worlds ORDER BY id').all(),
-    entities: sqlite.prepare('SELECT * FROM entities ORDER BY id').all(),
+    // Columnas de `entities` en v10: las que añaden migraciones posteriores
+    // se comprueban aparte para que esta comparación siga siendo de 0010.
+    entities: sqlite
+      .prepare(
+        `SELECT id, world_id, type_id, name, slug, aliases, summary,
+                description, description_text, image_asset_id, attributes,
+                status, is_favorite, created_at, updated_at, deleted_at
+         FROM entities ORDER BY id`,
+      )
+      .all(),
     tags: sqlite.prepare('SELECT * FROM tags ORDER BY id').all(),
     entityTags: sqlite
       .prepare('SELECT * FROM entity_tags ORDER BY entity_id, tag_id')
@@ -212,8 +221,8 @@ describe('migración 0010_maps', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(11);
-        expect(upgraded.appliedMigrations).toBe(1);
+        expect(upgraded.schemaVersion).toBe(12);
+        expect(upgraded.appliedMigrations).toBe(2);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -224,11 +233,18 @@ describe('migración 0010_maps', () => {
 
         const sqlite = upgraded.client.sqlite;
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(11);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(12);
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
 
         expect(captureRows(sqlite)).toEqual(before);
+        expect(
+          sqlite
+            .prepare(
+              'SELECT DISTINCT custom_fields, custom_sections FROM entities',
+            )
+            .all(),
+        ).toEqual([{ custom_fields: '[]', custom_sections: '[]' }]);
 
         const objects = sqlite
           .prepare(
@@ -537,6 +553,14 @@ describe('migración 0010_maps', () => {
       );
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackCustomSectionsSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          '0011_entity_custom_sections.down.sql',
+        ),
+        'utf8',
+      );
       const rollbackSql = await readFile(
         join(REPOSITORY_MIGRATIONS_DIR, 'rollback', '0010_maps.down.sql'),
         'utf8',
@@ -544,6 +568,7 @@ describe('migración 0010_maps', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackCustomSectionsSql);
         database.exec(rollbackSql);
 
         expect(database.pragma('user_version', { simple: true })).toBe(10);
@@ -581,8 +606,8 @@ describe('migración 0010_maps', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(11);
-        expect(reapplied.appliedMigrations).toBe(1);
+        expect(reapplied.schemaVersion).toBe(12);
+        expect(reapplied.appliedMigrations).toBe(2);
         expect(reapplied.backup).not.toBeNull();
         expect(
           reapplied.client.sqlite

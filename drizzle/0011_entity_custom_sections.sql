@@ -1,0 +1,2 @@
+ALTER TABLE `entities` ADD COLUMN `custom_sections` text DEFAULT '[]' NOT NULL CONSTRAINT "entities_custom_sections_check" CHECK(json_valid("custom_sections") AND json_type("custom_sections") = 'array');--> statement-breakpoint
+ALTER TABLE `entities` ADD COLUMN `custom_fields` text DEFAULT '[]' NOT NULL CONSTRAINT "entities_custom_fields_check" CHECK(json_valid("custom_fields") AND json_type("custom_fields") = 'array');
