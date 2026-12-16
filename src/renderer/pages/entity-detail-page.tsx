@@ -131,6 +131,16 @@ interface FlushOptions {
   readonly silent?: boolean;
 }
 
+/**
+ * Resultado de importar imágenes del ordenador. «cancelled» cubre tanto la
+ * cancelación del diálogo nativo (sin imágenes) como el guard de `pending`:
+ * en ambos casos es un retorno silencioso sin tocar el borrador.
+ */
+type AssetsImportOutcome =
+  | { readonly status: 'imported'; readonly imported: readonly AssetSummary[] }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'error' };
+
 export interface EntityDetailPageProps {
   readonly world: WorldDetail;
   readonly entityId: string;
@@ -212,6 +222,7 @@ export function EntityDetailPage({
   const [favoritePending, setFavoritePending] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [coverImportError, setCoverImportError] = useState<string | null>(null);
   const [tagOpen, setTagOpen] = useState(false);
   const [tagKey, setTagKey] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
@@ -813,26 +824,68 @@ export function EntityDetailPage({
     );
   };
 
+  /**
+   * Importación compartida de galería y portada: un único `assets.import`,
+   * guard `pending` siempre reseteado (también ante excepción) y prepend
+   * desduplicado por id a la lista única `assets`. No anuncia errores: cada
+   * llamador decide cómo avisar según su superficie.
+   */
+  const importAssets = async (): Promise<AssetsImportOutcome> => {
+    if (pending) {
+      return { status: 'cancelled' };
+    }
+
+    setPending(true);
+
+    try {
+      const result = await window.worldCraft.assets.import({
+        worldId: world.id,
+      });
+
+      if (!result.ok) {
+        return { status: 'error' };
+      }
+
+      if (result.data.imported.length === 0) {
+        return { status: 'cancelled' };
+      }
+
+      const imported = result.data.imported;
+
+      setAssets((current) => {
+        const known = new Set(current.map((asset) => asset.id));
+        const fresh = imported.filter((asset) => !known.has(asset.id));
+
+        return fresh.length === 0 ? current : [...fresh, ...current];
+      });
+
+      return { status: 'imported', imported };
+    } catch {
+      return { status: 'error' };
+    } finally {
+      setPending(false);
+    }
+  };
+
   const importImages = async (): Promise<void> => {
     if (pending) {
       return;
     }
 
     ensureSectionOpen('resources');
-    setPending(true);
-    const result = await window.worldCraft.assets.import({ worldId: world.id });
-    setPending(false);
+    const outcome = await importAssets();
 
-    if (!result.ok) {
+    if (outcome.status === 'error') {
       onNotify('error', messages.entities.detail.imageError);
       return;
     }
 
-    if (result.data.imported.length === 0) {
+    if (outcome.status !== 'imported') {
       return;
     }
 
-    setAssets((current) => [...result.data.imported, ...current]);
+    const imported = outcome.imported;
+
     setDraft((current) => {
       if (current === null) {
         return current;
@@ -840,7 +893,7 @@ export function EntityDetailPage({
 
       const ids = [
         ...current.galleryAssetIds,
-        ...result.data.imported.map((asset) => asset.id),
+        ...imported.map((asset) => asset.id),
       ].slice(0, ENTITY_GALLERY_MAX);
 
       return { ...current, galleryAssetIds: ids };
@@ -879,6 +932,39 @@ export function EntityDetailPage({
                 ),
           },
     );
+  };
+
+  /**
+   * Importación desde el selector de portada: la primera imagen nueva pasa a
+   * ser la portada y el selector se cierra. La cancelación es silenciosa y el
+   * error se anuncia dentro del selector; en ambos casos la portada actual
+   * queda intacta y el selector abierto.
+   */
+  const importCoverImage = async (): Promise<void> => {
+    if (pending) {
+      return;
+    }
+
+    setCoverImportError(null);
+    const outcome = await importAssets();
+
+    if (outcome.status === 'error') {
+      setCoverImportError(messages.components.assetPicker.importError);
+      return;
+    }
+
+    if (outcome.status !== 'imported') {
+      return;
+    }
+
+    const first = outcome.imported[0];
+
+    if (first === undefined) {
+      return;
+    }
+
+    setMainImage(first.id);
+    setCoverPickerOpen(false);
   };
 
   const createTag = async (input: {
@@ -1619,7 +1705,7 @@ export function EntityDetailPage({
         <EntityPropertiesPanel
           headingId={propertiesTitleId}
           mainAsset={mainAsset}
-          hasAssets={assets.length > 0}
+          hasAssets
           status={draft.status}
           assignedTags={assignedTags}
           availableTags={availableTags}
@@ -1631,6 +1717,7 @@ export function EntityDetailPage({
             );
           }}
           onChooseCover={() => {
+            setCoverImportError(null);
             setCoverPickerOpen(true);
           }}
           onAddTag={(tagId) => {
@@ -1670,6 +1757,9 @@ export function EntityDetailPage({
           setMainImage(assetId);
           setCoverPickerOpen(false);
         }}
+        onImport={() => void importCoverImage()}
+        importing={pending}
+        importError={coverImportError}
         onClose={() => {
           setCoverPickerOpen(false);
         }}

@@ -18,7 +18,10 @@ import {
   type EntityViewPatch,
   type EntityViewPreferences,
 } from '@/shared/contracts/preferences';
-import type { AssetSummary } from '@/shared/contracts/assets';
+import type {
+  AssetImportResult,
+  AssetSummary,
+} from '@/shared/contracts/assets';
 import type {
   EntityDetail,
   EntitySummary,
@@ -42,6 +45,8 @@ const RELATION_TYPE_ID = '018f0000-0000-7000-8000-000000000110';
 const TAG_ID = '01900000-0000-7000-8000-000000000004';
 const TAG_SUR_ID = '01900000-0000-7000-8000-000000000005';
 const ASSET_ID = '01900000-0000-7000-8000-000000000006';
+const NUEVA_ID = '01900000-0000-7000-8000-000000000007';
+const GALERIA_ID = '01900000-0000-7000-8000-000000000008';
 
 beforeAll(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
@@ -99,6 +104,24 @@ const retrato: AssetSummary = {
   height: 512,
   alt: 'Retrato',
   createdAt: BASE_TIME,
+};
+
+const imagenNueva: AssetSummary = {
+  id: NUEVA_ID,
+  worldId: WORLD_ID,
+  width: 800,
+  height: 600,
+  alt: 'Imagen nueva',
+  createdAt: BASE_TIME + 10,
+};
+
+const imagenGaleria: AssetSummary = {
+  id: GALERIA_ID,
+  worldId: WORLD_ID,
+  width: 640,
+  height: 480,
+  alt: 'Foto de la galería',
+  createdAt: BASE_TIME + 20,
 };
 
 const puerto: EntitySummary = {
@@ -275,6 +298,10 @@ interface ApiOptions {
   ) => Promise<IpcResult<EntityDetail>>;
   readonly relationsErrorOnce?: boolean;
   readonly relations?: readonly RelationEdge[];
+  readonly assets?: readonly AssetSummary[];
+  readonly importImpl?: (input: {
+    readonly worldId: string;
+  }) => Promise<IpcResult<AssetImportResult>>;
 }
 
 function createApi(options: ApiOptions = {}) {
@@ -326,10 +353,16 @@ function createApi(options: ApiOptions = {}) {
     ok: true as const,
     data: { deleted: true },
   }));
-  const importAssets = vi.fn(async () => ({
-    ok: true as const,
-    data: { imported: [] },
-  }));
+  const importAssets = vi.fn(async (input: { readonly worldId: string }) => {
+    if (options.importImpl !== undefined) {
+      return options.importImpl(input);
+    }
+
+    return {
+      ok: true as const,
+      data: { imported: [] },
+    };
+  });
 
   const api = {
     entities: {
@@ -350,7 +383,10 @@ function createApi(options: ApiOptions = {}) {
       create: vi.fn(),
     },
     assets: {
-      list: vi.fn(async () => ({ ok: true as const, data: [retrato] })),
+      list: vi.fn(async () => ({
+        ok: true as const,
+        data: options.assets ?? [retrato],
+      })),
       import: importAssets,
     },
     relationTypes: {
@@ -490,6 +526,41 @@ async function enterEdit(
   });
 
   return name;
+}
+
+function propertiesPanel(): HTMLElement {
+  return screen.getByRole('complementary', {
+    name: messages.entities.detail.propertiesTitle,
+  });
+}
+
+async function openCoverPicker(
+  user: ReturnType<typeof userEvent.setup>,
+  coverButtonName: string = messages.entities.detail.changeCover,
+): Promise<HTMLElement> {
+  await user.click(
+    await within(propertiesPanel()).findByRole('button', {
+      name: coverButtonName,
+    }),
+  );
+
+  return screen.getByRole('dialog', {
+    name: messages.components.assetPicker.title,
+  });
+}
+
+function coverImageSrc(): string | null {
+  return (
+    propertiesPanel()
+      .querySelector('.wc-entity-cover__picture')
+      ?.getAttribute('src') ?? null
+  );
+}
+
+async function waitPastAutosave(): Promise<void> {
+  await new Promise((resolve) => {
+    window.setTimeout(resolve, 800);
+  });
 }
 
 beforeEach(() => {
@@ -943,7 +1014,7 @@ describe('ficha como documento vivo', () => {
     expect(panel.querySelector('.wc-gallery')).toBeNull();
   });
 
-  it('elige la portada con el selector compartido sin importar imágenes', async () => {
+  it('elige la portada con el selector compartido y ofrece importar una imagen', async () => {
     const user = userEvent.setup();
     renderPage();
     await waitForEntity();
@@ -967,10 +1038,10 @@ describe('ficha como documento vivo', () => {
       screen.getByText(messages.components.assetPicker.lead),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', {
+      screen.getByRole('button', {
         name: messages.components.assetPicker.addImage,
       }),
-    ).toBeNull();
+    ).toBeInTheDocument();
 
     const option = screen.getByRole('button', {
       name: messages.components.assetPicker.option(1),
@@ -992,6 +1063,263 @@ describe('ficha como documento vivo', () => {
         name: messages.entities.detail.changeCover,
       }),
     ).toBeInTheDocument();
+  });
+
+  it('importar desde el selector de portada deja la imagen nueva como portada y cierra el diálogo', async () => {
+    const user = userEvent.setup();
+    const { importAssets, update } = renderPage({
+      importImpl: async () => ({
+        ok: true as const,
+        data: { imported: [imagenNueva] },
+      }),
+    });
+    await waitForEntity();
+
+    const dialog = await openCoverPicker(user);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.addImage,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(importAssets).toHaveBeenCalledWith({ worldId: WORLD_ID });
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', {
+          name: messages.components.assetPicker.title,
+        }),
+      ).toBeNull();
+    });
+    expect(coverImageSrc()).toBe(`wc-asset://asset/${NUEVA_ID}`);
+
+    await waitFor(
+      () => {
+        expect(update).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            imageAssetId: NUEVA_ID,
+            galleryAssetIds: [ASSET_ID, NUEVA_ID],
+          }),
+        );
+      },
+      { timeout: 3000 },
+    );
+
+    // Sin duplicar: al reabrir, la lista tiene el retrato y la nueva una vez.
+    const reopened = await openCoverPicker(user);
+    const optionIds = [...reopened.querySelectorAll('[data-asset-id]')].map(
+      (option) => option.getAttribute('data-asset-id'),
+    );
+
+    expect(optionIds).toHaveLength(2);
+    expect(new Set(optionIds).size).toBe(2);
+    expect(optionIds).toContain(NUEVA_ID);
+    expect(
+      within(reopened).getByRole('button', {
+        name: messages.components.assetPicker.option(1),
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('cancelar la importación desde el selector de portada conserva la portada sin avisar ni guardar', async () => {
+    const user = userEvent.setup();
+    const { importAssets, onNotify, update } = renderPage();
+    await waitForEntity();
+
+    const dialog = await openCoverPicker(user);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.addImage,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(importAssets).toHaveBeenCalledWith({ worldId: WORLD_ID });
+    });
+    await waitPastAutosave();
+
+    expect(
+      screen.getByRole('dialog', {
+        name: messages.components.assetPicker.title,
+      }),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(
+      within(dialog).queryByText(messages.components.assetPicker.importError),
+    ).toBeNull();
+    expect(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.option(1),
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(coverImageSrc()).toBe(`wc-asset://asset/${ASSET_ID}`);
+    expect(update).not.toHaveBeenCalled();
+    expect(onNotify).not.toHaveBeenCalledWith('error', expect.anything());
+  });
+
+  it('un fallo al importar desde el selector de portada avisa dentro del diálogo y conserva la portada', async () => {
+    const user = userEvent.setup();
+    const { onNotify, update } = renderPage({
+      importImpl: async () => ({
+        ok: false as const,
+        error: { code: 'INVALID_INPUT' as const },
+      }),
+    });
+    await waitForEntity();
+
+    const dialog = await openCoverPicker(user);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.addImage,
+      }),
+    );
+
+    const alert = await within(dialog).findByRole('alert');
+
+    expect(alert).toHaveTextContent(
+      messages.components.assetPicker.importError,
+    );
+    expect(
+      screen.getByRole('dialog', {
+        name: messages.components.assetPicker.title,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.addImage,
+      }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.option(1),
+      }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    expect(coverImageSrc()).toBe(`wc-asset://asset/${ASSET_ID}`);
+
+    await waitPastAutosave();
+    expect(update).not.toHaveBeenCalled();
+    expect(onNotify).not.toHaveBeenCalledWith('error', expect.anything());
+
+    // El error se limpia al cerrar y reabrir el selector.
+    await user.click(
+      within(dialog).getAllByRole('button', {
+        name: messages.components.assetPicker.close,
+      })[0] as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', {
+          name: messages.components.assetPicker.title,
+        }),
+      ).toBeNull();
+    });
+
+    const reopened = await openCoverPicker(user);
+
+    expect(within(reopened).queryByRole('alert')).toBeNull();
+  });
+
+  it('el rechazo del servicio al importar la portada se anuncia sin bloquear el selector', async () => {
+    const user = userEvent.setup();
+    const { importAssets, update } = renderPage({
+      importImpl: async () => {
+        throw new Error('servicio de assets no disponible');
+      },
+    });
+    await waitForEntity();
+
+    const dialog = await openCoverPicker(user);
+    const addImage = within(dialog).getByRole('button', {
+      name: messages.components.assetPicker.addImage,
+    });
+
+    await user.click(addImage);
+
+    const alert = await within(dialog).findByRole('alert');
+
+    expect(alert).toHaveTextContent(
+      messages.components.assetPicker.importError,
+    );
+    expect(addImage).toBeEnabled();
+    expect(coverImageSrc()).toBe(`wc-asset://asset/${ASSET_ID}`);
+
+    // `pending` quedó reseteado: se puede volver a intentar sin recargar.
+    await user.click(addImage);
+
+    await waitFor(() => {
+      expect(importAssets).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      screen.getByRole('dialog', {
+        name: messages.components.assetPicker.title,
+      }),
+    ).toBeInTheDocument();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      messages.components.assetPicker.importError,
+    );
+
+    await waitPastAutosave();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('una ficha sin imágenes ofrece «Elegir portada» y la primera importación se convierte en portada', async () => {
+    const user = userEvent.setup();
+    const { importAssets, update } = renderPage({
+      entity: { ...baseEntity, imageAssetId: null, gallery: [] },
+      assets: [],
+      importImpl: async () => ({
+        ok: true as const,
+        data: { imported: [imagenNueva] },
+      }),
+    });
+    await waitForEntity();
+
+    expect(
+      within(propertiesPanel()).getByText(messages.entities.detail.coverEmpty),
+    ).toBeInTheDocument();
+
+    const dialog = await openCoverPicker(
+      user,
+      messages.entities.detail.chooseCover,
+    );
+
+    expect(
+      within(dialog).getByText(messages.components.assetPicker.empty),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.components.assetPicker.addImage,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(importAssets).toHaveBeenCalledWith({ worldId: WORLD_ID });
+    });
+    await waitFor(() => {
+      expect(
+        screen.queryByRole('dialog', {
+          name: messages.components.assetPicker.title,
+        }),
+      ).toBeNull();
+    });
+    expect(coverImageSrc()).toBe(`wc-asset://asset/${NUEVA_ID}`);
+
+    await waitFor(
+      () => {
+        expect(update).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            imageAssetId: NUEVA_ID,
+            galleryAssetIds: [NUEVA_ID],
+          }),
+        );
+      },
+      { timeout: 3000 },
+    );
   });
 
   it('ocultar y mostrar el panel recuerda el estado durante la sesión', async () => {
@@ -1094,6 +1422,118 @@ describe('ficha como documento vivo', () => {
         name: messages.entities.detail.addImages,
       }),
     ).toBeInTheDocument();
+  });
+
+  it('importar en Recursos añade la imagen a la galería sin cambiar la portada', async () => {
+    const user = userEvent.setup();
+    const { importAssets, update } = renderPage({
+      importImpl: async () => ({
+        ok: true as const,
+        data: { imported: [imagenGaleria] },
+      }),
+    });
+    await waitForEntity();
+
+    await user.click(screen.getByRole('button', { name: /^Recursos/ }));
+
+    const resources = document.getElementById(
+      'wc-entity-section-resources',
+    ) as HTMLElement;
+
+    await user.click(
+      within(resources).getByRole('button', {
+        name: messages.entities.detail.addImages,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(importAssets).toHaveBeenCalledWith({ worldId: WORLD_ID });
+      expect(resources.querySelectorAll('.wc-gallery__thumb')).toHaveLength(2);
+    });
+    expect(
+      within(resources).getByRole('button', {
+        name: messages.entities.detail.removeImageNamed(
+          imagenGaleria.alt as string,
+        ),
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(resources).getAllByText(messages.entities.detail.coverBadge),
+    ).toHaveLength(1);
+    expect(coverImageSrc()).toBe(`wc-asset://asset/${ASSET_ID}`);
+
+    await waitFor(
+      () => {
+        expect(update).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            imageAssetId: ASSET_ID,
+            galleryAssetIds: [ASSET_ID, GALERIA_ID],
+          }),
+        );
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it('un fallo al importar en Recursos notifica el error y conserva la galería', async () => {
+    const user = userEvent.setup();
+    const { onNotify, update } = renderPage({
+      importImpl: async () => ({
+        ok: false as const,
+        error: { code: 'INTERNAL_ERROR' as const },
+      }),
+    });
+    await waitForEntity();
+
+    await user.click(screen.getByRole('button', { name: /^Recursos/ }));
+
+    const resources = document.getElementById(
+      'wc-entity-section-resources',
+    ) as HTMLElement;
+    const addImages = within(resources).getByRole('button', {
+      name: messages.entities.detail.addImages,
+    });
+
+    await user.click(addImages);
+
+    await waitFor(() => {
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.entities.detail.imageError,
+      );
+    });
+    expect(resources.querySelectorAll('.wc-gallery__thumb')).toHaveLength(1);
+    expect(addImages).toBeEnabled();
+
+    await waitPastAutosave();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('cancelar la importación en Recursos es silencioso y conserva la galería', async () => {
+    const user = userEvent.setup();
+    const { importAssets, onNotify, update } = renderPage();
+    await waitForEntity();
+
+    await user.click(screen.getByRole('button', { name: /^Recursos/ }));
+
+    const resources = document.getElementById(
+      'wc-entity-section-resources',
+    ) as HTMLElement;
+
+    await user.click(
+      within(resources).getByRole('button', {
+        name: messages.entities.detail.addImages,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(importAssets).toHaveBeenCalledWith({ worldId: WORLD_ID });
+    });
+    await waitPastAutosave();
+
+    expect(onNotify).not.toHaveBeenCalled();
+    expect(resources.querySelectorAll('.wc-gallery__thumb')).toHaveLength(1);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('Ctrl+S guarda solo en edición y no actúa con un diálogo abierto', async () => {
