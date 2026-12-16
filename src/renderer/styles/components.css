@@ -2847,13 +2847,23 @@
   gap: var(--space-2);
 }
 
+.wc-document-header__favorite {
+  min-inline-size: 2.25rem;
+  min-block-size: 2.25rem;
+}
+
 .wc-document-header__star {
-  margin-inline-end: var(--space-1);
-  color: var(--warning);
+  color: var(--accent);
+  font-size: var(--text-xl);
+  line-height: 1;
 }
 
 .wc-document-header__favorite[aria-pressed='false'] .wc-document-header__star {
   color: var(--muted);
+}
+
+.wc-document-header__favorite:disabled .wc-document-header__star {
+  color: var(--disabled-text);
 }
 
 .wc-save-state {

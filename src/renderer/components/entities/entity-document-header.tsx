@@ -223,13 +223,17 @@ export function EntityDocumentHeader({
             variant="secondary"
             size="sm"
             aria-pressed={entity.isFavorite}
+            aria-label={
+              entity.isFavorite
+                ? messages.entities.card.unfavorite
+                : messages.entities.card.favorite
+            }
             disabled={favoritePending}
             onClick={onToggleFavorite}
           >
             <span className="wc-document-header__star" aria-hidden="true">
               {entity.isFavorite ? '★' : '☆'}
             </span>
-            {messages.entities.detail.favoriteLabel}
           </Button>
           {mode === 'read' ? (
             <IconButton

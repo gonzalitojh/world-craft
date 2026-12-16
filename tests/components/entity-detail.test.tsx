@@ -1001,12 +1001,13 @@ describe('ficha como documento vivo', () => {
     expect(
       screen.getByText('Mara dibuja mapas con tinta de sal.'),
     ).toBeVisible();
-    expect(
-      screen.getByRole('button', {
-        name: messages.entities.detail.favoriteLabel,
-        exact: true,
-      }),
-    ).toHaveAttribute('aria-pressed', 'false');
+    const favoriteButton = screen.getByRole('button', {
+      name: messages.entities.card.favorite,
+      exact: true,
+    });
+
+    expect(favoriteButton).toHaveAttribute('aria-pressed', 'false');
+    expect(favoriteButton).toHaveTextContent(/^☆$/);
     const editTrigger = screen.getByRole('button', {
       name: messages.entities.detail.edit,
     });
@@ -2628,13 +2629,13 @@ describe('ficha como documento vivo', () => {
     expect(name).toHaveValue('Mara uno y dos');
   });
 
-  it('favorita conserva su nombre y la papelera confirma el borrado', async () => {
+  it('favorita alterna aria-pressed y el glifo, y la papelera confirma el borrado', async () => {
     const user = userEvent.setup();
     const { setFavorite, remove, onBack, onEntityRemoved } = renderPage();
     await waitForEntity();
 
     const favorite = screen.getByRole('button', {
-      name: messages.entities.detail.favoriteLabel,
+      name: messages.entities.card.favorite,
       exact: true,
     });
 
@@ -2646,12 +2647,13 @@ describe('ficha como documento vivo', () => {
         favorite: true,
       });
     });
-    expect(
-      screen.getByRole('button', {
-        name: messages.entities.detail.favoriteLabel,
-        exact: true,
-      }),
-    ).toHaveAttribute('aria-pressed', 'true');
+    const pressed = screen.getByRole('button', {
+      name: messages.entities.card.unfavorite,
+      exact: true,
+    });
+
+    expect(pressed).toHaveAttribute('aria-pressed', 'true');
+    expect(pressed).toHaveTextContent(/^★$/);
 
     await user.click(
       screen.getByRole('button', { name: messages.entities.detail.menuLabel }),

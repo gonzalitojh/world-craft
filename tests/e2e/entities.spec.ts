@@ -505,12 +505,17 @@ test('crea, edita, autoguarda, etiqueta, marca favorita y filtra fichas', async 
   await dismissToasts(page);
 
   const favorite = page.getByRole('button', {
-    name: messages.entities.detail.favoriteLabel,
+    name: messages.entities.card.favorite,
     exact: true,
   });
 
   await favorite.click();
-  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    page.getByRole('button', {
+      name: messages.entities.card.unfavorite,
+      exact: true,
+    }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await dismissToasts(page);
 
   await backToEntities(page);
