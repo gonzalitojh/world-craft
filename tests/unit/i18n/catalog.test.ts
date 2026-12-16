@@ -117,6 +117,28 @@ describe('catálogo de mensajes', () => {
     );
   });
 
+  it('expone las claves del prompt de dibujo de la ficha (#303)', () => {
+    const detail = es.entities.detail;
+
+    expect(detail.generateImagePrompt.trim()).not.toBe('');
+    expect(detail.imagePromptTitle.trim()).not.toBe('');
+    expect(detail.imagePromptLabel.trim()).not.toBe('');
+    expect(detail.imagePromptCopy.trim()).not.toBe('');
+    expect(detail.imagePromptCopied.trim()).not.toBe('');
+    expect(detail.imagePromptCopyError.trim()).not.toBe('');
+    // La validación automática de hojas de arriba ya exige texto no vacío y
+    // funciones con texto; estos asserts fijan además que las 6 claves
+    // nuevas existen con ese contenido.
+    expect(detail.generateImagePrompt).toBe('Generar prompt de dibujo');
+    expect(detail.imagePromptTitle).toBe('Prompt de dibujo');
+    expect(detail.imagePromptLabel).toBe('Prompt de dibujo');
+    expect(detail.imagePromptCopy).toBe('Copiar');
+    expect(detail.imagePromptCopied).toBe('Prompt copiado al portapapeles.');
+    expect(detail.imagePromptCopyError).toBe(
+      'No se pudo copiar automáticamente. El texto está seleccionado: cópialo manualmente con Ctrl+C.',
+    );
+  });
+
   it('expone un objeto I18n completo para componentes y módulos puros', () => {
     const i18n: I18n = createI18n('es');
 

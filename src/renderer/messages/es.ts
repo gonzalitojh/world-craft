@@ -1744,6 +1744,13 @@ export const es = {
         `Quitar ${alt || 'la imagen'} de la galería y de la portada`,
       imageOption: (index: number): string => `Imagen ${index}`,
       menuLabel: 'Acciones de la ficha',
+      generateImagePrompt: 'Generar prompt de dibujo',
+      imagePromptTitle: 'Prompt de dibujo',
+      imagePromptLabel: 'Prompt de dibujo',
+      imagePromptCopy: 'Copiar',
+      imagePromptCopied: 'Prompt copiado al portapapeles.',
+      imagePromptCopyError:
+        'No se pudo copiar automáticamente. El texto está seleccionado: cópialo manualmente con Ctrl+C.',
       delete: 'Mover a la papelera',
       deleteTitle: (name: string): string => `¿Mover «${name}» a la papelera?`,
       deleteBody:

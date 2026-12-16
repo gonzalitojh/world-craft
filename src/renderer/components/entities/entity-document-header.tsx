@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import {
   ENTITY_NAME_MAX_LENGTH,
@@ -7,8 +7,10 @@ import {
   type EntityStatus,
 } from '../../../shared/contracts/entities';
 import type { EntityTypeSummary } from '../../../shared/contracts/entity-types';
+import { buildImagePrompt } from '../../../shared/entities/image-prompt';
 import { Badge, type BadgeTone } from '../badge';
 import { Button } from '../button';
+import { Dialog } from '../dialog';
 import { IconButton } from '../icon-button';
 import { Menu } from '../menu';
 import { TextAreaField } from '../text-area-field';
@@ -18,6 +20,8 @@ import { useI18n } from '../../i18n/provider';
 
 export type DocumentMode = 'read' | 'edit';
 export type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
+
+type ImagePromptCopyState = 'idle' | 'copied' | 'error';
 
 export interface EntityDocumentHeaderProps {
   readonly entity: EntityDetail;
@@ -113,6 +117,62 @@ export function EntityDocumentHeader({
           ? messages.entities.detail.saveFailedShort
           : messages.entities.detail.saved;
 
+  const [isImagePromptOpen, setIsImagePromptOpen] = useState(false);
+  const [imagePromptCopyState, setImagePromptCopyState] =
+    useState<ImagePromptCopyState>('idle');
+  const imagePromptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const imagePromptId = useId();
+  // El prompt se compone solo desde la ficha y el tipo ya cargados, sin usar
+  // el borrador en edición ni resolver referencias (limitación conocida).
+  const imagePrompt = useMemo(
+    () => buildImagePrompt({ entity, entityType: type }),
+    [entity, type],
+  );
+
+  // Si el prompt cambia (p. ej. un guardado en segundo plano actualiza la
+  // ficha), la confirmación o el error de copia ya no le corresponden. Se
+  // ajusta durante el render (patrón recomendado por React para derivar
+  // estado de un valor anterior) en lugar de un efecto con setState.
+  const [previousImagePrompt, setPreviousImagePrompt] = useState(imagePrompt);
+
+  if (previousImagePrompt !== imagePrompt) {
+    setPreviousImagePrompt(imagePrompt);
+    setImagePromptCopyState('idle');
+  }
+
+  const handleOpenImagePrompt = (): void => {
+    setImagePromptCopyState('idle');
+    setIsImagePromptOpen(true);
+  };
+
+  const handleCloseImagePrompt = (): void => {
+    setIsImagePromptOpen(false);
+    setImagePromptCopyState('idle');
+  };
+
+  const focusImagePromptForManualCopy = (): void => {
+    const textarea = imagePromptTextareaRef.current;
+
+    textarea?.focus();
+    textarea?.select();
+  };
+
+  const handleCopyImagePrompt = async (): Promise<void> => {
+    if (typeof navigator.clipboard?.writeText !== 'function') {
+      setImagePromptCopyState('error');
+      focusImagePromptForManualCopy();
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(imagePrompt);
+      setImagePromptCopyState('copied');
+    } catch {
+      setImagePromptCopyState('error');
+      focusImagePromptForManualCopy();
+    }
+  };
+
   const handleTitleClick = (event: MouseEvent<HTMLHeadingElement>): void => {
     if (mode !== 'read') {
       return;
@@ -203,6 +263,11 @@ export function EntityDocumentHeader({
                 onSelect: onOpenHistory,
               },
               {
+                id: 'generate-image-prompt',
+                label: messages.entities.detail.generateImagePrompt,
+                onSelect: handleOpenImagePrompt,
+              },
+              {
                 id: 'delete-entity',
                 label: messages.entities.detail.delete,
                 tone: 'danger',
@@ -272,6 +337,49 @@ export function EntityDocumentHeader({
           {messages.entities.card.updated(formats.formatDate(entity.updatedAt))}
         </time>
       </p>
+
+      <Dialog
+        open={isImagePromptOpen}
+        onClose={handleCloseImagePrompt}
+        title={messages.entities.detail.imagePromptTitle}
+        actions={
+          <>
+            <Button variant="ghost" onClick={handleCloseImagePrompt}>
+              {messages.entities.detail.close}
+            </Button>
+            <Button
+              variant="primary"
+              data-autofocus
+              onClick={() => {
+                void handleCopyImagePrompt();
+              }}
+            >
+              {messages.entities.detail.imagePromptCopy}
+            </Button>
+          </>
+        }
+      >
+        <div className="wc-field">
+          <label className="wc-field__label" htmlFor={imagePromptId}>
+            {messages.entities.detail.imagePromptLabel}
+          </label>
+          <textarea
+            ref={imagePromptTextareaRef}
+            id={imagePromptId}
+            className="wc-field__control wc-field__control--area"
+            value={imagePrompt}
+            readOnly
+            rows={10}
+          />
+        </div>
+        <p role="status" aria-live="polite" aria-atomic="true">
+          {imagePromptCopyState === 'copied'
+            ? messages.entities.detail.imagePromptCopied
+            : imagePromptCopyState === 'error'
+              ? messages.entities.detail.imagePromptCopyError
+              : ''}
+        </p>
+      </Dialog>
     </header>
   );
 }

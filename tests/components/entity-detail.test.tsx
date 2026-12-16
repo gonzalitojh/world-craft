@@ -7,7 +7,15 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { EntityDetailPage } from '@/renderer/pages/entity-detail-page';
 import { I18nProvider } from '@/renderer/i18n/provider';
@@ -33,6 +41,10 @@ import type { RelationEdge, RelationType } from '@/shared/contracts/relations';
 import type { IpcResult } from '@/shared/contracts/result';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
 import type { WorldDetail } from '@/shared/contracts/worlds';
+import {
+  buildImagePrompt,
+  MAX_IMAGE_PROMPT_LENGTH,
+} from '@/shared/entities/image-prompt';
 
 process.env.TZ = 'America/Los_Angeles';
 
@@ -65,6 +77,29 @@ beforeAll(() => {
       this.dispatchEvent(new Event('close'));
     },
   });
+});
+
+// Portapapeles de #303: se guarda el descriptor propio al cargar el módulo
+// (si jsdom no define ninguno, borrar la propiedad propia expone el original)
+// y cada mock se restaura en `afterEach` para no contaminar el resto de la suite.
+const clipboardDescriptorAtLoad = Object.getOwnPropertyDescriptor(
+  navigator,
+  'clipboard',
+);
+
+function setClipboardMock(value: unknown): void {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value,
+  });
+}
+
+afterEach(() => {
+  if (clipboardDescriptorAtLoad !== undefined) {
+    Object.defineProperty(navigator, 'clipboard', clipboardDescriptorAtLoad);
+  } else {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
 });
 
 const world: WorldDetail = {
@@ -751,6 +786,66 @@ async function openCoverPicker(
   return screen.getByRole('dialog', {
     name: messages.components.assetPicker.title,
   });
+}
+
+/**
+ * Abre el prompt de dibujo (#303) desde el menú de la cabecera y devuelve el
+ * diálogo, su textarea y el rol de estado de copia. El prompt esperado se
+ * calcula con el módulo puro sobre la ficha/tipo cargados, sin resolver
+ * referencias (igual que la cabecera).
+ */
+async function openImagePromptDialog(
+  user: ReturnType<typeof userEvent.setup>,
+  options: {
+    readonly entity?: EntityDetail;
+    readonly type?: EntityTypeSummary;
+  } = {},
+): Promise<{
+  readonly dialog: HTMLElement;
+  readonly textarea: HTMLTextAreaElement;
+  readonly status: HTMLElement;
+  readonly expectedPrompt: string;
+}> {
+  await user.click(
+    screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+  );
+  await user.click(
+    screen.getByRole('menuitem', {
+      name: messages.entities.detail.generateImagePrompt,
+    }),
+  );
+
+  const dialog = await screen.findByRole('dialog', {
+    name: messages.entities.detail.imagePromptTitle,
+  });
+  const textarea = within(dialog).getByLabelText(
+    messages.entities.detail.imagePromptLabel,
+  ) as HTMLTextAreaElement;
+  const status = within(dialog).getByRole('status');
+
+  return {
+    dialog,
+    textarea,
+    status,
+    expectedPrompt: buildImagePrompt({
+      entity: options.entity ?? baseEntity,
+      entityType: options.type ?? baseType,
+    }),
+  };
+}
+
+/** El `<dialog>` de la cabecera deja de estar abierto (sin atributo `open`). */
+async function expectImagePromptDialogClosed(
+  dialog: HTMLElement,
+): Promise<void> {
+  await waitFor(() => {
+    expect(dialog).not.toHaveAttribute('open');
+  });
+  expect(
+    screen.queryByRole('dialog', {
+      name: messages.entities.detail.imagePromptTitle,
+    }),
+  ).toBeNull();
 }
 
 function coverImageSrc(): string | null {
@@ -2252,7 +2347,9 @@ describe('ficha como documento vivo', () => {
       }),
     );
 
-    const dialog = document.querySelector<HTMLElement>('dialog');
+    // La cabecera monta además el diálogo (cerrado) del prompt de dibujo
+    // (#303); el de relaciones es el único `dialog[open]`.
+    const dialog = document.querySelector<HTMLElement>('dialog[open]');
 
     await user.click(
       within(dialog as HTMLElement).getByRole('button', {
@@ -2538,6 +2635,327 @@ describe('ficha como documento vivo', () => {
     expect(
       screen.getByRole('menuitem', { name: messages.entities.detail.delete }),
     ).toBeVisible();
+  });
+
+  it('el menú ofrece «Generar prompt de dibujo» y el diálogo muestra el prompt calculado de la ficha', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.generateImagePrompt,
+      }),
+    ).toBeVisible();
+
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.generateImagePrompt,
+      }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.entities.detail.imagePromptTitle,
+    });
+    const textarea = within(dialog).getByLabelText(
+      messages.entities.detail.imagePromptLabel,
+    ) as HTMLTextAreaElement;
+    const expectedPrompt = buildImagePrompt({
+      entity: baseEntity,
+      entityType: baseType,
+    });
+
+    expect(textarea.readOnly).toBe(true);
+    expect(textarea).toHaveValue(expectedPrompt);
+    expect(textarea.value).toContain(
+      'Sujeto: Mara Viento (Personaje), también conocido como: La Cartógrafa',
+    );
+    expect(textarea.value).toContain('Cartógrafa de las mareas.');
+    expect(textarea.value).toContain('Origen: Puerto Sal');
+    expect(textarea.value).toContain('Edad: 34');
+    expect(textarea.value).toContain('Fundación: 01/01/2026');
+    expect(textarea.value).toContain('Rango: Capitana');
+    expect(textarea.value).toContain('etiquetas: Norte');
+    expect(textarea.value).toContain(
+      'Ambiente: Mara dibuja mapas con tinta de sal.',
+    );
+    expect(textarea.value).toContain('Estilo:');
+    // La referencia sin resolver se omite entera, como en el módulo puro.
+    expect(textarea.value).not.toContain(PUERTO_ID);
+    // Sin copiar todavía: la región de estado está vacía y el foco inicial
+    // es el botón Copiar (`data-autofocus`).
+    expect(within(dialog).getByRole('status')).toHaveTextContent('');
+    expect(
+      within(dialog).getByRole('button', {
+        name: messages.entities.detail.imagePromptCopy,
+      }),
+    ).toHaveFocus();
+  });
+
+  it('copia el prompt exacto con el portapapeles disponible y anuncia el copiado', async () => {
+    const writeText = vi.fn(async () => undefined);
+
+    // userEvent instala su propio stub de `navigator.clipboard` en `setup()`,
+    // así que el mock debe definirse después y restaurarse en `afterEach`.
+    const user = userEvent.setup();
+
+    setClipboardMock({ writeText });
+
+    renderPage();
+    await waitForEntity();
+
+    const { dialog, textarea, status, expectedPrompt } =
+      await openImagePromptDialog(user);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.entities.detail.imagePromptCopy,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(status).toHaveTextContent(
+        messages.entities.detail.imagePromptCopied,
+      );
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(expectedPrompt);
+    expect(writeText).toHaveBeenCalledWith(textarea.value);
+    expect(
+      within(dialog).queryByText(messages.entities.detail.imagePromptCopyError),
+    ).toBeNull();
+    expect(dialog).toHaveAttribute('open');
+  });
+
+  it('con el portapapeles denegado selecciona el texto para copia manual sin anunciar copiado', async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error('permiso denegado');
+    });
+
+    // Como en el caso disponible: el mock va tras `userEvent.setup()`.
+    const user = userEvent.setup();
+
+    setClipboardMock({ writeText });
+
+    renderPage();
+    await waitForEntity();
+
+    const { dialog, textarea, status, expectedPrompt } =
+      await openImagePromptDialog(user);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.entities.detail.imagePromptCopy,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(status).toHaveTextContent(
+        messages.entities.detail.imagePromptCopyError,
+      );
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText).toHaveBeenCalledWith(expectedPrompt);
+    expect(
+      within(dialog).queryByText(messages.entities.detail.imagePromptCopied),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(textarea).toHaveFocus();
+    });
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(expectedPrompt.length);
+    // El diálogo sigue abierto y el textarea conserva el prompt.
+    expect(dialog).toHaveAttribute('open');
+    expect(textarea).toHaveValue(expectedPrompt);
+  });
+
+  it('sin portapapeles disponible cae al fallback manual sin falso copiado', async () => {
+    // Como en los casos anteriores: el mock va tras `userEvent.setup()`, que
+    // instala su propio stub de portapapeles.
+    const user = userEvent.setup();
+
+    setClipboardMock(undefined);
+
+    renderPage();
+    await waitForEntity();
+
+    const { dialog, textarea, status, expectedPrompt } =
+      await openImagePromptDialog(user);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.entities.detail.imagePromptCopy,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(status).toHaveTextContent(
+        messages.entities.detail.imagePromptCopyError,
+      );
+    });
+    expect(
+      within(dialog).queryByText(messages.entities.detail.imagePromptCopied),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(textarea).toHaveFocus();
+    });
+    expect(textarea.selectionStart).toBe(0);
+    expect(textarea.selectionEnd).toBe(expectedPrompt.length);
+    expect(dialog).toHaveAttribute('open');
+    expect(textarea).toHaveValue(expectedPrompt);
+  });
+
+  it('cierra el prompt de dibujo con Escape y con «Cerrar» sin perder la ficha', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+
+    const opened = await openImagePromptDialog(user);
+
+    fireEvent.keyDown(opened.dialog, { key: 'Escape' });
+    await expectImagePromptDialogClosed(opened.dialog);
+
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Mara Viento' }),
+    ).toBeVisible();
+    expect(screen.getByText('Cartógrafa de las mareas.')).toBeVisible();
+
+    const reopened = await openImagePromptDialog(user);
+
+    expect(reopened.textarea).toHaveValue(reopened.expectedPrompt);
+
+    // Hay dos «Cerrar»: el icono de la cabecera del diálogo y el botón del
+    // pie; se usa el del pie (último en el DOM).
+    const closeButtons = within(reopened.dialog).getAllByRole('button', {
+      name: messages.entities.detail.close,
+    });
+
+    expect(closeButtons.length).toBeGreaterThanOrEqual(2);
+    await user.click(closeButtons.at(-1) as HTMLElement);
+    await expectImagePromptDialogClosed(reopened.dialog);
+
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Mara Viento' }),
+    ).toBeVisible();
+    expect(screen.getByText('Cartógrafa de las mareas.')).toBeVisible();
+  });
+
+  it('abre el prompt de dibujo desde el menú con el teclado', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+
+    const trigger = screen.getByRole('button', {
+      name: messages.entities.detail.menuLabel,
+    });
+
+    trigger.focus();
+    expect(trigger).toHaveFocus();
+
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => {
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.history.title,
+        }),
+      ).toHaveFocus();
+    });
+
+    await user.keyboard('{ArrowDown}');
+    await waitFor(() => {
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.detail.generateImagePrompt,
+        }),
+      ).toHaveFocus();
+    });
+
+    await user.keyboard('{Enter}');
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.entities.detail.imagePromptTitle,
+    });
+    const textarea = within(dialog).getByLabelText(
+      messages.entities.detail.imagePromptLabel,
+    ) as HTMLTextAreaElement;
+
+    expect(textarea).toHaveValue(
+      buildImagePrompt({ entity: baseEntity, entityType: baseType }),
+    );
+    expect(
+      within(dialog).getByRole('button', {
+        name: messages.entities.detail.imagePromptCopy,
+      }),
+    ).toHaveFocus();
+  });
+
+  it('una ficha mínima sigue mostrando un prompt con nombre y tipo', async () => {
+    const user = userEvent.setup();
+    const minimalEntity: EntityDetail = {
+      ...baseEntity,
+      summary: null,
+      description: null,
+      aliases: [],
+      tags: [],
+      attributes: {},
+    };
+
+    renderPage({ entity: minimalEntity });
+    await waitForEntity();
+
+    const { textarea, expectedPrompt } = await openImagePromptDialog(user, {
+      entity: minimalEntity,
+    });
+
+    expect(textarea).toHaveValue(expectedPrompt);
+    expect(textarea.value).toContain('Sujeto: Mara Viento (Personaje)');
+    expect(textarea.value).toContain('Estilo:');
+    expect(textarea.value).not.toContain('Atributos:');
+    expect(textarea.value).not.toContain('Ambiente:');
+    expect(textarea.value.split('\n')).toHaveLength(2);
+  });
+
+  it('un prompt largo cabe en el textarea de solo lectura sin romperse', async () => {
+    const user = userEvent.setup();
+    const longEntity: EntityDetail = {
+      ...baseEntity,
+      description: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: `El faro guarda un secreto antiguo ${'x'.repeat(5000)}`,
+              },
+            ],
+          },
+        ],
+      },
+    };
+
+    renderPage({ entity: longEntity });
+    await waitForEntity();
+
+    const { textarea, expectedPrompt } = await openImagePromptDialog(user, {
+      entity: longEntity,
+    });
+
+    expect(textarea.readOnly).toBe(true);
+    expect(textarea).toHaveAttribute('rows', '10');
+    expect(textarea).toHaveValue(expectedPrompt);
+    expect(textarea.value.length).toBeLessThanOrEqual(MAX_IMAGE_PROMPT_LENGTH);
+    expect(textarea.value.length).toBeGreaterThan(
+      MAX_IMAGE_PROMPT_LENGTH * 0.9,
+    );
+    expect(textarea.value).toContain('Sujeto: Mara Viento (Personaje)');
+    expect(textarea.value).toContain('Ambiente: El faro guarda un secreto');
+    expect(textarea.value).toContain('…');
+    expect(textarea.value).toContain('Estilo:');
   });
 
   it('oculta los valores vacíos en la ficha técnica y explica las referencias rotas', async () => {
