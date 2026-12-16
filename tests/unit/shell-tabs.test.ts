@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   INITIAL_SHELL_TABS_STATE,
   activateTab,
+  closeAllTabs,
+  closeOtherTabs,
   closeTab,
   currentWorldTabs,
   openTab,
@@ -480,6 +482,120 @@ describe('closeTab', () => {
 
     expect(closed).toBe(withB);
     expect(closed.bundles[WORLD_A]).toEqual(withA.bundles[WORLD_A]);
+  });
+});
+
+describe('closeAllTabs', () => {
+  it('no hace nada sin mundo seleccionado', () => {
+    expect(closeAllTabs(INITIAL_SHELL_TABS_STATE)).toBe(
+      INITIAL_SHELL_TABS_STATE,
+    );
+  });
+
+  it('no cambia el estado si solo está la pestaña base', () => {
+    const state = inWorldA();
+
+    expect(closeAllTabs(state)).toBe(state);
+  });
+
+  it('cierra todas las pestañas de elemento y deja la base activa', () => {
+    const closed = closeAllTabs(inWorldA(entityA1, mapA1, entityA2));
+
+    expect(keysOf(closed)).toEqual([tabKey(worldA)]);
+    expect(activeKeyOf(closed)).toBe(tabKey(worldA));
+  });
+
+  it('mantiene la base activa si ya lo estaba', () => {
+    const state = activateTab(inWorldA(entityA1), tabKey(worldA));
+    const closed = closeAllTabs(state);
+
+    expect(keysOf(closed)).toEqual([tabKey(worldA)]);
+    expect(activeKeyOf(closed)).toBe(tabKey(worldA));
+  });
+
+  it('descarta los metadatos de las pestañas cerradas', () => {
+    const state = updateTabMeta(
+      updateTabMeta(inWorldA(entityA1, entityA2), tabKey(entityA1), {
+        title: 'Árbol',
+      }),
+      tabKey(entityA2),
+      { title: 'Río' },
+    );
+    const closed = closeAllTabs(state);
+
+    expect(closed.bundles[WORLD_A]?.meta).toEqual({});
+  });
+
+  it('solo afecta al mundo actual', () => {
+    const withA = inWorldA(entityA1);
+    const withB = openTab(selectWorld(withA, WORLD_B), {
+      kind: 'map',
+      worldId: WORLD_B,
+      mapId: MAP_A1,
+    });
+    const closed = closeAllTabs(withB);
+
+    expect(closed.bundles[WORLD_A]).toEqual(withA.bundles[WORLD_A]);
+    expect(closed.bundles[WORLD_B]?.tabs).toHaveLength(1);
+  });
+});
+
+describe('closeOtherTabs', () => {
+  it('no hace nada sin mundo seleccionado', () => {
+    expect(closeOtherTabs(INITIAL_SHELL_TABS_STATE, 'x')).toBe(
+      INITIAL_SHELL_TABS_STATE,
+    );
+  });
+
+  it('ignora claves desconocidas', () => {
+    const state = inWorldA(entityA1);
+
+    expect(closeOtherTabs(state, 'desconocida')).toBe(state);
+  });
+
+  it('conserva la pestaña indicada y la base, y cierra el resto', () => {
+    const closed = closeOtherTabs(
+      inWorldA(entityA1, mapA1, entityA2),
+      tabKey(entityA1),
+    );
+
+    expect(keysOf(closed)).toEqual([tabKey(worldA), tabKey(entityA1)]);
+    expect(activeKeyOf(closed)).toBe(tabKey(entityA1));
+  });
+
+  it('mantiene la activa si es la conservada', () => {
+    const closed = closeOtherTabs(inWorldA(entityA1, mapA1), tabKey(mapA1));
+
+    expect(keysOf(closed)).toEqual([tabKey(worldA), tabKey(mapA1)]);
+    expect(activeKeyOf(closed)).toBe(tabKey(mapA1));
+  });
+
+  it('con la base como clave cierra todas las pestañas de elemento', () => {
+    const closed = closeOtherTabs(inWorldA(entityA1, mapA1), tabKey(worldA));
+
+    expect(keysOf(closed)).toEqual([tabKey(worldA)]);
+    expect(activeKeyOf(closed)).toBe(tabKey(worldA));
+  });
+
+  it('descarta los metadatos de las cerradas y conserva los de la indicada', () => {
+    const state = updateTabMeta(
+      updateTabMeta(inWorldA(entityA1, entityA2), tabKey(entityA1), {
+        title: 'Árbol',
+      }),
+      tabKey(entityA2),
+      { title: 'Río' },
+    );
+    const closed = closeOtherTabs(state, tabKey(entityA1));
+
+    expect(closed.bundles[WORLD_A]?.meta).toEqual({
+      [tabKey(entityA1)]: { title: 'Árbol' },
+    });
+  });
+
+  it('no cambia el estado si no hay otras pestañas que cerrar', () => {
+    const state = inWorldA(entityA1);
+
+    expect(closeOtherTabs(state, tabKey(entityA1))).toBe(state);
   });
 });
 

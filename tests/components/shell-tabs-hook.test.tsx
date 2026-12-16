@@ -342,6 +342,154 @@ describe('hook de pestañas', () => {
   });
 });
 
+describe('cierre masivo de pestañas', () => {
+  it('cierra todas las de elemento y deja la base activa', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.openTab(mapTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, { title: 'Árbol' });
+    });
+
+    let closed = false;
+    act(() => {
+      closed = result.current.requestCloseAllTabs();
+    });
+
+    expect(closed).toBe(true);
+    expect(result.current.tabs).toEqual([worldTab]);
+    expect(result.current.activeKey).toBe(WORLD_KEY);
+    expect(result.current.meta).toEqual({});
+  });
+
+  it('una guardia que veta impide todos los cierres', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.openTab(mapTab);
+    });
+    const unregister = registerCloseGuard(MAP_KEY, () => false);
+
+    let closed = true;
+    act(() => {
+      closed = result.current.requestCloseAllTabs();
+    });
+
+    expect(closed).toBe(false);
+    expect(result.current.tabs).toHaveLength(3);
+
+    unregister();
+  });
+
+  it('cierra las demás conservando la indicada', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.openTab(mapTab);
+    });
+
+    let closed = false;
+    act(() => {
+      closed = result.current.requestCloseOtherTabs(ENTITY_KEY);
+    });
+
+    expect(closed).toBe(true);
+    expect(result.current.tabs).toEqual([worldTab, entityTab]);
+    expect(result.current.activeKey).toBe(ENTITY_KEY);
+  });
+
+  it('una guardia en una candidata veta el cierre de las demás', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.openTab(mapTab);
+    });
+    const unregister = registerCloseGuard(ENTITY_KEY, () => false);
+
+    let closed = true;
+    act(() => {
+      closed = result.current.requestCloseOtherTabs(MAP_KEY);
+    });
+
+    expect(closed).toBe(false);
+    expect(result.current.tabs).toHaveLength(3);
+
+    unregister();
+  });
+
+  it('no consulta la guardia de la pestaña conservada', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+    act(() => {
+      result.current.openTab(mapTab);
+    });
+    const guard = vi.fn(() => false);
+    const unregister = registerCloseGuard(MAP_KEY, guard);
+
+    let closed = false;
+    act(() => {
+      closed = result.current.requestCloseOtherTabs(MAP_KEY);
+    });
+
+    expect(closed).toBe(true);
+    expect(guard).not.toHaveBeenCalled();
+    expect(result.current.tabs).toEqual([worldTab, mapTab]);
+
+    unregister();
+  });
+
+  it('no cierra otras con una clave desconocida', () => {
+    const { result } = renderHook(() => useShellTabs());
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(entityTab);
+    });
+
+    let closed = true;
+    act(() => {
+      closed = result.current.requestCloseOtherTabs('desconocida');
+    });
+
+    expect(closed).toBe(false);
+    expect(result.current.tabs).toHaveLength(2);
+  });
+});
+
 const worldBTab: WorldTab = {
   kind: 'world',
   worldId: WORLD_B,

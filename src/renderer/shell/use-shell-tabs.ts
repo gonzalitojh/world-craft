@@ -22,6 +22,8 @@ import {
 import {
   INITIAL_SHELL_TABS_STATE,
   activateTab,
+  closeAllTabs,
+  closeOtherTabs,
   closeTab,
   currentWorldTabs,
   openTab,
@@ -328,6 +330,8 @@ type ShellTabsAction =
   | { readonly type: 'activate'; readonly key: string }
   | { readonly type: 'setSection'; readonly section: WorldSection }
   | { readonly type: 'close'; readonly key: string }
+  | { readonly type: 'closeAll' }
+  | { readonly type: 'closeOthers'; readonly key: string }
   | {
       readonly type: 'updateMeta';
       readonly key: string;
@@ -352,6 +356,10 @@ function shellTabsReducer(
       return setSection(state, action.section);
     case 'close':
       return closeTab(state, action.key);
+    case 'closeAll':
+      return closeAllTabs(state);
+    case 'closeOthers':
+      return closeOtherTabs(state, action.key);
     case 'updateMeta':
       return updateTabMeta(state, action.key, action.patch);
     case 'removeWorld':
@@ -395,6 +403,22 @@ export interface ShellTabsController {
    * del mundo nunca se cierra.
    */
   readonly requestCloseTab: (key: string) => boolean;
+  /**
+   * Pide cerrar todas las pestañas de elemento del mundo actual.
+   *
+   * Consulta las guardias de todas las candidatas antes de cerrar: si alguna
+   * veta, no se cierra ninguna. Devuelve si no hubo veto; la pestaña base se
+   * conserva siempre.
+   */
+  readonly requestCloseAllTabs: () => boolean;
+  /**
+   * Pide cerrar las demás pestañas de elemento conservando `key`.
+   *
+   * Igual que `requestCloseAllTabs`, es atómica: una guardia que veta impide
+   * todos los cierres. Devuelve false si la clave no está abierta o si alguna
+   * guardia veta.
+   */
+  readonly requestCloseOtherTabs: (key: string) => boolean;
   /** Olvida las pestañas de un mundo borrado. */
   readonly removeWorld: (worldId: string) => void;
 }
@@ -521,6 +545,55 @@ export function useShellTabs(
     [bundle],
   );
 
+  // Un cierre masivo es atómico: se consultan las guardias de todas las
+  // candidatas antes de despachar y, si alguna veta, no se cierra ninguna.
+  const requestCloseAllTabs = useCallback((): boolean => {
+    if (bundle === undefined) {
+      return false;
+    }
+
+    const closable = bundle.tabs
+      .filter((tab) => tab.kind !== 'world')
+      .map(tabKey);
+
+    if (!closable.every((key) => canCloseTab(key))) {
+      return false;
+    }
+
+    if (closable.length > 0) {
+      dispatch({ type: 'closeAll' });
+    }
+
+    return true;
+  }, [bundle]);
+
+  const requestCloseOtherTabs = useCallback(
+    (key: string): boolean => {
+      if (bundle === undefined) {
+        return false;
+      }
+
+      if (!bundle.tabs.some((tab) => tabKey(tab) === key)) {
+        return false;
+      }
+
+      const closable = bundle.tabs
+        .filter((tab) => tab.kind !== 'world' && tabKey(tab) !== key)
+        .map(tabKey);
+
+      if (!closable.every((candidate) => canCloseTab(candidate))) {
+        return false;
+      }
+
+      if (closable.length > 0) {
+        dispatch({ type: 'closeOthers', key });
+      }
+
+      return true;
+    },
+    [bundle],
+  );
+
   const activeTab = useMemo(() => {
     if (bundle === undefined) {
       return undefined;
@@ -541,6 +614,8 @@ export function useShellTabs(
     updateTabMeta: updateMeta,
     setSection: changeSection,
     requestCloseTab,
+    requestCloseAllTabs,
+    requestCloseOtherTabs,
     removeWorld: forgetWorld,
   };
 }

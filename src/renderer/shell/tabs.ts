@@ -415,6 +415,112 @@ export function closeTab(state: ShellTabsState, key: string): ShellTabsState {
 }
 
 /**
+ * Cierra un conjunto de pestañas de un bundle conservando el resto.
+ *
+ * Descarta los metadatos de las cerradas y las entradas de historial que ya no
+ * existen. Si la activa estaba entre ellas, activa `preferredKey` cuando sigue
+ * abierta o, si no, la pestaña base (o la primera que quede).
+ */
+function closeTabsIn(
+  bundle: WorldTabs,
+  closingKeys: ReadonlySet<string>,
+  preferredKey?: string,
+): WorldTabs {
+  const tabs = bundle.tabs.filter((tab) => !closingKeys.has(tabKey(tab)));
+
+  if (tabs.length === bundle.tabs.length) {
+    return bundle;
+  }
+
+  const keptKeys = new Set(tabs.map(tabKey));
+  const meta: Record<string, TabMeta> = {};
+
+  for (const [key, value] of Object.entries(bundle.meta)) {
+    if (keptKeys.has(key)) {
+      meta[key] = value;
+    }
+  }
+
+  const history = bundle.history.filter((entry) => keptKeys.has(entry));
+  const base = tabs.find((tab) => tab.kind === 'world') ?? tabs[0];
+  const preferred =
+    preferredKey !== undefined && keptKeys.has(preferredKey)
+      ? preferredKey
+      : undefined;
+  const fallback =
+    preferred ?? (base === undefined ? bundle.activeKey : tabKey(base));
+  const activeKey = keptKeys.has(bundle.activeKey)
+    ? bundle.activeKey
+    : fallback;
+
+  if (activeKey === bundle.activeKey) {
+    return { ...bundle, tabs, meta, history };
+  }
+
+  return withActivation({ ...bundle, tabs, meta, history }, activeKey);
+}
+
+/**
+ * Cierra todas las pestañas de elemento del mundo actual.
+ *
+ * Conserva siempre la pestaña base del mundo y la deja activa; los metadatos de
+ * las cerradas se descartan. Sin pestañas de elemento no cambia el estado.
+ */
+export function closeAllTabs(state: ShellTabsState): ShellTabsState {
+  const worldId = state.currentWorldId;
+  const bundle = currentWorldTabs(state);
+
+  if (worldId === null || bundle === undefined) {
+    return state;
+  }
+
+  const closing = new Set(
+    bundle.tabs.filter((tab) => tab.kind !== 'world').map(tabKey),
+  );
+
+  if (closing.size === 0) {
+    return state;
+  }
+
+  return withBundle(state, worldId, closeTabsIn(bundle, closing));
+}
+
+/**
+ * Cierra las demás pestañas de elemento del mundo actual conservando `key`.
+ *
+ * La pestaña base nunca se cierra; si `key` es la base, se cierran todas las de
+ * elemento. Si la activa se cierra, se activa la conservada. Una clave
+ * desconocida o la ausencia de pestañas que cerrar no cambian el estado.
+ */
+export function closeOtherTabs(
+  state: ShellTabsState,
+  key: string,
+): ShellTabsState {
+  const worldId = state.currentWorldId;
+  const bundle = currentWorldTabs(state);
+
+  if (worldId === null || bundle === undefined) {
+    return state;
+  }
+
+  if (!bundle.tabs.some((tab) => tabKey(tab) === key)) {
+    return state;
+  }
+
+  const closing = new Set(
+    bundle.tabs
+      .filter((tab) => tab.kind !== 'world' && tabKey(tab) !== key)
+      .map(tabKey),
+  );
+
+  if (closing.size === 0) {
+    return state;
+  }
+
+  return withBundle(state, worldId, closeTabsIn(bundle, closing, key));
+}
+
+/**
  * Olvida las pestañas de un mundo borrado.
  *
  * Limpia su bundle, con pestañas y metadatos, y si era el mundo actual deja la
