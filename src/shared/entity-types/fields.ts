@@ -14,6 +14,7 @@ import { z } from 'zod';
 import {
   ENTITY_FIELD_KEY_MAX_LENGTH,
   ENTITY_FIELD_LABEL_MAX_LENGTH,
+  ENTITY_FIELD_SECTION_MAX_LENGTH,
   ENTITY_REFERENCE_VALUE_MAX_LENGTH,
   ENTITY_SELECT_OPTION_LABEL_MAX_LENGTH,
   ENTITY_SELECT_OPTION_VALUE_MAX_LENGTH,
@@ -37,6 +38,21 @@ const fieldLabelSchema = z
   .min(1)
   .max(ENTITY_FIELD_LABEL_MAX_LENGTH);
 
+/**
+ * Etiqueta de sección opcional de un campo.
+ *
+ * Es texto libre, sin patrón. Se recorta como la etiqueta del campo (sin
+ * colapsar espacios internos); si queda vacía se normaliza a `undefined`
+ * para que la ausencia de sección sea la única forma del grupo general.
+ * El máximo se comprueba tras recortar, antes de esa normalización.
+ */
+const fieldSectionSchema = z
+  .string()
+  .trim()
+  .max(ENTITY_FIELD_SECTION_MAX_LENGTH)
+  .transform((value) => (value.length === 0 ? undefined : value))
+  .optional();
+
 const selectOptionSchema = z.strictObject({
   value: z
     .string()
@@ -49,6 +65,7 @@ const selectOptionSchema = z.strictObject({
 const textFieldSchema = z.strictObject({
   key: fieldKeySchema,
   label: fieldLabelSchema,
+  section: fieldSectionSchema,
   type: z.literal('text'),
   required: z.boolean(),
   maxLength: z.number().int().min(1).max(ENTITY_TEXT_MAX_LENGTH).optional(),
@@ -58,6 +75,7 @@ const numberFieldSchema = z
   .strictObject({
     key: fieldKeySchema,
     label: fieldLabelSchema,
+    section: fieldSectionSchema,
     type: z.literal('number'),
     required: z.boolean(),
     min: z.number().finite().optional(),
@@ -74,6 +92,7 @@ const numberFieldSchema = z
 const dateFieldSchema = z.strictObject({
   key: fieldKeySchema,
   label: fieldLabelSchema,
+  section: fieldSectionSchema,
   type: z.literal('date'),
   required: z.boolean(),
 });
@@ -82,6 +101,7 @@ const selectFieldSchema = z
   .strictObject({
     key: fieldKeySchema,
     label: fieldLabelSchema,
+    section: fieldSectionSchema,
     type: z.literal('select'),
     required: z.boolean(),
     options: z.array(selectOptionSchema).min(1).max(ENTITY_SELECT_OPTIONS_MAX),
@@ -96,6 +116,7 @@ const selectFieldSchema = z
 const referenceFieldSchema = z.strictObject({
   key: fieldKeySchema,
   label: fieldLabelSchema,
+  section: fieldSectionSchema,
   type: z.literal('reference'),
   required: z.boolean(),
   targetTypeKey: z

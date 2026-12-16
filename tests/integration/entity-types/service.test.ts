@@ -81,6 +81,7 @@ const fields = [
   {
     key: 'leader',
     label: 'Líder',
+    section: 'Dirección',
     type: 'text' as const,
     required: true,
     maxLength: 80,
@@ -88,6 +89,7 @@ const fields = [
   {
     key: 'founded',
     label: 'Fundación',
+    section: 'Historia',
     type: 'date' as const,
     required: false,
   },
@@ -456,6 +458,12 @@ describe('servicio de tipos de entidad', () => {
         'orden-del-ocaso',
       ]);
       expect(firstType?.fields).toEqual(fields);
+      expect(firstType?.fields.map((field) => field.section)).toEqual([
+        'Dirección',
+        'Historia',
+        undefined,
+        undefined,
+      ]);
       expect(firstType).not.toHaveProperty('id');
       expect(firstType).not.toHaveProperty('worldId');
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ENTITY_FIELD_SECTION_MAX_LENGTH } from '@/shared/contracts/entity-types';
 import {
   entityTypeCreatePayloadSchema,
   entityTypeDuplicatePayloadSchema,
@@ -96,6 +97,87 @@ describe('esquemas IPC de tipos de entidad', () => {
         fields: [
           { key: 'leader', label: 'Líder', type: 'text', required: false },
           { key: 'leader', label: 'Otro', type: 'date', required: false },
+        ],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('acepta section en alta y actualización heredando el esquema de campos', () => {
+    const sectionedFields = [
+      {
+        key: 'leader',
+        label: 'Líder',
+        section: '  Dirección  ',
+        type: 'text',
+        required: true,
+      },
+    ];
+
+    const created = entityTypeCreatePayloadSchema.safeParse({
+      worldId: WORLD_ID,
+      name: 'Orden del Alba',
+      icon: 'crown',
+      color: 'ochre',
+      fields: sectionedFields,
+    });
+
+    expect(created.success).toBe(true);
+
+    if (created.success) {
+      expect(created.data.fields[0]?.section).toBe('Dirección');
+    }
+
+    const updated = entityTypeUpdatePayloadSchema.safeParse({
+      worldId: WORLD_ID,
+      id: TYPE_ID,
+      name: 'Orden del Alba',
+      icon: 'crown',
+      color: 'ochre',
+      fields: sectionedFields,
+    });
+
+    expect(updated.success).toBe(true);
+
+    const emptySection = entityTypeCreatePayloadSchema.safeParse({
+      worldId: WORLD_ID,
+      name: 'Orden del Alba',
+      icon: 'crown',
+      color: 'ochre',
+      fields: [
+        {
+          key: 'leader',
+          label: 'Líder',
+          section: '   ',
+          type: 'text',
+          required: true,
+        },
+      ],
+    });
+
+    expect(emptySection.success).toBe(true);
+
+    if (emptySection.success) {
+      expect(emptySection.data.fields[0]?.section).toBeUndefined();
+      expect(JSON.stringify(emptySection.data.fields)).not.toContain(
+        '"section"',
+      );
+    }
+
+    expect(
+      entityTypeUpdatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        id: TYPE_ID,
+        name: 'Orden del Alba',
+        icon: 'crown',
+        color: 'ochre',
+        fields: [
+          {
+            key: 'leader',
+            label: 'Líder',
+            section: 'x'.repeat(ENTITY_FIELD_SECTION_MAX_LENGTH + 1),
+            type: 'text',
+            required: true,
+          },
         ],
       }).success,
     ).toBe(false);

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import type { EntityFieldDefinition } from '@/shared/contracts/entity-types';
+import {
+  ENTITY_FIELD_SECTION_MAX_LENGTH,
+  type EntityFieldDefinition,
+} from '@/shared/contracts/entity-types';
 import {
   entityFieldTemplateSchema,
   validateEntityFieldValues,
@@ -45,6 +48,180 @@ const template: readonly EntityFieldDefinition[] = [
 describe('plantilla de campos', () => {
   it('acepta los cinco tipos de campo', () => {
     expect(entityFieldTemplateSchema.safeParse(template).success).toBe(true);
+  });
+
+  it('acepta plantillas antiguas sin section (compatibilidad)', () => {
+    const parsed = entityFieldTemplateSchema.safeParse(template);
+
+    expect(parsed.success).toBe(true);
+
+    if (parsed.success) {
+      expect(parsed.data.every((field) => field.section === undefined)).toBe(
+        true,
+      );
+      expect(JSON.stringify(parsed.data)).not.toContain('"section"');
+    }
+  });
+
+  it('acepta section con acentos y repetida en varios campos de los cinco tipos', () => {
+    const withSections: readonly EntityFieldDefinition[] = [
+      {
+        key: 'name',
+        label: 'Nombre',
+        section: 'Rasgos físicos',
+        type: 'text',
+        required: true,
+      },
+      {
+        key: 'age',
+        label: 'Edad',
+        section: 'Rasgos físicos',
+        type: 'number',
+        required: false,
+      },
+      {
+        key: 'birth',
+        label: 'Nacimiento',
+        section: 'Historia',
+        type: 'date',
+        required: false,
+      },
+      {
+        key: 'status',
+        label: 'Estado',
+        section: 'Historia',
+        type: 'select',
+        required: false,
+        options: [{ value: 'alive', label: 'Vivo' }],
+      },
+      {
+        key: 'mentor',
+        label: 'Mentor',
+        section: 'Historia',
+        type: 'reference',
+        required: false,
+      },
+    ];
+
+    const parsed = entityFieldTemplateSchema.safeParse(withSections);
+
+    expect(parsed.success).toBe(true);
+
+    if (parsed.success) {
+      expect(parsed.data.map((field) => field.section)).toEqual([
+        'Rasgos físicos',
+        'Rasgos físicos',
+        'Historia',
+        'Historia',
+        'Historia',
+      ]);
+    }
+  });
+
+  it('recorta section sin colapsar los espacios internos', () => {
+    const parsed = entityFieldTemplateSchema.safeParse([
+      {
+        key: 'name',
+        label: 'Nombre',
+        section: '  Rasgos   físicos  ',
+        type: 'text',
+        required: false,
+      },
+    ]);
+
+    expect(parsed.success).toBe(true);
+
+    if (parsed.success) {
+      expect(parsed.data[0]?.section).toBe('Rasgos   físicos');
+    }
+  });
+
+  it('normaliza section vacía o de solo espacios a ausencia', () => {
+    for (const section of ['', '   ']) {
+      const parsed = entityFieldTemplateSchema.safeParse([
+        {
+          key: 'name',
+          label: 'Nombre',
+          section,
+          type: 'text',
+          required: false,
+        },
+      ]);
+
+      expect(parsed.success).toBe(true);
+
+      if (parsed.success) {
+        expect(parsed.data[0]?.section).toBeUndefined();
+        expect(JSON.stringify(parsed.data)).not.toContain('"section"');
+      }
+    }
+  });
+
+  it('acepta section en el límite y rechaza la que lo supera tras recortar', () => {
+    const atLimit = 'x'.repeat(ENTITY_FIELD_SECTION_MAX_LENGTH);
+
+    expect(
+      entityFieldTemplateSchema.safeParse([
+        {
+          key: 'name',
+          label: 'Nombre',
+          section: `  ${atLimit}  `,
+          type: 'text',
+          required: false,
+        },
+      ]).success,
+    ).toBe(true);
+
+    expect(
+      entityFieldTemplateSchema.safeParse([
+        {
+          key: 'name',
+          label: 'Nombre',
+          section: 'x'.repeat(ENTITY_FIELD_SECTION_MAX_LENGTH + 1),
+          type: 'text',
+          required: false,
+        },
+      ]).success,
+    ).toBe(false);
+  });
+
+  it('rechaza section no textual y propiedades extra junto a una section válida', () => {
+    expect(
+      entityFieldTemplateSchema.safeParse([
+        {
+          key: 'name',
+          label: 'Nombre',
+          section: 42,
+          type: 'text',
+          required: false,
+        },
+      ]).success,
+    ).toBe(false);
+
+    expect(
+      entityFieldTemplateSchema.safeParse([
+        {
+          key: 'name',
+          label: 'Nombre',
+          section: null,
+          type: 'text',
+          required: false,
+        },
+      ]).success,
+    ).toBe(false);
+
+    expect(
+      entityFieldTemplateSchema.safeParse([
+        {
+          key: 'name',
+          label: 'Nombre',
+          section: 'Historia',
+          type: 'text',
+          required: false,
+          extra: true,
+        },
+      ]).success,
+    ).toBe(false);
   });
 
   it('rechaza claves repetidas', () => {

@@ -88,6 +88,7 @@ export const ENTITY_TYPE_KEY_MAX_LENGTH = 60;
 export const ENTITY_TYPE_FIELDS_MAX = 30;
 export const ENTITY_FIELD_KEY_MAX_LENGTH = 40;
 export const ENTITY_FIELD_LABEL_MAX_LENGTH = 80;
+export const ENTITY_FIELD_SECTION_MAX_LENGTH = 80;
 export const ENTITY_SELECT_OPTIONS_MAX = 30;
 export const ENTITY_SELECT_OPTION_VALUE_MAX_LENGTH = 40;
 export const ENTITY_SELECT_OPTION_LABEL_MAX_LENGTH = 80;
@@ -104,6 +105,13 @@ export const ENTITY_TYPE_KEY_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export interface EntityFieldBase {
   readonly key: string;
   readonly label: string;
+  /**
+   * Etiqueta de la sección que agrupa al campo en la ficha.
+   *
+   * Si falta, el campo pertenece al grupo general. Es solo un dato de la
+   * plantilla: viaja dentro de `fields` (JSON) sin columna propia.
+   */
+  readonly section?: string | undefined;
   readonly required: boolean;
 }
 
@@ -296,6 +304,7 @@ export function isEntityFieldDefinition(
     !isRecord(value) ||
     typeof value.key !== 'string' ||
     typeof value.label !== 'string' ||
+    (value.section !== undefined && typeof value.section !== 'string') ||
     typeof value.required !== 'boolean' ||
     !isEntityFieldType(value.type)
   ) {

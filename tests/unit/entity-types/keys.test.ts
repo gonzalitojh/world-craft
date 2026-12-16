@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ENTITY_FIELD_SECTION_MAX_LENGTH } from '@/shared/contracts/entity-types';
 import { EntityTypeInputError } from '@/main/entity-types/errors';
 import {
   normalizeEditableEntityType,
@@ -94,6 +95,72 @@ describe('claves de tipos de entidad', () => {
             label: 'Repetido',
             type: 'date',
             required: false,
+          },
+        ],
+      }),
+    ).toThrow(EntityTypeInputError);
+  });
+
+  it('conserva section, normaliza la vacía a ausencia y rechaza la demasiado larga', () => {
+    const base = {
+      name: 'Orden del Alba',
+      icon: 'crown' as const,
+      color: 'ochre' as const,
+    };
+
+    const withSection = normalizeEditableEntityType({
+      ...base,
+      fields: [
+        {
+          key: 'leader',
+          label: 'Líder',
+          section: '  Dirección  ',
+          type: 'text',
+          required: true,
+        },
+        {
+          key: 'founded',
+          label: 'Fundación',
+          section: 'Dirección',
+          type: 'date',
+          required: false,
+        },
+      ],
+    });
+
+    expect(withSection.fields.map((field) => field.section)).toEqual([
+      'Dirección',
+      'Dirección',
+    ]);
+
+    for (const section of ['', '   ']) {
+      const normalized = normalizeEditableEntityType({
+        ...base,
+        fields: [
+          {
+            key: 'leader',
+            label: 'Líder',
+            section,
+            type: 'text',
+            required: true,
+          },
+        ],
+      });
+
+      expect(normalized.fields[0]?.section).toBeUndefined();
+      expect(JSON.stringify(normalized.fields)).not.toContain('"section"');
+    }
+
+    expect(() =>
+      normalizeEditableEntityType({
+        ...base,
+        fields: [
+          {
+            key: 'leader',
+            label: 'Líder',
+            section: 'x'.repeat(ENTITY_FIELD_SECTION_MAX_LENGTH + 1),
+            type: 'text',
+            required: true,
           },
         ],
       }),
