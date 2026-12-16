@@ -2908,7 +2908,7 @@ describe('ficha como documento vivo', () => {
     });
   });
 
-  it('el historial no está en la ficha hasta abrirlo desde el menú y enfoca su toggle', async () => {
+  it('el historial se abre y se oculta desde el menú, anuncia su estado y enfoca donde toca', async () => {
     const user = userEvent.setup();
     const { listVersions } = renderPage();
     await waitForEntity();
@@ -2918,14 +2918,18 @@ describe('ficha como documento vivo', () => {
     expect(document.querySelector('[data-section="history"]')).toBeNull();
     expect(listVersions).not.toHaveBeenCalled();
 
-    await user.click(
-      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
-    );
-    await user.click(
-      screen.getByRole('menuitem', {
-        name: messages.entities.history.title,
-      }),
-    );
+    const menuTrigger = screen.getByRole('button', {
+      name: messages.entities.detail.menuLabel,
+    });
+
+    await user.click(menuTrigger);
+    const historyItem = screen.getByRole('menuitemcheckbox', {
+      name: messages.entities.history.title,
+    });
+
+    // El ítem anuncia el montaje del historial, no su plegado interno.
+    expect(historyItem).toHaveAttribute('aria-checked', 'false');
+    await user.click(historyItem);
 
     // La sección aparece montada pero plegada: cargar solo al desplegarla.
     await waitFor(() => {
@@ -2970,10 +2974,22 @@ describe('ficha como documento vivo', () => {
     });
     expect(document.getElementById('wc-entity-section-history')).toBe(section);
 
+    // Volver a elegir Historial desmonta la sección y devuelve el foco al menú.
+    await user.click(menuTrigger);
+    const checkedHistoryItem = screen.getByRole('menuitemcheckbox', {
+      name: messages.entities.history.title,
+    });
+
+    expect(checkedHistoryItem).toHaveAttribute('aria-checked', 'true');
+    await user.click(checkedHistoryItem);
+
+    await waitFor(() => {
+      expect(document.getElementById('wc-entity-section-history')).toBeNull();
+    });
+    expect(menuTrigger).toHaveFocus();
+
     // El menú sigue ofreciendo Borrar tras abrir y volver a ocultar.
-    await user.click(
-      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
-    );
+    await user.click(menuTrigger);
     expect(
       screen.getByRole('menuitem', { name: messages.entities.detail.delete }),
     ).toBeVisible();
@@ -3200,7 +3216,7 @@ describe('ficha como documento vivo', () => {
     await user.keyboard('{ArrowDown}');
     await waitFor(() => {
       expect(
-        screen.getByRole('menuitem', {
+        screen.getByRole('menuitemcheckbox', {
           name: messages.entities.history.title,
         }),
       ).toHaveFocus();

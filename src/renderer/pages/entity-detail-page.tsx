@@ -1563,9 +1563,18 @@ export function EntityDetailPage({
             onDelete={() => {
               setDeleteOpen(true);
             }}
-            onOpenHistory={() => {
-              setHistoryOpen(true);
-              requestFocus('history-toggle');
+            historyOpen={historyOpen}
+            onToggleHistory={() => {
+              const next = !historyOpen;
+
+              setHistoryOpen(next);
+
+              // Al cerrar, el menú ya devolvió el foco a su disparador antes
+              // de ejecutar la acción; al abrir, el foco va al control de
+              // plegado del historial recién montado.
+              if (next) {
+                requestFocus('history-toggle');
+              }
             }}
             onChangeName={(value) => {
               setDraft((current) =>

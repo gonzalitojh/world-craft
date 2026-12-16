@@ -41,7 +41,9 @@ export interface EntityDocumentHeaderProps {
   readonly onSaveNow: () => void;
   readonly onToggleFavorite: () => void;
   readonly onDuplicate: () => void;
-  readonly onOpenHistory: () => void;
+  /** El historial está montado en la página; el menú lo refleja y lo alterna. */
+  readonly historyOpen: boolean;
+  readonly onToggleHistory: () => void;
   readonly onDelete: () => void;
   readonly onChangeName: (value: string) => void;
   readonly onChangeAliases: (value: string) => void;
@@ -98,7 +100,8 @@ export function EntityDocumentHeader({
   onSaveNow,
   onToggleFavorite,
   onDuplicate,
-  onOpenHistory,
+  historyOpen,
+  onToggleHistory,
   onDelete,
   onChangeName,
   onChangeAliases,
@@ -264,11 +267,14 @@ export function EntityDocumentHeader({
             label={messages.entities.detail.menuLabel}
             triggerTooltip={messages.entities.detail.menuLabel}
             align="end"
+            checkable
             items={[
               {
                 id: 'history',
                 label: messages.entities.history.title,
-                onSelect: onOpenHistory,
+                role: 'menuitemcheckbox',
+                checked: historyOpen,
+                onSelect: onToggleHistory,
               },
               {
                 id: 'generate-image-prompt',
