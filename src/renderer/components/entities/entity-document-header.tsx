@@ -34,11 +34,13 @@ export interface EntityDocumentHeaderProps {
   readonly status: EntityStatus;
   readonly nameError?: string | undefined;
   readonly favoritePending: boolean;
+  readonly duplicatePending: boolean;
   readonly nameId: string;
   readonly onEdit: () => void;
   readonly onDone: () => void;
   readonly onSaveNow: () => void;
   readonly onToggleFavorite: () => void;
+  readonly onDuplicate: () => void;
   readonly onOpenHistory: () => void;
   readonly onDelete: () => void;
   readonly onChangeName: (value: string) => void;
@@ -89,11 +91,13 @@ export function EntityDocumentHeader({
   status,
   nameError,
   favoritePending,
+  duplicatePending,
   nameId,
   onEdit,
   onDone,
   onSaveNow,
   onToggleFavorite,
+  onDuplicate,
   onOpenHistory,
   onDelete,
   onChangeName,
@@ -266,6 +270,12 @@ export function EntityDocumentHeader({
                 id: 'generate-image-prompt',
                 label: messages.entities.detail.generateImagePrompt,
                 onSelect: handleOpenImagePrompt,
+              },
+              {
+                id: 'duplicate',
+                label: messages.entities.detail.duplicate,
+                disabled: duplicatePending,
+                onSelect: onDuplicate,
               },
               {
                 id: 'delete-entity',

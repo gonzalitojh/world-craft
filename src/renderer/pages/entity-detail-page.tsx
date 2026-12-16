@@ -247,6 +247,7 @@ export function EntityDetailPage({
   const [alertKind, setAlertKind] = useState<'invalid' | 'save' | null>(null);
   const [pending, setPending] = useState(false);
   const [favoritePending, setFavoritePending] = useState(false);
+  const [duplicatePending, setDuplicatePending] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
@@ -938,6 +939,41 @@ export function EntityDetailPage({
     );
   };
 
+  const duplicateEntity = async (): Promise<void> => {
+    if (duplicatePending) {
+      return;
+    }
+
+    setDuplicatePending(true);
+
+    try {
+      const result = await window.worldCraft.entities.duplicate({
+        worldId: world.id,
+        id: entityId,
+      });
+
+      if (!result.ok) {
+        onNotify('error', messages.entities.notices.failed);
+        return;
+      }
+
+      if (result.data === null) {
+        onNotify('error', messages.entities.notices.notFound);
+        return;
+      }
+
+      onNotify(
+        'success',
+        messages.entities.notices.duplicated(result.data.name),
+      );
+      onOpenEntity(result.data.id);
+    } catch {
+      onNotify('error', messages.entities.notices.failed);
+    } finally {
+      setDuplicatePending(false);
+    }
+  };
+
   /**
    * Importación compartida de galería y portada: un único `assets.import`,
    * guard `pending` siempre reseteado (también ante excepción) y prepend
@@ -1507,6 +1543,7 @@ export function EntityDetailPage({
             status={draft.status}
             nameError={errors.name}
             favoritePending={favoritePending}
+            duplicatePending={duplicatePending}
             nameId={nameId}
             onEdit={() => {
               enterEdit();
@@ -1519,6 +1556,9 @@ export function EntityDetailPage({
             }}
             onToggleFavorite={() => {
               void toggleFavorite();
+            }}
+            onDuplicate={() => {
+              void duplicateEntity();
             }}
             onDelete={() => {
               setDeleteOpen(true);

@@ -32,6 +32,8 @@ import type {
 } from '@/shared/contracts/assets';
 import type {
   EntityDetail,
+  EntityDuplicateInput,
+  EntityDuplicateResult,
   EntitySummary,
   EntityTag,
   EntityUpdateInput,
@@ -60,6 +62,7 @@ const ASSET_ID = '01900000-0000-7000-8000-000000000006';
 const NUEVA_ID = '01900000-0000-7000-8000-000000000007';
 const GALERIA_ID = '01900000-0000-7000-8000-000000000008';
 const OTRA_ENTITY_ID = '01900000-0000-7000-8000-000000000009';
+const COPIA_ID = '01900000-0000-7000-8000-000000000010';
 
 beforeAll(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
@@ -252,6 +255,13 @@ const baseEntity: EntityDetail = {
   updatedAt: BASE_TIME,
 };
 
+const entidadDuplicada: EntityDetail = {
+  ...baseEntity,
+  id: COPIA_ID,
+  name: 'Copia de Mara Viento',
+  slug: 'copia-de-mara-viento',
+};
+
 const relationType: RelationType = {
   id: RELATION_TYPE_ID,
   worldId: null,
@@ -334,6 +344,9 @@ interface ApiOptions {
   readonly updateImpl?: (
     input: EntityUpdateInput,
   ) => Promise<IpcResult<EntityDetail>>;
+  readonly duplicateImpl?: (
+    input: EntityDuplicateInput,
+  ) => Promise<IpcResult<EntityDuplicateResult>>;
   readonly relationsErrorOnce?: boolean;
   readonly relations?: readonly RelationEdge[];
   readonly assets?: readonly AssetSummary[];
@@ -389,6 +402,13 @@ function createApi(options: ApiOptions = {}) {
     ok: true as const,
     data: { ...entity, isFavorite: input.favorite },
   }));
+  const duplicate = vi.fn(async (input: EntityDuplicateInput) => {
+    if (options.duplicateImpl !== undefined) {
+      return options.duplicateImpl(input);
+    }
+
+    return { ok: true as const, data: entidadDuplicada };
+  });
   const remove = vi.fn(async () => ({
     ok: true as const,
     data: { deleted: true },
@@ -417,6 +437,7 @@ function createApi(options: ApiOptions = {}) {
       list: vi.fn(async () => ({ ok: true as const, data: [puerto] })),
       update,
       setFavorite,
+      duplicate,
       remove,
     },
     entityTypes: {
@@ -466,6 +487,7 @@ function createApi(options: ApiOptions = {}) {
     get,
     update,
     setFavorite,
+    duplicate,
     remove,
     removeRelation,
     importAssets,
@@ -2563,6 +2585,232 @@ describe('ficha como documento vivo', () => {
       });
       expect(onEntityRemoved).toHaveBeenCalledWith(ENTITY_ID);
       expect(onBack).toHaveBeenCalled();
+    });
+  });
+
+  it('duplicar desde el menú notifica el éxito y abre la copia', async () => {
+    const user = userEvent.setup();
+    const { duplicate, onNotify, onOpenEntity } = renderPage();
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(duplicate).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      });
+      expect(onNotify).toHaveBeenCalledWith(
+        'success',
+        messages.entities.notices.duplicated(entidadDuplicada.name),
+      );
+      expect(onOpenEntity).toHaveBeenCalledWith(COPIA_ID);
+    });
+  });
+
+  it('mientras duplica, el ítem Duplicar está deshabilitado y no repite la llamada', async () => {
+    const gate = deferred<IpcResult<EntityDuplicateResult>>();
+    const user = userEvent.setup();
+    const { duplicate, onNotify, onOpenEntity } = renderPage({
+      duplicateImpl: () => gate.promise,
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(duplicate).toHaveBeenCalledTimes(1);
+    });
+
+    // La promesa sigue pendiente: al reabrir el menú, Duplicar está
+    // deshabilitado y seleccionarlo no vuelve a llamar al servicio.
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    const pendingItem = screen.getByRole('menuitem', {
+      name: messages.entities.detail.duplicate,
+    });
+
+    expect(pendingItem).toBeDisabled();
+    await user.click(pendingItem);
+    expect(duplicate).toHaveBeenCalledTimes(1);
+
+    gate.resolve({ ok: true, data: entidadDuplicada });
+
+    await waitFor(() => {
+      expect(onOpenEntity).toHaveBeenCalledWith(COPIA_ID);
+    });
+    expect(onNotify).toHaveBeenCalledWith(
+      'success',
+      messages.entities.notices.duplicated(entidadDuplicada.name),
+    );
+
+    // El pending se libera: el menú, aún abierto, vuelve a ofrecer Duplicar.
+    await waitFor(() => {
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.detail.duplicate,
+        }),
+      ).not.toBeDisabled();
+    });
+  });
+
+  it('un error al duplicar avisa del fallo sin navegar ni perder la ficha', async () => {
+    const user = userEvent.setup();
+    const { duplicate, onNotify, onOpenEntity } = renderPage({
+      duplicateImpl: async () => ({
+        ok: false as const,
+        error: { code: 'INTERNAL_ERROR' as const },
+      }),
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(duplicate).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      });
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.entities.notices.failed,
+      );
+    });
+    expect(onOpenEntity).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Mara Viento' }),
+    ).toBeVisible();
+
+    // El error liberó el pending: al reabrir el menú, Duplicar ya no está
+    // deshabilitado.
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    ).not.toBeDisabled();
+  });
+
+  it('si la ficha original ya no existe, duplicar avisa sin navegar ni perder la ficha', async () => {
+    const user = userEvent.setup();
+    const { duplicate, onNotify, onOpenEntity } = renderPage({
+      duplicateImpl: async () => ({ ok: true as const, data: null }),
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(duplicate).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      });
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.entities.notices.notFound,
+      );
+    });
+    expect(onOpenEntity).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Mara Viento' }),
+    ).toBeVisible();
+  });
+
+  it('una excepción al duplicar avisa del fallo sin navegar', async () => {
+    const user = userEvent.setup();
+    const { duplicate, onNotify, onOpenEntity } = renderPage({
+      duplicateImpl: async () => {
+        throw new Error('servicio de entidades no disponible');
+      },
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(duplicate).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      });
+      expect(onNotify).toHaveBeenCalledWith(
+        'error',
+        messages.entities.notices.failed,
+      );
+    });
+    expect(onOpenEntity).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Mara Viento' }),
+    ).toBeVisible();
+  });
+
+  it('con cambios sin guardar, duplicar abre la copia sin bloquearse', async () => {
+    const user = userEvent.setup();
+    const { duplicate, onNotify, onOpenEntity } = renderPage();
+    await waitForEntity();
+
+    const name = await enterEdit(user);
+    await user.type(name, ' II');
+
+    // Cambios sin guardar: el autoguardado aún no ha disparado.
+    expect(saveStatus()).toHaveTextContent(messages.entities.detail.unsaved);
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.detail.duplicate,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(duplicate).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+      });
+      expect(onNotify).toHaveBeenCalledWith(
+        'success',
+        messages.entities.notices.duplicated(entidadDuplicada.name),
+      );
+      expect(onOpenEntity).toHaveBeenCalledWith(COPIA_ID);
     });
   });
 
