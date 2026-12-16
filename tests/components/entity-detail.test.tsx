@@ -30,13 +30,16 @@ import type {
   AssetImportResult,
   AssetSummary,
 } from '@/shared/contracts/assets';
-import type {
-  EntityDetail,
-  EntityDuplicateInput,
-  EntityDuplicateResult,
-  EntitySummary,
-  EntityTag,
-  EntityUpdateInput,
+import {
+  ENTITY_CUSTOM_SECTIONS_MAX,
+  ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
+  type EntityCustomSection,
+  type EntityDetail,
+  type EntityDuplicateInput,
+  type EntityDuplicateResult,
+  type EntitySummary,
+  type EntityTag,
+  type EntityUpdateInput,
 } from '@/shared/contracts/entities';
 import type { EntityTypeSummary } from '@/shared/contracts/entity-types';
 import type { RelationEdge, RelationType } from '@/shared/contracts/relations';
@@ -300,6 +303,26 @@ const entidadDuplicada: EntityDetail = {
   id: COPIA_ID,
   name: 'Copia de Mara Viento',
   slug: 'copia-de-mara-viento',
+};
+
+const historiaSection: EntityCustomSection = {
+  id: 'seccion-historia',
+  title: 'Historia',
+  document: {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'Nació entre mareas.' }],
+      },
+    ],
+  },
+};
+
+const rasgosSection: EntityCustomSection = {
+  id: 'seccion-rasgos',
+  title: 'Rasgos físicos',
+  document: { type: 'doc' },
 };
 
 const relationType: RelationType = {
@@ -668,6 +691,31 @@ function attributesSection(): HTMLElement {
   }
 
   return section;
+}
+
+/** Secciones propias montadas, en orden de aparición. */
+function customSections(): HTMLElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'section[id^="wc-entity-section-custom-"]',
+    ),
+  );
+}
+
+function customSectionElement(id: string): HTMLElement {
+  const section = document.getElementById(`wc-entity-section-custom-${id}`);
+
+  if (section === null) {
+    throw new Error(`No se encontró la sección propia ${id}.`);
+  }
+
+  return section;
+}
+
+function customTitleInput(section: HTMLElement): HTMLInputElement {
+  return within(section).getByLabelText(
+    messages.entities.detail.customSectionTitleLabel,
+  ) as HTMLInputElement;
 }
 
 function headerElement(): HTMLElement {
@@ -3827,5 +3875,356 @@ describe('ficha como documento vivo', () => {
     expect(trayectoriaEdit.contains(attributeControl('rango'))).toBe(true);
     expect(generalEdit.querySelector('h4')).toBeNull();
     expect(generalEdit.contains(attributeControl('origen'))).toBe(true);
+  });
+});
+
+describe('secciones personalizadas', () => {
+  it('Añadir sección crea una sección vacía, la abre, enfoca el título y la autoguarda', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.entities.detail.customSectionAdd,
+      }),
+    );
+
+    const sections = customSections();
+    expect(sections).toHaveLength(1);
+    const section = sections[0]!;
+    const title = customTitleInput(section);
+
+    expect(title).toHaveValue(
+      messages.entities.detail.customSectionDefaultTitle,
+    );
+    expect(section).toHaveAttribute('data-open', 'true');
+    await waitFor(() => {
+      expect(title).toHaveFocus();
+    });
+
+    await user.clear(title);
+    await user.type(title, 'Historia');
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(update.mock.calls.at(-1)?.[0].customSections?.[0]?.title).toBe(
+        'Historia',
+      );
+    });
+    const input = update.mock.calls.at(-1)?.[0];
+    expect(input?.customSections).toHaveLength(1);
+    expect(input?.customSections?.[0]?.document).toEqual({ type: 'doc' });
+  });
+
+  it('editar una sección propia activa su editor y Listo la devuelve a lectura', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      entity: { ...baseEntity, customSections: [historiaSection] },
+    });
+    await waitForEntity();
+
+    const section = customSectionElement(historiaSection.id);
+
+    expect(section).toHaveAttribute('data-open', 'false');
+    expect(section.querySelector('.wc-editor')).toBeNull();
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(customTitleInput(section)).toHaveFocus();
+    });
+
+    const wrapper = section.querySelector<HTMLElement>('.wc-editor');
+
+    expect(within(section).getByText('Nació entre mareas.')).toBeVisible();
+    expect(wrapper).toHaveAttribute('data-readonly', 'false');
+    expect(within(section).getByRole('toolbar')).toBeVisible();
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.done,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(wrapper).toHaveAttribute('data-readonly', 'true');
+      expect(
+        document.getElementById(`wc-entity-custom-edit-${historiaSection.id}`),
+      ).toHaveFocus();
+    });
+  });
+
+  it('varias secciones se editan de forma independiente', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      entity: {
+        ...baseEntity,
+        customSections: [historiaSection, rasgosSection],
+      },
+    });
+    await waitForEntity();
+
+    const first = customSectionElement(historiaSection.id);
+    const second = customSectionElement(rasgosSection.id);
+
+    await user.click(
+      within(first).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+    await waitFor(() => {
+      expect(customTitleInput(first)).toHaveFocus();
+    });
+    expect(first.querySelector('.wc-editor')).toHaveAttribute(
+      'data-readonly',
+      'false',
+    );
+    // La sección plegada no monta editor ni mensaje de vacío.
+    expect(second).toHaveAttribute('data-open', 'false');
+    expect(second.querySelector('.wc-editor')).toBeNull();
+
+    await user.click(
+      within(second).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+    await waitFor(() => {
+      expect(customTitleInput(second)).toHaveFocus();
+    });
+    expect(first.querySelector('.wc-editor')).toHaveAttribute(
+      'data-readonly',
+      'true',
+    );
+    expect(second.querySelector('.wc-editor')).toHaveAttribute(
+      'data-readonly',
+      'false',
+    );
+  });
+
+  it('respeta el máximo de secciones y el límite de título del contrato', async () => {
+    const user = userEvent.setup();
+    const fullList: EntityCustomSection[] = Array.from(
+      { length: ENTITY_CUSTOM_SECTIONS_MAX },
+      (_, index) => ({
+        id: `seccion-${index}`,
+        title: `Sección ${index}`,
+        document: { type: 'doc' },
+      }),
+    );
+
+    renderPage({
+      entity: { ...baseEntity, customSections: fullList },
+    });
+    await waitForEntity();
+
+    expect(
+      screen.getByRole('button', {
+        name: messages.entities.detail.customSectionAdd,
+      }),
+    ).toBeDisabled();
+
+    const section = customSectionElement('seccion-0');
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+    expect(customTitleInput(section)).toHaveAttribute(
+      'maxlength',
+      String(ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH),
+    );
+  });
+
+  it('eliminar una sección pide confirmación y solo cambia el borrador al aceptar', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      entity: {
+        ...baseEntity,
+        customSections: [historiaSection, rasgosSection],
+      },
+    });
+    await waitForEntity();
+
+    const section = customSectionElement(historiaSection.id);
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionDelete,
+      }),
+    );
+
+    const dialog = screen.getByRole('dialog', {
+      name: messages.entities.detail.customSectionDeleteTitle('Historia'),
+    });
+
+    expect(customSections()).toHaveLength(2);
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.entities.tags.cancel,
+      }),
+    );
+    expect(customSections()).toHaveLength(2);
+    expect(update).not.toHaveBeenCalled();
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionDelete,
+      }),
+    );
+    await user.click(
+      within(
+        screen.getByRole('dialog', {
+          name: messages.entities.detail.customSectionDeleteTitle('Historia'),
+        }),
+      ).getByRole('button', {
+        name: messages.entities.detail.customSectionDeleteSubmit,
+      }),
+    );
+
+    expect(customSections()).toHaveLength(1);
+    expect(customSections()[0]).toBe(customSectionElement(rasgosSection.id));
+
+    await waitPastAutosave();
+    await waitFor(() => {
+      expect(update.mock.calls.at(-1)?.[0].customSections).toEqual([
+        rasgosSection,
+      ]);
+    });
+  });
+
+  it('un título vacío bloquea el guardado con error visible', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.entities.detail.customSectionAdd,
+      }),
+    );
+
+    const section = customSections()[0]!;
+    const title = customTitleInput(section);
+
+    // Se deja asentar el autoguardado del alta para medir solo el del título.
+    await waitPastAutosave();
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    update.mockClear();
+
+    await user.clear(title);
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(within(section).getByRole('alert')).toHaveTextContent(
+        messages.entities.detail.customSectionTitleRequired,
+      );
+    });
+    expect(title).toHaveAttribute('aria-invalid', 'true');
+    expect(update).not.toHaveBeenCalled();
+
+    await user.type(title, 'Historia');
+    await waitPastAutosave();
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+  });
+
+  it('un título por encima del máximo bloquea el guardado con error visible', async () => {
+    const user = userEvent.setup();
+    const longSection: EntityCustomSection = {
+      ...historiaSection,
+      id: 'seccion-larga',
+      title: 'x'.repeat(ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH + 1),
+    };
+    const { update } = renderPage({
+      entity: { ...baseEntity, customSections: [longSection] },
+    });
+    await waitForEntity();
+
+    const section = customSectionElement(longSection.id);
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+
+    // Ctrl+S fuerza la validación explícita sin depender de un cambio válido.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(within(section).getByRole('alert')).toHaveTextContent(
+        messages.entities.detail.customSectionTitleTooLong(
+          ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
+        ),
+      );
+    });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('un documento inválido bloquea el guardado con error visible', async () => {
+    const invalidSection: EntityCustomSection = {
+      id: 'seccion-invalida',
+      title: 'Rasgos',
+      document: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'Enlace externo',
+                marks: [
+                  {
+                    type: 'link',
+                    attrs: { href: 'https://example.com' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      entity: { ...baseEntity, customSections: [invalidSection] },
+    });
+    await waitForEntity();
+
+    const section = customSectionElement(invalidSection.id);
+
+    await user.click(
+      within(section).getByRole('button', {
+        name: messages.entities.detail.customSectionEdit,
+      }),
+    );
+    await user.type(customTitleInput(section), '!');
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(within(section).getByRole('alert')).toHaveTextContent(
+        messages.entities.detail.invalid,
+      );
+    });
+    expect(update).not.toHaveBeenCalled();
   });
 });

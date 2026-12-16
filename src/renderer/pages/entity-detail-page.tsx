@@ -12,8 +12,12 @@ import {
 import {
   ENTITY_ALIAS_MAX_LENGTH,
   ENTITY_ALIASES_MAX,
+  ENTITY_CUSTOM_SECTIONS_MAX,
+  ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
   ENTITY_GALLERY_MAX,
   ENTITY_TAGS_MAX,
+  normalizeEntityCustomSectionTitle,
+  type EntityCustomSection,
   type EntityDetail,
   type EntityRichTextDocument,
   type EntityStatus,
@@ -51,6 +55,7 @@ import { AssetPickerDialog } from '../components/assets/asset-picker-dialog';
 import { Dialog } from '../components/dialog';
 import { IconButton } from '../components/icon-button';
 import { Skeleton, SkeletonText } from '../components/skeleton';
+import { TextField } from '../components/text-field';
 import { DisclosureSection } from '../components/disclosure-section';
 import { EntityAttributesFields } from '../components/entities/entity-attributes-fields';
 import { EntityAttributesView } from '../components/entities/entity-attributes-view';
@@ -91,9 +96,13 @@ interface Draft {
   readonly imageAssetId: string | null;
   readonly galleryAssetIds: readonly string[];
   readonly tagIds: readonly string[];
+  readonly customSections: readonly EntityCustomSection[];
 }
 
-type EditableSection = 'description' | 'attributes';
+/** Sección propia identificada en el borrador con el prefijo `custom:`. */
+type CustomSectionKey = `custom:${string}`;
+
+type EditableSection = 'description' | 'attributes' | CustomSectionKey;
 
 type FocusTarget =
   | 'name'
@@ -105,7 +114,10 @@ type FocusTarget =
   | 'alert'
   | 'add-images'
   | 'add-relation'
-  | 'history-toggle';
+  | 'add-custom-section'
+  | 'history-toggle'
+  | { readonly kind: 'custom-title'; readonly id: string }
+  | { readonly kind: 'custom-edit'; readonly id: string };
 
 interface FocusRequest {
   readonly target: FocusTarget;
@@ -118,6 +130,8 @@ interface ValidationFailure {
   readonly ok: false;
   readonly errors: Readonly<Record<string, string>>;
   readonly sections: readonly EntitySectionId[];
+  /** IDs de secciones propias con error, en orden de aparición. */
+  readonly customSections: readonly string[];
   readonly firstTarget: FocusTarget;
 }
 
@@ -242,6 +256,11 @@ export function EntityDetailPage({
   const [editingSection, setEditingSection] = useState<EditableSection | null>(
     null,
   );
+  /** Plegado local de las secciones propias; no forma parte de la memoria. */
+  const [customOpen, setCustomOpen] = useState<
+    Readonly<Record<string, boolean>>
+  >({});
+  const [customDeleteId, setCustomDeleteId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [alertKind, setAlertKind] = useState<'invalid' | 'save' | null>(null);
@@ -376,70 +395,86 @@ export function EntityDetailPage({
       }
 
       let element: HTMLElement | null = null;
+      const target = focusRequest.target;
 
-      switch (focusRequest.target) {
-        case 'name':
-          element = document.getElementById(nameId);
-          break;
-        case 'description':
-          element = document.querySelector<HTMLElement>(
-            '[data-section="description"] .wc-editor__content',
-          );
-          break;
-        case 'attributes': {
-          const invalid = document.querySelector<HTMLElement>(
-            '[data-section="attributes"] [aria-invalid="true"]',
-          );
-          const controls = document.querySelectorAll<HTMLElement>(
-            '[data-section="attributes"] .wc-form-grid input, [data-section="attributes"] .wc-form-grid select, [data-section="attributes"] .wc-form-grid textarea',
-          );
-          element =
-            invalid ??
-            [...controls].find(
-              (control) =>
-                !(control as HTMLInputElement | HTMLSelectElement).disabled,
-            ) ??
-            null;
-          break;
+      if (typeof target === 'object') {
+        element = document.getElementById(
+          target.kind === 'custom-title'
+            ? `wc-entity-custom-title-${target.id}`
+            : `wc-entity-custom-edit-${target.id}`,
+        );
+      } else {
+        switch (target) {
+          case 'name':
+            element = document.getElementById(nameId);
+            break;
+          case 'description':
+            element = document.querySelector<HTMLElement>(
+              '[data-section="description"] .wc-editor__content',
+            );
+            break;
+          case 'attributes': {
+            const invalid = document.querySelector<HTMLElement>(
+              '[data-section="attributes"] [aria-invalid="true"]',
+            );
+            const controls = document.querySelectorAll<HTMLElement>(
+              '[data-section="attributes"] .wc-form-grid input, [data-section="attributes"] .wc-form-grid select, [data-section="attributes"] .wc-form-grid textarea',
+            );
+            element =
+              invalid ??
+              [...controls].find(
+                (control) =>
+                  !(control as HTMLInputElement | HTMLSelectElement).disabled,
+              ) ??
+              null;
+            break;
+          }
+          case 'edit-trigger':
+            element = document.getElementById('wc-entity-edit-trigger');
+            break;
+          case 'edit-description-trigger':
+            element = document.getElementById(
+              'wc-entity-edit-description-trigger',
+            );
+            break;
+          case 'edit-attributes-trigger':
+            element = document.getElementById(
+              'wc-entity-edit-attributes-trigger',
+            );
+            break;
+          case 'alert':
+            element = document.getElementById('wc-entity-save-alert');
+            break;
+          case 'add-images':
+            element = document.getElementById('wc-entity-add-images');
+            break;
+          case 'add-relation':
+            element = document.getElementById('wc-entity-add-relation');
+            break;
+          case 'add-custom-section':
+            element = document.getElementById('wc-entity-add-custom-section');
+            break;
+          case 'history-toggle':
+            element = document.querySelector<HTMLElement>(
+              '[data-section="history"] .wc-disclosure__toggle',
+            );
+            break;
         }
-        case 'edit-trigger':
-          element = document.getElementById('wc-entity-edit-trigger');
-          break;
-        case 'edit-description-trigger':
-          element = document.getElementById(
-            'wc-entity-edit-description-trigger',
-          );
-          break;
-        case 'edit-attributes-trigger':
-          element = document.getElementById(
-            'wc-entity-edit-attributes-trigger',
-          );
-          break;
-        case 'alert':
-          element = document.getElementById('wc-entity-save-alert');
-          break;
-        case 'add-images':
-          element = document.getElementById('wc-entity-add-images');
-          break;
-        case 'add-relation':
-          element = document.getElementById('wc-entity-add-relation');
-          break;
-        case 'history-toggle':
-          element = document.querySelector<HTMLElement>(
-            '[data-section="history"] .wc-disclosure__toggle',
-          );
-          break;
       }
 
       if (element !== null) {
         element.focus();
 
-        if (
-          focusRequest.target === 'name' &&
-          element instanceof HTMLInputElement
-        ) {
-          const end = element.value.length;
-          element.setSelectionRange(end, end);
+        if (element instanceof HTMLInputElement) {
+          if (focusRequest.target === 'name') {
+            const end = element.value.length;
+            element.setSelectionRange(end, end);
+          } else if (
+            typeof focusRequest.target === 'object' &&
+            focusRequest.target.kind === 'custom-title'
+          ) {
+            element.select();
+          }
         }
       }
 
@@ -460,12 +495,14 @@ export function EntityDetailPage({
         ok: false,
         errors: {},
         sections: [],
+        customSections: [],
         firstTarget: 'alert',
       };
     }
 
     const nextErrors: Record<string, string> = {};
     const affected = new Set<EntitySectionId>();
+    const affectedCustom = new Set<string>();
     let firstTarget: FocusTarget | null = null;
 
     if (current.name.trim().length === 0) {
@@ -499,11 +536,52 @@ export function EntityDetailPage({
       firstTarget ??= 'description';
     }
 
+    const customSections: EntityCustomSection[] = [];
+
+    for (const section of current.customSections) {
+      const title = normalizeEntityCustomSectionTitle(section.title);
+      const document = validateEntityDescription(section.document);
+      let sectionValid = true;
+
+      if (title.length === 0) {
+        nextErrors[customTitleErrorKey(section.id)] =
+          messages.entities.detail.customSectionTitleRequired;
+        sectionValid = false;
+      } else if (title.length > ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH) {
+        nextErrors[customTitleErrorKey(section.id)] =
+          messages.entities.detail.customSectionTitleTooLong(
+            ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
+          );
+        sectionValid = false;
+      }
+
+      if (!document.ok) {
+        nextErrors[customDocumentErrorKey(section.id)] =
+          messages.entities.detail.invalid;
+        sectionValid = false;
+      }
+
+      if (!sectionValid) {
+        affectedCustom.add(section.id);
+        firstTarget ??= { kind: 'custom-title', id: section.id };
+      }
+
+      customSections.push({
+        id: section.id,
+        title,
+        // El contrato exige documento no nulo; vacío se guarda como raíz.
+        document: document.ok
+          ? (document.document ?? { type: 'doc' })
+          : section.document,
+      });
+    }
+
     if (Object.keys(nextErrors).length > 0 || !values.ok || !description.ok) {
       return {
         ok: false,
         errors: nextErrors,
         sections: [...affected],
+        customSections: [...affectedCustom],
         firstTarget: firstTarget ?? 'alert',
       };
     }
@@ -530,6 +608,7 @@ export function EntityDetailPage({
         galleryAssetIds: current.galleryAssetIds,
         tagIds: current.tagIds,
         status: current.status,
+        customSections,
       },
     };
   }, [entityId, messages, world.id]);
@@ -559,10 +638,27 @@ export function EntityDetailPage({
       } else if (failure.sections.includes('description')) {
         setEditingSection('description');
         editingSectionRef.current = 'description';
+      } else if (failure.customSections.length > 0) {
+        const key = customSectionKey(failure.customSections[0] ?? '');
+
+        setEditingSection(key);
+        editingSectionRef.current = key;
       }
 
       for (const section of failure.sections) {
         ensureSectionOpen(section);
+      }
+
+      if (failure.customSections.length > 0) {
+        setCustomOpen((current) => {
+          const next = { ...current };
+
+          for (const id of failure.customSections) {
+            next[id] = true;
+          }
+
+          return next;
+        });
       }
 
       requestFocus(failure.firstTarget, {
@@ -699,6 +795,8 @@ export function EntityDetailPage({
           modeRef.current = 'read';
           setEditingSection(null);
           editingSectionRef.current = null;
+          setCustomOpen({});
+          setCustomDeleteId(null);
           setState('ready');
         } else {
           setState('error');
@@ -846,10 +944,18 @@ export function EntityDetailPage({
   // otra sección si estaba en edición.
   const enterSectionEdit = useCallback(
     (section: EditableSection) => {
-      ensureSectionOpen(section);
+      if (section === 'description' || section === 'attributes') {
+        ensureSectionOpen(section);
+        requestFocus(section);
+      } else {
+        const id = customSectionId(section);
+
+        setCustomOpen((current) => ({ ...current, [id]: true }));
+        requestFocus({ kind: 'custom-title', id });
+      }
+
       setEditingSection(section);
       editingSectionRef.current = section;
-      requestFocus(section);
     },
     [ensureSectionOpen, requestFocus],
   );
@@ -884,11 +990,14 @@ export function EntityDetailPage({
     if (outcome.status === 'saved' && editingSectionRef.current === section) {
       setEditingSection(null);
       editingSectionRef.current = null;
-      requestFocus(
-        section === 'description'
-          ? 'edit-description-trigger'
-          : 'edit-attributes-trigger',
-      );
+
+      if (section === 'description') {
+        requestFocus('edit-description-trigger');
+      } else if (section === 'attributes') {
+        requestFocus('edit-attributes-trigger');
+      } else {
+        requestFocus({ kind: 'custom-edit', id: customSectionId(section) });
+      }
     }
   };
 
@@ -902,6 +1011,75 @@ export function EntityDetailPage({
     ) {
       setEditingSection(null);
       editingSectionRef.current = null;
+    }
+  };
+
+  /**
+   * Crea una sección propia vacía: ID opaco, título por defecto, sección
+   * abierta y foco en el título para escribir encima. El autoguardado existente
+   * persiste el cambio en el siguiente ciclo.
+   */
+  const addCustomSection = (): void => {
+    const current = draftRef.current;
+
+    if (
+      current === null ||
+      current.customSections.length >= ENTITY_CUSTOM_SECTIONS_MAX
+    ) {
+      return;
+    }
+
+    const section: EntityCustomSection = {
+      id: createCustomSectionId(),
+      title: messages.entities.detail.customSectionDefaultTitle,
+      document: { type: 'doc' },
+    };
+    const key = customSectionKey(section.id);
+
+    setDraft((entry) =>
+      entry === null
+        ? entry
+        : { ...entry, customSections: [...entry.customSections, section] },
+    );
+    setCustomOpen((open) => ({ ...open, [section.id]: true }));
+    setEditingSection(key);
+    editingSectionRef.current = key;
+    requestFocus({ kind: 'custom-title', id: section.id });
+  };
+
+  /** Elimina la sección confirmada solo del borrador; el autoguardado la persiste. */
+  const confirmCustomSectionDelete = (): void => {
+    const id = customDeleteId;
+
+    if (id === null) {
+      return;
+    }
+
+    setDraft((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            customSections: current.customSections.filter(
+              (section) => section.id !== id,
+            ),
+          },
+    );
+    setCustomOpen((current) => {
+      const next = { ...current };
+
+      delete next[id];
+
+      return next;
+    });
+    setCustomDeleteId(null);
+
+    const key = customSectionKey(id);
+
+    if (editingSectionRef.current === key) {
+      setEditingSection(null);
+      editingSectionRef.current = null;
+      requestFocus('add-custom-section');
     }
   };
 
@@ -1496,6 +1674,12 @@ export function EntityDetailPage({
   const propertiesWidthLabel = messages.entities.detail.propertiesWidth(
     formats.formatNumber(propertiesWidth),
   );
+  const deletingCustomSection =
+    customDeleteId === null
+      ? null
+      : (draft.customSections.find(
+          (section) => section.id === customDeleteId,
+        ) ?? null);
 
   return (
     <div className="wc-page wc-page--entity" data-mode={mode}>
@@ -1711,6 +1895,178 @@ export function EntityDetailPage({
               </>
             )}
           </DisclosureSection>
+
+          {draft.customSections.map((section) => {
+            const key = customSectionKey(section.id);
+            const editing = editingSection === key;
+            // Arrancan plegadas y el cuerpo solo se monta al desplegar: evita
+            // un editor Tiptap oculto por cada sección guardada.
+            const open = editing || (customOpen[section.id] ?? false);
+            const title =
+              normalizeEntityCustomSectionTitle(section.title) ||
+              messages.entities.detail.customSectionUntitled;
+            const text = extractEntityDescriptionText(section.document);
+            const words =
+              text.trim().length === 0 ? 0 : text.trim().split(/\s+/).length;
+
+            return (
+              <DisclosureSection
+                key={section.id}
+                id={`wc-entity-section-custom-${section.id}`}
+                title={title}
+                open={open}
+                onToggle={(nextOpen) => {
+                  setCustomOpen((current) => ({
+                    ...current,
+                    [section.id]: nextOpen,
+                  }));
+                }}
+                meta={
+                  words === 0
+                    ? undefined
+                    : messages.entities.detail.descriptionMeta(words)
+                }
+                actions={
+                  editing ? (
+                    <>
+                      <Button
+                        id={`wc-entity-custom-delete-${section.id}`}
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setCustomDeleteId(section.id);
+                        }}
+                      >
+                        {messages.entities.detail.customSectionDelete}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          void handleSectionDone(key);
+                        }}
+                      >
+                        {messages.entities.detail.done}
+                      </Button>
+                    </>
+                  ) : (
+                    <IconButton
+                      id={`wc-entity-custom-edit-${section.id}`}
+                      label={messages.entities.detail.customSectionEdit}
+                      tooltip={messages.entities.detail.customSectionEdit}
+                      icon={<EditIcon />}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        enterSectionEdit(key);
+                      }}
+                    />
+                  )
+                }
+              >
+                {open ? (
+                  <>
+                    {editing ? (
+                      <TextField
+                        id={`wc-entity-custom-title-${section.id}`}
+                        label={messages.entities.detail.customSectionTitleLabel}
+                        maxLength={ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH}
+                        value={section.title}
+                        error={errors[customTitleErrorKey(section.id)]}
+                        onChange={(event) => {
+                          const value = event.target.value;
+
+                          setDraft((current) =>
+                            current === null
+                              ? current
+                              : {
+                                  ...current,
+                                  customSections: current.customSections.map(
+                                    (entry) =>
+                                      entry.id === section.id
+                                        ? { ...entry, title: value }
+                                        : entry,
+                                  ),
+                                },
+                          );
+                        }}
+                      />
+                    ) : null}
+                    {text.trim().length === 0 && !editing ? (
+                      <p className="wc-entity-description__empty">
+                        {messages.entities.detail.customSectionEmpty}
+                      </p>
+                    ) : (
+                      <EntityDescriptionEditor
+                        document={section.document}
+                        label={title}
+                        candidates={candidates}
+                        disabled={pending}
+                        readOnly={!editing}
+                        onChange={(document) => {
+                          const nextDocument =
+                            document === null ||
+                            extractEntityDescriptionText(document).trim()
+                              .length === 0
+                              ? { type: 'doc' as const }
+                              : document;
+
+                          setDraft((current) => {
+                            if (current === null) {
+                              return current;
+                            }
+
+                            const existing = current.customSections.find(
+                              (entry) => entry.id === section.id,
+                            );
+
+                            if (
+                              existing === undefined ||
+                              JSON.stringify(existing.document) ===
+                                JSON.stringify(nextDocument)
+                            ) {
+                              return current;
+                            }
+
+                            return {
+                              ...current,
+                              customSections: current.customSections.map(
+                                (entry) =>
+                                  entry.id === section.id
+                                    ? { ...entry, document: nextDocument }
+                                    : entry,
+                              ),
+                            };
+                          });
+                        }}
+                        onOpenEntity={onOpenEntity}
+                      />
+                    )}
+                    {editing && errors[customDocumentErrorKey(section.id)] ? (
+                      <p className="wc-field__error" role="alert">
+                        {errors[customDocumentErrorKey(section.id)]}
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </DisclosureSection>
+            );
+          })}
+
+          <div className="wc-field-group__actions">
+            <Button
+              id="wc-entity-add-custom-section"
+              variant="secondary"
+              size="sm"
+              disabled={
+                pending ||
+                draft.customSections.length >= ENTITY_CUSTOM_SECTIONS_MAX
+              }
+              onClick={addCustomSection}
+            >
+              {messages.entities.detail.customSectionAdd}
+            </Button>
+          </div>
 
           {historyOpen ? (
             <EntityHistorySection
@@ -2018,6 +2374,36 @@ export function EntityDetailPage({
         />
       ) : null}
 
+      {deletingCustomSection === null ? null : (
+        <Dialog
+          open
+          onClose={() => {
+            setCustomDeleteId(null);
+          }}
+          title={messages.entities.detail.customSectionDeleteTitle(
+            normalizeEntityCustomSectionTitle(deletingCustomSection.title) ||
+              messages.entities.detail.customSectionUntitled,
+          )}
+          actions={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setCustomDeleteId(null);
+                }}
+              >
+                {messages.entities.tags.cancel}
+              </Button>
+              <Button variant="danger" onClick={confirmCustomSectionDelete}>
+                {messages.entities.detail.customSectionDeleteSubmit}
+              </Button>
+            </>
+          }
+        >
+          <p>{messages.entities.detail.customSectionDeleteBody}</p>
+        </Dialog>
+      )}
+
       <Dialog
         open={deleteOpen}
         onClose={() => {
@@ -2064,5 +2450,29 @@ function toDraft(entity: EntityDetail): Draft {
     imageAssetId: entity.imageAssetId,
     galleryAssetIds: entity.gallery.map((item) => item.assetId),
     tagIds: entity.tags.map((tag) => tag.id),
+    customSections: entity.customSections ?? [],
   };
+}
+
+function customSectionKey(id: string): CustomSectionKey {
+  return `custom:${id}`;
+}
+
+function customSectionId(key: CustomSectionKey): string {
+  return key.slice('custom:'.length);
+}
+
+function customTitleErrorKey(id: string): string {
+  return `custom-title:${id}`;
+}
+
+function customDocumentErrorKey(id: string): string {
+  return `custom-document:${id}`;
+}
+
+/** ID opaco de sección propia; `randomUUID` no existe en entornos antiguos. */
+function createCustomSectionId(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+
+  return random ?? `custom-${Math.random().toString(36).slice(2, 10)}`;
 }

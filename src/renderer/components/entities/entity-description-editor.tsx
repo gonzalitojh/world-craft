@@ -19,6 +19,8 @@ export interface EntityDescriptionEditorProps {
   readonly disabled: boolean;
   /** Modo lectura: sin toolbar, sin ayuda y sin rol de formulario. */
   readonly readOnly?: boolean;
+  /** Nombre accesible del editor; por defecto, el de la descripción. */
+  readonly label?: string;
   readonly onChange: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity: (entityId: string) => void;
 }
@@ -29,6 +31,7 @@ export function EntityDescriptionEditor({
   candidates,
   disabled,
   readOnly = false,
+  label,
   onChange,
   onOpenEntity,
 }: EntityDescriptionEditorProps) {
@@ -37,7 +40,7 @@ export function EntityDescriptionEditor({
   return (
     <RichTextEditor
       document={document}
-      label={messages.entities.detail.descriptionLabel}
+      label={label ?? messages.entities.detail.descriptionLabel}
       candidates={candidates}
       hint={messages.entities.detail.descriptionHint}
       disabled={disabled}

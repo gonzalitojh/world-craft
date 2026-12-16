@@ -1700,6 +1700,21 @@ export const es = {
       descriptionEmpty: 'Todavía no hay descripción.',
       addDescription: 'Añadir descripción',
       editDescription: 'Editar descripción',
+      customSectionAdd: 'Añadir sección',
+      customSectionDefaultTitle: 'Nueva sección',
+      customSectionUntitled: 'Sección sin título',
+      customSectionTitleLabel: 'Título de la sección',
+      customSectionTitleRequired: 'La sección necesita un título.',
+      customSectionTitleTooLong: (max: number): string =>
+        `El título no puede superar los ${max} caracteres.`,
+      customSectionEmpty: 'Todavía no hay contenido.',
+      customSectionEdit: 'Editar sección',
+      customSectionDelete: 'Eliminar sección',
+      customSectionDeleteTitle: (title: string): string =>
+        `¿Eliminar la sección «${title}»?`,
+      customSectionDeleteBody:
+        'La sección se quitará de la ficha al guardar. Esta acción no se puede deshacer.',
+      customSectionDeleteSubmit: 'Eliminar sección',
       editFields: 'Editar campos',
       descriptionMeta: (count: number): string =>
         count === 1 ? '1 palabra' : `${count} palabras`,
