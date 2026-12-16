@@ -82,6 +82,12 @@ export interface AppShellProps {
   readonly onActivateTab?: ((key: string) => void) | undefined;
   readonly onCloseTab?: ((key: string) => void) | undefined;
   /**
+   * Acciones de cierre masivo del menú contextual de la tira. Sin ninguna, la
+   * tira no ofrece menú contextual.
+   */
+  readonly onCloseAllTabs?: (() => void) | undefined;
+  readonly onCloseOtherTabs?: ((key: string) => void) | undefined;
+  /**
    * Secciones del mundo activo para el rail. `App` no la pasa cuando no hay
    * mundo activo y entonces el grupo contextual no se pinta.
    */
@@ -392,6 +398,8 @@ export function AppShell({
   activeTabKey,
   onActivateTab,
   onCloseTab,
+  onCloseAllTabs,
+  onCloseOtherTabs,
   worldNav,
   children,
 }: AppShellProps) {
@@ -454,6 +462,19 @@ export function AppShell({
         : view === 'maps' || view === 'map'
           ? 'maps'
           : null;
+
+  // El menú contextual solo existe si el shell puede ofrecer alguna acción:
+  // la tira delega en estos callbacks y no decide guardias por su cuenta.
+  const tabContextMenu =
+    onCloseAllTabs === undefined && onCloseOtherTabs === undefined
+      ? undefined
+      : {
+          label: messages.shell.tabs.menuLabel,
+          closeAllLabel: messages.shell.tabs.closeAll,
+          closeOthersLabel: messages.shell.tabs.closeOthers,
+          onCloseAll: onCloseAllTabs,
+          onCloseOthers: onCloseOtherTabs,
+        };
 
   const renderWorldSection = (section: WorldNavSection): ReactNode => {
     const icon = WORLD_SECTION_ICONS[section.id];
@@ -708,6 +729,7 @@ export function AppShell({
                   closeLabel={messages.shell.tabs.close}
                   onActivate={onActivateTab ?? noop}
                   onClose={onCloseTab ?? noop}
+                  contextMenu={tabContextMenu}
                 />
               </div>
             )}

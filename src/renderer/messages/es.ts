@@ -51,6 +51,9 @@ export const es = {
     tabs: {
       label: 'Documentos abiertos',
       close: (title: string): string => `Cerrar la pestaña «${title}»`,
+      menuLabel: 'Acciones de la pestaña',
+      closeAll: 'Cerrar todas',
+      closeOthers: 'Cerrar las demás',
       back: 'Atrás',
     },
     theme: {

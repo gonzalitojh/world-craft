@@ -1,10 +1,11 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
   TabStrip,
   type TabStripItem,
+  type TabStripProps,
 } from '../../src/renderer/shell/tab-strip';
 
 const items: readonly TabStripItem[] = [
@@ -41,6 +42,34 @@ function renderStrip(activeKey: string | undefined) {
   );
 
   return { ...view, onActivate, onClose };
+}
+
+function renderMenuStrip(overrides: Partial<TabStripProps> = {}) {
+  const onActivate = vi.fn();
+  const onClose = vi.fn();
+  const onCloseAll = vi.fn();
+  const onCloseOthers = vi.fn();
+
+  const view = render(
+    <TabStrip
+      items={items}
+      activeKey="home"
+      label="Documentos abiertos"
+      closeLabel={closeLabel}
+      onActivate={onActivate}
+      onClose={onClose}
+      contextMenu={{
+        label: 'Acciones de la pestaña',
+        closeAllLabel: 'Cerrar todas',
+        closeOthersLabel: 'Cerrar las demás',
+        onCloseAll,
+        onCloseOthers,
+      }}
+      {...overrides}
+    />,
+  );
+
+  return { ...view, onActivate, onClose, onCloseAll, onCloseOthers };
 }
 
 describe('TabStrip', () => {
@@ -358,5 +387,167 @@ describe('TabStrip', () => {
     await user.keyboard('{ArrowLeft}{Delete}');
     expect(world).toHaveFocus();
     expect(onClose).toHaveBeenCalledWith('world:1');
+  });
+
+  describe('menú contextual', () => {
+    it('abre el menú sobre la pestaña pulsada con las acciones disponibles', () => {
+      renderMenuStrip();
+
+      fireEvent.contextMenu(
+        screen.getByRole('tab', { name: 'Ficha del héroe' }),
+        { clientX: 24, clientY: 32 },
+      );
+
+      const menu = screen.getByRole('menu', {
+        name: 'Acciones de la pestaña',
+      });
+
+      expect(
+        within(menu).getByRole('menuitem', { name: 'Cerrar todas' }),
+      ).toBeInTheDocument();
+      expect(
+        within(menu).getByRole('menuitem', { name: 'Cerrar las demás' }),
+      ).toBeInTheDocument();
+    });
+
+    it('cerrar todas invoca la acción y cierra el menú', async () => {
+      const user = userEvent.setup();
+      const { onCloseAll, onCloseOthers } = renderMenuStrip();
+
+      fireEvent.contextMenu(screen.getByRole('tab', { name: 'Mundo Ámbar' }), {
+        clientX: 10,
+        clientY: 10,
+      });
+      await user.click(screen.getByRole('menuitem', { name: 'Cerrar todas' }));
+
+      expect(onCloseAll).toHaveBeenCalledOnce();
+      expect(onCloseOthers).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('cerrar las demás pasa la clave de la pestaña pulsada', async () => {
+      const user = userEvent.setup();
+      const { onCloseAll, onCloseOthers } = renderMenuStrip();
+
+      fireEvent.contextMenu(
+        screen.getByRole('tab', { name: 'Ficha del héroe' }),
+        { clientX: 10, clientY: 10 },
+      );
+      await user.click(
+        screen.getByRole('menuitem', { name: 'Cerrar las demás' }),
+      );
+
+      expect(onCloseOthers).toHaveBeenCalledWith('entity:1:2');
+      expect(onCloseAll).not.toHaveBeenCalled();
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('Escape cierra el menú, no ejecuta nada y devuelve el foco a la pestaña', async () => {
+      const user = userEvent.setup();
+      const { onCloseAll, onCloseOthers } = renderMenuStrip();
+      const world = screen.getByRole('tab', { name: 'Mundo Ámbar' });
+
+      fireEvent.contextMenu(world, { clientX: 10, clientY: 10 });
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(onCloseAll).not.toHaveBeenCalled();
+      expect(onCloseOthers).not.toHaveBeenCalled();
+      expect(world).toHaveFocus();
+    });
+
+    it('un clic fuera cierra el menú sin ejecutar nada', async () => {
+      const user = userEvent.setup();
+      const { onCloseAll, onCloseOthers } = renderMenuStrip();
+
+      fireEvent.contextMenu(screen.getByRole('tab', { name: 'Mundo Ámbar' }), {
+        clientX: 10,
+        clientY: 10,
+      });
+      await user.click(document.body);
+
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(onCloseAll).not.toHaveBeenCalled();
+      expect(onCloseOthers).not.toHaveBeenCalled();
+    });
+
+    it('la pestaña base no abre el menú contextual', () => {
+      renderMenuStrip();
+
+      fireEvent.contextMenu(screen.getByRole('tab', { name: 'Inicio' }), {
+        clientX: 10,
+        clientY: 10,
+      });
+
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('con una sola pestaña cerrable no ofrece cerrar las demás', () => {
+      const worldOnly: readonly TabStripItem[] = [
+        { key: 'world:1', title: 'Mundo Ámbar', closable: true },
+      ];
+
+      renderMenuStrip({ items: worldOnly });
+      fireEvent.contextMenu(screen.getByRole('tab', { name: 'Mundo Ámbar' }), {
+        clientX: 10,
+        clientY: 10,
+      });
+
+      const menu = screen.getByRole('menu');
+
+      expect(
+        within(menu).getByRole('menuitem', { name: 'Cerrar todas' }),
+      ).toBeInTheDocument();
+      expect(
+        within(menu).queryByRole('menuitem', { name: 'Cerrar las demás' }),
+      ).toBeNull();
+    });
+
+    it('sin acciones del shell no abre el menú', () => {
+      renderStrip('home');
+
+      fireEvent.contextMenu(screen.getByRole('tab', { name: 'Mundo Ámbar' }), {
+        clientX: 10,
+        clientY: 10,
+      });
+
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('deja de mostrar el menú si la pestaña objetivo desaparece', () => {
+      const onCloseAll = vi.fn();
+      const onCloseOthers = vi.fn();
+      const contextMenu = {
+        label: 'Acciones de la pestaña',
+        closeAllLabel: 'Cerrar todas',
+        closeOthersLabel: 'Cerrar las demás',
+        onCloseAll,
+        onCloseOthers,
+      };
+      const homeOnly: readonly TabStripItem[] = [
+        { key: 'home', title: 'Inicio', closable: false },
+      ];
+      const strip = (tabs: readonly TabStripItem[]) => (
+        <TabStrip
+          items={tabs}
+          label="Documentos abiertos"
+          closeLabel={closeLabel}
+          onActivate={vi.fn()}
+          onClose={vi.fn()}
+          contextMenu={contextMenu}
+        />
+      );
+      const { rerender } = render(strip(items));
+
+      fireEvent.contextMenu(
+        screen.getByRole('tab', { name: 'Ficha del héroe' }),
+        { clientX: 10, clientY: 10 },
+      );
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+
+      rerender(strip(homeOnly));
+
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
   });
 });

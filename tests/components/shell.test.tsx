@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -542,6 +542,59 @@ describe('AppShell', () => {
     );
 
     expect(onCloseTab).toHaveBeenCalledWith(worldTab.key);
+  });
+
+  it('conecta el cierre masivo de la tira desde el menú contextual', async () => {
+    const user = userEvent.setup();
+    const onCloseAllTabs = vi.fn();
+    const onCloseOtherTabs = vi.fn();
+    const entityTab: TabStripItem = {
+      key: 'entity:1:2',
+      title: 'Ficha del héroe',
+      closable: true,
+    };
+
+    renderShell({
+      tabs: [worldTab, entityTab],
+      activeTabKey: worldTab.key,
+      onCloseAllTabs,
+      onCloseOtherTabs,
+    });
+
+    fireEvent.contextMenu(screen.getByRole('tab', { name: worldTab.title }), {
+      clientX: 12,
+      clientY: 12,
+    });
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.shell.tabs.closeAll,
+      }),
+    );
+
+    expect(onCloseAllTabs).toHaveBeenCalledOnce();
+
+    fireEvent.contextMenu(screen.getByRole('tab', { name: worldTab.title }), {
+      clientX: 12,
+      clientY: 12,
+    });
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.shell.tabs.closeOthers,
+      }),
+    );
+
+    expect(onCloseOtherTabs).toHaveBeenCalledWith(worldTab.key);
+  });
+
+  it('sin acciones de cierre masivo no abre el menú contextual', () => {
+    renderShell({ tabs: openTabs });
+
+    fireEvent.contextMenu(screen.getByRole('tab', { name: worldTab.title }), {
+      clientX: 12,
+      clientY: 12,
+    });
+
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 
   describe('grupo contextual del mundo', () => {
