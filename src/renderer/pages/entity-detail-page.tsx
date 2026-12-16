@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -12,11 +13,17 @@ import {
 import {
   ENTITY_ALIAS_MAX_LENGTH,
   ENTITY_ALIASES_MAX,
+  ENTITY_CUSTOM_FIELDS_MAX,
+  ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH,
+  ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
   ENTITY_CUSTOM_SECTIONS_MAX,
   ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
   ENTITY_GALLERY_MAX,
   ENTITY_TAGS_MAX,
+  normalizeEntityCustomFieldLabel,
+  normalizeEntityCustomFieldValue,
   normalizeEntityCustomSectionTitle,
+  type EntityCustomField,
   type EntityCustomSection,
   type EntityDetail,
   type EntityRichTextDocument,
@@ -57,7 +64,11 @@ import { IconButton } from '../components/icon-button';
 import { Skeleton, SkeletonText } from '../components/skeleton';
 import { TextField } from '../components/text-field';
 import { DisclosureSection } from '../components/disclosure-section';
-import { EntityAttributesFields } from '../components/entities/entity-attributes-fields';
+import {
+  customFieldLabelErrorKey,
+  customFieldValueErrorKey,
+  EntityAttributesFields,
+} from '../components/entities/entity-attributes-fields';
 import { EntityAttributesView } from '../components/entities/entity-attributes-view';
 import { EntityDescriptionEditor } from '../components/entities/entity-description-editor';
 import {
@@ -97,6 +108,7 @@ interface Draft {
   readonly galleryAssetIds: readonly string[];
   readonly tagIds: readonly string[];
   readonly customSections: readonly EntityCustomSection[];
+  readonly customFields: readonly EntityCustomField[];
 }
 
 /** Sección propia identificada en el borrador con el prefijo `custom:`. */
@@ -115,9 +127,11 @@ type FocusTarget =
   | 'add-images'
   | 'add-relation'
   | 'add-custom-section'
+  | 'add-custom-field'
   | 'history-toggle'
   | { readonly kind: 'custom-title'; readonly id: string }
-  | { readonly kind: 'custom-edit'; readonly id: string };
+  | { readonly kind: 'custom-edit'; readonly id: string }
+  | { readonly kind: 'custom-field'; readonly id: string };
 
 interface FocusRequest {
   readonly target: FocusTarget;
@@ -398,11 +412,23 @@ export function EntityDetailPage({
       const target = focusRequest.target;
 
       if (typeof target === 'object') {
-        element = document.getElementById(
-          target.kind === 'custom-title'
-            ? `wc-entity-custom-title-${target.id}`
-            : `wc-entity-custom-edit-${target.id}`,
-        );
+        switch (target.kind) {
+          case 'custom-title':
+            element = document.getElementById(
+              `wc-entity-custom-title-${target.id}`,
+            );
+            break;
+          case 'custom-edit':
+            element = document.getElementById(
+              `wc-entity-custom-edit-${target.id}`,
+            );
+            break;
+          case 'custom-field':
+            element = document.getElementById(
+              `wc-custom-field-label-${target.id}`,
+            );
+            break;
+        }
       } else {
         switch (target) {
           case 'name':
@@ -454,6 +480,9 @@ export function EntityDetailPage({
           case 'add-custom-section':
             element = document.getElementById('wc-entity-add-custom-section');
             break;
+          case 'add-custom-field':
+            element = document.getElementById('wc-entity-add-custom-field');
+            break;
           case 'history-toggle':
             element = document.querySelector<HTMLElement>(
               '[data-section="history"] .wc-disclosure__toggle',
@@ -471,7 +500,8 @@ export function EntityDetailPage({
             element.setSelectionRange(end, end);
           } else if (
             typeof focusRequest.target === 'object' &&
-            focusRequest.target.kind === 'custom-title'
+            (focusRequest.target.kind === 'custom-title' ||
+              focusRequest.target.kind === 'custom-field')
           ) {
             element.select();
           }
@@ -576,6 +606,47 @@ export function EntityDetailPage({
       });
     }
 
+    const customFields: EntityCustomField[] = [];
+
+    for (const field of current.customFields) {
+      const label = normalizeEntityCustomFieldLabel(field.label);
+      const value = normalizeEntityCustomFieldValue(field.value);
+      let fieldValid = true;
+
+      if (label.length === 0) {
+        nextErrors[customFieldLabelErrorKey(field.id)] =
+          messages.entities.detail.customFieldLabelRequired;
+        fieldValid = false;
+      } else if (label.length > ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH) {
+        nextErrors[customFieldLabelErrorKey(field.id)] =
+          messages.entities.detail.customFieldLabelTooLong(
+            ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH,
+          );
+        fieldValid = false;
+      }
+
+      if (value.length > ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH) {
+        nextErrors[customFieldValueErrorKey(field.id)] =
+          messages.entities.detail.customFieldValueTooLong(
+            ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
+          );
+        fieldValid = false;
+      }
+
+      if (!fieldValid) {
+        affected.add('attributes');
+        firstTarget ??= 'attributes';
+      }
+
+      customFields.push({ id: field.id, label, value });
+    }
+
+    // `applyValidationFailure` prioriza la sección de atributos: el foco debe
+    // apuntar al mismo sitio para no quedar en una sección que no se edita.
+    if (affected.has('attributes') && firstTarget !== 'name') {
+      firstTarget = 'attributes';
+    }
+
     if (Object.keys(nextErrors).length > 0 || !values.ok || !description.ok) {
       return {
         ok: false,
@@ -609,6 +680,7 @@ export function EntityDetailPage({
         tagIds: current.tagIds,
         status: current.status,
         customSections,
+        customFields,
       },
     };
   }, [entityId, messages, world.id]);
@@ -1081,6 +1153,97 @@ export function EntityDetailPage({
       editingSectionRef.current = null;
       requestFocus('add-custom-section');
     }
+  };
+
+  /**
+   * Añade un campo propio vacío: ID opaco y foco en su etiqueta para escribir
+   * encima. El autoguardado existente persiste el cambio en el siguiente ciclo.
+   */
+  const addCustomField = (): void => {
+    const current = draftRef.current;
+
+    if (
+      current === null ||
+      current.customFields.length >= ENTITY_CUSTOM_FIELDS_MAX
+    ) {
+      return;
+    }
+
+    const field: EntityCustomField = {
+      id: createCustomFieldId(),
+      label: '',
+      value: '',
+    };
+
+    setDraft((entry) =>
+      entry === null
+        ? entry
+        : { ...entry, customFields: [...entry.customFields, field] },
+    );
+    requestFocus({ kind: 'custom-field', id: field.id });
+  };
+
+  /** Cambia la etiqueta de un campo propio sin mutar el resto del borrador. */
+  const changeCustomFieldLabel = (id: string, label: string): void => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+
+      const existing = current.customFields.find((field) => field.id === id);
+
+      if (existing === undefined || existing.label === label) {
+        return current;
+      }
+
+      return {
+        ...current,
+        customFields: current.customFields.map((field) =>
+          field.id === id ? { ...field, label } : field,
+        ),
+      };
+    });
+  };
+
+  /** Cambia el valor de un campo propio sin mutar el resto del borrador. */
+  const changeCustomFieldValue = (id: string, value: string): void => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+
+      const existing = current.customFields.find((field) => field.id === id);
+
+      if (existing === undefined || existing.value === value) {
+        return current;
+      }
+
+      return {
+        ...current,
+        customFields: current.customFields.map((field) =>
+          field.id === id ? { ...field, value } : field,
+        ),
+      };
+    });
+  };
+
+  /** Elimina un campo propio del borrador; el autoguardado lo persiste. */
+  const removeCustomField = (id: string): void => {
+    setDraft((current) => {
+      if (current === null) {
+        return current;
+      }
+
+      const customFields = current.customFields.filter(
+        (field) => field.id !== id,
+      );
+
+      return customFields.length === current.customFields.length
+        ? current
+        : { ...current, customFields };
+    });
+    // La fila enfocada desaparece: el foco vuelve a un control estable.
+    requestFocus('add-custom-field');
   };
 
   /** El historial guarda una versión manual solo con la ficha ya persistida. */
@@ -2095,7 +2258,7 @@ export function EntityDetailPage({
                 : messages.entities.detail.fieldsMeta(fields.length)
             }
             actions={
-              editingSection === 'attributes' && fields.length > 0 ? (
+              editingSection === 'attributes' ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -2105,7 +2268,7 @@ export function EntityDetailPage({
                 >
                   {messages.entities.detail.done}
                 </Button>
-              ) : fields.length > 0 ? (
+              ) : (
                 <IconButton
                   id="wc-entity-edit-attributes-trigger"
                   label={messages.entities.detail.editFields}
@@ -2117,21 +2280,10 @@ export function EntityDetailPage({
                     enterSectionEdit('attributes');
                   }}
                 />
-              ) : undefined
+              )
             }
           >
-            {fields.length === 0 ? (
-              <p className="wc-page__section-lead">
-                {messages.entities.detail.attributesEmpty}
-              </p>
-            ) : editingSection !== 'attributes' ? (
-              <EntityAttributesView
-                fields={fields}
-                values={draft.attributes}
-                candidates={candidates}
-                onOpenEntity={onOpenEntity}
-              />
-            ) : (
+            {editingSection === 'attributes' ? (
               <EntityAttributesFields
                 fields={fields}
                 values={draft.attributes}
@@ -2155,7 +2307,53 @@ export function EntityDetailPage({
                     return { ...current, attributes };
                   });
                 }}
+                customFields={draft.customFields}
+                onCustomFieldAdd={addCustomField}
+                onCustomFieldLabelChange={changeCustomFieldLabel}
+                onCustomFieldValueChange={changeCustomFieldValue}
+                onCustomFieldRemove={removeCustomField}
               />
+            ) : (
+              <>
+                {fields.length === 0 ? (
+                  <p className="wc-page__section-lead">
+                    {messages.entities.detail.attributesEmpty}
+                  </p>
+                ) : (
+                  <EntityAttributesView
+                    fields={fields}
+                    values={draft.attributes}
+                    candidates={candidates}
+                    onOpenEntity={onOpenEntity}
+                  />
+                )}
+                {draft.customFields.length === 0 ? null : (
+                  <div
+                    className="wc-page__section"
+                    role="group"
+                    aria-label={messages.entities.detail.customFieldsTitle}
+                  >
+                    <h4 className="wc-page__section-title">
+                      {messages.entities.detail.customFieldsTitle}
+                    </h4>
+                    <dl className="wc-attributes-view">
+                      {draft.customFields.map((field) => (
+                        <Fragment key={field.id}>
+                          <dt>
+                            {normalizeEntityCustomFieldLabel(field.label) ||
+                              messages.entities.detail.customFieldUntitled}
+                          </dt>
+                          <dd>
+                            {field.value.length === 0
+                              ? messages.entities.attributes.emptyOption
+                              : field.value}
+                          </dd>
+                        </Fragment>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+              </>
             )}
           </DisclosureSection>
 
@@ -2451,6 +2649,7 @@ function toDraft(entity: EntityDetail): Draft {
     galleryAssetIds: entity.gallery.map((item) => item.assetId),
     tagIds: entity.tags.map((tag) => tag.id),
     customSections: entity.customSections ?? [],
+    customFields: entity.customFields ?? [],
   };
 }
 
@@ -2475,4 +2674,11 @@ function createCustomSectionId(): string {
   const random = globalThis.crypto?.randomUUID?.();
 
   return random ?? `custom-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** ID opaco de campo propio, con el mismo respaldo que las secciones. */
+function createCustomFieldId(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+
+  return random ?? `field-${Math.random().toString(36).slice(2, 10)}`;
 }

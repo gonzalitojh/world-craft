@@ -1715,6 +1715,19 @@ export const es = {
       customSectionDeleteBody:
         'La sección se quitará de la ficha al guardar. Esta acción no se puede deshacer.',
       customSectionDeleteSubmit: 'Eliminar sección',
+      customFieldsTitle: 'Campos de esta ficha',
+      customFieldAdd: 'Añadir campo',
+      customFieldLabelLabel: 'Etiqueta',
+      customFieldValueLabel: 'Valor',
+      customFieldRemove: 'Quitar',
+      customFieldRemoveNamed: (label: string): string =>
+        `Quitar el campo ${label}`,
+      customFieldUntitled: 'sin etiqueta',
+      customFieldLabelRequired: 'La etiqueta del campo es obligatoria.',
+      customFieldLabelTooLong: (max: number): string =>
+        `La etiqueta no puede superar los ${max} caracteres.`,
+      customFieldValueTooLong: (max: number): string =>
+        `El valor no puede superar los ${max} caracteres.`,
       editFields: 'Editar campos',
       descriptionMeta: (count: number): string =>
         count === 1 ? '1 palabra' : `${count} palabras`,

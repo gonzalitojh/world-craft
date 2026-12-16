@@ -31,8 +31,11 @@ import type {
   AssetSummary,
 } from '@/shared/contracts/assets';
 import {
+  ENTITY_CUSTOM_FIELDS_MAX,
+  ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
   ENTITY_CUSTOM_SECTIONS_MAX,
   ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
+  type EntityCustomField,
   type EntityCustomSection,
   type EntityDetail,
   type EntityDuplicateInput,
@@ -3502,7 +3505,7 @@ describe('ficha como documento vivo', () => {
     expect(screen.queryByText('Sin valor')).toBeNull();
   });
 
-  it('explica que el tipo no tiene campos adicionales cuando no define ninguno', async () => {
+  it('explica que el tipo no tiene campos adicionales y permite añadir campos propios', async () => {
     const user = userEvent.setup();
     renderPage({
       type: { ...baseType, fields: [] },
@@ -3518,15 +3521,23 @@ describe('ficha como documento vivo', () => {
     expect(
       screen.getByText(messages.entities.detail.attributesEmpty),
     ).toBeVisible();
-    // Sin campos no hay disparador de edición de atributos.
+    // Aunque el tipo no defina campos, la sección siempre se puede editar
+    // para añadir campos propios.
     expect(
       document.getElementById('wc-entity-edit-attributes-trigger'),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('button', {
+    ).not.toBeNull();
+
+    await user.click(
+      screen.getByRole('button', {
         name: messages.entities.detail.editFields,
       }),
-    ).toBeNull();
+    );
+
+    expect(
+      within(attributesSection()).getByRole('button', {
+        name: messages.entities.detail.customFieldAdd,
+      }),
+    ).toBeVisible();
   });
 
   it('formatea las fechas de campo en UTC sin desplazar el día', async () => {
@@ -3599,10 +3610,13 @@ describe('ficha como documento vivo', () => {
     await enterAttributesEdit(user);
     expectAttributesInEdit();
 
-    const section = within(attributesSection());
-
+    // Solo los encabezados de los grupos del tipo: el bloque de campos propios
+    // añade su propio `<h4>` («Campos de esta ficha») al final.
     expect(
-      section.getAllByRole('heading', { level: 4 }).map((h) => h.textContent),
+      Array.from(
+        attributesSection().querySelectorAll('section > h4'),
+        (heading) => heading.textContent,
+      ),
     ).toEqual(['Trayectoria', 'Vínculos']);
     expect(attributeGroupSections()).toHaveLength(3);
     expect(attributesSection().querySelectorAll('.wc-form-grid')).toHaveLength(
@@ -3788,7 +3802,11 @@ describe('ficha como documento vivo', () => {
     expect(attributesSection().querySelectorAll('.wc-form-grid')).toHaveLength(
       1,
     );
-    expect(attributesSection().querySelectorAll('h4')).toHaveLength(0);
+    // El bloque de campos propios siempre está en edición y trae su `<h4>`,
+    // pero ningún grupo del tipo con sección.
+    expect(attributesSection().querySelectorAll('section > h4')).toHaveLength(
+      0,
+    );
     expect(attributeControl('origen')).not.toBeNull();
   });
 
@@ -4226,5 +4244,275 @@ describe('secciones personalizadas', () => {
       );
     });
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('campos propios', () => {
+  const campoClima: EntityCustomField = {
+    id: 'campo-clima',
+    label: 'Clima',
+    value: 'Tormenta',
+  };
+
+  const campoFauna: EntityCustomField = {
+    id: 'campo-fauna',
+    label: 'Fauna',
+    value: 'Peces',
+  };
+
+  function customFieldLabel(id: string): HTMLInputElement {
+    const input = document.getElementById(`wc-custom-field-label-${id}`);
+
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error(`No se encontró la etiqueta del campo propio ${id}.`);
+    }
+
+    return input;
+  }
+
+  function customFieldValue(id: string): HTMLInputElement {
+    const input = document.getElementById(`wc-custom-field-value-${id}`);
+
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error(`No se encontró el valor del campo propio ${id}.`);
+    }
+
+    return input;
+  }
+
+  function customFieldsGroup(): HTMLElement {
+    return within(attributesSection()).getByRole('group', {
+      name: messages.entities.detail.customFieldsTitle,
+    });
+  }
+
+  function customFieldRow(id: string): HTMLElement {
+    const row = document.querySelector<HTMLElement>(
+      `[data-custom-field="${id}"]`,
+    );
+
+    if (row === null) {
+      throw new Error(`No se encontró la fila del campo propio ${id}.`);
+    }
+
+    return row;
+  }
+
+  it('muestra los campos guardados en lectura y los edita sin perderlos', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      entity: { ...baseEntity, customFields: [campoClima] },
+    });
+    await waitForEntity();
+    await expandAttributesSection(user);
+
+    const group = customFieldsGroup();
+
+    expect(within(group).getByText('Clima')).toBeVisible();
+    expect(within(group).getByText('Tormenta')).toBeVisible();
+    expect(group.querySelector('dl')).not.toBeNull();
+
+    await enterAttributesEdit(user);
+
+    expect(customFieldLabel(campoClima.id)).toHaveValue('Clima');
+    expect(customFieldValue(campoClima.id)).toHaveValue('Tormenta');
+
+    await user.click(sectionDoneButton(attributesSection()));
+
+    await waitFor(() => {
+      expect(
+        document.getElementById(`wc-custom-field-label-${campoClima.id}`),
+      ).toBeNull();
+    });
+
+    const readGroup = customFieldsGroup();
+
+    expect(within(readGroup).getByText('Clima')).toBeVisible();
+    expect(within(readGroup).getByText('Tormenta')).toBeVisible();
+  });
+
+  it('Añadir campo crea una fila vacía, enfoca su etiqueta y autoguarda el campo normalizado', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+    await enterAttributesEdit(user);
+
+    await user.click(
+      within(attributesSection()).getByRole('button', {
+        name: messages.entities.detail.customFieldAdd,
+      }),
+    );
+
+    const row = customFieldsGroup().querySelector<HTMLElement>(
+      '[data-custom-field]',
+    );
+
+    expect(row).not.toBeNull();
+    const id = row?.getAttribute('data-custom-field') ?? '';
+    const label = customFieldLabel(id);
+    const value = customFieldValue(id);
+
+    expect(label).toHaveValue('');
+    expect(value).toHaveValue('');
+    await waitFor(() => {
+      expect(label).toHaveFocus();
+    });
+
+    await user.type(label, '  Clima  ');
+    await user.type(value, '  Tormenta  ');
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(update.mock.calls.at(-1)?.[0].customFields).toEqual([
+        { id, label: 'Clima', value: 'Tormenta' },
+      ]);
+    });
+  });
+
+  it('editar y quitar campos propios autoguarda el array final', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      entity: { ...baseEntity, customFields: [campoClima, campoFauna] },
+    });
+    await waitForEntity();
+    await enterAttributesEdit(user);
+
+    const label = customFieldLabel(campoClima.id);
+
+    await user.clear(label);
+    await user.type(label, 'Clima costero');
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.entities.detail.customFieldRemoveNamed('Fauna'),
+      }),
+    );
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(update.mock.calls.at(-1)?.[0].customFields).toEqual([
+        { id: campoClima.id, label: 'Clima costero', value: 'Tormenta' },
+      ]);
+    });
+  });
+
+  it('una etiqueta vacía bloquea el guardado y se recupera al escribir', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      entity: { ...baseEntity, customFields: [campoClima] },
+    });
+    await waitForEntity();
+    await enterAttributesEdit(user);
+
+    const label = customFieldLabel(campoClima.id);
+
+    await user.clear(label);
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(label).toHaveAttribute('aria-invalid', 'true');
+    });
+    expect(
+      within(customFieldRow(campoClima.id)).getByRole('alert'),
+    ).toHaveTextContent(messages.entities.detail.customFieldLabelRequired);
+    expect(update).not.toHaveBeenCalled();
+
+    await user.type(label, 'Clima');
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    expect(update.mock.calls.at(-1)?.[0].customFields).toEqual([
+      { id: campoClima.id, label: 'Clima', value: 'Tormenta' },
+    ]);
+  });
+
+  it('un valor por encima del máximo bloquea el guardado', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      entity: { ...baseEntity, customFields: [campoClima] },
+    });
+    await waitForEntity();
+    await enterAttributesEdit(user);
+
+    const value = customFieldValue(campoClima.id);
+
+    // El input no recorta con maxlength a propósito: decide el contrato.
+    expect(value).not.toHaveAttribute('maxlength');
+    fireEvent.change(value, {
+      target: { value: 'x'.repeat(ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH + 1) },
+    });
+    // Ctrl+S fuerza la validación explícita sin esperar al autoguardado.
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(
+        within(customFieldRow(campoClima.id)).getByRole('alert'),
+      ).toHaveTextContent(
+        messages.entities.detail.customFieldValueTooLong(
+          ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
+        ),
+      );
+    });
+    expect(value).toHaveAttribute('aria-invalid', 'true');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('con el máximo de campos el botón de añadir está deshabilitado', async () => {
+    const user = userEvent.setup();
+    const fullFields: EntityCustomField[] = Array.from(
+      { length: ENTITY_CUSTOM_FIELDS_MAX },
+      (_, index) => ({
+        id: `campo-${index}`,
+        label: `Campo ${index}`,
+        value: `Valor ${index}`,
+      }),
+    );
+
+    renderPage({
+      entity: { ...baseEntity, customFields: fullFields },
+    });
+    await waitForEntity();
+    await enterAttributesEdit(user);
+
+    expect(
+      customFieldsGroup().querySelectorAll('[data-custom-field]'),
+    ).toHaveLength(ENTITY_CUSTOM_FIELDS_MAX);
+    expect(
+      within(attributesSection()).getByRole('button', {
+        name: messages.entities.detail.customFieldAdd,
+      }),
+    ).toBeDisabled();
+  });
+
+  it('conserva y autoguarda etiquetas duplicadas porque solo los ids son únicos', async () => {
+    const user = userEvent.setup();
+    const primerClima: EntityCustomField = { ...campoClima, value: 'Sol' };
+    const segundoClima: EntityCustomField = {
+      id: 'campo-clima-2',
+      label: 'Clima',
+      value: 'Lluvia',
+    };
+    const { update } = renderPage({
+      entity: {
+        ...baseEntity,
+        customFields: [primerClima, segundoClima],
+      },
+    });
+    await waitForEntity();
+    await enterAttributesEdit(user);
+
+    const value = customFieldValue(segundoClima.id);
+
+    await user.clear(value);
+    await user.type(value, 'Tormenta');
+    await waitPastAutosave();
+
+    await waitFor(() => {
+      expect(update.mock.calls.at(-1)?.[0].customFields).toEqual([
+        { id: primerClima.id, label: 'Clima', value: 'Sol' },
+        { id: segundoClima.id, label: 'Clima', value: 'Tormenta' },
+      ]);
+    });
   });
 });
