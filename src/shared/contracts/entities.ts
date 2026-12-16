@@ -185,6 +185,16 @@ export interface EntityRemoveInput {
   readonly id: string;
 }
 
+/** Datos para duplicar una ficha; sin nombre se usa «Copia de …». */
+export interface EntityDuplicateInput {
+  readonly worldId: string;
+  readonly id: string;
+  readonly name?: string | undefined;
+}
+
+/** Resultado de duplicar una ficha; `null` si no existe o está en la papelera. */
+export type EntityDuplicateResult = EntityDetail | null;
+
 /** Resultado de mover una ficha a la papelera. */
 export interface EntityDeleteResult {
   readonly deleted: boolean;

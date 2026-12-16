@@ -16,10 +16,13 @@
  */
 import {
   ENTITY_GALLERY_MAX,
+  ENTITY_NAME_MAX_LENGTH,
   ENTITY_TAGS_MAX,
   type EntityCreateInput,
   type EntityDeleteResult,
   type EntityDetail,
+  type EntityDuplicateInput,
+  type EntityDuplicateResult,
   type EntityGalleryItem,
   type EntityGetInput,
   type EntityListInput,
@@ -67,6 +70,7 @@ export interface EntitiesService {
   list(input: EntityListInput): readonly EntitySummary[];
   get(input: EntityGetInput): EntityDetail | null;
   create(input: EntityCreateInput): EntityDetail;
+  duplicate(input: EntityDuplicateInput): EntityDuplicateResult;
   update(input: EntityUpdateInput): EntityDetail | null;
   setFavorite(input: EntitySetFavoriteInput): EntityDetail | null;
   remove(input: EntityRemoveInput): EntityDeleteResult;
@@ -373,6 +377,78 @@ export function createEntitiesService(
       return toDetail(record, tagsList, record.gallery);
     },
 
+    duplicate(input) {
+      if (!repository.worldExists(input.worldId)) {
+        return null;
+      }
+
+      const existing = repository.findById(input.worldId, input.id);
+
+      if (existing === null || existing.deletedAt !== null) {
+        return null;
+      }
+
+      const type = requireType(input.worldId, existing.typeId);
+      const defaultName = `Copia de ${existing.name}`;
+      const name =
+        input.name ??
+        (defaultName.length > ENTITY_NAME_MAX_LENGTH
+          ? defaultName
+              .slice(0, ENTITY_NAME_MAX_LENGTH)
+              .replace(/[\uD800-\uDBFF]$/, '')
+              .trimEnd()
+          : defaultName);
+      const { editable, gallery } = normalizeEditable(input.worldId, type, {
+        name,
+        aliases: existing.aliases,
+        summary: existing.summary,
+        description: parseDescription(existing.description),
+        attributes: existing.attributes,
+        imageAssetId: existing.imageAssetId,
+        galleryAssetIds: existing.gallery.map((item) => item.assetId),
+        tagIds: existing.tags.map((tag) => tag.id),
+        status: existing.status,
+      });
+      const at = now();
+      const slug = uniqueEntitySlug(
+        slugifyEntityName(editable.name),
+        (candidate) => repository.findBySlug(input.worldId, candidate) !== null,
+      );
+      const tagsList = resolveTags(input.worldId, editable.tagIds);
+      const record: EntityRecord = {
+        id: generateId(),
+        worldId: input.worldId,
+        typeId: type.id,
+        typeKey: type.key,
+        typeName: type.name,
+        typeIcon: type.icon,
+        typeColor: type.color,
+        name: editable.name,
+        slug,
+        aliases: editable.aliases,
+        summary: editable.summary,
+        description: editable.description.json,
+        descriptionText: editable.description.text,
+        imageAssetId: editable.imageAssetId,
+        attributes: editable.attributes,
+        status: editable.status,
+        isFavorite: false,
+        tags: tagsList,
+        gallery: gallery.map(toGalleryItem),
+        createdAt: at,
+        updatedAt: at,
+        deletedAt: null,
+      };
+
+      write(() => {
+        repository.insert(record);
+        repository.replaceTags(record.id, editable.tagIds);
+        repository.replaceGallery(record.id, editable.galleryAssetIds);
+      });
+
+      return toDetail(record, tagsList, record.gallery);
+    },
+
     update(input) {
       const existing = repository.findById(input.worldId, input.id);
 
@@ -523,6 +599,7 @@ export function createUnavailableEntitiesService(): EntitiesService {
     list: unavailable,
     get: unavailable,
     create: unavailable,
+    duplicate: unavailable,
     update: unavailable,
     setFavorite: unavailable,
     remove: unavailable,

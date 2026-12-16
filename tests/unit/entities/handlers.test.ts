@@ -61,6 +61,7 @@ function createEntitiesService(
     list: vi.fn(() => [detail]),
     get: vi.fn(() => detail),
     create: vi.fn(() => detail),
+    duplicate: vi.fn(() => detail),
     update: vi.fn(() => detail),
     setFavorite: vi.fn(() => detail),
     remove: vi.fn(() => ({ deleted: true })),
