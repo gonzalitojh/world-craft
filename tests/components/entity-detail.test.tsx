@@ -47,6 +47,7 @@ const TAG_SUR_ID = '01900000-0000-7000-8000-000000000005';
 const ASSET_ID = '01900000-0000-7000-8000-000000000006';
 const NUEVA_ID = '01900000-0000-7000-8000-000000000007';
 const GALERIA_ID = '01900000-0000-7000-8000-000000000008';
+const OTRA_ENTITY_ID = '01900000-0000-7000-8000-000000000009';
 
 beforeAll(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
@@ -291,6 +292,8 @@ const backlinkRelation: RelationEdge = {
 interface ApiOptions {
   readonly type?: EntityTypeSummary;
   readonly entity?: EntityDetail;
+  /** Detalles alternativos por id para ejercitar el cambio de ficha. */
+  readonly entitiesById?: Readonly<Record<string, EntityDetail>>;
   readonly entityError?: boolean;
   readonly updateError?: boolean | (() => boolean);
   readonly updateImpl?: (
@@ -328,10 +331,16 @@ function createApi(options: ApiOptions = {}) {
           } as EntityDetail,
         };
   });
-  const get = vi.fn(async () =>
+  const get = vi.fn(async (input?: { readonly id: string }) =>
     options.entityError === true
       ? { ok: false as const, error: { code: 'internal', message: 'fallo' } }
-      : { ok: true as const, data: entity },
+      : {
+          ok: true as const,
+          data:
+            (input === undefined
+              ? undefined
+              : options.entitiesById?.[input.id]) ?? entity,
+        },
   );
   let relationListCalls = 0;
   const listRelations = vi.fn(async () => {
@@ -439,7 +448,7 @@ function renderPage(options: ApiOptions = {}) {
   const onEntityLoaded = vi.fn();
   const onEntityRemoved = vi.fn();
 
-  function Harness() {
+  function Harness({ entityId }: { readonly entityId: string }) {
     const [entityView, setEntityView] = useState<EntityViewPreferences>(
       () => viewState,
     );
@@ -451,7 +460,7 @@ function renderPage(options: ApiOptions = {}) {
     return (
       <EntityDetailPage
         world={world}
-        entityId={ENTITY_ID}
+        entityId={entityId}
         onBack={onBack}
         onOpenEntity={onOpenEntity}
         onNotify={onNotify}
@@ -463,11 +472,15 @@ function renderPage(options: ApiOptions = {}) {
     );
   }
 
-  const view = render(
-    <I18nProvider locale="es">
-      <Harness />
-    </I18nProvider>,
-  );
+  function pageTree(id: string) {
+    return (
+      <I18nProvider locale="es">
+        <Harness entityId={id} />
+      </I18nProvider>
+    );
+  }
+
+  const view = render(pageTree(ENTITY_ID));
 
   return {
     ...view,
@@ -477,6 +490,11 @@ function renderPage(options: ApiOptions = {}) {
     onOpenEntity,
     onEntityLoaded,
     onEntityRemoved,
+    // Renderiza la misma instancia de página con otra ficha, sin `key`:
+    // ejercita el efecto de carga que reinicia cabecera y sección en edición.
+    rerenderWithEntityId: (id: string): void => {
+      view.rerender(pageTree(id));
+    },
   };
 }
 
@@ -533,6 +551,157 @@ async function enterEdit(
   });
 
   return name;
+}
+
+function descriptionSection(): HTMLElement {
+  const section = document.getElementById('wc-entity-section-description');
+
+  if (section === null) {
+    throw new Error('No se encontró la sección de descripción.');
+  }
+
+  return section;
+}
+
+function attributesSection(): HTMLElement {
+  const section = document.getElementById('wc-entity-section-attributes');
+
+  if (section === null) {
+    throw new Error('No se encontró la sección de atributos.');
+  }
+
+  return section;
+}
+
+function headerElement(): HTMLElement {
+  const header = document.querySelector<HTMLElement>('.wc-document-header');
+
+  if (header === null) {
+    throw new Error('No se encontró la cabecera del documento.');
+  }
+
+  return header;
+}
+
+/** Campo Nombre de la cabecera, o `null` si la cabecera sigue en lectura. */
+function headerNameInputOrNull(): HTMLElement | null {
+  return within(headerElement()).queryByLabelText(
+    messages.entities.detail.nameLabel,
+    { exact: false },
+  );
+}
+
+function descriptionEditor(): HTMLElement {
+  const editor = descriptionSection().querySelector<HTMLElement>(
+    '.wc-editor__content',
+  );
+
+  if (editor === null) {
+    throw new Error('No se encontró el editor de descripción.');
+  }
+
+  return editor;
+}
+
+/** Envoltorio del editor: `data-readonly` refleja la edición por sección. */
+function descriptionEditorWrapper(): HTMLElement {
+  const wrapper = descriptionSection().querySelector<HTMLElement>('.wc-editor');
+
+  if (wrapper === null) {
+    throw new Error('No se encontró el envoltorio del editor de descripción.');
+  }
+
+  return wrapper;
+}
+
+function descriptionToolbarOrNull(): HTMLElement | null {
+  return within(descriptionSection()).queryByRole('toolbar', {
+    name: messages.entities.editor.label,
+  });
+}
+
+/**
+ * Botón «Listo» acotado a una sección: cabecera y sección pueden mostrarlo a
+ * la vez, así que nunca se selecciona en toda la página.
+ */
+function sectionDoneButton(section: HTMLElement): HTMLElement {
+  return within(section).getByRole('button', {
+    name: messages.entities.detail.done,
+  });
+}
+
+function headerDoneButton(): HTMLElement {
+  return within(headerElement()).getByRole('button', {
+    name: messages.entities.detail.done,
+  });
+}
+
+async function enterDescriptionEdit(
+  user: ReturnType<typeof userEvent.setup>,
+  triggerName: string = messages.entities.detail.editDescription,
+): Promise<HTMLElement> {
+  await user.click(
+    within(descriptionSection()).getByRole('button', { name: triggerName }),
+  );
+  const editor = descriptionEditor();
+
+  await waitFor(() => {
+    expect(descriptionEditor()).toHaveFocus();
+  });
+
+  return editor;
+}
+
+async function enterAttributesEdit(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<HTMLElement> {
+  await user.click(
+    within(attributesSection()).getByRole('button', {
+      name: messages.entities.detail.editFields,
+    }),
+  );
+  const control = attributeControl();
+
+  if (control === null) {
+    throw new Error('No apareció el primer campo de atributos al editar.');
+  }
+
+  await waitFor(() => {
+    expect(attributeControl()).toHaveFocus();
+  });
+
+  return control;
+}
+
+/** Primer campo de la plantilla base (`origen`); solo existe en edición. */
+function attributeControl(key = 'origen'): HTMLElement | null {
+  return document.getElementById(`wc-attribute-${key}`);
+}
+
+/** Los atributos están en vista si no hay controles y sí la lista `dl`. */
+function expectAttributesInView(): void {
+  expect(attributeControl()).toBeNull();
+  expect(attributesSection().querySelector('dl')).not.toBeNull();
+  expect(attributesSection().querySelector('.wc-form-grid')).toBeNull();
+}
+
+/** Los atributos están en edición si hay controles y no la lista `dl`. */
+function expectAttributesInEdit(): void {
+  expect(attributeControl()).not.toBeNull();
+  expect(attributesSection().querySelector('dl')).toBeNull();
+  expect(attributesSection().querySelector('.wc-form-grid')).not.toBeNull();
+}
+
+function expectHeaderInRead(): void {
+  expect(headerNameInputOrNull()).toBeNull();
+  expect(
+    screen.getByRole('button', { name: messages.entities.detail.edit }),
+  ).toBeVisible();
+}
+
+function expectDescriptionReadOnly(): void {
+  expect(descriptionToolbarOrNull()).toBeNull();
+  expect(descriptionEditorWrapper()).toHaveAttribute('data-readonly', 'true');
 }
 
 function propertiesPanel(): HTMLElement {
@@ -743,12 +912,24 @@ describe('ficha como documento vivo', () => {
     ).toBeNull();
   });
 
-  it('en edición la barra tiene cinco controles y las acciones avanzadas viven en Formato', async () => {
+  it('Editar la cabecera no hace editable la descripción: la barra aparece solo al editar la descripción y tiene cinco controles', async () => {
     const user = userEvent.setup();
     renderPage();
     await waitForEntity();
 
     await enterEdit(user);
+
+    // Aislamiento de la cabecera: su modo de edición no toca descripción ni
+    // atributos, que siguen en lectura/vista.
+    expectDescriptionReadOnly();
+    expectAttributesInView();
+    expect(
+      within(descriptionSection()).getByRole('button', {
+        name: messages.entities.detail.editDescription,
+      }),
+    ).toBeVisible();
+
+    await enterDescriptionEdit(user);
 
     const toolbar = screen.getByRole('toolbar', {
       name: messages.entities.editor.label,
@@ -955,6 +1136,307 @@ describe('ficha como documento vivo', () => {
     ).toHaveAttribute('aria-expanded', 'true');
     expect(name).toHaveFocus();
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('Editar descripción hace editable solo la descripción y enfoca el editor', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+
+    expectDescriptionReadOnly();
+    expect(
+      document.getElementById('wc-entity-edit-description-trigger'),
+    ).not.toBeNull();
+
+    const editor = await enterDescriptionEdit(user);
+
+    // Descripción editable: barra presente, editor interactivo y con foco.
+    expect(descriptionToolbarOrNull()).not.toBeNull();
+    expect(descriptionEditorWrapper()).toHaveAttribute(
+      'data-readonly',
+      'false',
+    );
+    expect(editor).toHaveAttribute('role', 'combobox');
+    expect(editor).toHaveFocus();
+    expect(sectionDoneButton(descriptionSection())).toBeVisible();
+    expect(
+      document.getElementById('wc-entity-edit-description-trigger'),
+    ).toBeNull();
+
+    // Cabecera intacta en lectura y atributos en vista, sin controles.
+    expectHeaderInRead();
+    expect(
+      within(headerElement()).getByRole('heading', {
+        level: 2,
+        name: 'Mara Viento',
+      }),
+    ).toBeVisible();
+    expectAttributesInView();
+  });
+
+  it('Añadir descripción con la descripción vacía hace editable solo la descripción y enfoca el editor', async () => {
+    const user = userEvent.setup();
+    renderPage({ entity: { ...baseEntity, description: null } });
+    await waitForEntity();
+
+    expect(
+      within(descriptionSection()).getByText(
+        messages.entities.detail.descriptionEmpty,
+      ),
+    ).toBeVisible();
+    expect(
+      within(descriptionSection()).getByRole('button', {
+        name: messages.entities.detail.addDescription,
+      }),
+    ).toHaveAttribute('id', 'wc-entity-edit-description-trigger');
+    expect(
+      descriptionSection().querySelector('.wc-editor__content'),
+    ).toBeNull();
+
+    const editor = await enterDescriptionEdit(
+      user,
+      messages.entities.detail.addDescription,
+    );
+
+    expect(descriptionToolbarOrNull()).not.toBeNull();
+    expect(descriptionEditorWrapper()).toHaveAttribute(
+      'data-readonly',
+      'false',
+    );
+    expect(editor).toHaveFocus();
+    expect(
+      within(descriptionSection()).queryByText(
+        messages.entities.detail.descriptionEmpty,
+      ),
+    ).toBeNull();
+
+    expectHeaderInRead();
+    expectAttributesInView();
+  });
+
+  it('Editar campos hace editables solo los atributos y enfoca el primer campo', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+
+    expectAttributesInView();
+    expect(
+      document.getElementById('wc-entity-edit-attributes-trigger'),
+    ).not.toBeNull();
+
+    const control = await enterAttributesEdit(user);
+
+    expect(control).toHaveFocus();
+    expect(control).toHaveValue('Puerto Sal');
+    expectAttributesInEdit();
+    expect(
+      screen.getByRole('button', {
+        name: new RegExp(messages.entities.detail.attributesTitle),
+      }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(sectionDoneButton(attributesSection())).toBeVisible();
+    expect(
+      document.getElementById('wc-entity-edit-attributes-trigger'),
+    ).toBeNull();
+
+    // Descripción sigue en lectura y la cabecera no entra en edición.
+    expectDescriptionReadOnly();
+    expectHeaderInRead();
+  });
+
+  it('Listo de la descripción devuelve solo esa sección a lectura y enfoca su botón', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    await enterDescriptionEdit(user);
+    await user.click(sectionDoneButton(descriptionSection()));
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expectDescriptionReadOnly();
+      expect(
+        document.getElementById('wc-entity-edit-description-trigger'),
+      ).toHaveFocus();
+    });
+    expectHeaderInRead();
+    expectAttributesInView();
+  });
+
+  it('Listo de campos devuelve solo esa sección a vista, conserva la cabecera en edición y enfoca su botón', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    // Cabecera y sección en edición a la vez: hay dos botones «Listo».
+    await enterEdit(user);
+    await enterAttributesEdit(user);
+    expect(headerNameInputOrNull()).not.toBeNull();
+    expect(headerDoneButton()).toBeVisible();
+    expect(sectionDoneButton(attributesSection())).toBeVisible();
+
+    await user.click(sectionDoneButton(attributesSection()));
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+      expectAttributesInView();
+      expect(
+        document.getElementById('wc-entity-edit-attributes-trigger'),
+      ).toHaveFocus();
+    });
+
+    // La cabecera sigue en edición: no se ha tocado su modo.
+    expect(headerNameInputOrNull()).not.toBeNull();
+    expect(headerDoneButton()).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: messages.entities.detail.edit }),
+    ).toBeNull();
+    expectDescriptionReadOnly();
+  });
+
+  it('Listo de cabecera también limpia la sección en edición simultánea', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    await enterEdit(user);
+    await enterDescriptionEdit(user);
+    expect(descriptionToolbarOrNull()).not.toBeNull();
+    expect(headerDoneButton()).toBeVisible();
+
+    await user.click(headerDoneButton());
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expectHeaderInRead();
+      expectDescriptionReadOnly();
+      expect(
+        screen.getByRole('button', { name: messages.entities.detail.edit }),
+      ).toHaveFocus();
+    });
+  });
+
+  it('un error de nombre y de campo con Listo de cabecera enfoca Nombre y monta los campos inválidos', async () => {
+    const requiredType: EntityTypeSummary = {
+      ...baseType,
+      fields: [
+        {
+          key: 'origen',
+          label: 'Origen',
+          type: 'text',
+          required: true,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    const { update } = renderPage({
+      type: requiredType,
+      entity: { ...baseEntity, attributes: {} },
+    });
+    await waitForEntity();
+
+    const name = await enterEdit(user);
+    await user.clear(name);
+    await user.click(headerDoneButton());
+
+    // Prioridad nombre > atributos: foco en Nombre, cabecera en edición y
+    // la sección de atributos montada en edición con el control inválido.
+    await waitFor(() => {
+      expect(name).toHaveFocus();
+      expectAttributesInEdit();
+    });
+    expect(name).toHaveValue('');
+    expect(headerNameInputOrNull()).not.toBeNull();
+    expect(attributeControl()).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      screen.getByRole('button', {
+        name: new RegExp(messages.entities.detail.attributesTitle),
+      }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(sectionDoneButton(attributesSection())).toBeVisible();
+    expectDescriptionReadOnly();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('editar una sección devuelve la anterior a lectura y luego a vista', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await waitForEntity();
+
+    await enterDescriptionEdit(user);
+    expect(descriptionToolbarOrNull()).not.toBeNull();
+
+    // Al pasar a campos, la descripción vuelve a lectura automáticamente.
+    const control = await enterAttributesEdit(user);
+
+    expect(control).toHaveFocus();
+    expectDescriptionReadOnly();
+    expectAttributesInEdit();
+    expectHeaderInRead();
+
+    // Y al volver a la descripción, los campos regresan a la vista.
+    await enterDescriptionEdit(user);
+    expect(descriptionToolbarOrNull()).not.toBeNull();
+    expectAttributesInView();
+    expectHeaderInRead();
+  });
+
+  it('Ctrl+S tras editar solo la descripción guarda y limpia la sección', async () => {
+    const user = userEvent.setup();
+    const { update } = renderPage();
+    await waitForEntity();
+
+    await enterDescriptionEdit(user);
+    expectHeaderInRead();
+
+    expect(fireEvent.keyDown(window, { key: 's', ctrlKey: true })).toBe(false);
+
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expectDescriptionReadOnly();
+    });
+    expect(
+      document.getElementById('wc-entity-edit-description-trigger'),
+    ).not.toBeNull();
+    expectHeaderInRead();
+  });
+
+  it('cambiar de ficha reinicia la cabecera y la sección en edición', async () => {
+    const user = userEvent.setup();
+    const otra: EntityDetail = {
+      ...baseEntity,
+      id: OTRA_ENTITY_ID,
+      name: 'Otra Cartógrafa',
+      slug: 'otra-cartografa',
+    };
+    const { rerenderWithEntityId } = renderPage({
+      entitiesById: { [OTRA_ENTITY_ID]: otra },
+    });
+    await waitForEntity();
+
+    await enterEdit(user);
+    await enterDescriptionEdit(user);
+    expect(headerNameInputOrNull()).not.toBeNull();
+    expect(descriptionToolbarOrNull()).not.toBeNull();
+
+    rerenderWithEntityId(OTRA_ENTITY_ID);
+    await waitForEntity('Otra Cartógrafa');
+
+    expectHeaderInRead();
+    expectDescriptionReadOnly();
+    expectAttributesInView();
+    expect(
+      document.getElementById('wc-entity-edit-description-trigger'),
+    ).not.toBeNull();
+    expect(
+      document.getElementById('wc-entity-edit-attributes-trigger'),
+    ).not.toBeNull();
   });
 
   it('las secciones se pliegan con teclado y su cuerpo cerrado queda oculto', async () => {
@@ -1543,7 +2025,7 @@ describe('ficha como documento vivo', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('Ctrl+S guarda solo en edición y no actúa con un diálogo abierto', async () => {
+  it('Ctrl+S guarda solo en edición de cabecera, no sale del modo y no actúa con un diálogo abierto', async () => {
     const user = userEvent.setup();
     const { update } = renderPage();
     await waitForEntity();
@@ -1557,6 +2039,9 @@ describe('ficha como documento vivo', () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalledTimes(1);
     });
+
+    // Ctrl+S persiste sin salir del modo de edición de la cabecera.
+    expect(headerDoneButton()).toBeVisible();
 
     // Con un diálogo abierto, el atajo se cancela pero no guarda.
     await user.click(

@@ -93,11 +93,15 @@ interface Draft {
   readonly tagIds: readonly string[];
 }
 
+type EditableSection = 'description' | 'attributes';
+
 type FocusTarget =
   | 'name'
   | 'description'
   | 'attributes'
   | 'edit-trigger'
+  | 'edit-description-trigger'
+  | 'edit-attributes-trigger'
   | 'alert'
   | 'add-images'
   | 'add-relation'
@@ -187,11 +191,13 @@ function PanelIcon() {
 /**
  * Detalle de una ficha como documento vivo.
  *
- * Lectura por defecto y un único modo de edición de página. El contenido se
- * autoguarda con una cola serializada; el panel de propiedades solo edita
- * portada, estado y etiquetas. Las secciones conservan su estado de plegado en
- * la memoria de sesión y los errores abren la sección afectada antes de mover
- * el foco.
+ * Lectura por defecto. La cabecera (nombre, alias y resumen) tiene su propio
+ * modo de edición, independiente de la edición por sección: descripción y
+ * atributos se editan una a la vez, sin obligar a entrar en el modo de cabecera
+ * ni viceversa. El contenido se autoguarda con una cola serializada; el panel
+ * de propiedades solo edita portada, estado y etiquetas. Las secciones
+ * conservan su estado de plegado en la memoria de sesión y los errores abren
+ * la sección afectada antes de mover el foco.
  */
 export function EntityDetailPage({
   world,
@@ -216,6 +222,9 @@ export function EntityDetailPage({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [mode, setMode] = useState<DocumentMode>('read');
+  const [editingSection, setEditingSection] = useState<EditableSection | null>(
+    null,
+  );
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   const [alertKind, setAlertKind] = useState<'invalid' | 'save' | null>(null);
@@ -251,6 +260,7 @@ export function EntityDetailPage({
   const draftRef = useRef<Draft | null>(null);
   const typeRef = useRef<EntityTypeSummary | null>(null);
   const modeRef = useRef<DocumentMode>('read');
+  const editingSectionRef = useRef<EditableSection | null>(null);
   const skipAutosave = useRef(false);
   const requestRef = useRef(0);
   const relationRequestRef = useRef(0);
@@ -278,6 +288,10 @@ export function EntityDetailPage({
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    editingSectionRef.current = editingSection;
+  }, [editingSection]);
 
   useEffect(() => {
     if (entity !== null) {
@@ -372,6 +386,16 @@ export function EntityDetailPage({
         }
         case 'edit-trigger':
           element = document.getElementById('wc-entity-edit-trigger');
+          break;
+        case 'edit-description-trigger':
+          element = document.getElementById(
+            'wc-entity-edit-description-trigger',
+          );
+          break;
+        case 'edit-attributes-trigger':
+          element = document.getElementById(
+            'wc-entity-edit-attributes-trigger',
+          );
           break;
         case 'alert':
           element = document.getElementById('wc-entity-save-alert');
@@ -502,8 +526,22 @@ export function EntityDetailPage({
       setErrors(failure.errors);
       setAlertKind('invalid');
       setSaveState('dirty');
-      setMode('edit');
-      modeRef.current = 'edit';
+
+      // El modo de cabecera solo se fuerza ante un error de nombre; un error
+      // de sección entra en edición de esa sección sin tocar la cabecera. Si
+      // solo falla el nombre, la sección en edición (si la hay) se conserva.
+      if (failure.errors.name !== undefined) {
+        setMode('edit');
+        modeRef.current = 'edit';
+      }
+
+      if (failure.sections.includes('attributes')) {
+        setEditingSection('attributes');
+        editingSectionRef.current = 'attributes';
+      } else if (failure.sections.includes('description')) {
+        setEditingSection('description');
+        editingSectionRef.current = 'description';
+      }
 
       for (const section of failure.sections) {
         ensureSectionOpen(section);
@@ -641,6 +679,8 @@ export function EntityDetailPage({
           setAlertKind(null);
           setMode('read');
           modeRef.current = 'read';
+          setEditingSection(null);
+          editingSectionRef.current = null;
           setState('ready');
         } else {
           setState('error');
@@ -745,7 +785,7 @@ export function EntityDetailPage({
       // Siempre se evita el diálogo de «guardar página» de Electron.
       event.preventDefault();
 
-      if (modeRef.current !== 'edit') {
+      if (modeRef.current !== 'edit' && editingSectionRef.current === null) {
         return;
       }
 
@@ -753,7 +793,21 @@ export function EntityDetailPage({
         return;
       }
 
-      void flushRef.current({ showState: true, explicit: true });
+      void (async () => {
+        const sectionAtSave = editingSectionRef.current;
+        const outcome = await flushRef.current({
+          showState: true,
+          explicit: true,
+        });
+
+        if (
+          outcome.status === 'saved' &&
+          editingSectionRef.current === sectionAtSave
+        ) {
+          setEditingSection(null);
+          editingSectionRef.current = null;
+        }
+      })();
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -763,25 +817,26 @@ export function EntityDetailPage({
     };
   }, []);
 
-  const enterEdit = useCallback(
-    (target: FocusTarget) => {
-      setMode('edit');
-      modeRef.current = 'edit';
+  // Edición de cabecera: no hace editables descripción ni atributos.
+  const enterEdit = useCallback(() => {
+    setMode('edit');
+    modeRef.current = 'edit';
+    requestFocus('name');
+  }, [requestFocus]);
 
-      if (target === 'description') {
-        ensureSectionOpen('description');
-      }
-
-      if (target === 'attributes') {
-        ensureSectionOpen('attributes');
-      }
-
-      requestFocus(target);
+  // Edición de una sección: no toca el modo de cabecera y sustituye a la
+  // otra sección si estaba en edición.
+  const enterSectionEdit = useCallback(
+    (section: EditableSection) => {
+      ensureSectionOpen(section);
+      setEditingSection(section);
+      editingSectionRef.current = section;
+      requestFocus(section);
     },
     [ensureSectionOpen, requestFocus],
   );
 
-  const handleDone = async (): Promise<void> => {
+  const flushExplicitUntilSettled = async (): Promise<FlushOutcome> => {
     let outcome = await flush({ showState: true, explicit: true });
     let guard = 0;
 
@@ -790,10 +845,45 @@ export function EntityDetailPage({
       guard += 1;
     }
 
+    return outcome;
+  };
+
+  const handleDone = async (): Promise<void> => {
+    const outcome = await flushExplicitUntilSettled();
+
     if (outcome.status === 'saved') {
       setMode('read');
       modeRef.current = 'read';
+      setEditingSection(null);
+      editingSectionRef.current = null;
       requestFocus('edit-trigger');
+    }
+  };
+
+  const handleSectionDone = async (section: EditableSection): Promise<void> => {
+    const outcome = await flushExplicitUntilSettled();
+
+    if (outcome.status === 'saved' && editingSectionRef.current === section) {
+      setEditingSection(null);
+      editingSectionRef.current = null;
+      requestFocus(
+        section === 'description'
+          ? 'edit-description-trigger'
+          : 'edit-attributes-trigger',
+      );
+    }
+  };
+
+  const handleSaveNow = async (): Promise<void> => {
+    const sectionAtSave = editingSectionRef.current;
+    const outcome = await flush({ showState: true, explicit: true });
+
+    if (
+      outcome.status === 'saved' &&
+      editingSectionRef.current === sectionAtSave
+    ) {
+      setEditingSection(null);
+      editingSectionRef.current = null;
     }
   };
 
@@ -1402,13 +1492,13 @@ export function EntityDetailPage({
             favoritePending={favoritePending}
             nameId={nameId}
             onEdit={() => {
-              enterEdit('name');
+              enterEdit();
             }}
             onDone={() => {
               void handleDone();
             }}
             onSaveNow={() => {
-              void flush({ showState: true, explicit: true });
+              void handleSaveNow();
             }}
             onToggleFavorite={() => {
               void toggleFavorite();
@@ -1474,22 +1564,33 @@ export function EntityDetailPage({
             }}
             meta={messages.entities.detail.descriptionMeta(descriptionWords)}
             actions={
-              mode === 'read' ? (
+              editingSection === 'description' ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    enterEdit('description');
+                    void handleSectionDone('description');
+                  }}
+                >
+                  {messages.entities.detail.done}
+                </Button>
+              ) : (
+                <Button
+                  id="wc-entity-edit-description-trigger"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    enterSectionEdit('description');
                   }}
                 >
                   {descriptionEmpty
                     ? messages.entities.detail.addDescription
                     : messages.entities.detail.editDescription}
                 </Button>
-              ) : undefined
+              )
             }
           >
-            {descriptionEmpty && mode === 'read' ? (
+            {descriptionEmpty && editingSection !== 'description' ? (
               <p className="wc-entity-description__empty">
                 {messages.entities.detail.descriptionEmpty}
               </p>
@@ -1499,7 +1600,7 @@ export function EntityDetailPage({
                   document={draft.description}
                   candidates={candidates}
                   disabled={pending}
-                  readOnly={mode === 'read'}
+                  readOnly={editingSection !== 'description'}
                   onChange={(description) => {
                     setDraft((current) => {
                       if (current === null) {
@@ -1528,7 +1629,8 @@ export function EntityDetailPage({
                   }}
                   onOpenEntity={onOpenEntity}
                 />
-                {mode === 'edit' && errors.description !== undefined ? (
+                {editingSection === 'description' &&
+                errors.description !== undefined ? (
                   <p className="wc-field__error" role="alert">
                     {errors.description}
                   </p>
@@ -1564,12 +1666,23 @@ export function EntityDetailPage({
                 : messages.entities.detail.fieldsMeta(fields.length)
             }
             actions={
-              mode === 'read' && fields.length > 0 ? (
+              editingSection === 'attributes' && fields.length > 0 ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => {
-                    enterEdit('attributes');
+                    void handleSectionDone('attributes');
+                  }}
+                >
+                  {messages.entities.detail.done}
+                </Button>
+              ) : fields.length > 0 ? (
+                <Button
+                  id="wc-entity-edit-attributes-trigger"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    enterSectionEdit('attributes');
                   }}
                 >
                   {messages.entities.detail.editFields}
@@ -1581,7 +1694,7 @@ export function EntityDetailPage({
               <p className="wc-page__section-lead">
                 {messages.entities.detail.attributesEmpty}
               </p>
-            ) : mode === 'read' ? (
+            ) : editingSection !== 'attributes' ? (
               <EntityAttributesView
                 fields={fields}
                 values={draft.attributes}
