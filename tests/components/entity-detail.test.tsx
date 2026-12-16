@@ -1910,7 +1910,7 @@ describe('ficha como documento vivo', () => {
     });
   });
 
-  it('explica los valores vacíos y las referencias rotas en la ficha técnica', async () => {
+  it('oculta los valores vacíos en la ficha técnica y explica las referencias rotas', async () => {
     const user = userEvent.setup();
     renderPage({
       entity: {
@@ -1930,11 +1930,139 @@ describe('ficha como documento vivo', () => {
       }),
     );
 
+    const attributesSection = document.getElementById(
+      'wc-entity-section-attributes',
+    );
+
+    expect(attributesSection).not.toBeNull();
+    const section = within(attributesSection as HTMLElement);
+
+    // Los campos omitidos (origen, fundacion) no aparecen en modo lectura,
+    // ni con el antiguo texto «Sin valor».
+    expect(section.queryByText('Origen')).toBeNull();
+    expect(section.queryByText('Fundación')).toBeNull();
+    expect(screen.queryByText('Sin valor')).toBeNull();
+
+    // La mezcla con valores sí se muestra: edad y rango.
+    expect(section.getByText('Edad')).toBeVisible();
     expect(
-      screen.getAllByText(messages.entities.detail.emptyValue).length,
-    ).toBeGreaterThan(0);
+      section.getByText(new Intl.NumberFormat('es-ES').format(34)),
+    ).toBeVisible();
+    expect(section.getByText('Rango')).toBeVisible();
+    expect(section.getByText('Capitana')).toBeVisible();
+
+    // La referencia eliminada conserva su estado explicativo.
     expect(
       screen.getByText(messages.entities.detail.referenceMissing),
+    ).toBeVisible();
+  });
+
+  it('muestra el número cero en la ficha técnica', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      entity: {
+        ...baseEntity,
+        attributes: {
+          edad: 0,
+        },
+      },
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: new RegExp(messages.entities.detail.attributesTitle),
+      }),
+    );
+
+    const attributesSection = document.getElementById(
+      'wc-entity-section-attributes',
+    );
+
+    expect(attributesSection).not.toBeNull();
+    const section = within(attributesSection as HTMLElement);
+
+    expect(section.getByText('Edad')).toBeVisible();
+    expect(
+      section.getByText(new Intl.NumberFormat('es-ES').format(0)),
+    ).toBeVisible();
+  });
+
+  it('oculta las cadenas vacías en la ficha técnica', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      entity: {
+        ...baseEntity,
+        attributes: {
+          origen: '',
+          edad: 34,
+        },
+      },
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: new RegExp(messages.entities.detail.attributesTitle),
+      }),
+    );
+
+    const attributesSection = document.getElementById(
+      'wc-entity-section-attributes',
+    );
+
+    expect(attributesSection).not.toBeNull();
+    const section = within(attributesSection as HTMLElement);
+
+    expect(section.queryByText('Origen')).toBeNull();
+    expect(screen.queryByText('Sin valor')).toBeNull();
+    expect(section.getByText('Edad')).toBeVisible();
+  });
+
+  it('no muestra ningún campo cuando todos los valores están vacíos', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      entity: {
+        ...baseEntity,
+        attributes: {},
+      },
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: new RegExp(messages.entities.detail.attributesTitle),
+      }),
+    );
+
+    const attributesSection = document.getElementById(
+      'wc-entity-section-attributes',
+    );
+
+    expect(attributesSection).not.toBeNull();
+    const section = within(attributesSection as HTMLElement);
+
+    for (const label of ['Origen', 'Edad', 'Fundación', 'Rango', 'Aliado']) {
+      expect(section.queryByText(label)).toBeNull();
+    }
+    expect(screen.queryByText('Sin valor')).toBeNull();
+  });
+
+  it('explica que el tipo no tiene campos adicionales cuando no define ninguno', async () => {
+    const user = userEvent.setup();
+    renderPage({
+      type: { ...baseType, fields: [] },
+    });
+    await waitForEntity();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: new RegExp(messages.entities.detail.attributesTitle),
+      }),
+    );
+
+    expect(
+      screen.getByText(messages.entities.detail.attributesEmpty),
     ).toBeVisible();
   });
 

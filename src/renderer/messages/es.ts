@@ -1707,7 +1707,6 @@ export const es = {
         count === 1 ? '1 imagen' : `${count} imágenes`,
       attributesTitle: 'Campos del tipo',
       attributesEmpty: 'Este tipo no tiene campos adicionales.',
-      emptyValue: 'Sin valor',
       referenceMissing: 'La ficha enlazada ya no está disponible.',
       statusLabel: 'Estado',
       propertiesTitle: 'Propiedades',

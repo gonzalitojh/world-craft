@@ -65,14 +65,7 @@ export function EntityAttributesView({
         const value = values[field.key];
 
         if (isEmptyValue(value)) {
-          return (
-            <Fragment key={field.key}>
-              <dt>{field.label}</dt>
-              <dd className="wc-attributes-view__empty">
-                {messages.entities.detail.emptyValue}
-              </dd>
-            </Fragment>
-          );
+          return null;
         }
 
         if (field.type === 'reference' && typeof value === 'string') {
