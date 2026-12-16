@@ -100,7 +100,8 @@ type FocusTarget =
   | 'edit-trigger'
   | 'alert'
   | 'add-images'
-  | 'add-relation';
+  | 'add-relation'
+  | 'history-toggle';
 
 interface FocusRequest {
   readonly target: FocusTarget;
@@ -221,6 +222,7 @@ export function EntityDetailPage({
   const [pending, setPending] = useState(false);
   const [favoritePending, setFavoritePending] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [coverImportError, setCoverImportError] = useState<string | null>(null);
   const [tagOpen, setTagOpen] = useState(false);
@@ -379,6 +381,11 @@ export function EntityDetailPage({
           break;
         case 'add-relation':
           element = document.getElementById('wc-entity-add-relation');
+          break;
+        case 'history-toggle':
+          element = document.querySelector<HTMLElement>(
+            '[data-section="history"] .wc-disclosure__toggle',
+          );
           break;
       }
 
@@ -1409,6 +1416,10 @@ export function EntityDetailPage({
             onDelete={() => {
               setDeleteOpen(true);
             }}
+            onOpenHistory={() => {
+              setHistoryOpen(true);
+              requestFocus('history-toggle');
+            }}
             onChangeName={(value) => {
               setDraft((current) =>
                 current === null ? current : { ...current, name: value },
@@ -1526,17 +1537,19 @@ export function EntityDetailPage({
             )}
           </DisclosureSection>
 
-          <EntityHistorySection
-            worldId={world.id}
-            entityId={entityId}
-            descriptionEmpty={descriptionEmpty}
-            refreshToken={reloadToken}
-            onBeforeAction={ensureSavedBeforeHistory}
-            onEntityChanged={() => {
-              setReloadToken((current) => current + 1);
-            }}
-            onNotify={onNotify}
-          />
+          {historyOpen ? (
+            <EntityHistorySection
+              worldId={world.id}
+              entityId={entityId}
+              descriptionEmpty={descriptionEmpty}
+              refreshToken={reloadToken}
+              onBeforeAction={ensureSavedBeforeHistory}
+              onEntityChanged={() => {
+                setReloadToken((current) => current + 1);
+              }}
+              onNotify={onNotify}
+            />
+          ) : null}
 
           <DisclosureSection
             id="wc-entity-section-attributes"

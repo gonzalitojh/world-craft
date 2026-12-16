@@ -127,6 +127,13 @@ async function writeDescription(page: Page, text: string): Promise<void> {
 }
 
 async function openHistory(page: Page): Promise<void> {
+  // #298: la sección solo se monta abriendo antes el menú de la ficha.
+  await page
+    .getByRole('button', { name: messages.entities.detail.menuLabel })
+    .click();
+  await page
+    .getByRole('menuitem', { name: messages.entities.history.title })
+    .click();
   await page.locator('[data-section="history"] .wc-disclosure__toggle').click();
   await expect(page.locator('#wc-entity-section-history')).toHaveAttribute(
     'data-open',

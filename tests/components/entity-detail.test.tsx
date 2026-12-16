@@ -363,6 +363,9 @@ function createApi(options: ApiOptions = {}) {
       data: { imported: [] },
     };
   });
+  // Solo el listado vacío: el detalle monta el historial, pero la cobertura
+  // completa de guardado/restauración vive en entity-history.test.tsx.
+  const listVersions = vi.fn(async () => ({ ok: true as const, data: [] }));
 
   const api = {
     entities: {
@@ -404,6 +407,9 @@ function createApi(options: ApiOptions = {}) {
       update: vi.fn(),
       remove: removeRelation,
     },
+    versions: {
+      list: listVersions,
+    },
   } as unknown as WorldCraftApi;
 
   Object.defineProperty(window, 'worldCraft', {
@@ -419,6 +425,7 @@ function createApi(options: ApiOptions = {}) {
     remove,
     removeRelation,
     importAssets,
+    listVersions,
   };
 }
 
@@ -1908,6 +1915,77 @@ describe('ficha como documento vivo', () => {
       expect(onEntityRemoved).toHaveBeenCalledWith(ENTITY_ID);
       expect(onBack).toHaveBeenCalled();
     });
+  });
+
+  it('el historial no está en la ficha hasta abrirlo desde el menú y enfoca su toggle', async () => {
+    const user = userEvent.setup();
+    const { listVersions } = renderPage();
+    await waitForEntity();
+
+    // Al abrir la ficha no hay sección ni toggle de historial (#298).
+    expect(document.getElementById('wc-entity-section-history')).toBeNull();
+    expect(document.querySelector('[data-section="history"]')).toBeNull();
+    expect(listVersions).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.history.title,
+      }),
+    );
+
+    // La sección aparece montada pero plegada: cargar solo al desplegarla.
+    await waitFor(() => {
+      expect(
+        document.getElementById('wc-entity-section-history'),
+      ).not.toBeNull();
+    });
+    const section = document.getElementById(
+      'wc-entity-section-history',
+    ) as HTMLElement;
+    const toggle = section.querySelector<HTMLElement>('.wc-disclosure__toggle');
+
+    expect(section).toHaveAttribute('data-open', 'false');
+    expect(toggle).not.toBeNull();
+    await waitFor(() => {
+      expect(toggle).toHaveFocus();
+    });
+    expect(listVersions).not.toHaveBeenCalled();
+
+    // Desplegar carga las versiones (mock mínimo; el detalle completo está
+    // en entity-history.test.tsx) y volver a plegar oculta sin desmontar.
+    await user.click(toggle as HTMLElement);
+
+    await waitFor(() => {
+      expect(section).toHaveAttribute('data-open', 'true');
+      expect(listVersions).toHaveBeenCalledWith({
+        worldId: WORLD_ID,
+        entityId: ENTITY_ID,
+        limit: 200,
+      });
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByText(messages.entities.history.empty),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(toggle as HTMLElement);
+
+    await waitFor(() => {
+      expect(section).toHaveAttribute('data-open', 'false');
+    });
+    expect(document.getElementById('wc-entity-section-history')).toBe(section);
+
+    // El menú sigue ofreciendo Borrar tras abrir y volver a ocultar.
+    await user.click(
+      screen.getByRole('button', { name: messages.entities.detail.menuLabel }),
+    );
+    expect(
+      screen.getByRole('menuitem', { name: messages.entities.detail.delete }),
+    ).toBeVisible();
   });
 
   it('oculta los valores vacíos en la ficha técnica y explica las referencias rotas', async () => {

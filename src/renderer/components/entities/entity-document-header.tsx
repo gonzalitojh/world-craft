@@ -34,6 +34,7 @@ export interface EntityDocumentHeaderProps {
   readonly onDone: () => void;
   readonly onSaveNow: () => void;
   readonly onToggleFavorite: () => void;
+  readonly onOpenHistory: () => void;
   readonly onDelete: () => void;
   readonly onChangeName: (value: string) => void;
   readonly onChangeAliases: (value: string) => void;
@@ -71,6 +72,7 @@ export function EntityDocumentHeader({
   onDone,
   onSaveNow,
   onToggleFavorite,
+  onOpenHistory,
   onDelete,
   onChangeName,
   onChangeAliases,
@@ -176,6 +178,11 @@ export function EntityDocumentHeader({
             triggerTooltip={messages.entities.detail.menuLabel}
             align="end"
             items={[
+              {
+                id: 'history',
+                label: messages.entities.history.title,
+                onSelect: onOpenHistory,
+              },
               {
                 id: 'delete-entity',
                 label: messages.entities.detail.delete,
