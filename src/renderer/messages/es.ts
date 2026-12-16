@@ -2173,6 +2173,24 @@ export const es = {
       },
     },
   },
+  graph: {
+    title: 'Grafo',
+    lead: 'Explora cómo se conectan las fichas de este mundo.',
+    loading: 'Cargando el grafo…',
+    errorTitle: 'No se pudo cargar el grafo',
+    errorDescription: 'No se pudieron leer las fichas y relaciones del mundo.',
+    retry: 'Volver a intentar',
+    emptyEntitiesTitle: 'Todavía no hay fichas',
+    emptyEntitiesDescription:
+      'Crea fichas en el mundo para verlas como nodos del grafo.',
+    emptyRelationsTitle: 'Todavía no hay relaciones',
+    emptyRelationsDescription:
+      'Relaciona dos fichas para que aparezca la primera arista.',
+    count: (nodes: number, edges: number): string =>
+      `${nodes === 1 ? '1 nodo' : `${nodes} nodos`} · ${edges === 1 ? '1 arista' : `${edges} aristas`}`,
+    canvasLabel: 'Lienzo del grafo',
+    previewLabel: 'Nodos y aristas del grafo',
+  },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',
     palette: {
