@@ -113,7 +113,7 @@ export function EntityDocumentHeader({
   };
 
   return (
-    <header className="wc-document-header">
+    <header className="wc-document-header" data-mode={mode}>
       <div className="wc-document-header__top">
         <div className="wc-document-header__badges">
           <Badge tone="neutral">

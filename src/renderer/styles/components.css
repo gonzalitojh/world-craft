@@ -2882,6 +2882,115 @@
   color: var(--danger);
 }
 
+/*
+ * Ficha en edición (#300): la cabecera y el editor de la descripción se
+ * leen como parte del documento, no como un formulario aparte. Tras #299
+ * la descripción se edita con la cabecera en modo lectura
+ * (`editingSection='description'`), así que el ámbito es la página de la
+ * ficha (`.wc-page--entity`) y no el `data-mode` de la página; dentro de
+ * ella, `data-mode='edit'` de la cabecera acota sus campos. Todo va
+ * prefijado por `.wc-page--entity` para no tocar las reglas compartidas
+ * de `.wc-field*` / `.wc-editor*` ni otros ámbitos (manuscrito, formulario
+ * de mundo u otros editores).
+ */
+.wc-page--entity
+  .wc-document-header[data-mode='edit']
+  .wc-document-header__fields {
+  /* Misma medida que alias, resumen y meta en lectura (68ch). El `gap`
+   * existente en la regla base de `__fields` se conserva sin redeclararlo. */
+  max-inline-size: 68ch;
+}
+
+.wc-page--entity .wc-document-header[data-mode='edit'] .wc-field__label {
+  /* Jerarquía editorial y secundaria, sin perder contraste. El peso lo
+   * aporta la regla compartida de `.wc-field__label`; el tamaño del
+   * control no cambia. */
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.wc-page--entity
+  .wc-document-header[data-mode='edit']
+  .wc-field__control:not(:disabled):not([readonly]) {
+  /* Sin la tarjeta blanca de `--surface-raised` + `--border-strong`:
+   * reposo transparente y borde suave. No se redeclarán padding,
+   * alto mínimo, tipografía ni foco, que siguen siendo los compartidos. */
+  background-color: transparent;
+  border-color: var(--border);
+}
+
+.wc-page--entity
+  .wc-document-header[data-mode='edit']
+  .wc-field__control:hover:not(:disabled):not([readonly]) {
+  /* Al pasar el ratón el borde se afirma para seguir comunicando que el
+   * campo es editable. */
+  border-color: var(--border-strong);
+}
+
+.wc-page--entity
+  .wc-document-header[data-mode='edit']
+  .wc-field--invalid
+  .wc-field__control {
+  /* Override explícito sobre el borde suave anterior para que el error
+   * (p. ej. el del nombre) no quede tapado. */
+  border-color: var(--danger);
+}
+
+.wc-page--entity
+  .wc-document-header[data-mode='edit']
+  .wc-field--invalid
+  .wc-field__control:hover:not(:disabled):not([readonly]) {
+  /* También en hover tras la regla genérica: el ratón no sustituye el
+   * borde de error por `--border-strong`. */
+  border-color: var(--danger);
+}
+
+/*
+ * Editor de la descripción solo en la ficha (#300): en edición adopta la
+ * misma medida nominal (68ch) que la lectura y su tipografía editorial
+ * —sin prometer igualdad exacta en píxeles, porque `ch` se calcula con
+ * la fuente de la envoltura y con la serif del contenido en lectura— y
+ * pierde el fondo `--surface-raised` que lo hacía parecer un campo
+ * aparte.
+ */
+.wc-page--entity .wc-editor[data-readonly='false'] {
+  max-inline-size: 68ch;
+}
+
+.wc-page--entity
+  .wc-editor[data-readonly='false']:not([data-disabled='true'])
+  .wc-editor__toolbar {
+  background-color: transparent;
+  border-color: var(--border);
+}
+
+.wc-page--entity
+  .wc-editor[data-readonly='false']:not([data-disabled='true'])
+  .wc-editor__content {
+  background-color: transparent;
+  border-color: var(--border);
+  font-family: var(--font-content);
+  font-size: var(--text-lg);
+  line-height: var(--leading-relaxed);
+  /* Se conservan intactos, heredados de la regla compartida, el alto
+   * (12rem/32rem), el padding, el overflow y el foco visible
+   * (`:focus-visible` con outline de `--focus`): no se redeclarán. */
+}
+
+.wc-page--entity
+  .wc-editor[data-readonly='false'][data-disabled='true']
+  .wc-editor__toolbar,
+.wc-page--entity
+  .wc-editor[data-readonly='false'][data-disabled='true']
+  .wc-editor__content {
+  /* Después de las reglas editables y con el prefijo de la ficha, este
+   * estado restaura el comportamiento deshabilitado global frente a la
+   * mayor especificidad del ámbito anterior. */
+  border-color: var(--disabled-border);
+  background-color: var(--disabled-surface);
+  color: var(--disabled-text);
+}
+
 .wc-document-header--skeleton {
   gap: var(--space-3);
 }
