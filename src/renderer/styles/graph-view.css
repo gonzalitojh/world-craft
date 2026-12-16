@@ -1,0 +1,262 @@
+/* ==========================================================================
+ * Lienzo del Grafo.
+ * --------------------------------------------------------------------------
+ * Un lienzo infinito con cámara propia: pan, zoom, encuadre y 100 %. Usa solo
+ * roles de `semantic.css` y las marcas `--entity-*` para los tipos; no hay
+ * colores literales ni overrides por tema. La capa de nodos comparte la
+ * transformación de la cámara con `transform-origin: 0 0`, así que las
+ * posiciones del layout se usan tal cual, en coordenadas del mundo.
+ * ========================================================================== */
+
+/* --- Contenedor y viewport ------------------------------------------------ */
+
+.wc-graph-canvas {
+  position: relative;
+  isolation: isolate;
+  block-size: clamp(22rem, 58vh, 40rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-sunken);
+  overflow: hidden;
+}
+
+/*
+ * Superficie enfocable y medible: recibe el teclado, la rueda y los gestos de
+ * puntero. `touch-action: none` deja que el arrastre no compita con el scroll.
+ */
+.wc-graph-canvas__viewport {
+  position: absolute;
+  inset: 0;
+  /* `clip` (donde existe) impide que enfocar un nodo fuera de vista desplace
+   * el contenido con un scroll programático; `hidden` es el respaldo. */
+  overflow: hidden;
+  overflow: clip;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.wc-graph-canvas__viewport[data-panning='true'] {
+  cursor: grabbing;
+}
+
+.wc-graph-canvas__viewport:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 var(--focus-width) var(--focus);
+}
+
+/* --- Aristas -------------------------------------------------------------- */
+
+.wc-graph-canvas__edges {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.wc-graph-canvas__edge-line {
+  stroke-opacity: 0.55;
+}
+
+/* El color de la arista es el del tipo de relación; el texto encima del trazo
+ * del fondo se mantiene legible en cualquier zoom. */
+.wc-graph-canvas__edges [data-color='moss'] {
+  color: var(--entity-moss);
+}
+
+.wc-graph-canvas__edges [data-color='ochre'] {
+  color: var(--entity-ochre);
+}
+
+.wc-graph-canvas__edges [data-color='danger'] {
+  color: var(--entity-danger);
+}
+
+.wc-graph-canvas__edges [data-color='prussian'] {
+  color: var(--entity-prussian);
+}
+
+.wc-graph-canvas__edge-label {
+  fill: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  paint-order: stroke;
+  stroke: var(--surface-sunken);
+  stroke-linejoin: round;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+/* --- Capa de nodos -------------------------------------------------------- */
+
+.wc-graph-canvas__nodes {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  /* La capa no intercepta el arrastre; cada botón lo rehabilita. */
+  pointer-events: none;
+}
+
+.wc-graph-node {
+  --wc-graph-node-color: var(--border-strong);
+  --wc-graph-node-surface: var(--surface-sunken);
+
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 15rem;
+  box-sizing: border-box;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--wc-graph-node-color);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  text-align: start;
+  /* La posición del layout es el centro del nodo: las aristas llegan a él. */
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: box-shadow var(--motion-fast) var(--ease-standard);
+}
+
+.wc-graph-node:hover {
+  border-color: var(--focus);
+}
+
+.wc-graph-node:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.wc-graph-node[aria-pressed='true'] {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 var(--focus-width) var(--focus);
+}
+
+.wc-graph-node[data-type-color='moss'] {
+  --wc-graph-node-color: var(--entity-moss);
+  --wc-graph-node-surface: var(--entity-moss-surface);
+}
+
+.wc-graph-node[data-type-color='ochre'] {
+  --wc-graph-node-color: var(--entity-ochre);
+  --wc-graph-node-surface: var(--entity-ochre-surface);
+}
+
+.wc-graph-node[data-type-color='danger'] {
+  --wc-graph-node-color: var(--entity-danger);
+  --wc-graph-node-surface: var(--entity-danger-surface);
+}
+
+.wc-graph-node[data-type-color='prussian'] {
+  --wc-graph-node-color: var(--entity-prussian);
+  --wc-graph-node-surface: var(--entity-prussian-surface);
+}
+
+.wc-graph-node__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--wc-graph-node-surface);
+  color: var(--wc-graph-node-color);
+}
+
+.wc-graph-node__icon svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.wc-graph-node__text {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.wc-graph-node__name {
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-graph-node__type {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-graph-node__cover {
+  flex: 0 0 auto;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+/* --- Barra de acciones y pista ------------------------------------------- */
+
+.wc-graph-canvas__actions {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  max-inline-size: calc(100% - var(--space-4));
+  padding: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+}
+
+.wc-graph-canvas__zoom {
+  min-inline-size: 4.5rem;
+  padding-inline: var(--space-1);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.wc-graph-canvas__actual-size {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.wc-graph-canvas__hint {
+  position: absolute;
+  inset-block-end: var(--space-2);
+  inset-inline-start: var(--space-2);
+  max-inline-size: min(30rem, calc(100% - var(--space-4)));
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-graph-node {
+    transition: none;
+  }
+}

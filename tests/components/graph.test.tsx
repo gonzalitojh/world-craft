@@ -192,7 +192,7 @@ describe('página de grafo', () => {
     expect(
       within(
         screen.getByRole('group', { name: messages.graph.canvasLabel }),
-      ).getByRole('img', { name: messages.graph.previewLabel }),
+      ).getByRole('button', { name: /Mara Viento/ }),
     ).toBeInTheDocument();
   });
 
@@ -295,7 +295,7 @@ describe('página de grafo', () => {
       await screen.findByText(messages.graph.count(1, 0)),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('img', { name: messages.graph.previewLabel }),
+      screen.getByRole('group', { name: messages.graph.canvasLabel }),
     ).toBeInTheDocument();
   });
 
@@ -378,7 +378,7 @@ describe('página de grafo', () => {
 
     renderWithI18n(<GraphPage world={worldA} onOpenEntity={onOpenEntity} />);
 
-    await screen.findByRole('img', { name: messages.graph.previewLabel });
+    await screen.findByRole('group', { name: messages.graph.canvasLabel });
 
     expect(onOpenEntity).not.toHaveBeenCalled();
   });

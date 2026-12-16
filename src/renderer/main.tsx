@@ -22,6 +22,7 @@ import './styles/relations.css';
 import './styles/trash.css';
 import './styles/maps.css';
 import './styles/versions.css';
+import './styles/graph-view.css';
 
 /** Margen máximo para leer las preferencias antes del primer render. */
 const BOOTSTRAP_TIMEOUT_MS = 1500;

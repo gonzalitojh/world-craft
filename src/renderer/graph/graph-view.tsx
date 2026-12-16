@@ -3,8 +3,8 @@
  *
  * Es una sección más del mundo, no una pestaña propia: no llama a ninguna API
  * de pestañas. Cuando una ficha deba abrirse, delega en `onOpenEntity`, que
- * reutiliza la pestaña existente. En esta rebanada solo se pinta una vista
- * previa estática del modelo; el lienzo interactivo se añadirá después.
+ * reutiliza la pestaña existente. El modelo se pinta con `GraphCanvas`, que
+ * aporta la cámara del lienzo (pan, zoom, encuadre y 100 %).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -21,6 +21,7 @@ import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
 import { useI18n } from '../i18n/provider';
+import { GraphCanvas, type GraphCanvasMode } from './graph-canvas';
 import {
   buildGraphModel,
   EMPTY_GRAPH_FILTERS,
@@ -31,13 +32,12 @@ import {
 
 const CANVAS_WIDTH = 960;
 const CANVAS_HEIGHT = 640;
-const NODE_RADIUS = 6;
 
 /** Estado de carga del contenido del grafo. */
 export type GraphLoadState = 'loading' | 'ready' | 'error';
 
 /** Modo de la vista: simple o completa. */
-export type GraphMode = 'simple' | 'full';
+export type GraphMode = GraphCanvasMode;
 
 /** Estado de sesión de la vista: filtros, fijados, selección y foco. */
 export interface GraphSessionState {
@@ -180,8 +180,8 @@ export interface GraphPageProps {
   /**
    * Abre la pestaña de una ficha existente.
    *
-   * Contrato para el lienzo y los paneles futuros: en esta rebanada no hay
-   * nodos interactivos, así que no se desestructura.
+   * Contrato para el lienzo y los paneles: el lienzo ya selecciona nodos y
+   * abrir su ficha se conectará aquí más adelante.
    */
   readonly onOpenEntity: (entityId: string) => void;
 }
@@ -279,7 +279,7 @@ export function GraphPage({ world }: GraphPageProps) {
     snapshot.state === 'ready' &&
     snapshot.entities.length > 0 &&
     snapshot.relations.length === 0;
-  const showsPreview =
+  const showsGraph =
     snapshot.state === 'ready' &&
     snapshot.entities.length > 0 &&
     snapshot.relations.length > 0;
@@ -323,64 +323,24 @@ export function GraphPage({ world }: GraphPageProps) {
         />
       ) : null}
 
-      {showsPreview ? (
+      {showsGraph ? (
         <>
           <p className="wc-page__section-lead">
             <Badge tone="neutral">
               {messages.graph.count(model.nodes.length, model.edges.length)}
             </Badge>
           </p>
-          <div
-            className="wc-graph-view__canvas"
-            role="group"
-            aria-label={messages.graph.canvasLabel}
-          >
-            <svg
-              className="wc-graph-view__preview"
-              viewBox={`0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}`}
-              role="img"
-              aria-label={messages.graph.previewLabel}
-            >
-              <g stroke="currentColor" strokeOpacity={0.3} strokeWidth={1.5}>
-                {model.edges.map((edge) => {
-                  const source = positions.get(edge.sourceId);
-                  const target = positions.get(edge.targetId);
-
-                  if (source === undefined || target === undefined) {
-                    return null;
-                  }
-
-                  return (
-                    <line
-                      key={edge.id}
-                      x1={source.x}
-                      y1={source.y}
-                      x2={target.x}
-                      y2={target.y}
-                    />
-                  );
-                })}
-              </g>
-              <g fill="currentColor" fillOpacity={0.7}>
-                {model.nodes.map((node) => {
-                  const position = positions.get(node.id);
-
-                  if (position === undefined) {
-                    return null;
-                  }
-
-                  return (
-                    <circle
-                      key={node.id}
-                      cx={position.x}
-                      cy={position.y}
-                      r={NODE_RADIUS}
-                    />
-                  );
-                })}
-              </g>
-            </svg>
-          </div>
+          <GraphCanvas
+            key={world.id}
+            nodes={model.nodes}
+            edges={model.edges}
+            positions={positions}
+            mode={session.mode}
+            selectedIds={session.selectedIds}
+            focusNodeId={session.focusNodeId}
+            onSelectNode={session.toggleSelected}
+            label={messages.graph.canvasLabel}
+          />
         </>
       ) : null}
     </div>
