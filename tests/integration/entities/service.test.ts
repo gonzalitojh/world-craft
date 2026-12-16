@@ -15,10 +15,19 @@ import {
 } from '@/main/entity-types/service';
 import { createWorldsService, type WorldsService } from '@/main/worlds/service';
 import {
+  ENTITY_CUSTOM_FIELDS_MAX,
+  ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH,
+  ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
+  ENTITY_CUSTOM_SECTIONS_MAX,
+  ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
   ENTITY_NAME_MAX_LENGTH,
   ENTITY_SLUG_MAX_LENGTH,
   ENTITY_SLUG_PATTERN,
+  type EntityCreateInput,
+  type EntityCustomField,
+  type EntityCustomSection,
   type EntityRichTextDocument,
+  type EntityUpdateInput,
 } from '@/shared/contracts/entities';
 import type { EntityFieldDefinition } from '@/shared/contracts/entity-types';
 
@@ -143,6 +152,43 @@ function descriptionWithLink(
         ],
       },
     ],
+  };
+}
+
+function customSection(
+  id: string,
+  title = 'Historia',
+  text = 'Contenido de la sección',
+): EntityCustomSection {
+  return { id, title, document: description(text) };
+}
+
+function customField(
+  id: string,
+  label = 'Origen',
+  value = 'Puerto Sal',
+): EntityCustomField {
+  return { id, label, value };
+}
+
+function updateInput(
+  worldId: string,
+  id: string,
+  overrides: Partial<EntityUpdateInput> = {},
+): EntityUpdateInput {
+  return {
+    worldId,
+    id,
+    name: 'Mara Viento',
+    aliases: [],
+    summary: null,
+    description: null,
+    attributes: {},
+    imageAssetId: null,
+    galleryAssetIds: [],
+    tagIds: [],
+    status: 'active',
+    ...overrides,
   };
 }
 
@@ -1090,6 +1136,346 @@ describe('servicio de fichas', () => {
       expect(second.id).toBe(first.id);
       expect(second.color).toBe('moss');
       expect(fixture.entities.listTags(world.id)).toHaveLength(1);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('persiste secciones y campos propios al editar y los devuelve en el detalle', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Secciones propias' });
+      const character = fixture.entityTypes
+        .list(world.id)
+        .find((type) => type.key === 'character');
+      expect(character).toBeDefined();
+
+      // La creación no admite estos datos aunque un cliente los envíe.
+      const created = fixture.entities.create({
+        worldId: world.id,
+        typeId: character?.id ?? '',
+        name: 'Mara Viento',
+        customSections: [customSection('section-0')],
+        customFields: [customField('field-0')],
+      } as unknown as EntityCreateInput);
+
+      expect(created.customSections).toEqual([]);
+      expect(created.customFields).toEqual([]);
+
+      const sections: readonly EntityCustomSection[] = [
+        customSection('section-1', '  Rasgos \n\tfísicos ', 'Alta y serena.'),
+        { id: 'section-2', title: 'Historia', document: { type: 'doc' } },
+      ];
+      const fields: readonly EntityCustomField[] = [
+        customField('field-1', '\n Origen\t ', '  Puerto Sal\r\nMareas  '),
+        customField('field-2', 'Edad', ''),
+      ];
+      const updated = fixture.entities.update(
+        updateInput(world.id, created.id, {
+          customSections: sections,
+          customFields: fields,
+        }),
+      );
+
+      expect(updated?.customSections).toEqual([
+        {
+          id: 'section-1',
+          title: 'Rasgos físicos',
+          document: description('Alta y serena.'),
+        },
+        { id: 'section-2', title: 'Historia', document: { type: 'doc' } },
+      ]);
+      expect(updated?.customFields).toEqual([
+        { id: 'field-1', label: 'Origen', value: 'Puerto Sal\nMareas' },
+        { id: 'field-2', label: 'Edad', value: '' },
+      ]);
+      expect(
+        fixture.entities.get({ worldId: world.id, id: created.id }),
+      ).toEqual(updated);
+
+      // Sin las listas en el payload se conserva lo guardado.
+      const kept = fixture.entities.update(updateInput(world.id, created.id));
+
+      expect(kept?.customSections).toEqual(updated?.customSections);
+      expect(kept?.customFields).toEqual(updated?.customFields);
+
+      // Un array vacío las borra todas.
+      const cleared = fixture.entities.update(
+        updateInput(world.id, created.id, {
+          customSections: [],
+          customFields: [],
+        }),
+      );
+
+      expect(cleared?.customSections).toEqual([]);
+      expect(cleared?.customFields).toEqual([]);
+
+      // Un cambio solo en los datos propios también se persiste.
+      const onlyCustom = fixture.entities.update(
+        updateInput(world.id, created.id, {
+          customSections: [customSection('section-3', 'Nueva')],
+        }),
+      );
+
+      expect(onlyCustom?.customSections).toEqual([
+        customSection('section-3', 'Nueva'),
+      ]);
+
+      expect(
+        fixture.entities.remove({ worldId: world.id, id: created.id }),
+      ).toEqual({ deleted: true });
+      expect(
+        fixture.entities.update(
+          updateInput(world.id, created.id, { customSections: [] }),
+        ),
+      ).toBeNull();
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza secciones y campos propios inválidos sin cambiar lo guardado', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Validación propia' });
+      const character = fixture.entityTypes
+        .list(world.id)
+        .find((type) => type.key === 'character');
+      expect(character).toBeDefined();
+
+      const entity = fixture.entities.create({
+        worldId: world.id,
+        typeId: character?.id ?? '',
+        name: 'Mara Viento',
+      });
+      const saved = fixture.entities.update(
+        updateInput(world.id, entity.id, {
+          customSections: [customSection('section-1')],
+          customFields: [customField('field-1')],
+        }),
+      );
+      const missingId = '01900000-0000-7000-8000-000000009999';
+      const otherWorld = fixture.worlds.create({ name: 'Otro mundo' });
+      const foreign = fixture.entities.create({
+        worldId: otherWorld.id,
+        typeId:
+          fixture.entityTypes
+            .list(otherWorld.id)
+            .find((type) => type.key === 'character')?.id ?? '',
+        name: 'Ficha ajena',
+      });
+      const invalidDocument = {
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 6 },
+            content: [{ type: 'text', text: 'No permitido' }],
+          },
+        ],
+      } as unknown as EntityRichTextDocument;
+      const invalidSections: readonly (readonly EntityCustomSection[])[] = [
+        [customSection('section-1'), customSection('section-1')],
+        [customSection('section-1', '   ')],
+        [
+          customSection(
+            'section-1',
+            'x'.repeat(ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH + 1),
+          ),
+        ],
+        [
+          {
+            id: 'section-1',
+            title: 'Documento inválido',
+            document: invalidDocument,
+          },
+        ],
+        [
+          {
+            id: 'section-1',
+            title: 'Enlace roto',
+            document: descriptionWithLink(missingId),
+          },
+        ],
+        [
+          {
+            id: 'section-1',
+            title: 'Enlace a otro mundo',
+            document: descriptionWithLink(foreign.id),
+          },
+        ],
+        Array.from({ length: ENTITY_CUSTOM_SECTIONS_MAX + 1 }, (_, index) =>
+          customSection(`section-${index}`),
+        ),
+        [{ id: '   ', title: 'Sin id', document: { type: 'doc' } }],
+      ];
+
+      for (const sections of invalidSections) {
+        expect(() =>
+          fixture.entities.update(
+            updateInput(world.id, entity.id, { customSections: sections }),
+          ),
+        ).toThrow(EntityInputError);
+      }
+
+      expect(() =>
+        fixture.entities.update(
+          updateInput(world.id, entity.id, {
+            customSections: [
+              { id: 'section-1', title: 42, document: { type: 'doc' } },
+            ] as unknown as EntityCustomSection[],
+          }),
+        ),
+      ).toThrow(EntityInputError);
+
+      const invalidFields: readonly (readonly EntityCustomField[])[] = [
+        [customField('field-1'), customField('field-1')],
+        [customField('field-1', '   ')],
+        [
+          customField(
+            'field-1',
+            'x'.repeat(ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH + 1),
+          ),
+        ],
+        [
+          customField(
+            'field-1',
+            'Origen',
+            'x'.repeat(ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH + 1),
+          ),
+        ],
+        Array.from({ length: ENTITY_CUSTOM_FIELDS_MAX + 1 }, (_, index) =>
+          customField(`field-${index}`),
+        ),
+        [{ id: '  ', label: 'Origen', value: '' }],
+      ];
+
+      for (const fields of invalidFields) {
+        expect(() =>
+          fixture.entities.update(
+            updateInput(world.id, entity.id, { customFields: fields }),
+          ),
+        ).toThrow(EntityInputError);
+      }
+
+      expect(() =>
+        fixture.entities.update(
+          updateInput(world.id, entity.id, {
+            customFields: [
+              { id: 'field-1', label: 'Origen', value: 42 },
+            ] as unknown as EntityCustomField[],
+          }),
+        ),
+      ).toThrow(EntityInputError);
+
+      // Nada de lo rechazado se guardó.
+      expect(
+        fixture.entities.get({ worldId: world.id, id: entity.id }),
+      ).toEqual(saved);
+
+      // Los máximos exactos del contrato sí se aceptan.
+      const atLimit = fixture.entities.update(
+        updateInput(world.id, entity.id, {
+          customSections: Array.from(
+            { length: ENTITY_CUSTOM_SECTIONS_MAX },
+            (_, index) => customSection(`section-${index}`),
+          ),
+          customFields: Array.from(
+            { length: ENTITY_CUSTOM_FIELDS_MAX },
+            (_, index) => customField(`field-${index}`),
+          ),
+        }),
+      );
+
+      expect(atLimit?.customSections).toHaveLength(ENTITY_CUSTOM_SECTIONS_MAX);
+      expect(atLimit?.customFields).toHaveLength(ENTITY_CUSTOM_FIELDS_MAX);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('al duplicar copia secciones y campos propios con identidad nueva', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const world = fixture.worlds.create({ name: 'Copia propia' });
+      const character = fixture.entityTypes
+        .list(world.id)
+        .find((type) => type.key === 'character');
+      expect(character).toBeDefined();
+
+      const original = fixture.entities.create({
+        worldId: world.id,
+        typeId: character?.id ?? '',
+        name: 'Mara Viento',
+      });
+
+      fixture.entities.update(
+        updateInput(world.id, original.id, {
+          customSections: [
+            customSection('section-1', 'Historia', 'Texto de historia.'),
+            customSection('section-2', 'Rasgos', 'Ojos grises.'),
+          ],
+          customFields: [
+            customField('field-1', 'Origen', 'Puerto Sal'),
+            customField('field-2', 'Edad', '32'),
+          ],
+        }),
+      );
+
+      const before = fixture.entities.get({
+        worldId: world.id,
+        id: original.id,
+      });
+      const copy = fixture.entities.duplicate({
+        worldId: world.id,
+        id: original.id,
+      });
+      const originalSectionIds = new Set(
+        before?.customSections?.map((section) => section.id),
+      );
+      const originalFieldIds = new Set(
+        before?.customFields?.map((field) => field.id),
+      );
+
+      expect(copy?.id).not.toBe(original.id);
+      expect(copy?.customSections).toHaveLength(2);
+      expect(copy?.customFields).toHaveLength(2);
+      expect(copy?.customSections?.map((section) => section.title)).toEqual(
+        before?.customSections?.map((section) => section.title),
+      );
+      expect(copy?.customSections?.map((section) => section.document)).toEqual(
+        before?.customSections?.map((section) => section.document),
+      );
+      expect(copy?.customFields?.map((field) => field.label)).toEqual(
+        before?.customFields?.map((field) => field.label),
+      );
+      expect(copy?.customFields?.map((field) => field.value)).toEqual(
+        before?.customFields?.map((field) => field.value),
+      );
+
+      for (const section of copy?.customSections ?? []) {
+        expect(originalSectionIds.has(section.id)).toBe(false);
+      }
+
+      for (const field of copy?.customFields ?? []) {
+        expect(originalFieldIds.has(field.id)).toBe(false);
+      }
+
+      expect(
+        new Set(copy?.customSections?.map((section) => section.id)).size,
+      ).toBe(copy?.customSections?.length);
+      expect(new Set(copy?.customFields?.map((field) => field.id)).size).toBe(
+        copy?.customFields?.length,
+      );
+      expect(
+        fixture.entities.get({ worldId: world.id, id: original.id }),
+      ).toEqual(before);
+      expect(
+        fixture.entities.get({ worldId: world.id, id: copy?.id ?? '' }),
+      ).toEqual(copy);
     } finally {
       await fixture.close();
     }

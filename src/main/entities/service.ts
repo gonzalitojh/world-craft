@@ -15,10 +15,22 @@
  *   recuperables hasta la papelera y la purga.
  */
 import {
+  ENTITY_CUSTOM_FIELDS_MAX,
+  ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH,
+  ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
+  ENTITY_CUSTOM_SECTIONS_MAX,
+  ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
   ENTITY_GALLERY_MAX,
   ENTITY_NAME_MAX_LENGTH,
   ENTITY_TAGS_MAX,
+  isEntityCustomField,
+  isEntityCustomSection,
+  normalizeEntityCustomFieldLabel,
+  normalizeEntityCustomFieldValue,
+  normalizeEntityCustomSectionTitle,
   type EntityCreateInput,
+  type EntityCustomField,
+  type EntityCustomSection,
   type EntityDeleteResult,
   type EntityDetail,
   type EntityDuplicateInput,
@@ -101,6 +113,12 @@ interface NormalizedEditable {
   readonly imageAssetId: string | null;
   readonly galleryAssetIds: readonly string[];
   readonly tagIds: readonly string[];
+}
+
+/** Secciones y campos propios ya normalizados. */
+interface NormalizedCustom {
+  readonly customSections: readonly EntityCustomSection[];
+  readonly customFields: readonly EntityCustomField[];
 }
 
 /** Crea el servicio sobre la base compartida del proceso principal. */
@@ -189,6 +207,169 @@ export function createEntitiesService(
 
     return result;
   };
+
+  const normalizeCustomSections = (
+    worldId: string,
+    raw: readonly EntityCustomSection[],
+  ): readonly EntityCustomSection[] => {
+    if (raw.length > ENTITY_CUSTOM_SECTIONS_MAX) {
+      throw new EntityInputError(
+        'La ficha tiene demasiadas secciones propias.',
+      );
+    }
+
+    const seen = new Set<string>();
+    const sections: EntityCustomSection[] = [];
+
+    for (const entry of raw) {
+      if (!isEntityCustomSection(entry)) {
+        throw new EntityInputError('Una sección propia no es válida.');
+      }
+
+      const id = entry.id.trim();
+
+      if (id.length === 0) {
+        throw new EntityInputError(
+          'Una sección propia no tiene identificador.',
+        );
+      }
+
+      if (seen.has(id)) {
+        throw new EntityInputError(
+          'Las secciones propias no pueden repetir identificador.',
+        );
+      }
+
+      seen.add(id);
+
+      const title = normalizeEntityCustomSectionTitle(entry.title);
+
+      if (title.length === 0) {
+        throw new EntityInputError(
+          'El título de una sección propia es obligatorio.',
+        );
+      }
+
+      if (title.length > ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH) {
+        throw new EntityInputError(
+          'El título de una sección propia es demasiado largo.',
+        );
+      }
+
+      const document = validateDescription(entry.document);
+
+      for (const targetId of collectEntityLinkIds(
+        document.document ?? { type: 'doc' },
+      )) {
+        const target = repository.findReference(worldId, targetId);
+
+        if (target === null || target.deletedAt !== null) {
+          throw new EntityInputError(
+            'Una sección propia enlaza a una ficha que no existe en este mundo.',
+          );
+        }
+      }
+
+      sections.push({
+        id,
+        title,
+        document: document.document ?? { type: 'doc' },
+      });
+    }
+
+    return sections;
+  };
+
+  const normalizeCustomFields = (
+    raw: readonly EntityCustomField[],
+  ): readonly EntityCustomField[] => {
+    if (raw.length > ENTITY_CUSTOM_FIELDS_MAX) {
+      throw new EntityInputError('La ficha tiene demasiados campos propios.');
+    }
+
+    const seen = new Set<string>();
+    const fields: EntityCustomField[] = [];
+
+    for (const entry of raw) {
+      if (!isEntityCustomField(entry)) {
+        throw new EntityInputError('Un campo propio no es válido.');
+      }
+
+      const id = entry.id.trim();
+
+      if (id.length === 0) {
+        throw new EntityInputError('Un campo propio no tiene identificador.');
+      }
+
+      if (seen.has(id)) {
+        throw new EntityInputError(
+          'Los campos propios no pueden repetir identificador.',
+        );
+      }
+
+      seen.add(id);
+
+      const label = normalizeEntityCustomFieldLabel(entry.label);
+
+      if (label.length === 0) {
+        throw new EntityInputError(
+          'La etiqueta de un campo propio es obligatoria.',
+        );
+      }
+
+      if (label.length > ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH) {
+        throw new EntityInputError(
+          'La etiqueta de un campo propio es demasiado larga.',
+        );
+      }
+
+      const value = normalizeEntityCustomFieldValue(entry.value);
+
+      if (value.length > ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH) {
+        throw new EntityInputError(
+          'El valor de un campo propio es demasiado largo.',
+        );
+      }
+
+      fields.push({ id, label, value });
+    }
+
+    return fields;
+  };
+
+  /**
+   * Resuelve las listas propias de una actualización: una lista ausente
+   * conserva lo guardado y una lista vacía lo borra todo.
+   */
+  const resolveCustomUpdate = (
+    worldId: string,
+    existing: EntityRecord,
+    rawSections: readonly EntityCustomSection[] | undefined,
+    rawFields: readonly EntityCustomField[] | undefined,
+  ): NormalizedCustom => ({
+    customSections:
+      rawSections === undefined
+        ? (existing.customSections ?? [])
+        : normalizeCustomSections(worldId, rawSections),
+    customFields:
+      rawFields === undefined
+        ? (existing.customFields ?? [])
+        : normalizeCustomFields(rawFields),
+  });
+
+  /** Copia las listas propias de una ficha con identificadores nuevos. */
+  const copyCustom = (
+    worldId: string,
+    existing: EntityRecord,
+  ): NormalizedCustom => ({
+    customSections: normalizeCustomSections(
+      worldId,
+      existing.customSections ?? [],
+    ).map((section) => ({ ...section, id: generateId() })),
+    customFields: normalizeCustomFields(existing.customFields ?? []).map(
+      (field) => ({ ...field, id: generateId() }),
+    ),
+  });
 
   const validateAsset = (
     worldId: string,
@@ -304,6 +485,8 @@ export function createEntitiesService(
     description: parseDescription(record.description),
     attributes: record.attributes,
     gallery,
+    customSections: record.customSections ?? [],
+    customFields: record.customFields ?? [],
   });
 
   const loadDetail = (worldId: string, id: string): EntityDetail | null => {
@@ -359,6 +542,8 @@ export function createEntitiesService(
         descriptionText: editable.description.text,
         imageAssetId: editable.imageAssetId,
         attributes: editable.attributes,
+        customSections: [],
+        customFields: [],
         status: editable.status,
         isFavorite: input.isFavorite === true,
         tags: tagsList,
@@ -409,6 +594,7 @@ export function createEntitiesService(
         tagIds: existing.tags.map((tag) => tag.id),
         status: existing.status,
       });
+      const custom = copyCustom(input.worldId, existing);
       const at = now();
       const slug = uniqueEntitySlug(
         slugifyEntityName(editable.name),
@@ -431,6 +617,8 @@ export function createEntitiesService(
         descriptionText: editable.description.text,
         imageAssetId: editable.imageAssetId,
         attributes: editable.attributes,
+        customSections: custom.customSections,
+        customFields: custom.customFields,
         status: editable.status,
         isFavorite: false,
         tags: tagsList,
@@ -462,9 +650,15 @@ export function createEntitiesService(
         type,
         input,
       );
+      const custom = resolveCustomUpdate(
+        input.worldId,
+        existing,
+        input.customSections,
+        input.customFields,
+      );
       const tagsList = resolveTags(input.worldId, editable.tagIds);
 
-      if (!hasChanges(existing, editable, gallery)) {
+      if (!hasChanges(existing, editable, gallery, custom)) {
         return toDetail(existing, tagsList, existing.gallery);
       }
 
@@ -488,6 +682,8 @@ export function createEntitiesService(
         descriptionText: editable.description.text,
         imageAssetId: editable.imageAssetId,
         attributes: editable.attributes,
+        customSections: custom.customSections,
+        customFields: custom.customFields,
         status: editable.status,
         gallery: gallery.map(toGalleryItem),
         updatedAt: now(),
@@ -660,6 +856,7 @@ function hasChanges(
   existing: EntityRecord,
   editable: NormalizedEditable,
   gallery: readonly EntityAssetRecord[],
+  custom: NormalizedCustom,
 ): boolean {
   return (
     existing.name !== editable.name ||
@@ -670,6 +867,10 @@ function hasChanges(
     existing.imageAssetId !== editable.imageAssetId ||
     JSON.stringify(existing.attributes) !==
       JSON.stringify(editable.attributes) ||
+    JSON.stringify(existing.customSections ?? []) !==
+      JSON.stringify(custom.customSections) ||
+    JSON.stringify(existing.customFields ?? []) !==
+      JSON.stringify(custom.customFields) ||
     existing.status !== editable.status ||
     JSON.stringify(existing.gallery.map((item) => item.assetId)) !==
       JSON.stringify(gallery.map((item) => item.id)) ||
