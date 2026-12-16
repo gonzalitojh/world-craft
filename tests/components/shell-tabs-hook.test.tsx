@@ -634,7 +634,7 @@ describe('metadatos de pestañas', () => {
     expect(result.current.meta[ENTITY_KEY]).toBeUndefined();
   });
 
-  it('los metadatos no llegan al snapshot persistido', () => {
+  it('persiste los metadatos por clave y los restaura al hidratar', () => {
     const onChange = vi.fn();
     const { result } = renderHook(() =>
       useShellTabs({ initial: null, onChange }),
@@ -647,13 +647,131 @@ describe('metadatos de pestañas', () => {
       result.current.openTab(entityTab);
     });
     act(() => {
-      result.current.updateTabMeta(ENTITY_KEY, { title: 'Árbol' });
+      result.current.openTab(mapTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, {
+        title: 'Mara Viento',
+        icon: 'user-round',
+        color: 'moss',
+      });
+    });
+    act(() => {
+      result.current.updateTabMeta(MAP_KEY, {
+        title: 'Costa Norte',
+        icon: 'map',
+      });
     });
 
-    expect(onChange).toHaveBeenLastCalledWith(
-      snapshot(WORLD_A, {
-        [WORLD_A]: entry([worldTab, entityTab], ENTITY_KEY),
+    const persisted = onChange.mock.lastCall?.[0] as
+      WorldTabsPreference | undefined;
+
+    expect(persisted?.entries[WORLD_A]?.tabs).toEqual([
+      { kind: 'world', worldId: WORLD_A, section: 'summary' },
+      {
+        kind: 'entity',
+        worldId: WORLD_A,
+        entityId: ENTITY_ID,
+        meta: { title: 'Mara Viento', icon: 'user-round', color: 'moss' },
+      },
+      {
+        kind: 'map',
+        worldId: WORLD_A,
+        mapId: MAP_ID,
+        meta: { title: 'Costa Norte', icon: 'map' },
+      },
+    ]);
+
+    const { result: restored } = renderHook(() =>
+      useShellTabs({ initial: persisted ?? null }),
+    );
+
+    // El primer render ya conoce nombre e icono: no hay parpadeo genérico.
+    expect(restored.current.meta[ENTITY_KEY]).toEqual({
+      title: 'Mara Viento',
+      icon: 'user-round',
+      color: 'moss',
+    });
+    expect(restored.current.meta[MAP_KEY]).toEqual({
+      title: 'Costa Norte',
+      icon: 'map',
+    });
+    expect(restored.current.meta[WORLD_KEY]).toBeUndefined();
+  });
+
+  it('hidrata un snapshot antiguo sin metadatos con meta vacía', () => {
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry([worldTab, entityTab], ENTITY_KEY),
+        }),
       }),
     );
+
+    expect(result.current.tabs).toEqual([worldTab, entityTab]);
+    expect(result.current.meta).toEqual({});
+  });
+
+  it('cambiar el título se refleja en el snapshot sin duplicar metadatos', () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry(
+            [
+              worldTab,
+              {
+                kind: 'entity',
+                worldId: WORLD_A,
+                entityId: ENTITY_ID,
+                meta: { title: 'Viejo', icon: 'user-round' },
+              },
+            ],
+            ENTITY_KEY,
+          ),
+        }),
+        onChange,
+      }),
+    );
+
+    act(() => {
+      result.current.updateTabMeta(ENTITY_KEY, { title: 'Nuevo' });
+    });
+
+    const persisted = onChange.mock.lastCall?.[0] as
+      WorldTabsPreference | undefined;
+    const tabs = persisted?.entries[WORLD_A]?.tabs ?? [];
+
+    expect(tabs).toHaveLength(2);
+    expect(tabs.filter((tab) => tab.kind === 'entity')).toEqual([
+      {
+        kind: 'entity',
+        worldId: WORLD_A,
+        entityId: ENTITY_ID,
+        meta: { title: 'Nuevo', icon: 'user-round' },
+      },
+    ]);
+  });
+
+  it('no persiste metadatos de la pestaña base', () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() =>
+      useShellTabs({ initial: null, onChange }),
+    );
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.updateTabMeta(WORLD_KEY, { title: 'Mundo A' });
+    });
+
+    expect(result.current.meta[WORLD_KEY]).toEqual({ title: 'Mundo A' });
+
+    const persisted = onChange.mock.lastCall?.[0] as
+      WorldTabsPreference | undefined;
+
+    // La base solo conserva su sección: su presentación se deduce del mundo.
+    expect(persisted?.entries[WORLD_A]?.tabs).toEqual([worldTab]);
   });
 });

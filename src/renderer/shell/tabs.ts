@@ -61,8 +61,9 @@ export type TabColor = WorldMarkTone | EntityTypeColor;
 /**
  * Metadatos de presentación de una pestaña.
  *
- * Son opcionales y de sesión: no se persisten. Al reabrir una pestaña, el
- * título se recalcula cuando la ficha o el mapa cargan.
+ * Son opcionales y se persisten con el snapshot de pestañas (título, icono y
+ * color) para que al reabrir una ficha o un mapa su nombre e icono aparezcan
+ * desde el primer render, sin esperar a que carguen.
  */
 export interface TabMeta {
   /** Título propio; si falta, la vista usa su etiqueta de respaldo. */

@@ -8,6 +8,7 @@ import {
   WORLD_TABS_ACTIVE_KEY_MAX_LENGTH,
   WORLD_TABS_MAX_TABS_PER_WORLD,
   WORLD_TABS_MAX_WORLDS,
+  WORLD_TAB_TITLE_MAX_LENGTH,
   applyEntityViewPatch,
   applyUiPreferencesPatch,
   clampPropertiesWidth,
@@ -40,8 +41,22 @@ function createWorldTabs(): WorldTabsPreference {
       [WORLD_ID]: {
         tabs: [
           { kind: 'world', worldId: WORLD_ID, section: 'entities' },
-          { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
-          { kind: 'map', worldId: WORLD_ID, mapId: MAP_ID },
+          {
+            kind: 'entity',
+            worldId: WORLD_ID,
+            entityId: ENTITY_ID,
+            meta: {
+              title: 'Mara Viento',
+              icon: 'user-round',
+              color: 'moss',
+            },
+          },
+          {
+            kind: 'map',
+            worldId: WORLD_ID,
+            mapId: MAP_ID,
+            meta: { title: 'Costa Norte', icon: 'map', color: 2 },
+          },
         ],
         activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
       },
@@ -381,6 +396,86 @@ describe('contrato de preferencias', () => {
       {
         currentWorldId: null,
         entries: { [WORLD_ID]: { ...entry, extra: true } },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [
+              {
+                kind: 'entity',
+                worldId: WORLD_ID,
+                entityId: ENTITY_ID,
+                meta: { title: 'x'.repeat(WORLD_TAB_TITLE_MAX_LENGTH + 1) },
+              },
+            ],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [
+              {
+                kind: 'map',
+                worldId: WORLD_ID,
+                mapId: MAP_ID,
+                meta: { icon: 'desconocido' },
+              },
+            ],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [
+              {
+                kind: 'entity',
+                worldId: WORLD_ID,
+                entityId: ENTITY_ID,
+                meta: { color: 'rosa' },
+              },
+            ],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [
+              {
+                kind: 'entity',
+                worldId: WORLD_ID,
+                entityId: ENTITY_ID,
+                meta: { extra: true },
+              },
+            ],
+          },
+        },
+      },
+      {
+        currentWorldId: null,
+        entries: {
+          [WORLD_ID]: {
+            ...entry,
+            tabs: [
+              {
+                kind: 'entity',
+                worldId: WORLD_ID,
+                entityId: ENTITY_ID,
+                meta: 'no-es-objeto',
+              },
+            ],
+          },
+        },
       },
       tooManyWorlds,
       {

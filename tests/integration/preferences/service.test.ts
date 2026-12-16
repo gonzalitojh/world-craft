@@ -37,7 +37,16 @@ const WORLD_TABS = {
     [WORLD_ID]: {
       tabs: [
         { kind: 'world', worldId: WORLD_ID, section: 'summary' },
-        { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
+        {
+          kind: 'entity',
+          worldId: WORLD_ID,
+          entityId: ENTITY_ID,
+          meta: {
+            title: 'Mara Viento',
+            icon: 'user-round',
+            color: 'moss',
+          },
+        },
       ],
       activeKey: `entity:${ENTITY_ID}`,
     },

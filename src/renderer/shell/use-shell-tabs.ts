@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   WORLD_TABS_MAX_TABS_PER_WORLD,
   WORLD_TABS_MAX_WORLDS,
+  type PersistedTabMeta,
   type PersistedWorldTab,
   type WorldTabsEntry,
   type WorldTabsPreference,
@@ -96,16 +97,72 @@ function canCloseTab(key: string): boolean {
   return true;
 }
 
-/** Convierte una pestaña del modelo en su forma persistida del contrato. */
-function toPersistedTab(tab: WorldTab): PersistedWorldTab {
-  switch (tab.kind) {
-    case 'world':
-      return { kind: 'world', worldId: tab.worldId, section: tab.section };
-    case 'entity':
-      return { kind: 'entity', worldId: tab.worldId, entityId: tab.entityId };
-    case 'map':
-      return { kind: 'map', worldId: tab.worldId, mapId: tab.mapId };
+/**
+ * Metadatos de sesión convertidos a su forma persistida.
+ *
+ * Solo viajan los campos definidos y, si no queda ninguno, no se guarda `meta`:
+ * el snapshot no engorda con objetos vacíos.
+ */
+function toPersistedMeta(
+  meta: TabMeta | undefined,
+): PersistedTabMeta | undefined {
+  if (meta === undefined) {
+    return undefined;
   }
+
+  const persisted: PersistedTabMeta = {
+    ...(meta.title === undefined ? {} : { title: meta.title }),
+    ...(meta.icon === undefined ? {} : { icon: meta.icon }),
+    ...(meta.color === undefined ? {} : { color: meta.color }),
+  };
+
+  return Object.keys(persisted).length === 0 ? undefined : persisted;
+}
+
+/** Convierte una pestaña del modelo en su forma persistida del contrato. */
+function toPersistedTab(
+  tab: WorldTab,
+  meta: TabMeta | undefined,
+): PersistedWorldTab {
+  // La pestaña base solo conserva su sección: su presentación se deduce del
+  // mundo y no engorda el snapshot.
+  if (tab.kind === 'world') {
+    return { kind: 'world', worldId: tab.worldId, section: tab.section };
+  }
+
+  const persistedMeta = toPersistedMeta(meta);
+  const base =
+    tab.kind === 'entity'
+      ? {
+          kind: 'entity' as const,
+          worldId: tab.worldId,
+          entityId: tab.entityId,
+        }
+      : { kind: 'map' as const, worldId: tab.worldId, mapId: tab.mapId };
+
+  return persistedMeta === undefined ? base : { ...base, meta: persistedMeta };
+}
+
+/**
+ * Metadatos persistidos convertidos a su forma de sesión.
+ *
+ * Un snapshot antiguo sin `meta` y uno con metadatos vacíos se leen igual: la
+ * pestaña queda sin metadatos y la vista usa sus valores de respaldo.
+ */
+function fromPersistedMeta(
+  meta: PersistedTabMeta | undefined,
+): TabMeta | undefined {
+  if (meta === undefined) {
+    return undefined;
+  }
+
+  const restored: TabMeta = {
+    ...(meta.title === undefined ? {} : { title: meta.title }),
+    ...(meta.icon === undefined ? {} : { icon: meta.icon }),
+    ...(meta.color === undefined ? {} : { color: meta.color }),
+  };
+
+  return Object.keys(restored).length === 0 ? undefined : restored;
 }
 
 /** Convierte una pestaña persistida del contrato en pestaña del modelo. */
@@ -174,7 +231,9 @@ function toWorldTabsPreference(state: ShellTabsState): WorldTabsPreference {
     }
 
     entries[worldId] = {
-      tabs: limitTabs(bundle.tabs, bundle.activeKey).map(toPersistedTab),
+      tabs: limitTabs(bundle.tabs, bundle.activeKey).map((tab) =>
+        toPersistedTab(tab, bundle.meta[tabKey(tab)]),
+      ),
       activeKey: bundle.activeKey,
     };
   }
@@ -193,16 +252,22 @@ function toWorldTabsPreference(state: ShellTabsState): WorldTabsPreference {
  * Bundle del modelo a partir de una entrada persistida, saneado.
  *
  * Descarta pestañas de otro mundo, recorta al límite del contrato y cae a la
- * pestaña base (o a la primera) si la clave activa ya no existe.
+ * pestaña base (o a la primera) si la clave activa ya no existe. Los metadatos
+ * de presentación se reconstruyen por clave para que el primer render ya
+ * muestre el nombre y el icono reales.
  */
 function fromWorldTabsEntry(
   worldId: string,
   entry: WorldTabsEntry,
 ): WorldTabs | null {
-  const tabs = entry.tabs
+  const restored = entry.tabs
     .filter((tab) => tab.worldId === worldId)
     .slice(0, WORLD_TABS_MAX_TABS_PER_WORLD)
-    .map(fromPersistedTab);
+    .map((tab) => ({
+      tab: fromPersistedTab(tab),
+      meta: fromPersistedMeta(tab.kind === 'world' ? undefined : tab.meta),
+    }));
+  const tabs = restored.map((item) => item.tab);
   const base = tabs.find((tab) => tab.kind === 'world') ?? tabs[0];
 
   if (base === undefined) {
@@ -212,9 +277,15 @@ function fromWorldTabsEntry(
   const activeKey = tabs.some((tab) => tabKey(tab) === entry.activeKey)
     ? entry.activeKey
     : tabKey(base);
+  const meta: Record<string, TabMeta> = {};
 
-  // Los metadatos son de sesión: el snapshot persistido solo guarda identidad.
-  return { tabs, activeKey, history: [activeKey], meta: {} };
+  for (const item of restored) {
+    if (item.meta !== undefined) {
+      meta[tabKey(item.tab)] = item.meta;
+    }
+  }
+
+  return { tabs, activeKey, history: [activeKey], meta };
 }
 
 /**

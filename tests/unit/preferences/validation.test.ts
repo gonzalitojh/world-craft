@@ -8,6 +8,7 @@ import { UI_PREFERENCE_KEYS } from '@/main/preferences/keys';
 import {
   WORLD_TABS_MAX_TABS_PER_WORLD,
   WORLD_TABS_MAX_WORLDS,
+  WORLD_TAB_TITLE_MAX_LENGTH,
   createDefaultUiPreferences,
   type WorldTabsPreference,
 } from '@/shared/contracts/preferences';
@@ -33,8 +34,22 @@ function createWorldTabs(): WorldTabsPreference {
       [WORLD_ID]: {
         tabs: [
           { kind: 'world', worldId: WORLD_ID, section: 'entities' },
-          { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
-          { kind: 'map', worldId: WORLD_ID, mapId: MAP_ID },
+          {
+            kind: 'entity',
+            worldId: WORLD_ID,
+            entityId: ENTITY_ID,
+            meta: {
+              title: 'Mara Viento',
+              icon: 'user-round',
+              color: 'moss',
+            },
+          },
+          {
+            kind: 'map',
+            worldId: WORLD_ID,
+            mapId: MAP_ID,
+            meta: { title: 'Costa Norte', icon: 'map', color: 2 },
+          },
         ],
         activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
       },
@@ -118,6 +133,96 @@ describe('validación estricta de escritura', () => {
         },
       },
       { worldTabs: { currentWorldId: 'world-1', entries: {} } },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                {
+                  kind: 'entity',
+                  worldId: WORLD_ID,
+                  entityId: ENTITY_ID,
+                  meta: { title: '' },
+                },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                {
+                  kind: 'entity',
+                  worldId: WORLD_ID,
+                  entityId: ENTITY_ID,
+                  meta: { icon: 'desconocido' },
+                },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                {
+                  kind: 'map',
+                  worldId: WORLD_ID,
+                  mapId: MAP_ID,
+                  meta: { color: 4 },
+                },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                {
+                  kind: 'entity',
+                  worldId: WORLD_ID,
+                  entityId: ENTITY_ID,
+                  meta: { extra: true },
+                },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
+      {
+        worldTabs: {
+          currentWorldId: null,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                {
+                  kind: 'world',
+                  worldId: WORLD_ID,
+                  section: 'summary',
+                  meta: { title: 'La base no guarda meta' },
+                },
+              ],
+              activeKey: 'x',
+            },
+          },
+        },
+      },
       {
         worldTabs: {
           currentWorldId: null,
@@ -396,6 +501,73 @@ describe('lectura tolerante', () => {
         (tab) => tab.worldId === WORLD_ID,
       ),
     ).toBe(true);
+  });
+
+  it('sanea los metadatos de las pestañas sin perder la pestaña', () => {
+    const entries = new Map<string, string>([
+      [
+        UI_PREFERENCE_KEYS.worldTabs,
+        JSON.stringify({
+          currentWorldId: WORLD_ID,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [
+                { kind: 'world', worldId: WORLD_ID, section: 'summary' },
+                {
+                  kind: 'entity',
+                  worldId: WORLD_ID,
+                  entityId: ENTITY_ID,
+                  meta: {
+                    title: 'Mara Viento',
+                    icon: 'desconocido',
+                    color: 'moss',
+                    extra: true,
+                  },
+                },
+                {
+                  kind: 'map',
+                  worldId: WORLD_ID,
+                  mapId: MAP_ID,
+                  meta: {
+                    title: 'x'.repeat(WORLD_TAB_TITLE_MAX_LENGTH + 1),
+                    icon: 'map',
+                  },
+                },
+                {
+                  kind: 'entity',
+                  worldId: WORLD_ID,
+                  entityId: OTHER_WORLD_ID,
+                  meta: 'no-es-objeto',
+                },
+              ],
+              activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
+            },
+          },
+        }),
+      ],
+    ]);
+    const worldTabs = readStoredPreferences(entries).worldTabs;
+
+    expect(worldTabs?.entries[WORLD_ID]?.tabs).toEqual([
+      { kind: 'world', worldId: WORLD_ID, section: 'summary' },
+      {
+        kind: 'entity',
+        worldId: WORLD_ID,
+        entityId: ENTITY_ID,
+        meta: { title: 'Mara Viento', color: 'moss' },
+      },
+      {
+        kind: 'map',
+        worldId: WORLD_ID,
+        mapId: MAP_ID,
+        meta: { icon: 'map' },
+      },
+      {
+        kind: 'entity',
+        worldId: WORLD_ID,
+        entityId: OTHER_WORLD_ID,
+      },
+    ]);
   });
 
   it('olvida el mundo actual si su entrada no sobrevive', () => {

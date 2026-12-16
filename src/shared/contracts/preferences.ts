@@ -10,6 +10,11 @@
  * el prefijo reservado `ui.` y nunca se exportan con un mundo.
  */
 import { ENTITY_NAME_MAX_LENGTH } from './entities';
+import {
+  ENTITY_TYPE_ICONS,
+  isEntityTypeColor,
+  type EntityTypeColor,
+} from './entity-types';
 import { UUID_V7_PATTERN } from '../entities/uuid';
 
 /** Temas admitidos (ADR 0006). No existe el modo «sistema». */
@@ -115,12 +120,56 @@ export const WORLD_TABS_MAX_WORLDS = 50;
 export const WORLD_TABS_MAX_TABS_PER_WORLD = 20;
 export const WORLD_TABS_ACTIVE_KEY_MAX_LENGTH = 120;
 
+/** Longitud máxima del título persistido de una pestaña. */
+export const WORLD_TAB_TITLE_MAX_LENGTH = 120;
+
+/**
+ * Iconos admitidos en los metadatos de una pestaña.
+ *
+ * Une los iconos propios del shell (mundo y mapa) con el catálogo de tipos de
+ * ficha: el contrato valida el mismo conjunto que pinta la interfaz.
+ */
+export const WORLD_TAB_ICONS = ['world', 'map', ...ENTITY_TYPE_ICONS] as const;
+
+export type WorldTabIcon = (typeof WORLD_TAB_ICONS)[number];
+
+/**
+ * Tonos de marca admitidos como color de pestaña (mundo o mapa).
+ *
+ * Espeja `WorldMarkTone` del renderer: el contrato compartido no puede
+ * importar un módulo de interfaz, así que fija aquí el rango numérico.
+ */
+export const WORLD_TAB_MARK_TONES = [0, 1, 2, 3] as const;
+
+export type WorldTabMarkTone = (typeof WORLD_TAB_MARK_TONES)[number];
+
+/** Color admitido de una pestaña: tono de marca o color de tipo de ficha. */
+export type WorldTabColor = EntityTypeColor | WorldTabMarkTone;
+
+/**
+ * Metadatos de presentación persistidos de una pestaña.
+ *
+ * Todos los campos son opcionales: un snapshot antiguo sin `meta` sigue siendo
+ * válido y se lee como vacío. Los valores están acotados para que un snapshot
+ * manipulado no meta datos arbitrarios en la interfaz.
+ */
+export interface PersistedTabMeta {
+  /** Nombre visible de la ficha o del mapa. */
+  readonly title?: string | undefined;
+  /** Icono del shell o del tipo de la ficha. */
+  readonly icon?: WorldTabIcon | undefined;
+  /** Tono de marca del mundo/mapa o color del tipo de la ficha. */
+  readonly color?: WorldTabColor | undefined;
+}
+
 /**
  * Pestaña persistida.
  *
  * Es la réplica serializable del modelo del shell: la pestaña base guarda su
  * sección, la ficha su `entityId` y el mapa su `mapId`. Todas llevan `worldId`
- * para que una entrada no mezcle pestañas de mundos distintos.
+ * para que una entrada no mezcle pestañas de mundos distintos. Las pestañas de
+ * documento conservan además sus metadatos de presentación, para que al
+ * reabrirlas muestren su nombre e icono desde el primer render.
  */
 export type PersistedWorldTab =
   | {
@@ -132,8 +181,14 @@ export type PersistedWorldTab =
       readonly kind: 'entity';
       readonly worldId: string;
       readonly entityId: string;
+      readonly meta?: PersistedTabMeta | undefined;
     }
-  | { readonly kind: 'map'; readonly worldId: string; readonly mapId: string };
+  | {
+      readonly kind: 'map';
+      readonly worldId: string;
+      readonly mapId: string;
+      readonly meta?: PersistedTabMeta | undefined;
+    };
 
 /** Pestañas guardadas de un mundo y la clave de la activa. */
 export interface WorldTabsEntry {
@@ -357,6 +412,55 @@ export function isWorldSection(value: unknown): value is WorldSection {
   );
 }
 
+/** Indica si un valor es un icono de pestaña admitido. */
+export function isWorldTabIcon(value: unknown): value is WorldTabIcon {
+  return (
+    typeof value === 'string' &&
+    (WORLD_TAB_ICONS as readonly string[]).includes(value)
+  );
+}
+
+/** Indica si un valor es un tono de marca admitido. */
+export function isWorldTabMarkTone(value: unknown): value is WorldTabMarkTone {
+  return (
+    typeof value === 'number' &&
+    (WORLD_TAB_MARK_TONES as readonly number[]).includes(value)
+  );
+}
+
+/** Indica si un valor es un color de pestaña admitido. */
+export function isWorldTabColor(value: unknown): value is WorldTabColor {
+  return isWorldTabMarkTone(value) || isEntityTypeColor(value);
+}
+
+const TAB_META_KEYS = ['title', 'icon', 'color'] as const;
+
+/**
+ * Comprueba la forma estricta de los metadatos de una pestaña.
+ *
+ * Cada campo es opcional, pero si está debe caber en su catálogo o límite: un
+ * icono desconocido o un título excesivo invalidan el `meta` entero.
+ */
+export function isPersistedTabMeta(value: unknown): value is PersistedTabMeta {
+  if (
+    !isRecord(value) ||
+    Object.keys(value).some(
+      (key) => !(TAB_META_KEYS as readonly string[]).includes(key),
+    )
+  ) {
+    return false;
+  }
+
+  return (
+    (value.title === undefined ||
+      (typeof value.title === 'string' &&
+        value.title.length > 0 &&
+        value.title.length <= WORLD_TAB_TITLE_MAX_LENGTH)) &&
+    (value.icon === undefined || isWorldTabIcon(value.icon)) &&
+    (value.color === undefined || isWorldTabColor(value.color))
+  );
+}
+
 /** Comprueba la forma estricta de la vista de ficha. */
 export function isEntityViewPreferences(
   value: unknown,
@@ -418,6 +522,24 @@ export function isRecentLocationPreference(
   return false;
 }
 
+/**
+ * Comprueba las claves obligatorias admitiendo `meta` como clave opcional.
+ *
+ * Las pestañas de documento pueden llevar metadatos, pero ninguna otra clave
+ * extra: la forma sigue siendo estricta.
+ */
+function hasTabKeys(
+  value: Record<string, unknown>,
+  required: readonly string[],
+): boolean {
+  const actual = Object.keys(value);
+
+  return (
+    required.every((key) => Object.hasOwn(value, key)) &&
+    actual.every((key) => key === 'meta' || required.includes(key))
+  );
+}
+
 /** Comprueba la forma estricta de una pestaña persistida. */
 export function isPersistedWorldTab(
   value: unknown,
@@ -440,15 +562,17 @@ export function isPersistedWorldTab(
       );
     case 'entity':
       return (
-        hasExactKeys(value, ['kind', 'worldId', 'entityId']) &&
+        hasTabKeys(value, ['kind', 'worldId', 'entityId']) &&
         typeof value.entityId === 'string' &&
-        UUID_V7_PATTERN.test(value.entityId)
+        UUID_V7_PATTERN.test(value.entityId) &&
+        (value.meta === undefined || isPersistedTabMeta(value.meta))
       );
     case 'map':
       return (
-        hasExactKeys(value, ['kind', 'worldId', 'mapId']) &&
+        hasTabKeys(value, ['kind', 'worldId', 'mapId']) &&
         typeof value.mapId === 'string' &&
-        UUID_V7_PATTERN.test(value.mapId)
+        UUID_V7_PATTERN.test(value.mapId) &&
+        (value.meta === undefined || isPersistedTabMeta(value.meta))
       );
     default:
       return false;

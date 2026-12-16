@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import { UUID_V7_PATTERN } from '../db/ids';
 import { ENTITY_NAME_MAX_LENGTH } from '../../shared/contracts/entities';
+import { ENTITY_TYPE_COLORS } from '../../shared/contracts/entity-types';
 import {
   DENSITY_PREFERENCES,
   FONT_SCALE_PREFERENCES,
@@ -24,9 +25,17 @@ import {
   WORLD_TABS_ACTIVE_KEY_MAX_LENGTH,
   WORLD_TABS_MAX_TABS_PER_WORLD,
   WORLD_TABS_MAX_WORLDS,
+  WORLD_TAB_ICONS,
+  WORLD_TAB_TITLE_MAX_LENGTH,
   createDefaultUiPreferences,
+  isWorldTabColor,
+  isWorldTabIcon,
+  isWorldTabMarkTone,
   type EntityViewPreferences,
+  type PersistedTabMeta,
+  type PersistedWorldTab,
   type UiPreferences,
+  type WorldTabMarkTone,
   type WorldTabsEntry,
   type WorldTabsPreference,
 } from '../../shared/contracts/preferences';
@@ -65,6 +74,19 @@ const entityViewInputSchema = z.strictObject({
     .optional(),
 });
 
+const tabMarkToneSchema = z.custom<WorldTabMarkTone>(
+  (value) => isWorldTabMarkTone(value),
+  { message: 'Tono de pestaña no admitido.' },
+);
+
+const tabColorSchema = z.union([z.enum(ENTITY_TYPE_COLORS), tabMarkToneSchema]);
+
+const worldTabMetaInputSchema = z.strictObject({
+  title: z.string().min(1).max(WORLD_TAB_TITLE_MAX_LENGTH).optional(),
+  icon: z.enum(WORLD_TAB_ICONS).optional(),
+  color: tabColorSchema.optional(),
+});
+
 const worldTabInputSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('world'),
@@ -75,11 +97,13 @@ const worldTabInputSchema = z.discriminatedUnion('kind', [
     kind: z.literal('entity'),
     worldId: entityIdSchema,
     entityId: entityIdSchema,
+    meta: worldTabMetaInputSchema.optional(),
   }),
   z.strictObject({
     kind: z.literal('map'),
     worldId: entityIdSchema,
     mapId: entityIdSchema,
+    meta: worldTabMetaInputSchema.optional(),
   }),
 ]);
 
@@ -189,22 +213,80 @@ const worldTabReadSchema = z.discriminatedUnion('kind', [
     kind: z.literal('entity'),
     worldId: entityIdSchema,
     entityId: entityIdSchema,
+    // Se valida campo a campo al normalizar: una meta corrupta no invalida la
+    // pestaña ni el resto del snapshot.
+    meta: z.unknown().optional(),
   }),
   z.object({
     kind: z.literal('map'),
     worldId: entityIdSchema,
     mapId: entityIdSchema,
+    meta: z.unknown().optional(),
   }),
 ]);
+
+type WorldTabReadValue = z.infer<typeof worldTabReadSchema>;
+
+/**
+ * Sanea los metadatos leídos campo a campo.
+ *
+ * Un título excesivo o un icono desconocido desaparecen sin arrastrar al resto
+ * de la pestaña ni al resto del `meta`; si no queda ningún campo, no se guarda
+ * el objeto vacío.
+ */
+function normalizeTabMeta(value: unknown): PersistedTabMeta | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+
+  const meta = value as Record<string, unknown>;
+  const title =
+    typeof meta.title === 'string' &&
+    meta.title.length > 0 &&
+    meta.title.length <= WORLD_TAB_TITLE_MAX_LENGTH
+      ? meta.title
+      : undefined;
+  const icon = isWorldTabIcon(meta.icon) ? meta.icon : undefined;
+  const color = isWorldTabColor(meta.color) ? meta.color : undefined;
+
+  const normalized: PersistedTabMeta = {
+    ...(title === undefined ? {} : { title }),
+    ...(icon === undefined ? {} : { icon }),
+    ...(color === undefined ? {} : { color }),
+  };
+
+  return Object.keys(normalized).length === 0 ? undefined : normalized;
+}
+
+/** Sanea una pestaña leída: descarta metadatos inválidos y deja la identidad. */
+function normalizeWorldTab(tab: WorldTabReadValue): PersistedWorldTab {
+  if (tab.kind === 'world') {
+    return { kind: 'world', worldId: tab.worldId, section: tab.section };
+  }
+
+  const meta = normalizeTabMeta(tab.meta);
+  const base =
+    tab.kind === 'entity'
+      ? {
+          kind: 'entity' as const,
+          worldId: tab.worldId,
+          entityId: tab.entityId,
+        }
+      : { kind: 'map' as const, worldId: tab.worldId, mapId: tab.mapId };
+
+  return meta === undefined ? base : { ...base, meta };
+}
 
 const worldTabsEntryReadSchema = z.object({
   tabs: z.array(worldTabReadSchema).catch([]),
   activeKey: z.string().min(1).max(WORLD_TABS_ACTIVE_KEY_MAX_LENGTH).catch(''),
 });
 
+type WorldTabsEntryReadValue = z.infer<typeof worldTabsEntryReadSchema>;
+
 interface WorldTabsReadValue {
   readonly currentWorldId: string | null;
-  readonly entries: Readonly<Record<string, WorldTabsEntry | null>>;
+  readonly entries: Readonly<Record<string, WorldTabsEntryReadValue | null>>;
 }
 
 /**
@@ -234,7 +316,8 @@ function normalizeWorldTabs(
 
     const tabs = entry.tabs
       .filter((tab) => tab.worldId === worldId)
-      .slice(0, WORLD_TABS_MAX_TABS_PER_WORLD);
+      .slice(0, WORLD_TABS_MAX_TABS_PER_WORLD)
+      .map(normalizeWorldTab);
 
     if (tabs.length === 0) {
       continue;
