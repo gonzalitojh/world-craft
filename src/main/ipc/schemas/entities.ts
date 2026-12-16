@@ -11,6 +11,11 @@ import { z } from 'zod';
 import {
   ENTITY_ALIASES_MAX,
   ENTITY_ALIAS_MAX_LENGTH,
+  ENTITY_CUSTOM_FIELDS_MAX,
+  ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH,
+  ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH,
+  ENTITY_CUSTOM_SECTIONS_MAX,
+  ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH,
   ENTITY_DESCRIPTION_TEXT_MAX_LENGTH,
   ENTITY_GALLERY_MAX,
   ENTITY_LIST_LIMIT_MAX,
@@ -20,6 +25,9 @@ import {
   ENTITY_SUMMARY_MAX_LENGTH,
   ENTITY_TAGS_MAX,
   ENTITY_TAG_NAME_MAX_LENGTH,
+  normalizeEntityCustomFieldLabel,
+  normalizeEntityCustomFieldValue,
+  normalizeEntityCustomSectionTitle,
 } from '../../../shared/contracts/entities';
 import { entityDescriptionDocumentSchema } from '../../../shared/entities/description';
 import { UUID_V7_PATTERN } from '../../db/ids';
@@ -72,6 +80,65 @@ const entitySearchSchema = z
   .string()
   .trim()
   .max(ENTITY_SEARCH_MAX_LENGTH)
+  .optional();
+
+/**
+ * Sección propia de una ficha.
+ *
+ * Reutiliza el esquema cerrado de la descripción para el documento y los
+ * normalizadores compartidos para el título, de modo que el servicio reciba
+ * exactamente lo que ya persiste.
+ */
+const entityCustomSectionSchema = z.strictObject({
+  id: z.string().trim().min(1),
+  title: z
+    .string()
+    .transform(normalizeEntityCustomSectionTitle)
+    .pipe(z.string().min(1).max(ENTITY_CUSTOM_SECTION_TITLE_MAX_LENGTH)),
+  document: entityDescriptionDocumentSchema,
+});
+
+/** Campo propio de una ficha; el valor normalizado puede ser multilínea. */
+const entityCustomFieldSchema = z.strictObject({
+  id: z.string().trim().min(1),
+  label: z
+    .string()
+    .transform(normalizeEntityCustomFieldLabel)
+    .pipe(z.string().min(1).max(ENTITY_CUSTOM_FIELD_LABEL_MAX_LENGTH)),
+  value: z
+    .string()
+    .transform(normalizeEntityCustomFieldValue)
+    .pipe(z.string().max(ENTITY_CUSTOM_FIELD_VALUE_MAX_LENGTH)),
+});
+
+/**
+ * Lista de secciones propias de `entities:update`.
+ *
+ * Ausente conserva las guardadas y un array vacío las borra. Los IDs se
+ * comparan ya normalizados para que dos entradas no colisionen tras el recorte.
+ */
+const entityCustomSectionsSchema = z
+  .array(entityCustomSectionSchema)
+  .max(ENTITY_CUSTOM_SECTIONS_MAX)
+  .refine(
+    (sections) =>
+      new Set(sections.map((section) => section.id)).size === sections.length,
+    { message: 'Las secciones propias repiten identificador.' },
+  )
+  .optional();
+
+/**
+ * Lista de campos propios de `entities:update`; misma semántica que las
+ * secciones.
+ */
+const entityCustomFieldsSchema = z
+  .array(entityCustomFieldSchema)
+  .max(ENTITY_CUSTOM_FIELDS_MAX)
+  .refine(
+    (fields) =>
+      new Set(fields.map((field) => field.id)).size === fields.length,
+    { message: 'Los campos propios repiten identificador.' },
+  )
   .optional();
 
 /** Payload de `entities:list`. */
@@ -143,6 +210,8 @@ export const entityUpdatePayloadSchema = z.strictObject({
     .max(ENTITY_GALLERY_MAX),
   tagIds: z.array(z.string().regex(UUID_V7_PATTERN)).max(ENTITY_TAGS_MAX),
   status: z.enum(ENTITY_STATUSES),
+  customSections: entityCustomSectionsSchema,
+  customFields: entityCustomFieldsSchema,
 });
 
 /** Payload de `entities:duplicate`; sin nombre se usa «Copia de …». */

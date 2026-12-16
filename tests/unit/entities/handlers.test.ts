@@ -58,6 +58,20 @@ const detail: EntityDetail = {
   gallery: [],
 };
 
+const updatePayloadBase = {
+  worldId: WORLD_ID,
+  id: ENTITY_ID,
+  name: 'Mara',
+  aliases: [],
+  summary: null,
+  description: null,
+  attributes: {},
+  imageAssetId: null,
+  galleryAssetIds: [],
+  tagIds: [],
+  status: 'active',
+};
+
 function createEntitiesService(
   overrides: Partial<EntitiesService> = {},
 ): EntitiesService {
@@ -245,6 +259,73 @@ describe('handlers IPC de fichas y assets', () => {
       ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
     }
     expect(entities.duplicate).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una actualización con secciones propias repetidas antes de llamar al servicio', async () => {
+    const entities = createEntitiesService();
+    const route = createRoute({ entities });
+
+    await expect(
+      route(IPC_CHANNELS.entitiesUpdate, {
+        ...updatePayloadBase,
+        customSections: [
+          {
+            id: 'section-1',
+            title: 'Historia',
+            document: { type: 'doc', content: [] },
+          },
+          {
+            id: ' section-1 ',
+            title: 'Otra',
+            document: { type: 'doc', content: [] },
+          },
+        ],
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
+    expect(entities.update).not.toHaveBeenCalled();
+
+    await expect(
+      route(IPC_CHANNELS.entitiesUpdate, {
+        ...updatePayloadBase,
+        customSections: [
+          {
+            id: 'section-1',
+            title: '  Historia  ',
+            document: { type: 'doc', content: [] },
+          },
+        ],
+        customFields: [{ id: 'field-1', label: 'Origen', value: 'Valle' }],
+      }),
+    ).resolves.toEqual({ ok: true, data: detail });
+    expect(entities.update).toHaveBeenCalledTimes(1);
+    expect(entities.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worldId: WORLD_ID,
+        id: ENTITY_ID,
+        customSections: [
+          {
+            id: 'section-1',
+            title: 'Historia',
+            document: { type: 'doc', content: [] },
+          },
+        ],
+        customFields: [{ id: 'field-1', label: 'Origen', value: 'Valle' }],
+      }),
+    );
+  });
+
+  it('deja las listas propias en undefined cuando la actualización las omite', async () => {
+    const entities = createEntitiesService();
+    const route = createRoute({ entities });
+
+    await expect(
+      route(IPC_CHANNELS.entitiesUpdate, updatePayloadBase),
+    ).resolves.toEqual({ ok: true, data: detail });
+
+    const payload = vi.mocked(entities.update).mock.calls[0]?.[0];
+    expect(payload).toBeDefined();
+    expect(payload?.customSections).toBeUndefined();
+    expect(payload?.customFields).toBeUndefined();
   });
 
   it('devuelve null al duplicar una ficha inexistente', async () => {
