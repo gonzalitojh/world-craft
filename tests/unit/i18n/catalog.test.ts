@@ -139,6 +139,22 @@ describe('catálogo de mensajes', () => {
     );
   });
 
+  it('expone las claves de sección de campo de tipo (#310)', () => {
+    const types = es.entities.types;
+
+    expect(types.fieldSection).toBe('Sección');
+    expect(types.fieldSectionHint).toBe(
+      'Opcional. Vacío: grupo general. Escribe una nueva o elige una ya usada.',
+    );
+    expect(types.fieldSectionTooLong('80')).toBe(
+      'La sección no puede superar los 80 caracteres.',
+    );
+    // El mensaje es parametrizado: el máximo no está fijo en el texto.
+    expect(types.fieldSectionTooLong('42')).toBe(
+      'La sección no puede superar los 42 caracteres.',
+    );
+  });
+
   it('expone un objeto I18n completo para componentes y módulos puros', () => {
     const i18n: I18n = createI18n('es');
 

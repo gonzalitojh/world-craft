@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import {
   ENTITY_FIELD_KEY_MAX_LENGTH,
   ENTITY_FIELD_LABEL_MAX_LENGTH,
+  ENTITY_FIELD_SECTION_MAX_LENGTH,
   ENTITY_SELECT_OPTIONS_MAX,
   ENTITY_TYPE_COLORS,
   ENTITY_TYPE_FIELDS_MAX,
@@ -28,6 +29,7 @@ interface FieldDraft {
   readonly id: string;
   key: string;
   label: string;
+  section: string;
   type: EntityFieldType;
   required: boolean;
   textMaxLength: string;
@@ -79,7 +81,14 @@ export function EntityTypeManager({
   );
   const [deleteError, setDeleteError] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
+  const [fieldSectionError, setFieldSectionError] = useState<
+    { readonly index: number; readonly message: string } | undefined
+  >();
   const deleteErrorRef = useRef<HTMLParagraphElement | null>(null);
+  const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const sectionsListId = `wc-field-sections-${generatedId}`;
+  const sectionInputId = (index: number): string =>
+    `wc-field-section-${generatedId}-${index}`;
 
   useEffect(() => {
     if (deleteError !== undefined) {
@@ -94,6 +103,7 @@ export function EntityTypeManager({
     setSource(null);
     setDraft(emptyDraft());
     setError(undefined);
+    setFieldSectionError(undefined);
     onClose();
   };
 
@@ -101,6 +111,7 @@ export function EntityTypeManager({
     setSource(null);
     setDraft(emptyDraft());
     setError(undefined);
+    setFieldSectionError(undefined);
     setPendingDelete(null);
     setDeleteError(undefined);
     setMode('create');
@@ -110,6 +121,7 @@ export function EntityTypeManager({
     setSource(type);
     setDraft(fromType(type));
     setError(undefined);
+    setFieldSectionError(undefined);
     setPendingDelete(null);
     setDeleteError(undefined);
     setMode('edit');
@@ -123,6 +135,7 @@ export function EntityTypeManager({
       key: '',
     });
     setError(undefined);
+    setFieldSectionError(undefined);
     setPendingDelete(null);
     setDeleteError(undefined);
     setMode('duplicate');
@@ -134,10 +147,15 @@ export function EntityTypeManager({
 
     for (const field of draft.fields) {
       const label = field.label.trim();
+      const section = field.section.trim();
       const key =
         field.key.trim().length > 0 ? field.key.trim() : slugifyKey(label);
 
       if (label.length === 0 || key.length === 0) {
+        return null;
+      }
+
+      if (section.length > ENTITY_FIELD_SECTION_MAX_LENGTH) {
         return null;
       }
 
@@ -158,6 +176,7 @@ export function EntityTypeManager({
             label,
             type: 'text',
             required: field.required,
+            ...(section ? { section } : {}),
             ...(maxLength === undefined || !Number.isFinite(maxLength)
               ? {}
               : { maxLength }),
@@ -187,6 +206,7 @@ export function EntityTypeManager({
             label,
             type: 'number',
             required: field.required,
+            ...(section ? { section } : {}),
             ...(min === undefined ? {} : { min }),
             ...(max === undefined ? {} : { max }),
           });
@@ -194,7 +214,13 @@ export function EntityTypeManager({
         }
 
         case 'date':
-          result.push({ key, label, type: 'date', required: field.required });
+          result.push({
+            key,
+            label,
+            type: 'date',
+            required: field.required,
+            ...(section ? { section } : {}),
+          });
           break;
 
         case 'select': {
@@ -212,6 +238,7 @@ export function EntityTypeManager({
             label,
             type: 'select',
             required: field.required,
+            ...(section ? { section } : {}),
             options,
           });
           break;
@@ -223,6 +250,7 @@ export function EntityTypeManager({
             label,
             type: 'reference',
             required: field.required,
+            ...(section ? { section } : {}),
             ...(field.targetTypeKey.length === 0
               ? {}
               : { targetTypeKey: field.targetTypeKey }),
@@ -242,6 +270,21 @@ export function EntityTypeManager({
       return;
     }
 
+    const sectionErrorIndex = draft.fields.findIndex(
+      (field) => field.section.trim().length > ENTITY_FIELD_SECTION_MAX_LENGTH,
+    );
+
+    if (sectionErrorIndex !== -1) {
+      setFieldSectionError({
+        index: sectionErrorIndex,
+        message: messages.entities.types.fieldSectionTooLong(
+          String(ENTITY_FIELD_SECTION_MAX_LENGTH),
+        ),
+      });
+      setError(undefined);
+      return;
+    }
+
     const fields = toFields();
 
     if (fields === null) {
@@ -251,6 +294,7 @@ export function EntityTypeManager({
 
     setPending(true);
     setError(undefined);
+    setFieldSectionError(undefined);
 
     try {
       if (mode === 'create') {
@@ -354,6 +398,14 @@ export function EntityTypeManager({
       setPending(false);
     }
   };
+
+  const usedSections = [
+    ...new Set(
+      draft.fields
+        .map((field) => field.section.trim())
+        .filter((section) => section.length > 0),
+    ),
+  ];
 
   const title =
     mode === 'list'
@@ -548,6 +600,12 @@ export function EntityTypeManager({
             />
           </div>
 
+          <datalist id={sectionsListId}>
+            {usedSections.map((section) => (
+              <option key={section} value={section} />
+            ))}
+          </datalist>
+
           <section className="wc-type-fields">
             <div className="wc-type-fields__heading">
               <div>
@@ -603,6 +661,58 @@ export function EntityTypeManager({
                         }}
                         disabled={pending}
                       />
+                      <div
+                        className={
+                          fieldSectionError?.index === index
+                            ? 'wc-field wc-field--invalid'
+                            : 'wc-field'
+                        }
+                      >
+                        <label
+                          className="wc-field__label"
+                          htmlFor={sectionInputId(index)}
+                        >
+                          {messages.entities.types.fieldSection}
+                        </label>
+                        <input
+                          id={sectionInputId(index)}
+                          type="text"
+                          className="wc-field__control"
+                          list={sectionsListId}
+                          value={field.section}
+                          disabled={pending}
+                          aria-invalid={
+                            fieldSectionError?.index === index
+                              ? true
+                              : undefined
+                          }
+                          aria-describedby={`${sectionInputId(index)}-hint${
+                            fieldSectionError?.index === index
+                              ? ` ${sectionInputId(index)}-error`
+                              : ''
+                          }`}
+                          onChange={(event) => {
+                            updateField(index, {
+                              section: event.target.value,
+                            });
+                          }}
+                        />
+                        <p
+                          className="wc-field__hint"
+                          id={`${sectionInputId(index)}-hint`}
+                        >
+                          {messages.entities.types.fieldSectionHint}
+                        </p>
+                        {fieldSectionError?.index === index ? (
+                          <p
+                            className="wc-field__error"
+                            id={`${sectionInputId(index)}-error`}
+                            role="alert"
+                          >
+                            {fieldSectionError.message}
+                          </p>
+                        ) : null}
+                      </div>
                       <SelectField
                         label={messages.entities.types.fieldType}
                         value={field.type}
@@ -731,6 +841,7 @@ export function EntityTypeManager({
                         variant="ghost"
                         size="sm"
                         onClick={() => {
+                          setFieldSectionError(undefined);
                           setDraft((current) => ({
                             ...current,
                             fields: current.fields.filter(
@@ -758,6 +869,7 @@ export function EntityTypeManager({
               onClick={() => {
                 setMode('list');
                 setError(undefined);
+                setFieldSectionError(undefined);
               }}
               disabled={pending}
             >
@@ -789,6 +901,7 @@ export function EntityTypeManager({
       ),
     }));
     setError(undefined);
+    setFieldSectionError(undefined);
   }
 }
 
@@ -811,6 +924,7 @@ function emptyField(): FieldDraft {
     id: `wc-field-draft-${fieldCounter}`,
     key: '',
     label: '',
+    section: '',
     type: 'text',
     required: false,
     textMaxLength: '',
@@ -831,6 +945,7 @@ function fromType(type: EntityTypeSummary): TypeDraft {
       ...emptyField(),
       key: field.key,
       label: field.label,
+      section: field.section ?? '',
       type: field.type,
       required: field.required,
       ...(field.type === 'text' && field.maxLength !== undefined

@@ -1928,6 +1928,11 @@ export const es = {
       removeFieldNamed: (label: string): string => `Quitar campo ${label}`,
       fieldLabel: 'Etiqueta',
       fieldKey: 'Clave',
+      fieldSection: 'Sección',
+      fieldSectionHint:
+        'Opcional. Vacío: grupo general. Escribe una nueva o elige una ya usada.',
+      fieldSectionTooLong: (max: string): string =>
+        `La sección no puede superar los ${max} caracteres.`,
       fieldType: 'Tipo de campo',
       fieldRequired: 'Obligatorio',
       fieldOptions: 'Opciones',
