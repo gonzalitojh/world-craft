@@ -22,9 +22,8 @@ describe('rutas por hash del shell', () => {
   });
 
   it('no trata Grafo como vista global del shell', () => {
-    // `graph` es una sección del mundo, no un destino del rail: no tiene hash
-    // propio ni se recuerda como última vista. Su registro en la navegación se
-    // cubre en otra issue (#330).
+    // `graph` es una sección del mundo, ya registrada en el rail y en
+    // WORLD_SECTIONS: no tiene hash propio ni se recuerda como última vista.
     expect(resolveAppView('#/graph')).toBeNull();
     expect(isPersistedView('graph')).toBe(false);
   });

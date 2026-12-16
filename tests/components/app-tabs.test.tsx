@@ -783,6 +783,7 @@ describe('conexión de la tira de pestañas con App', () => {
     for (const label of [
       messages.shell.worldNav.entities,
       messages.shell.worldNav.maps,
+      messages.shell.worldNav.graph,
       messages.shell.worldNav.summary,
     ]) {
       await user.click(
@@ -815,6 +816,7 @@ describe('conexión de la tira de pestañas con App', () => {
       messages.shell.worldNav.summary,
       messages.shell.worldNav.entities,
       messages.shell.worldNav.maps,
+      messages.shell.worldNav.graph,
     ]) {
       await user.click(
         within(worldNavGroup()).getByRole('button', {
@@ -1103,6 +1105,25 @@ describe('grupo contextual del mundo en el rail', () => {
         name: messages.shell.worldNav.maps,
       }),
     ).toHaveAttribute('aria-current', 'page');
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.graph,
+      }),
+    );
+
+    expect(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.graph,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.graph.title,
+      }),
+    ).toBeInTheDocument();
 
     await user.click(
       within(worldNavGroup()).getByRole('button', {
@@ -1427,6 +1448,40 @@ describe('pestañas persistidas entre arranques', () => {
     expect(mapTab.closest('[role="presentation"]')).not.toHaveAttribute(
       'data-tab-tone',
     );
+  });
+
+  it('restaura la sección Grafo guardada al abrir el mundo', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [{ kind: 'world', worldId: world.id, section: 'graph' }],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.graph.title,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.graph,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(
+      await screen.findByText(messages.graph.emptyEntitiesTitle),
+    ).toBeInTheDocument();
   });
 
   it('nombra la ficha abierta desde la lista con su nombre e icono', async () => {

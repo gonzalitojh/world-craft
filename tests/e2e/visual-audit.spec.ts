@@ -924,7 +924,7 @@ test('movimiento reducido y navegación de producto', async ({
   );
   await recordCheck(
     'navegacion.previstos',
-    'Manuscrito y Grafo no son botones ni enlaces y no son enfocables; Mapas ya navega.',
+    'Manuscrito no es botón ni enlace y no es enfocable; Grafo y Mapas ya navegan como botones.',
   );
   await recordCheck(
     'textos.fechas',

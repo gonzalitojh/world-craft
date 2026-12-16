@@ -201,6 +201,7 @@ describe('contrato de preferencias', () => {
     }
 
     expect(isPersistedAppView('samples')).toBe(false);
+    expect(isPersistedAppView('graph')).toBe(false);
     expect(isPersistedAppView('desconocida')).toBe(false);
     expect(isPersistedAppView(null)).toBe(false);
   });
@@ -290,6 +291,34 @@ describe('contrato de preferencias', () => {
       expect(isUiPreferences(roundTrip)).toBe(true);
       expect(roundTrip.worldTabs).toEqual(worldTabs);
     }
+  });
+
+  it('acepta graph como sección base del mundo y rechaza una desconocida', () => {
+    const worldTabs: WorldTabsPreference = {
+      currentWorldId: WORLD_ID,
+      entries: {
+        [WORLD_ID]: {
+          tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'graph' }],
+          activeKey: `world:${WORLD_ID}`,
+        },
+      },
+    };
+
+    expect(isWorldTabsPreference(worldTabs)).toBe(true);
+    expect(isUiPreferences(createPreferences({ worldTabs }))).toBe(true);
+    expect(
+      isWorldTabsPreference({
+        ...worldTabs,
+        entries: {
+          [WORLD_ID]: {
+            ...worldTabs.entries[WORLD_ID],
+            tabs: [
+              { kind: 'world', worldId: WORLD_ID, section: 'desconocida' },
+            ],
+          },
+        },
+      }),
+    ).toBe(false);
   });
 
   it('reemplaza el snapshot de pestañas completo y null lo borra', () => {

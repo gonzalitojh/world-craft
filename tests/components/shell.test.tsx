@@ -74,6 +74,7 @@ function renderShellWithWorld(
   const onSummary = vi.fn();
   const onEntities = vi.fn();
   const onMaps = vi.fn();
+  const onGraph = vi.fn();
   const worldNav: WorldNav = {
     worldName: 'Mundo Ámbar',
     sections: [
@@ -105,8 +106,8 @@ function renderShellWithWorld(
       {
         id: 'graph',
         label: messages.shell.worldNav.graph,
-        planned: true,
-        interactive: false,
+        interactive: true,
+        onSelect: onGraph,
       },
     ],
   };
@@ -115,6 +116,7 @@ function renderShellWithWorld(
     onSummary,
     onEntities,
     onMaps,
+    onGraph,
     ...renderShell({ view, worldNav, ...overrides }),
   };
 }
@@ -143,7 +145,7 @@ describe('AppShell', () => {
     expect(document.querySelector('.wc-shell__version')).toBeNull();
   });
 
-  it('marca Mundos como actual también en mundo, fichas y ficha', () => {
+  it('marca Mundos como actual también en mundo, fichas, ficha, mapas y grafo', () => {
     for (const view of [
       'worlds',
       'world',
@@ -151,6 +153,7 @@ describe('AppShell', () => {
       'entity',
       'maps',
       'map',
+      'graph',
     ] as const) {
       const { unmount } = renderShell({ view: view as AppView });
 
@@ -645,6 +648,7 @@ describe('AppShell', () => {
         ['entity', messages.shell.worldNav.entities],
         ['maps', messages.shell.worldNav.maps],
         ['map', messages.shell.worldNav.maps],
+        ['graph', messages.shell.worldNav.graph],
       ];
 
       for (const [view, label] of cases) {
@@ -662,22 +666,29 @@ describe('AppShell', () => {
       renderShellWithWorld();
       const group = worldNavGroup();
 
-      for (const label of [
-        messages.shell.worldNav.manuscript,
-        messages.shell.worldNav.graph,
-      ]) {
-        expect(within(group).queryByRole('button', { name: label })).toBeNull();
-        expect(within(group).getByText(label)).toBeInTheDocument();
-      }
+      expect(
+        within(group).queryByRole('button', {
+          name: messages.shell.worldNav.manuscript,
+        }),
+      ).toBeNull();
+      expect(
+        within(group).getByText(messages.shell.worldNav.manuscript),
+      ).toBeInTheDocument();
+
+      expect(
+        within(group).getByRole('button', {
+          name: messages.shell.worldNav.graph,
+        }),
+      ).toBeInTheDocument();
 
       expect(
         within(group).getAllByText(messages.shell.worldNav.planned),
-      ).toHaveLength(2);
+      ).toHaveLength(1);
     });
 
     it('activa las secciones interactivas desde el rail', async () => {
       const user = userEvent.setup();
-      const { onSummary, onEntities, onMaps } =
+      const { onSummary, onEntities, onMaps, onGraph } =
         renderShellWithWorld('entities');
 
       await user.click(
@@ -692,12 +703,18 @@ describe('AppShell', () => {
       );
       await user.click(
         within(worldNavGroup()).getByRole('button', {
+          name: messages.shell.worldNav.graph,
+        }),
+      );
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
           name: messages.shell.worldNav.summary,
         }),
       );
 
       expect(onEntities).toHaveBeenCalledOnce();
       expect(onMaps).toHaveBeenCalledOnce();
+      expect(onGraph).toHaveBeenCalledOnce();
       expect(onSummary).toHaveBeenCalledOnce();
     });
 

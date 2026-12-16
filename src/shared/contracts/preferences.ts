@@ -49,7 +49,7 @@ export type EntitySectionId = (typeof ENTITY_SECTION_IDS)[number];
  * preferencias compartan los mismos literales: una sección nueva se añade una
  * sola vez y ambos lados la ven.
  */
-export const WORLD_SECTIONS = ['summary', 'entities', 'maps'] as const;
+export const WORLD_SECTIONS = ['summary', 'entities', 'maps', 'graph'] as const;
 
 export type WorldSection = (typeof WORLD_SECTIONS)[number];
 

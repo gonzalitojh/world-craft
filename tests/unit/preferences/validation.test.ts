@@ -84,6 +84,17 @@ describe('validación estricta de escritura', () => {
       { worldTabs: null },
       { worldTabs: EMPTY_WORLD_TABS },
       { worldTabs: createWorldTabs() },
+      {
+        worldTabs: {
+          currentWorldId: WORLD_ID,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'graph' }],
+              activeKey: `world:${WORLD_ID}`,
+            },
+          },
+        },
+      },
     ]) {
       expect(
         uiPreferencesPatchSchema.safeParse(patch).success,

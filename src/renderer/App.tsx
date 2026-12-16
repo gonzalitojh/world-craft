@@ -45,6 +45,7 @@ import { useEntityCount } from './hooks/use-entity-count';
 import { useMessages } from './i18n/provider';
 import { EntitiesPage } from './pages/entities-page';
 import { EntityDetailPage } from './pages/entity-detail-page';
+import { GraphPage } from './graph/graph-view';
 import { MapsPage } from './pages/maps-page';
 import { SamplesPage } from './pages/samples-page';
 import { SearchPage } from './pages/search-page';
@@ -112,6 +113,7 @@ const SECTION_VIEWS: Readonly<Record<WorldSection, AppView>> = {
   summary: 'world',
   entities: 'entities',
   maps: 'maps',
+  graph: 'graph',
 };
 
 /** Vista del shell que representa cada pestaña abierta. */
@@ -1085,6 +1087,16 @@ export function App({ initialPreferences }: AppProps) {
     [openTab, showGlobalView, updatePreferences, updateTabMeta],
   );
 
+  /** Muestra el grafo del mundo activo en la pestaña base. */
+  const openGraph = useCallback(() => {
+    if (selectedWorldIdRef.current === null) {
+      return;
+    }
+
+    showGlobalView(null);
+    setSection('graph');
+  }, [setSection, showGlobalView]);
+
   /** Vuelve al resumen en la pestaña base sin recargar el mundo. */
   const openSummary = useCallback(() => {
     showGlobalView(null);
@@ -1682,8 +1694,8 @@ export function App({ initialPreferences }: AppProps) {
    * Grupo contextual del rail para el mundo actual.
    *
    * Sin mundo, o con una vista global abierta, no se pasa y el shell no lo
-   * pinta. Resumen, Fichas y Mapas cambian la sección de la pestaña base y
-   * Manuscrito y Grafo se anuncian como previstos sin botón. El recuento de
+   * pinta. Resumen, Fichas, Mapas y Grafo cambian la sección de la pestaña base
+   * y Manuscrito sigue anunciándose como previsto sin botón. El recuento de
    * fichas solo aparece cuando la lectura terminó bien; en carga o error se
    * omite.
    */
@@ -1734,8 +1746,8 @@ export function App({ initialPreferences }: AppProps) {
         {
           id: 'graph',
           label: labels.graph,
-          planned: true,
-          interactive: false,
+          interactive: true,
+          onSelect: openGraph,
         },
       ],
     };
@@ -1743,6 +1755,7 @@ export function App({ initialPreferences }: AppProps) {
     globalView,
     messages,
     openEntities,
+    openGraph,
     openMaps,
     openSummary,
     selectedWorldId,
@@ -1874,7 +1887,8 @@ export function App({ initialPreferences }: AppProps) {
       view === 'entities' ||
       view === 'entity' ||
       view === 'maps' ||
-      view === 'map') &&
+      view === 'map' ||
+      view === 'graph') &&
     activeWorld !== null
       ? activeWorld.name
       : messages.shell.views[view];
@@ -2108,6 +2122,13 @@ export function App({ initialPreferences }: AppProps) {
               openMap(map.id, { name: map.name });
             }}
             onNotify={notify}
+          />
+        ) : view === 'graph' && activeWorld !== null ? (
+          <GraphPage
+            world={activeWorld}
+            onOpenEntity={(entityId) => {
+              openEntity(entityId);
+            }}
           />
         ) : view === 'map' &&
           activeWorld !== null &&

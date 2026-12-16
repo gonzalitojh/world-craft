@@ -368,6 +368,7 @@ const WORLDS_VIEWS: readonly AppView[] = [
   'entity',
   'maps',
   'map',
+  'graph',
 ];
 
 /**
@@ -452,8 +453,8 @@ export function AppShell({
   );
 
   // La sección activa se deriva de la pestaña activa, que App refleja en
-  // `view`: el mundo es Resumen, fichas o ficha son Fichas y mapas o mapa son
-  // Mapas.
+  // `view`: el mundo es Resumen, fichas o ficha son Fichas, mapas o mapa son
+  // Mapas y grafo es Grafo.
   const activeWorldSection: WorldNavSectionId | null =
     view === 'world'
       ? 'summary'
@@ -461,7 +462,9 @@ export function AppShell({
         ? 'entities'
         : view === 'maps' || view === 'map'
           ? 'maps'
-          : null;
+          : view === 'graph'
+            ? 'graph'
+            : null;
 
   // El menú contextual solo existe si el shell puede ofrecer alguna acción:
   // la tira delega en estos callbacks y no decide guardias por su cuenta.

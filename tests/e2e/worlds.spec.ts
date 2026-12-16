@@ -378,12 +378,16 @@ test('la navegación del mundo vive en la barra lateral', async ({ page }) => {
 
   await expect(mapsButton).toBeVisible();
 
-  for (const label of [worldNav.manuscript, worldNav.graph]) {
-    await expect(nav.getByRole('button', { name: label })).toHaveCount(0);
-    await expect(nav.getByText(label, { exact: true })).toBeVisible();
-  }
+  await expect(
+    nav.getByRole('button', { name: worldNav.manuscript }),
+  ).toHaveCount(0);
+  await expect(
+    nav.getByText(worldNav.manuscript, { exact: true }),
+  ).toBeVisible();
 
-  await expect(nav.getByText(worldNav.planned)).toHaveCount(2);
+  await expect(nav.getByRole('button', { name: worldNav.graph })).toBeVisible();
+
+  await expect(nav.getByText(worldNav.planned)).toHaveCount(1);
 
   const entitiesButton = nav.getByRole('button', { name: worldNav.entities });
 
