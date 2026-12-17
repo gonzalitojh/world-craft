@@ -1,0 +1,876 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { WorldCraftDatabase } from '@/main/db/client';
+import { closeDatabase, type SqliteDatabase } from '@/main/db/connection';
+import { initializeDatabase } from '@/main/db/startup';
+import {
+  createWritingService,
+  WritingInputError,
+  type WritingInputErrorCode,
+  type WritingService,
+} from '@/main/writing/service';
+import { createWorldsService, type WorldsService } from '@/main/worlds/service';
+import type {
+  EntityRichTextDocument,
+  EntityRichTextNode,
+} from '@/shared/contracts/entities';
+import type { WritingIdeaStatus } from '@/shared/contracts/writing';
+
+import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
+
+const BASE_TIME = 1_760_000_000_000;
+const MISSING_WORLD_ID = '01900000-0000-7000-8000-0000000009ff';
+const MISSING_CHAPTER_ID = '01900000-0000-7000-8000-0000000009fe';
+const MISSING_IDEA_ID = '01900000-0000-7000-8000-0000000009fd';
+
+interface WritingFixture {
+  readonly test: TempDatabase;
+  readonly sqlite: SqliteDatabase;
+  readonly database: WorldCraftDatabase;
+  readonly worlds: WorldsService;
+  readonly service: WritingService;
+  close(): Promise<void>;
+}
+
+/**
+ * Prepara una base real con las migraciones del repositorio y los servicios de
+ * mundos y escritura con reloj e IDs deterministas. Cada llamada que muta
+ * avanza un segundo, de modo que `updatedAt` siempre crece.
+ */
+async function createWritingFixture(): Promise<WritingFixture> {
+  const test = await createTestDatabase();
+  const startup = await initializeDatabase({
+    userDataDir: test.userDataDir,
+    migrationsDir: test.migrationsDir,
+  });
+
+  if (startup.status !== 'ready') {
+    await test.cleanup();
+    throw new Error(`La base de prueba no arrancó: ${startup.code}.`);
+  }
+
+  let tick = 0;
+  let idCounter = 0;
+  const now = (): number => BASE_TIME + (tick += 1) * 1_000;
+  const generateId = (): string => {
+    idCounter += 1;
+    return `01900000-0000-7000-8000-${String(idCounter).padStart(12, '0')}`;
+  };
+  const sqlite = startup.client.sqlite;
+  const database = startup.client.orm;
+
+  return {
+    test,
+    sqlite,
+    database,
+    worlds: createWorldsService({ database, sqlite, now, generateId }),
+    service: createWritingService({ database, sqlite, now, generateId }),
+    async close() {
+      closeDatabase(sqlite);
+      await test.cleanup();
+    },
+  };
+}
+
+let currentFixture: WritingFixture | null = null;
+
+async function setup(): Promise<WritingFixture> {
+  currentFixture = await createWritingFixture();
+
+  return currentFixture;
+}
+
+afterEach(async () => {
+  const fixture = currentFixture;
+
+  currentFixture = null;
+
+  if (fixture !== null) {
+    await fixture.close();
+  }
+});
+
+function createWorld(
+  fixture: WritingFixture,
+  name = 'Mundo de prueba',
+): string {
+  return fixture.worlds.create({ name }).id;
+}
+
+function paragraphNode(text: string): EntityRichTextNode {
+  return text.length === 0
+    ? { type: 'paragraph' }
+    : { type: 'paragraph', content: [{ type: 'text', text }] };
+}
+
+function documentWith(
+  ...paragraphs: readonly string[]
+): EntityRichTextDocument {
+  return {
+    type: 'doc',
+    content: paragraphs.map((text) => paragraphNode(text)),
+  };
+}
+
+/** Ejecuta la operación y devuelve el `WritingInputError` que lanza. */
+function writingError(operation: () => unknown): WritingInputError {
+  try {
+    operation();
+  } catch (error) {
+    if (error instanceof WritingInputError) {
+      return error;
+    }
+
+    throw error;
+  }
+
+  throw new Error('Se esperaba un WritingInputError.');
+}
+
+function expectWritingError(
+  operation: () => unknown,
+  code: WritingInputErrorCode,
+): void {
+  expect(writingError(operation).code).toBe(code);
+}
+
+interface TableCounts {
+  readonly chapters: number;
+  readonly ideas: number;
+}
+
+/** Cuenta las filas de escritura para comprobar que una escritura no dejó rastro. */
+function tableCounts(sqlite: SqliteDatabase): TableCounts {
+  const count = (table: 'writing_chapters' | 'writing_ideas'): number => {
+    const row = sqlite
+      .prepare(`SELECT count(*) AS total FROM ${table}`)
+      .get() as { total: number };
+
+    return row.total;
+  };
+
+  return {
+    chapters: count('writing_chapters'),
+    ideas: count('writing_ideas'),
+  };
+}
+
+/** Comprueba que todas las mutaciones de escritura rechazan el mundo indicado. */
+function expectWritesRejected(
+  fixture: WritingFixture,
+  worldId: string,
+  chapterId = MISSING_CHAPTER_ID,
+  ideaId = MISSING_IDEA_ID,
+): void {
+  const operations: readonly (() => unknown)[] = [
+    () => fixture.service.createChapter({ worldId }),
+    () =>
+      fixture.service.renameChapter({ worldId, chapterId, title: 'Título' }),
+    () =>
+      fixture.service.reorderChapter({ worldId, chapterId, direction: 'up' }),
+    () => fixture.service.removeChapter({ worldId, chapterId }),
+    () => fixture.service.saveChapter({ worldId, chapterId, document: null }),
+    () => fixture.service.createIdea({ worldId, text: 'Idea' }),
+    () => fixture.service.updateIdea({ worldId, ideaId, text: 'Idea' }),
+    () =>
+      fixture.service.setIdeaStatus({ worldId, ideaId, status: 'resolved' }),
+    () => fixture.service.removeIdea({ worldId, ideaId }),
+  ];
+
+  for (const operation of operations) {
+    expectWritingError(operation, 'WRITING_WORLD_NOT_FOUND');
+  }
+}
+
+describe('servicio de escritura: capítulos', () => {
+  it('crea, lista y lee capítulos con orden contiguo y estado inicial vacío', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+
+    const first = fixture.service.createChapter({ worldId });
+    const second = fixture.service.createChapter({
+      worldId,
+      title: '  El   umbral  ',
+    });
+    const third = fixture.service.createChapter({ worldId, title: 'Tercero' });
+
+    expect(first.title).toBe('Capítulo 1');
+    expect(second.title).toBe('El umbral');
+    expect(third.title).toBe('Tercero');
+    expect([first.orderIndex, second.orderIndex, third.orderIndex]).toEqual([
+      0, 1, 2,
+    ]);
+
+    const list = fixture.service.listChapters({ worldId });
+
+    expect(list.map((chapter) => chapter.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+    ]);
+    expect(list.map((chapter) => chapter.orderIndex)).toEqual([0, 1, 2]);
+
+    expect(
+      fixture.service.getChapter({ worldId, chapterId: first.id }),
+    ).toMatchObject({
+      id: first.id,
+      worldId,
+      title: 'Capítulo 1',
+      orderIndex: 0,
+      document: null,
+      text: '',
+      wordCount: 0,
+      textPreview: '',
+      createdAt: first.createdAt,
+      updatedAt: first.updatedAt,
+    });
+  });
+
+  it('renombra, normaliza el título y conserva la fila si la entrada es inválida', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    const renamed = fixture.service.renameChapter({
+      worldId,
+      chapterId: chapter.id,
+      title: '  Nuevo   título  ',
+    });
+
+    expect(renamed?.title).toBe('Nuevo título');
+    expect(renamed?.updatedAt).toBeGreaterThan(chapter.updatedAt);
+
+    expect(
+      fixture.service.renameChapter({
+        worldId,
+        chapterId: MISSING_CHAPTER_ID,
+        title: 'Fantasma',
+      }),
+    ).toBeNull();
+
+    const before = fixture.service.getChapter({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    for (const title of ['   ', 'a'.repeat(161)]) {
+      expectWritingError(
+        () =>
+          fixture.service.renameChapter({
+            worldId,
+            chapterId: chapter.id,
+            title,
+          }),
+        'WRITING_CHAPTER_TITLE_INVALID',
+      );
+    }
+
+    const after = fixture.service.getChapter({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(after?.title).toBe(before?.title);
+    expect(after?.updatedAt).toBe(before?.updatedAt);
+  });
+
+  it('reordena intercambiando posiciones y mantiene el orden contiguo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const first = fixture.service.createChapter({ worldId, title: 'A' });
+    const second = fixture.service.createChapter({ worldId, title: 'B' });
+    const third = fixture.service.createChapter({ worldId, title: 'C' });
+    const ids = (chapters: readonly { readonly id: string }[]): string[] =>
+      chapters.map((chapter) => chapter.id);
+
+    const movedUp = fixture.service.reorderChapter({
+      worldId,
+      chapterId: second.id,
+      direction: 'up',
+    });
+
+    expect(ids(movedUp)).toEqual([second.id, first.id, third.id]);
+    expect(movedUp.map((chapter) => chapter.orderIndex)).toEqual([0, 1, 2]);
+
+    const movedDown = fixture.service.reorderChapter({
+      worldId,
+      chapterId: second.id,
+      direction: 'down',
+    });
+
+    expect(ids(movedDown)).toEqual([first.id, second.id, third.id]);
+
+    const firstUp = fixture.service.reorderChapter({
+      worldId,
+      chapterId: first.id,
+      direction: 'up',
+    });
+
+    expect(ids(firstUp)).toEqual([first.id, second.id, third.id]);
+
+    const lastDown = fixture.service.reorderChapter({
+      worldId,
+      chapterId: third.id,
+      direction: 'down',
+    });
+
+    expect(ids(lastDown)).toEqual([first.id, second.id, third.id]);
+
+    const missing = fixture.service.reorderChapter({
+      worldId,
+      chapterId: MISSING_CHAPTER_ID,
+      direction: 'up',
+    });
+
+    expect(ids(missing)).toEqual([first.id, second.id, third.id]);
+
+    const persisted = fixture.service.listChapters({ worldId });
+
+    expect(ids(persisted)).toEqual([first.id, second.id, third.id]);
+    expect(persisted.map((chapter) => chapter.orderIndex)).toEqual([0, 1, 2]);
+  });
+
+  it('elimina compactando las posiciones que quedan', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const first = fixture.service.createChapter({ worldId, title: 'A' });
+    const second = fixture.service.createChapter({ worldId, title: 'B' });
+    const third = fixture.service.createChapter({ worldId, title: 'C' });
+
+    expect(
+      fixture.service.removeChapter({ worldId, chapterId: second.id }),
+    ).toEqual({ deleted: true });
+
+    const remaining = fixture.service.listChapters({ worldId });
+
+    expect(remaining.map((chapter) => chapter.id)).toEqual([
+      first.id,
+      third.id,
+    ]);
+    expect(remaining.map((chapter) => chapter.orderIndex)).toEqual([0, 1]);
+
+    expect(
+      fixture.service.removeChapter({ worldId, chapterId: MISSING_CHAPTER_ID }),
+    ).toEqual({ deleted: false });
+  });
+
+  it('rechaza títulos que no son cadenas', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+
+    expectWritingError(
+      () =>
+        fixture.service.createChapter({
+          worldId,
+          title: 123 as unknown as string,
+        }),
+      'WRITING_CHAPTER_TITLE_INVALID',
+    );
+
+    expect(fixture.service.listChapters({ worldId })).toEqual([]);
+  });
+
+  it('aísla los capítulos entre mundos', async () => {
+    const fixture = await setup();
+    const worldA = createWorld(fixture, 'Mundo A');
+    const worldB = createWorld(fixture, 'Mundo B');
+    const chapterA = fixture.service.createChapter({
+      worldId: worldA,
+      title: 'De A',
+    });
+    const chapterB = fixture.service.createChapter({
+      worldId: worldB,
+      title: 'De B',
+    });
+    const listB = fixture.service.listChapters({ worldId: worldB });
+
+    expect(
+      fixture.service.getChapter({ worldId: worldB, chapterId: chapterA.id }),
+    ).toBeNull();
+    expect(
+      fixture.service.renameChapter({
+        worldId: worldB,
+        chapterId: chapterA.id,
+        title: 'Robado',
+      }),
+    ).toBeNull();
+    expect(
+      fixture.service.removeChapter({
+        worldId: worldB,
+        chapterId: chapterA.id,
+      }),
+    ).toEqual({ deleted: false });
+
+    const reordered = fixture.service.reorderChapter({
+      worldId: worldB,
+      chapterId: chapterA.id,
+      direction: 'up',
+    });
+
+    expect(reordered.map((chapter) => chapter.id)).toEqual(
+      listB.map((chapter) => chapter.id),
+    );
+    expect(reordered.map((chapter) => chapter.orderIndex)).toEqual([0]);
+
+    expect(
+      fixture.service.getChapter({ worldId: worldA, chapterId: chapterA.id })
+        ?.title,
+    ).toBe('De A');
+    expect(fixture.service.listChapters({ worldId: worldA })).toHaveLength(1);
+    expect(
+      fixture.service
+        .listChapters({ worldId: worldB })
+        .map((chapter) => chapter.id),
+    ).toEqual([chapterB.id]);
+  });
+});
+
+describe('servicio de escritura: contenido de capítulos', () => {
+  it('guarda el documento y deriva texto, recuento y vista previa', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const document = documentWith('Hola', 'mundo cruel');
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document,
+    });
+
+    expect(saved).not.toBeNull();
+    expect(saved?.document).toEqual(document);
+    expect(saved?.text).toBe('Hola\nmundo cruel');
+    expect(saved?.wordCount).toBe(3);
+    expect(saved?.textPreview).toBe('Hola\nmundo cruel');
+    expect(saved?.updatedAt).toBeGreaterThan(chapter.updatedAt);
+
+    const reread = fixture.service.getChapter({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(reread?.document).toEqual(document);
+    expect(reread?.text).toBe('Hola\nmundo cruel');
+    expect(reread?.wordCount).toBe(3);
+
+    const longText = 'a'.repeat(300);
+    const long = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith(longText),
+    });
+
+    expect(long?.text).toHaveLength(300);
+    expect(long?.textPreview).toHaveLength(280);
+    expect(long?.wordCount).toBe(1);
+  });
+
+  it('normaliza documentos vacíos y limpia con null', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Hola mundo'),
+    });
+
+    expect(saved?.document).not.toBeNull();
+
+    const empty = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith(''),
+    });
+
+    expect(empty).toMatchObject({
+      document: null,
+      text: '',
+      wordCount: 0,
+      textPreview: '',
+    });
+
+    const filled = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Otra vez'),
+    });
+
+    expect(filled?.document).not.toBeNull();
+
+    const cleared = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: null,
+    });
+
+    expect(cleared).toMatchObject({
+      document: null,
+      text: '',
+      wordCount: 0,
+      textPreview: '',
+    });
+  });
+
+  it('rechaza documentos inválidos sin dejar escrituras parciales', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const document = documentWith('Contenido intacto');
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document,
+    });
+
+    expect(saved).not.toBeNull();
+
+    const invalidNode: EntityRichTextDocument = {
+      type: 'doc',
+      content: [{ type: 'nodoDesconocido' }],
+    };
+    const invalidRoot = {
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'sin raíz doc' }],
+    } as unknown as EntityRichTextDocument;
+
+    for (const invalid of [invalidNode, invalidRoot]) {
+      expectWritingError(
+        () =>
+          fixture.service.saveChapter({
+            worldId,
+            chapterId: chapter.id,
+            document: invalid,
+          }),
+        'WRITING_DOCUMENT_INVALID',
+      );
+    }
+
+    const after = fixture.service.getChapter({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(after?.document).toEqual(document);
+    expect(after?.text).toBe('Contenido intacto');
+    expect(after?.wordCount).toBe(2);
+    expect(after?.updatedAt).toBe(saved?.updatedAt);
+  });
+
+  it('no guarda un capítulo que pertenece a otro mundo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const otherWorldId = createWorld(fixture, 'Otro mundo');
+    const chapter = fixture.service.createChapter({ worldId });
+
+    expect(
+      fixture.service.saveChapter({
+        worldId: otherWorldId,
+        chapterId: chapter.id,
+        document: documentWith('Ajeno'),
+      }),
+    ).toBeNull();
+
+    expect(
+      fixture.service.getChapter({ worldId, chapterId: chapter.id })?.document,
+    ).toBeNull();
+  });
+
+  it('devuelve null al guardar un capítulo inexistente de un mundo vivo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+
+    expect(
+      fixture.service.saveChapter({
+        worldId,
+        chapterId: MISSING_CHAPTER_ID,
+        document: documentWith('Fantasma'),
+      }),
+    ).toBeNull();
+    expect(fixture.service.listChapters({ worldId })).toEqual([]);
+  });
+
+  it('cuenta palabras de listas sin contar los marcadores', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const document: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'hola mundo' }],
+                },
+              ],
+            },
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'adios' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document,
+    });
+
+    expect(saved?.text).toBe('• hola mundo\n• adios');
+    expect(saved?.text).toContain('•');
+    expect(saved?.wordCount).toBe(3);
+  });
+
+  it('recorta la vista previa sin partir un par sustituto', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const text = `${'a'.repeat(279)}😀b`;
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith(text),
+    });
+
+    expect(saved?.text).toBe(text);
+    expect(saved?.text).toHaveLength(282);
+
+    const preview = saved?.textPreview ?? '';
+    const lastCodeUnit = preview.charCodeAt(preview.length - 1);
+
+    expect(preview).toHaveLength(279);
+    expect(text.startsWith(preview)).toBe(true);
+    expect(lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff).toBe(false);
+  });
+});
+
+describe('servicio de escritura: ideas', () => {
+  it('crea, lista, edita, archiva y elimina sin tocar los capítulos', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Hola', 'mundo cruel'),
+    });
+
+    const first = fixture.service.createIdea({
+      worldId,
+      text: '  Primera idea\r\nSegunda línea  ',
+    });
+    const second = fixture.service.createIdea({
+      worldId,
+      text: 'Otra idea',
+    });
+
+    expect(first.text).toBe('Primera idea\nSegunda línea');
+    expect(first.status).toBe('open');
+    expect(
+      fixture.service.listIdeas({ worldId }).map((idea) => idea.id),
+    ).toEqual([second.id, first.id]);
+    expect(fixture.service.listIdeas({ worldId, status: 'open' })).toHaveLength(
+      2,
+    );
+    expect(fixture.service.listIdeas({ worldId, status: 'archived' })).toEqual(
+      [],
+    );
+
+    const edited = fixture.service.updateIdea({
+      worldId,
+      ideaId: first.id,
+      text: '  Idea editada\r\ncon salto  ',
+    });
+
+    expect(edited?.text).toBe('Idea editada\ncon salto');
+    expect(edited?.updatedAt).toBeGreaterThan(first.updatedAt);
+
+    const archived = fixture.service.setIdeaStatus({
+      worldId,
+      ideaId: first.id,
+      status: 'archived',
+    });
+
+    expect(archived?.status).toBe('archived');
+    expect(archived?.updatedAt).toBeGreaterThan(edited?.updatedAt ?? 0);
+
+    expect(fixture.service.listIdeas({ worldId })).toHaveLength(2);
+    expect(
+      fixture.service
+        .listIdeas({ worldId, status: 'archived' })
+        .map((idea) => idea.id),
+    ).toEqual([first.id]);
+    expect(
+      fixture.service
+        .listIdeas({ worldId, status: 'open' })
+        .map((idea) => idea.id),
+    ).toEqual([second.id]);
+
+    expect(
+      fixture.service.updateIdea({
+        worldId,
+        ideaId: MISSING_IDEA_ID,
+        text: 'Fantasma',
+      }),
+    ).toBeNull();
+    expect(
+      fixture.service.setIdeaStatus({
+        worldId,
+        ideaId: MISSING_IDEA_ID,
+        status: 'resolved',
+      }),
+    ).toBeNull();
+
+    expect(fixture.service.removeIdea({ worldId, ideaId: second.id })).toEqual({
+      removed: true,
+    });
+    expect(fixture.service.removeIdea({ worldId, ideaId: second.id })).toEqual({
+      removed: false,
+    });
+
+    expect(fixture.service.listChapters({ worldId })).toHaveLength(1);
+
+    const kept = fixture.service.getChapter({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(kept?.text).toBe('Hola\nmundo cruel');
+    expect(kept?.wordCount).toBe(3);
+  });
+
+  it('rechaza ideas con texto inválido sin crear ni modificar filas', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const existing = fixture.service.createIdea({
+      worldId,
+      text: 'Idea válida',
+    });
+    const before = fixture.service.listIdeas({ worldId });
+
+    for (const text of ['   ', 'a'.repeat(2_001)]) {
+      expectWritingError(
+        () => fixture.service.createIdea({ worldId, text }),
+        'WRITING_IDEA_TEXT_INVALID',
+      );
+    }
+
+    expect(fixture.service.listIdeas({ worldId })).toEqual(before);
+
+    for (const text of ['   ', 'a'.repeat(2_001)]) {
+      expectWritingError(
+        () =>
+          fixture.service.updateIdea({
+            worldId,
+            ideaId: existing.id,
+            text,
+          }),
+        'WRITING_IDEA_TEXT_INVALID',
+      );
+    }
+
+    expect(fixture.service.listIdeas({ worldId })).toEqual(before);
+  });
+
+  it('rechaza estados de idea fuera del contrato sin cambiar la fila', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const idea = fixture.service.createIdea({ worldId, text: 'Idea' });
+    const invalidStatus = 'deleted' as unknown as WritingIdeaStatus;
+
+    expectWritingError(
+      () =>
+        fixture.service.setIdeaStatus({
+          worldId,
+          ideaId: idea.id,
+          status: invalidStatus,
+        }),
+      'WRITING_IDEA_STATUS_INVALID',
+    );
+    expectWritingError(
+      () => fixture.service.listIdeas({ worldId, status: invalidStatus }),
+      'WRITING_IDEA_STATUS_INVALID',
+    );
+
+    const stored = fixture.service
+      .listIdeas({ worldId })
+      .find((item) => item.id === idea.id);
+
+    expect(stored?.status).toBe('open');
+    expect(stored?.updatedAt).toBe(idea.updatedAt);
+  });
+});
+
+describe('servicio de escritura: mundos ausentes', () => {
+  it('lee vacío y rechaza escrituras en un mundo inexistente', async () => {
+    const fixture = await setup();
+
+    expect(fixture.service.listChapters({ worldId: MISSING_WORLD_ID })).toEqual(
+      [],
+    );
+    expect(fixture.service.listIdeas({ worldId: MISSING_WORLD_ID })).toEqual(
+      [],
+    );
+    expect(
+      fixture.service.getChapter({
+        worldId: MISSING_WORLD_ID,
+        chapterId: MISSING_CHAPTER_ID,
+      }),
+    ).toBeNull();
+
+    const before = tableCounts(fixture.sqlite);
+
+    expectWritesRejected(fixture, MISSING_WORLD_ID);
+
+    expect(tableCounts(fixture.sqlite)).toEqual(before);
+  });
+
+  it('lee vacío y rechaza escrituras en un mundo borrado (soft delete)', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Sobrevive al borrado'),
+    });
+
+    const idea = fixture.service.createIdea({
+      worldId,
+      text: 'Idea viva',
+    });
+
+    expect(fixture.worlds.remove(worldId)).toBe(true);
+
+    expect(fixture.service.listChapters({ worldId })).toEqual([]);
+    expect(fixture.service.listIdeas({ worldId })).toEqual([]);
+    expect(
+      fixture.service.getChapter({ worldId, chapterId: chapter.id }),
+    ).toBeNull();
+
+    const before = tableCounts(fixture.sqlite);
+
+    expectWritesRejected(fixture, worldId, chapter.id, idea.id);
+
+    expect(tableCounts(fixture.sqlite)).toEqual(before);
+  });
+});

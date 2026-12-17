@@ -1,0 +1,470 @@
+/**
+ * Repositorio Drizzle de la sección de escritura.
+ *
+ * Es la única capa que habla con SQL de las tres tablas: capítulos, versiones e
+ * ideas. Todas las operaciones filtran por mundo (o por capítulo, en las
+ * versiones) y las mutaciones devuelven un booleano cuando el servicio necesita
+ * distinguir una fila inexistente. El servicio decide validación, orden
+ * contiguo, transacciones y errores de dominio.
+ *
+ * La lectura es tolerante con datos heredados: un origen de versión o un estado
+ * de idea desconocido se normaliza a un valor seguro en lugar de lanzar. El
+ * documento JSON se guarda y se devuelve tal cual; su validación corresponde al
+ * servicio.
+ */
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
+
+import type { WorldCraftDatabase } from '../db/client';
+import {
+  writingChapters,
+  writingChapterVersions,
+  writingIdeas,
+} from '../db/schema/writing';
+import { worlds } from '../db/schema/worlds';
+import {
+  isWritingIdeaStatus,
+  isWritingVersionOrigin,
+  type WritingIdeaStatus,
+  type WritingVersionOrigin,
+} from '../../shared/contracts/writing';
+
+/** Estado mínimo de un mundo para comprobar que sigue vivo. */
+export interface WorldStateRecord {
+  readonly deletedAt: number | null;
+}
+
+/** Fila de `writing_chapters` tal como la consume el dominio. */
+export interface ChapterRecord {
+  readonly id: string;
+  readonly worldId: string;
+  readonly title: string;
+  readonly orderIndex: number;
+  readonly document: string | null;
+  readonly text: string;
+  readonly wordCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Fila de `writing_chapter_versions` tal como la consume el dominio. */
+export interface ChapterVersionRecord {
+  readonly id: string;
+  readonly chapterId: string;
+  readonly document: string | null;
+  readonly text: string;
+  readonly textPreview: string;
+  readonly origin: WritingVersionOrigin;
+  readonly label: string | null;
+  readonly createdAt: number;
+}
+
+/** Fila de `writing_ideas` tal como la consume el dominio. */
+export interface IdeaRecord {
+  readonly id: string;
+  readonly worldId: string;
+  readonly text: string;
+  readonly status: WritingIdeaStatus;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Operaciones que necesita el servicio de escritura. */
+export interface WritingRepository {
+  worldState(worldId: string): WorldStateRecord | null;
+
+  listChapters(worldId: string): readonly ChapterRecord[];
+  findChapter(worldId: string, chapterId: string): ChapterRecord | null;
+  countChapters(worldId: string): number;
+  /** Mayor posición ocupada o `null` si el mundo no tiene capítulos. */
+  maxChapterOrder(worldId: string): number | null;
+  insertChapter(record: ChapterRecord): void;
+  /** Actualiza el título y la marca de tiempo del capítulo. */
+  updateChapter(record: ChapterRecord): void;
+  updateChapterOrder(
+    worldId: string,
+    chapterId: string,
+    orderIndex: number,
+  ): void;
+  updateChapterContent(
+    worldId: string,
+    chapterId: string,
+    document: string | null,
+    text: string,
+    wordCount: number,
+    updatedAt: number,
+  ): boolean;
+  deleteChapter(worldId: string, chapterId: string): boolean;
+
+  listIdeas(worldId: string, status?: WritingIdeaStatus): readonly IdeaRecord[];
+  findIdea(worldId: string, ideaId: string): IdeaRecord | null;
+  countIdeas(worldId: string): number;
+  insertIdea(record: IdeaRecord): void;
+  updateIdea(
+    worldId: string,
+    ideaId: string,
+    text: string,
+    updatedAt: number,
+  ): boolean;
+  updateIdeaStatus(
+    worldId: string,
+    ideaId: string,
+    status: WritingIdeaStatus,
+    updatedAt: number,
+  ): boolean;
+  deleteIdea(worldId: string, ideaId: string): boolean;
+
+  listVersions(
+    chapterId: string,
+    limit: number,
+  ): readonly ChapterVersionRecord[];
+  findVersion(
+    chapterId: string,
+    versionId: string,
+  ): ChapterVersionRecord | null;
+  insertVersion(record: ChapterVersionRecord): void;
+}
+
+interface ChapterRow {
+  readonly id: string;
+  readonly worldId: string;
+  readonly title: string;
+  readonly orderIndex: number;
+  readonly document: string | null;
+  readonly text: string;
+  readonly wordCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+interface ChapterVersionRow {
+  readonly id: string;
+  readonly chapterId: string;
+  readonly document: string | null;
+  readonly text: string;
+  readonly textPreview: string;
+  readonly origin: string;
+  readonly label: string | null;
+  readonly createdAt: number;
+}
+
+interface IdeaRow {
+  readonly id: string;
+  readonly worldId: string;
+  readonly text: string;
+  readonly status: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Crea el repositorio sobre la conexión compartida del proceso principal. */
+export function createWritingRepository(
+  database: WorldCraftDatabase,
+): WritingRepository {
+  return {
+    worldState(worldId) {
+      const row = database
+        .select({ deletedAt: worlds.deletedAt })
+        .from(worlds)
+        .where(eq(worlds.id, worldId))
+        .get();
+
+      return row ?? null;
+    },
+
+    listChapters(worldId) {
+      return database
+        .select()
+        .from(writingChapters)
+        .where(eq(writingChapters.worldId, worldId))
+        .orderBy(asc(writingChapters.orderIndex))
+        .all()
+        .map(toChapterRecord);
+    },
+
+    findChapter(worldId, chapterId) {
+      const row = database
+        .select()
+        .from(writingChapters)
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .get();
+
+      return row === undefined ? null : toChapterRecord(row);
+    },
+
+    countChapters(worldId) {
+      const row = database
+        .select({ total: sql<number>`count(*)` })
+        .from(writingChapters)
+        .where(eq(writingChapters.worldId, worldId))
+        .get();
+
+      return row?.total ?? 0;
+    },
+
+    maxChapterOrder(worldId) {
+      const row = database
+        .select({
+          value: sql<number | null>`max(${writingChapters.orderIndex})`,
+        })
+        .from(writingChapters)
+        .where(eq(writingChapters.worldId, worldId))
+        .get();
+
+      return row?.value ?? null;
+    },
+
+    insertChapter(record) {
+      database
+        .insert(writingChapters)
+        .values({
+          id: record.id,
+          worldId: record.worldId,
+          title: record.title,
+          orderIndex: record.orderIndex,
+          document: record.document,
+          text: record.text,
+          wordCount: record.wordCount,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+        })
+        .run();
+    },
+
+    updateChapter(record) {
+      database
+        .update(writingChapters)
+        .set({ title: record.title, updatedAt: record.updatedAt })
+        .where(
+          and(
+            eq(writingChapters.worldId, record.worldId),
+            eq(writingChapters.id, record.id),
+          ),
+        )
+        .run();
+    },
+
+    updateChapterOrder(worldId, chapterId, orderIndex) {
+      database
+        .update(writingChapters)
+        .set({ orderIndex })
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .run();
+    },
+
+    updateChapterContent(
+      worldId,
+      chapterId,
+      document,
+      text,
+      wordCount,
+      updatedAt,
+    ) {
+      const result = database
+        .update(writingChapters)
+        .set({ document, text, wordCount, updatedAt })
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    deleteChapter(worldId, chapterId) {
+      const result = database
+        .delete(writingChapters)
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    listIdeas(worldId, status) {
+      const conditions = [eq(writingIdeas.worldId, worldId)];
+
+      if (status !== undefined) {
+        conditions.push(eq(writingIdeas.status, status));
+      }
+
+      return database
+        .select()
+        .from(writingIdeas)
+        .where(and(...conditions))
+        .orderBy(desc(writingIdeas.updatedAt), asc(writingIdeas.id))
+        .all()
+        .map(toIdeaRecord);
+    },
+
+    findIdea(worldId, ideaId) {
+      const row = database
+        .select()
+        .from(writingIdeas)
+        .where(
+          and(eq(writingIdeas.worldId, worldId), eq(writingIdeas.id, ideaId)),
+        )
+        .get();
+
+      return row === undefined ? null : toIdeaRecord(row);
+    },
+
+    countIdeas(worldId) {
+      const row = database
+        .select({ total: sql<number>`count(*)` })
+        .from(writingIdeas)
+        .where(eq(writingIdeas.worldId, worldId))
+        .get();
+
+      return row?.total ?? 0;
+    },
+
+    insertIdea(record) {
+      database
+        .insert(writingIdeas)
+        .values({
+          id: record.id,
+          worldId: record.worldId,
+          text: record.text,
+          status: record.status,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+        })
+        .run();
+    },
+
+    updateIdea(worldId, ideaId, text, updatedAt) {
+      const result = database
+        .update(writingIdeas)
+        .set({ text, updatedAt })
+        .where(
+          and(eq(writingIdeas.worldId, worldId), eq(writingIdeas.id, ideaId)),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    updateIdeaStatus(worldId, ideaId, status, updatedAt) {
+      const result = database
+        .update(writingIdeas)
+        .set({ status, updatedAt })
+        .where(
+          and(eq(writingIdeas.worldId, worldId), eq(writingIdeas.id, ideaId)),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    deleteIdea(worldId, ideaId) {
+      const result = database
+        .delete(writingIdeas)
+        .where(
+          and(eq(writingIdeas.worldId, worldId), eq(writingIdeas.id, ideaId)),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    listVersions(chapterId, limit) {
+      return database
+        .select()
+        .from(writingChapterVersions)
+        .where(eq(writingChapterVersions.chapterId, chapterId))
+        .orderBy(
+          desc(writingChapterVersions.createdAt),
+          desc(writingChapterVersions.id),
+        )
+        .limit(limit)
+        .all()
+        .map(toChapterVersionRecord);
+    },
+
+    findVersion(chapterId, versionId) {
+      const row = database
+        .select()
+        .from(writingChapterVersions)
+        .where(
+          and(
+            eq(writingChapterVersions.chapterId, chapterId),
+            eq(writingChapterVersions.id, versionId),
+          ),
+        )
+        .get();
+
+      return row === undefined ? null : toChapterVersionRecord(row);
+    },
+
+    insertVersion(record) {
+      database
+        .insert(writingChapterVersions)
+        .values({
+          id: record.id,
+          chapterId: record.chapterId,
+          document: record.document,
+          text: record.text,
+          textPreview: record.textPreview,
+          origin: record.origin,
+          label: record.label,
+          createdAt: record.createdAt,
+        })
+        .run();
+    },
+  };
+}
+
+function toChapterRecord(row: ChapterRow): ChapterRecord {
+  return {
+    id: row.id,
+    worldId: row.worldId,
+    title: row.title,
+    orderIndex: row.orderIndex,
+    document: row.document,
+    text: row.text,
+    wordCount: row.wordCount,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toChapterVersionRecord(row: ChapterVersionRow): ChapterVersionRecord {
+  return {
+    id: row.id,
+    chapterId: row.chapterId,
+    document: row.document,
+    text: row.text,
+    textPreview: row.textPreview,
+    origin: isWritingVersionOrigin(row.origin) ? row.origin : 'auto',
+    label: row.label,
+    createdAt: row.createdAt,
+  };
+}
+
+function toIdeaRecord(row: IdeaRow): IdeaRecord {
+  return {
+    id: row.id,
+    worldId: row.worldId,
+    text: row.text,
+    status: isWritingIdeaStatus(row.status) ? row.status : 'open',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
