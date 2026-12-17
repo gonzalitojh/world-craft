@@ -2225,6 +2225,7 @@ export const es = {
       'Arrastra para moverte, rueda para acercar; arrastra un nodo para fijarlo y pulsa Supr para soltarlo. Flechas, +, -, 0 y 1 con el teclado.',
     zoomIn: 'Acercar',
     zoomOut: 'Alejar',
+    center: 'Centrar',
     fit: 'Encuadrar',
     actualSize: 'Ver al 100 %',
     zoomLevel: (percent: number): string => `Zoom ${percent} %`,

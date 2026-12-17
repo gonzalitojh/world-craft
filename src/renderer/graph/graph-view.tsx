@@ -20,11 +20,6 @@ import type { WorldDetail } from '../../shared/contracts/worlds';
 import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
-import { IconButton } from '../components/icon-button';
-import {
-  ExitFullscreenIcon,
-  FullscreenIcon,
-} from '../components/maps/map-icons';
 import { useFullscreen } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
 import { GraphCanvas, type GraphCanvasMode } from './graph-canvas';
@@ -544,30 +539,6 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
                 {messages.graph.modeFull}
               </Button>
             </div>
-            {/*
-              El botón alterna entrar y salir; mientras la petición nativa está
-              pendiente queda bloqueado con el indicador del propio botón.
-            */}
-            <IconButton
-              ref={fullscreenButtonRef}
-              data-graph-action="fullscreen"
-              label={
-                fullscreen.mode === null
-                  ? messages.graph.fullscreen.enter
-                  : messages.graph.fullscreen.exit
-              }
-              icon={
-                fullscreen.mode === null ? (
-                  <FullscreenIcon />
-                ) : (
-                  <ExitFullscreenIcon />
-                )
-              }
-              pressed={fullscreen.mode !== null}
-              loading={fullscreen.pending}
-              aria-keyshortcuts="F11"
-              onClick={fullscreen.toggle}
-            />
           </div>
           {/*
             Los controles editan la sesión, no una copia local: filtros, foco y
@@ -603,6 +574,10 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
               mode={session.mode}
               selectedIds={session.selectedIds}
               focusNodeId={session.focusNodeId}
+              fullscreenMode={fullscreen.mode}
+              fullscreenPending={fullscreen.pending}
+              onToggleFullscreen={fullscreen.toggle}
+              fullscreenButtonRef={fullscreenButtonRef}
               onSelectNode={session.toggleSelected}
               onPinNode={session.pin}
               onUnpinNode={session.unpin}

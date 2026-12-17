@@ -161,6 +161,24 @@ function translationOf(element: HTMLElement): { x: number; y: number } {
   return { x, y };
 }
 
+/** Cámara completa aplicada a una capa (`translate` + `scale`). */
+function cameraOf(element: HTMLElement): GraphCamera {
+  const match =
+    /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(
+      element.style.transform,
+    );
+
+  if (match === null) {
+    throw new Error(`Transform inesperado: ${element.style.transform}`);
+  }
+
+  return {
+    x: Number(match[1]),
+    y: Number(match[2]),
+    scale: Number(match[3]),
+  };
+}
+
 function zoomPercent(): number {
   const text = screen.getByText(/Zoom \d+ %/).textContent ?? '';
   const match = /(\d+)/.exec(text);
@@ -782,6 +800,106 @@ describe('lienzo del grafo', () => {
       screen.getByRole('button', { name: messages.graph.actualSize }),
     );
     expect(zoomPercent()).toBe(100);
+  });
+
+  it('centrar conserva el zoom y devuelve el contenido al centro', () => {
+    stubViewportRect();
+    const widePositions = makePositions([
+      ['entity-mara', { x: 0, y: 0 }],
+      ['entity-puerto', { x: 2_000, y: 1_000 }],
+    ]);
+    const { container } = renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[]}
+        positions={widePositions}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const surface = viewport();
+
+    fireEvent.keyDown(surface, { key: '+' });
+
+    const zoomed = zoomPercent();
+
+    // Un paneo saca el contenido del centro; centrar debe devolverlo sin
+    // tocar la escala, que es lo que sí recalcula el encuadre.
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 1,
+      clientX: 0,
+      clientY: 0,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 1,
+      clientX: 120,
+      clientY: 80,
+    });
+    fireEvent.pointerUp(surface, { pointerId: 1 });
+
+    fireEvent.click(screen.getByRole('button', { name: messages.graph.center }));
+
+    expect(zoomPercent()).toBe(zoomed);
+
+    const camera = cameraOf(nodesLayer(container));
+    const centered = screenToGraphWorld(camera, { x: 400, y: 300 });
+
+    // Centro del contenido (posiciones 0,0 y 2 000,1 000) en el centro del
+    // viewport de 800 × 600.
+    expect(centered.x).toBeCloseTo(1_000);
+    expect(centered.y).toBeCloseTo(500);
+  });
+
+  it('la barra del lienzo aloja el botón de pantalla completa con su estado', () => {
+    stubViewportRect();
+    const toggle = vi.fn();
+    const canvas = (
+      pending: boolean,
+      mode: 'native' | null,
+    ): ReactElement => (
+      <I18nProvider locale="es">
+        <GraphCanvas
+          nodes={[mara]}
+          edges={[]}
+          positions={positions}
+          fullscreenMode={mode}
+          fullscreenPending={pending}
+          onToggleFullscreen={toggle}
+          fullscreenButtonRef={{ current: null }}
+          label={messages.graph.canvasLabel}
+        />
+      </I18nProvider>
+    );
+    const { rerender } = render(canvas(false, null));
+    const actions = screen.getByRole('group', {
+      name: messages.graph.canvasActions,
+    });
+
+    fireEvent.click(
+      within(actions).getByRole('button', {
+        name: messages.graph.fullscreen.enter,
+      }),
+    );
+
+    expect(toggle).toHaveBeenCalledTimes(1);
+
+    rerender(canvas(true, null));
+
+    const pending = within(actions).getByRole('button', {
+      name: messages.graph.fullscreen.enter,
+    });
+
+    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute('aria-busy', 'true');
+
+    rerender(canvas(false, 'native'));
+
+    const exit = within(actions).getByRole('button', {
+      name: messages.graph.fullscreen.exit,
+    });
+
+    expect(exit).toHaveAttribute('aria-pressed', 'true');
+    expect(exit).not.toBeDisabled();
   });
 
   it('volver a enfocar el mismo nodo tras limpiar el foco lo recentra', () => {

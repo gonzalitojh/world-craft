@@ -20,12 +20,20 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
 } from 'react';
 
 import { TypeIcon } from '../components/entities/type-icon';
 import { IconButton } from '../components/icon-button';
 import { Button } from '../components/button';
-import { FitIcon, ZoomInIcon, ZoomOutIcon } from '../components/maps/map-icons';
+import {
+  ExitFullscreenIcon,
+  FitIcon,
+  FullscreenIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from '../components/maps/map-icons';
+import type { FullscreenMode } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
 import { assetUrl } from '../lib/asset-url';
 import type {
@@ -308,6 +316,19 @@ export interface GraphCanvasProps {
   readonly mode?: GraphCanvasMode;
   readonly selectedIds?: readonly string[];
   readonly focusNodeId?: string | null;
+  /**
+   * Modo efectivo de pantalla completa; `null` cuando está apagada.
+   *
+   * El control lo aporta la vista, que es dueña del hook: el lienzo solo pinta
+   * el botón junto a la cámara.
+   */
+  readonly fullscreenMode?: FullscreenMode | null;
+  /** Petición nativa en curso: el botón se bloquea y lo anuncia. */
+  readonly fullscreenPending?: boolean;
+  /** Alterna entrar y salir de pantalla completa. */
+  readonly onToggleFullscreen?: () => void;
+  /** Botón de origen al que vuelve el foco al salir. */
+  readonly fullscreenButtonRef?: Ref<HTMLButtonElement>;
   readonly onSelectNode?: (nodeId: string) => void;
   /**
    * Emite la posición final de un nodo arrastrado para fijarla en la vista.
@@ -352,6 +373,31 @@ const INITIAL_CAMERA: GraphCamera = { x: 0, y: 0, scale: 1 };
 const INITIAL_VIEWPORT: GraphViewport = { width: 0, height: 0 };
 
 /**
+ * Icono de mira para centrar el contenido.
+ *
+ * Es propio del lienzo: el encuadre ya tiene su icono de esquinas y este no
+ * debe confundirse con él, porque no recalcula la escala.
+ */
+function CenterIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="10" cy="10" r="4.6" />
+      <path d="M10 2.5v3.2M10 14.3v3.2M2.5 10h3.2M14.3 10h3.2" />
+      <circle cx="10" cy="10" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/**
  * Lienzo del Grafo con cámara propia.
  *
  * El viewport es enfocable y recibe el teclado y los gestos de puntero; la
@@ -366,6 +412,10 @@ export function GraphCanvas({
   mode = 'simple',
   selectedIds,
   focusNodeId,
+  fullscreenMode = null,
+  fullscreenPending = false,
+  onToggleFullscreen,
+  fullscreenButtonRef = null,
   onSelectNode,
   onPinNode,
   onUnpinNode,
@@ -671,6 +721,22 @@ export function GraphCanvas({
 
     setCamera((current) => actualSizeGraphCamera(current, viewport));
   }, [viewport]);
+
+  // Centrar el contenido sin tocar la escala: a diferencia del encuadre, no
+  // recalcula el zoom; solo lleva el centro del área del contenido al centro
+  // del viewport.
+  const center = useCallback((): void => {
+    if (bounds === null || viewport.width <= 0 || viewport.height <= 0) {
+      return;
+    }
+
+    const point = {
+      x: (bounds.minX + bounds.maxX) / 2,
+      y: (bounds.minY + bounds.maxY) / 2,
+    };
+
+    setCamera((current) => centerGraphCamera(current, viewport, point));
+  }, [bounds, viewport]);
 
   const handlePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
@@ -1175,6 +1241,14 @@ export function GraphCanvas({
           }}
         />
         <IconButton
+          label={messages.graph.center}
+          icon={<CenterIcon />}
+          size="sm"
+          disabled={bounds === null || !measured}
+          data-graph-action="center"
+          onClick={center}
+        />
+        <IconButton
           label={messages.graph.fit}
           icon={<FitIcon />}
           size="sm"
@@ -1195,6 +1269,29 @@ export function GraphCanvas({
         >
           100 %
         </Button>
+        {onToggleFullscreen === undefined ? null : (
+          <IconButton
+            ref={fullscreenButtonRef}
+            data-graph-action="fullscreen"
+            label={
+              fullscreenMode === null
+                ? messages.graph.fullscreen.enter
+                : messages.graph.fullscreen.exit
+            }
+            icon={
+              fullscreenMode === null ? (
+                <FullscreenIcon />
+              ) : (
+                <ExitFullscreenIcon />
+              )
+            }
+            size="sm"
+            pressed={fullscreenMode !== null}
+            loading={fullscreenPending}
+            aria-keyshortcuts="F11"
+            onClick={onToggleFullscreen}
+          />
+        )}
       </div>
 
       <p className="wc-graph-canvas__hint" id={hintId}>

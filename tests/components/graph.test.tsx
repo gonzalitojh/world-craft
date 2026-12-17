@@ -276,6 +276,10 @@ function canvasGroup(): HTMLElement {
   return screen.getByRole('group', { name: messages.graph.canvasLabel });
 }
 
+function canvasActions(): HTMLElement {
+  return screen.getByRole('group', { name: messages.graph.canvasActions });
+}
+
 function controlsGroup(): HTMLElement {
   return screen.getByRole('group', { name: messages.graph.controlsGroup });
 }
@@ -1170,6 +1174,44 @@ describe('página de grafo', () => {
     expect(puertoNode).toHaveAttribute('aria-pressed', 'true');
     expect(reset).toBeDisabled();
   });
+
+  it('centrar conserva el zoom y encuadrar lo recalcula', async () => {
+    stubGraphViewport();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    const layer = nodesLayer();
+    const fitted = cameraOf(layer).scale;
+
+    fireEvent.keyDown(canvasGroup(), { key: '+' });
+
+    const zoomed = cameraOf(layer).scale;
+
+    expect(zoomed).toBeGreaterThan(fitted);
+
+    fireEvent.click(
+      within(canvasActions()).getByRole('button', {
+        name: messages.graph.center,
+      }),
+    );
+
+    // Centrar no toca la escala; el encuadre sí la devuelve al valor inicial.
+    expect(cameraOf(layer).scale).toBe(zoomed);
+
+    fireEvent.click(
+      within(canvasActions()).getByRole('button', {
+        name: messages.graph.fit,
+      }),
+    );
+
+    expect(cameraOf(layer).scale).toBeCloseTo(fitted);
+  });
 });
 
 describe('página de grafo: pantalla completa', () => {
@@ -1193,6 +1235,25 @@ describe('página de grafo: pantalla completa', () => {
   function toggle(name: string): HTMLElement {
     return screen.getByRole('button', { name });
   }
+
+  it('el conmutador de pantalla completa vive en la barra del lienzo', async () => {
+    await renderGraph();
+
+    const toolbar =
+      document.querySelector<HTMLElement>('.wc-graph-view__toolbar');
+
+    expect(toolbar).not.toBeNull();
+    expect(
+      within(toolbar as HTMLElement).queryByRole('button', {
+        name: messages.graph.fullscreen.enter,
+      }),
+    ).toBeNull();
+    expect(
+      within(canvasActions()).getByRole('button', {
+        name: messages.graph.fullscreen.enter,
+      }),
+    ).toBeInTheDocument();
+  });
 
   it('el botón entra en pantalla completa nativa del escenario y sale con el botón', async () => {
     const user = userEvent.setup();
@@ -1355,6 +1416,13 @@ describe('página de grafo: pantalla completa', () => {
 
     expect(actions).toHaveClass('wc-graph-canvas__actions');
     expect(actions).toBeVisible();
+    // El conmutador de pantalla completa se ha movido aquí desde la barra
+    // superior: dentro del escenario y junto a la cámara.
+    expect(
+      within(actions).getByRole('button', {
+        name: messages.graph.fullscreen.exit,
+      }),
+    ).toBeInTheDocument();
 
     // Grupos distintos y no anidados: jsdom no calcula geometría, así que se
     // comprueba la estructura, no que uno tape visualmente al otro.
