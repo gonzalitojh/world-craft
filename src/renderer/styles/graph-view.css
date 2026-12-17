@@ -498,7 +498,9 @@
    * Se reserva el alto de la barra de zoom (arriba a la derecha) además del
    * margen: así el panel, anclado abajo, nunca se solapa con ella.
    */
-  max-block-size: calc(100% - var(--space-4) - 3rem);
+  max-block-size: calc(
+    100% - var(--space-4) - var(--wc-graph-actions-block-size)
+  );
   margin-block-end: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -523,6 +525,13 @@
 .wc-graph-view__stage {
   position: relative;
   min-inline-size: 0;
+  /*
+   * Alto reservado para la barra de la cámara (zoom, encuadre y 100 %) de la
+   * esquina superior derecha. Lo consumen el panel de inspección derecho
+   * (desplazamiento y acotación) y la variante flotante de los controles, que
+   * antes repetía la medida a mano.
+   */
+  --wc-graph-actions-block-size: 3rem;
 }
 
 /*
@@ -570,6 +579,12 @@
 
 .wc-graph-inspector--right {
   inset-inline-end: var(--space-2);
+  /* La barra de la cámara ocupa la esquina superior derecha: el panel empieza
+   * por debajo de ella (margen + alto reservado) para no taparla. */
+  inset-block-start: calc(var(--space-2) + var(--wc-graph-actions-block-size));
+  max-block-size: calc(
+    100% - var(--space-4) - var(--wc-graph-actions-block-size)
+  );
 }
 
 /*
@@ -581,6 +596,17 @@
  */
 .wc-graph-view__stage:has(.wc-graph-controls--floating) .wc-graph-inspector {
   max-block-size: calc(50% - var(--space-3));
+}
+
+/*
+ * El panel derecho conserva además el alto reservado de la barra de la cámara
+ * cuando ya está acotado a media altura por los controles flotantes.
+ */
+.wc-graph-view__stage:has(.wc-graph-controls--floating)
+  .wc-graph-inspector--right {
+  max-block-size: calc(
+    50% - var(--space-3) - var(--wc-graph-actions-block-size)
+  );
 }
 
 .wc-graph-view__stage:has(.wc-graph-inspector) .wc-graph-controls--floating {
