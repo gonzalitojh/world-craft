@@ -95,6 +95,17 @@ describe('validación estricta de escritura', () => {
           },
         },
       },
+      {
+        worldTabs: {
+          currentWorldId: WORLD_ID,
+          entries: {
+            [WORLD_ID]: {
+              tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'writing' }],
+              activeKey: `world:${WORLD_ID}`,
+            },
+          },
+        },
+      },
     ]) {
       expect(
         uiPreferencesPatchSchema.safeParse(patch).success,
@@ -459,7 +470,7 @@ describe('lectura tolerante', () => {
     const validTab = {
       kind: 'world',
       worldId: WORLD_ID,
-      section: 'entities',
+      section: 'writing',
     } as const;
     const entries = new Map<string, string>([
       [
@@ -504,6 +515,11 @@ describe('lectura tolerante', () => {
       WORLD_ID,
       OTHER_WORLD_ID,
     ]);
+    expect(worldTabs?.entries[WORLD_ID]?.tabs[0]).toEqual({
+      kind: 'world',
+      worldId: WORLD_ID,
+      section: 'writing',
+    });
     expect(worldTabs?.entries[WORLD_ID]?.tabs).toHaveLength(
       WORLD_TABS_MAX_TABS_PER_WORLD,
     );

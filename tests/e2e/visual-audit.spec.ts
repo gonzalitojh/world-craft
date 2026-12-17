@@ -894,11 +894,9 @@ test('movimiento reducido y navegación de producto', async ({
     .click();
   await openAuditWorld(page, seed.primaryWorldName);
 
-  const modules = await page.evaluate(() => {
+  const plannedSections = await page.evaluate(() => {
     const planned = [
-      ...document.querySelectorAll<HTMLElement>(
-        '.wc-world-modules__item--planned',
-      ),
+      ...document.querySelectorAll<HTMLElement>('.wc-shell__world-planned'),
     ];
 
     return {
@@ -906,12 +904,13 @@ test('movimiento reducido y navegación de producto', async ({
       focusable: planned.some((item) =>
         item.matches('button, a, [tabindex], [href]'),
       ),
-      labels: planned.map((item) => item.textContent?.trim() ?? ''),
     };
   });
 
-  expect(modules.count).toBe(2);
-  expect(modules.focusable, 'módulos previstos enfocables').toBe(false);
+  expect(plannedSections.count).toBe(0);
+  expect(plannedSections.focusable, 'secciones previstas enfocables').toBe(
+    false,
+  );
 
   await recordCheck(
     'navegacion.rail',
@@ -924,7 +923,7 @@ test('movimiento reducido y navegación de producto', async ({
   );
   await recordCheck(
     'navegacion.previstos',
-    'Manuscrito no es botón ni enlace y no es enfocable; Grafo y Mapas ya navegan como botones.',
+    'Sin secciones previstas en el rail: Escritura, Grafo y Mapas navegan como botones.',
   );
   await recordCheck(
     'textos.fechas',

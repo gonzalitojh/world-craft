@@ -74,6 +74,7 @@ function renderShellWithWorld(
   const onSummary = vi.fn();
   const onEntities = vi.fn();
   const onMaps = vi.fn();
+  const onWriting = vi.fn();
   const onGraph = vi.fn();
   const worldNav: WorldNav = {
     worldName: 'Mundo Ámbar',
@@ -98,10 +99,10 @@ function renderShellWithWorld(
         onSelect: onMaps,
       },
       {
-        id: 'manuscript',
-        label: messages.shell.worldNav.manuscript,
-        planned: true,
-        interactive: false,
+        id: 'writing',
+        label: messages.shell.worldNav.writing,
+        interactive: true,
+        onSelect: onWriting,
       },
       {
         id: 'graph',
@@ -116,6 +117,7 @@ function renderShellWithWorld(
     onSummary,
     onEntities,
     onMaps,
+    onWriting,
     onGraph,
     ...renderShell({ view, worldNav, ...overrides }),
   };
@@ -648,6 +650,7 @@ describe('AppShell', () => {
         ['entity', messages.shell.worldNav.entities],
         ['maps', messages.shell.worldNav.maps],
         ['map', messages.shell.worldNav.maps],
+        ['writing', messages.shell.worldNav.writing],
         ['graph', messages.shell.worldNav.graph],
       ];
 
@@ -663,32 +666,39 @@ describe('AppShell', () => {
     });
 
     it('las secciones previstas son texto con insignia y sin botón', () => {
-      renderShellWithWorld();
+      // El rail real ya no tiene previstas: el fixture sintético conserva la
+      // cobertura de la API `planned` del shell.
+      renderShellWithWorld('world', {
+        worldNav: {
+          worldName: 'Mundo Ámbar',
+          sections: [
+            {
+              id: 'graph',
+              label: messages.shell.worldNav.graph,
+              planned: true,
+              interactive: false,
+            },
+          ],
+        },
+      });
       const group = worldNavGroup();
 
       expect(
         within(group).queryByRole('button', {
-          name: messages.shell.worldNav.manuscript,
+          name: messages.shell.worldNav.graph,
         }),
       ).toBeNull();
       expect(
-        within(group).getByText(messages.shell.worldNav.manuscript),
+        within(group).getByText(messages.shell.worldNav.graph),
       ).toBeInTheDocument();
-
       expect(
-        within(group).getByRole('button', {
-          name: messages.shell.worldNav.graph,
-        }),
+        within(group).getByText(messages.shell.worldNav.planned),
       ).toBeInTheDocument();
-
-      expect(
-        within(group).getAllByText(messages.shell.worldNav.planned),
-      ).toHaveLength(1);
     });
 
     it('activa las secciones interactivas desde el rail', async () => {
       const user = userEvent.setup();
-      const { onSummary, onEntities, onMaps, onGraph } =
+      const { onSummary, onEntities, onMaps, onWriting, onGraph } =
         renderShellWithWorld('entities');
 
       await user.click(
@@ -699,6 +709,11 @@ describe('AppShell', () => {
       await user.click(
         within(worldNavGroup()).getByRole('button', {
           name: messages.shell.worldNav.maps,
+        }),
+      );
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
+          name: messages.shell.worldNav.writing,
         }),
       );
       await user.click(
@@ -714,6 +729,7 @@ describe('AppShell', () => {
 
       expect(onEntities).toHaveBeenCalledOnce();
       expect(onMaps).toHaveBeenCalledOnce();
+      expect(onWriting).toHaveBeenCalledOnce();
       expect(onGraph).toHaveBeenCalledOnce();
       expect(onSummary).toHaveBeenCalledOnce();
     });
@@ -726,8 +742,19 @@ describe('AppShell', () => {
         'wc-visually-hidden',
       );
       expect(within(group).queryByText('12')).toBeNull();
+
+      // Escritura es interactiva: plegada queda como botón con aria-label y
+      // sin texto visible; ninguna sección prevista pinta insignia.
+      const writing = within(group).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      });
+
+      expect(writing).toHaveAttribute(
+        'aria-label',
+        messages.shell.worldNav.writing,
+      );
       expect(
-        within(group).queryByText(messages.shell.worldNav.manuscript),
+        within(group).queryByText(messages.shell.worldNav.writing),
       ).toBeNull();
       expect(
         within(group).queryByText(messages.shell.worldNav.planned),

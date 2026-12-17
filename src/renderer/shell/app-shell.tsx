@@ -17,7 +17,7 @@ export type { AppNavView, AppView, ShellPrimaryAction } from './views';
 
 /** Secciones contextuales del mundo que el rail puede mostrar. */
 export type WorldNavSectionId =
-  'summary' | 'entities' | 'maps' | 'manuscript' | 'graph';
+  'summary' | 'entities' | 'maps' | 'writing' | 'graph';
 
 /**
  * Sección del grupo contextual del mundo.
@@ -308,7 +308,7 @@ function MapsIcon() {
   );
 }
 
-function ManuscriptIcon() {
+function WritingIcon() {
   return (
     <svg
       className="wc-nav-item__icon"
@@ -352,7 +352,7 @@ const WORLD_SECTION_ICONS: Readonly<Record<WorldNavSectionId, ReactNode>> = {
   summary: <SummaryIcon />,
   entities: <EntitiesIcon />,
   maps: <MapsIcon />,
-  manuscript: <ManuscriptIcon />,
+  writing: <WritingIcon />,
   graph: <GraphIcon />,
 };
 
@@ -369,6 +369,7 @@ const WORLDS_VIEWS: readonly AppView[] = [
   'maps',
   'map',
   'graph',
+  'writing',
 ];
 
 /**
@@ -454,7 +455,7 @@ export function AppShell({
 
   // La sección activa se deriva de la pestaña activa, que App refleja en
   // `view`: el mundo es Resumen, fichas o ficha son Fichas, mapas o mapa son
-  // Mapas y grafo es Grafo.
+  // Mapas y Escritura y Grafo son sus propias secciones.
   const activeWorldSection: WorldNavSectionId | null =
     view === 'world'
       ? 'summary'
@@ -462,9 +463,11 @@ export function AppShell({
         ? 'entities'
         : view === 'maps' || view === 'map'
           ? 'maps'
-          : view === 'graph'
-            ? 'graph'
-            : null;
+          : view === 'writing'
+            ? 'writing'
+            : view === 'graph'
+              ? 'graph'
+              : null;
 
   // El menú contextual solo existe si el shell puede ofrecer alguna acción:
   // la tira delega en estos callbacks y no decide guardias por su cuenta.

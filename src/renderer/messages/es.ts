@@ -40,7 +40,7 @@ export const es = {
       summary: 'Resumen',
       entities: 'Fichas',
       maps: 'Mapas',
-      manuscript: 'Manuscrito',
+      writing: 'Escritura',
       graph: 'Grafo',
       planned: 'Previsto',
     },

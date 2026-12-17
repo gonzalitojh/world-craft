@@ -783,6 +783,7 @@ describe('conexión de la tira de pestañas con App', () => {
     for (const label of [
       messages.shell.worldNav.entities,
       messages.shell.worldNav.maps,
+      messages.shell.worldNav.writing,
       messages.shell.worldNav.graph,
       messages.shell.worldNav.summary,
     ]) {
@@ -816,6 +817,7 @@ describe('conexión de la tira de pestañas con App', () => {
       messages.shell.worldNav.summary,
       messages.shell.worldNav.entities,
       messages.shell.worldNav.maps,
+      messages.shell.worldNav.writing,
       messages.shell.worldNav.graph,
     ]) {
       await user.click(
@@ -846,6 +848,49 @@ describe('conexión de la tira de pestañas con App', () => {
 
     expectNoTabStrip();
     expect(screen.queryByRole('tab', { selected: true })).toBeNull();
+  });
+
+  it('Escritura abre su sección sin crear pestaña y conserva el mundo en el h1', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    );
+
+    // La vista real de Escritura sustituye al resumen con su marco y su vacío.
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.writing.title,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: messages.writing.emptyTitle }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages.writing.emptyDescription(world.name)),
+    ).toBeInTheDocument();
+
+    // La sección no es una pestaña de elemento: el h1 sigue siendo el mundo.
+    expect(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(
+      screen.getByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+    expectNoTabStrip();
   });
 
   it('Ajustes se muestra fuera de la tira y el rail retira su hash al salir', async () => {
@@ -1484,6 +1529,40 @@ describe('pestañas persistidas entre arranques', () => {
     ).toBeInTheDocument();
   });
 
+  it('restaura la sección Escritura guardada al abrir el mundo', async () => {
+    const world = makeWorld();
+
+    installApi([world]);
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [{ kind: 'world', worldId: world.id, section: 'writing' }],
+            activeKey: `world:${world.id}`,
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.writing.title,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(
+      await screen.findByText(messages.writing.emptyDescription(world.name)),
+    ).toBeInTheDocument();
+  });
+
   it('nombra la ficha abierta desde la lista con su nombre e icono', async () => {
     const world = makeWorld();
     const entity = makeEntity({ worldId: world.id });
@@ -2061,19 +2140,34 @@ describe('pestañas persistidas entre arranques', () => {
       ).toBe(true);
     });
 
-    const snapshots = update.mock.calls
-      .map(
-        ([patch]) => (patch as { worldTabs?: WorldTabsPreference }).worldTabs,
-      )
-      .filter(
-        (snapshot): snapshot is WorldTabsPreference => snapshot !== undefined,
-      );
-    const persisted = snapshots.at(-1);
+    const lastWorldTabsSnapshot = (): WorldTabsPreference | undefined =>
+      update.mock.calls
+        .map(
+          ([patch]) => (patch as { worldTabs?: WorldTabsPreference }).worldTabs,
+        )
+        .filter(
+          (snapshot): snapshot is WorldTabsPreference => snapshot !== undefined,
+        )
+        .at(-1);
+    const persisted = lastWorldTabsSnapshot();
 
     expect(persisted?.currentWorldId).toBe(world.id);
     expect(persisted?.entries[world.id]?.tabs).toEqual([
       { kind: 'world', worldId: world.id, section: 'entities' },
     ]);
+
+    // Escritura es otra sección de la base: también se persiste.
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(lastWorldTabsSnapshot()?.entries[world.id]?.tabs).toEqual([
+        { kind: 'world', worldId: world.id, section: 'writing' },
+      ]);
+    });
   });
 
   it('retira del snapshot el mundo borrado', async () => {

@@ -71,6 +71,7 @@ import {
 } from './shell/tabs';
 import { useShellTabs } from './shell/use-shell-tabs';
 import { useWorldTransfer } from './transfer/use-world-transfer';
+import { WritingPage } from './writing/writing-view';
 
 /**
  * Editor de mapas de producto (#154).
@@ -114,6 +115,7 @@ const SECTION_VIEWS: Readonly<Record<WorldSection, AppView>> = {
   entities: 'entities',
   maps: 'maps',
   graph: 'graph',
+  writing: 'writing',
 };
 
 /** Vista del shell que representa cada pestaña abierta. */
@@ -1097,6 +1099,16 @@ export function App({ initialPreferences }: AppProps) {
     setSection('graph');
   }, [setSection, showGlobalView]);
 
+  /** Muestra Escritura del mundo activo en la pestaña base. */
+  const openWriting = useCallback(() => {
+    if (selectedWorldIdRef.current === null) {
+      return;
+    }
+
+    showGlobalView(null);
+    setSection('writing');
+  }, [setSection, showGlobalView]);
+
   /** Vuelve al resumen en la pestaña base sin recargar el mundo. */
   const openSummary = useCallback(() => {
     showGlobalView(null);
@@ -1694,10 +1706,9 @@ export function App({ initialPreferences }: AppProps) {
    * Grupo contextual del rail para el mundo actual.
    *
    * Sin mundo, o con una vista global abierta, no se pasa y el shell no lo
-   * pinta. Resumen, Fichas, Mapas y Grafo cambian la sección de la pestaña base
-   * y Manuscrito sigue anunciándose como previsto sin botón. El recuento de
-   * fichas solo aparece cuando la lectura terminó bien; en carga o error se
-   * omite.
+   * pinta. Resumen, Fichas, Mapas, Escritura y Grafo cambian la sección de la
+   * pestaña base. El recuento de fichas solo aparece cuando la lectura terminó
+   * bien; en carga o error se omite.
    */
   const worldNav = useMemo<WorldNav | undefined>(() => {
     if (globalView !== null || selectedWorldId === null) {
@@ -1738,10 +1749,10 @@ export function App({ initialPreferences }: AppProps) {
           onSelect: openMaps,
         },
         {
-          id: 'manuscript',
-          label: labels.manuscript,
-          planned: true,
-          interactive: false,
+          id: 'writing',
+          label: labels.writing,
+          interactive: true,
+          onSelect: openWriting,
         },
         {
           id: 'graph',
@@ -1758,6 +1769,7 @@ export function App({ initialPreferences }: AppProps) {
     openGraph,
     openMaps,
     openSummary,
+    openWriting,
     selectedWorldId,
     worldEntityCount,
     worldNameOf,
@@ -1888,7 +1900,8 @@ export function App({ initialPreferences }: AppProps) {
       view === 'entity' ||
       view === 'maps' ||
       view === 'map' ||
-      view === 'graph') &&
+      view === 'graph' ||
+      view === 'writing') &&
     activeWorld !== null
       ? activeWorld.name
       : messages.shell.views[view];
@@ -2123,6 +2136,8 @@ export function App({ initialPreferences }: AppProps) {
             }}
             onNotify={notify}
           />
+        ) : view === 'writing' && activeWorld !== null ? (
+          <WritingPage world={activeWorld} />
         ) : view === 'graph' && activeWorld !== null ? (
           <GraphPage
             world={activeWorld}

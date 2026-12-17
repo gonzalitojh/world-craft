@@ -293,28 +293,34 @@ describe('contrato de preferencias', () => {
     }
   });
 
-  it('acepta graph como sección base del mundo y rechaza una desconocida', () => {
-    const worldTabs: WorldTabsPreference = {
-      currentWorldId: WORLD_ID,
-      entries: {
-        [WORLD_ID]: {
-          tabs: [{ kind: 'world', worldId: WORLD_ID, section: 'graph' }],
-          activeKey: `world:${WORLD_ID}`,
-        },
-      },
-    };
-
-    expect(isWorldTabsPreference(worldTabs)).toBe(true);
-    expect(isUiPreferences(createPreferences({ worldTabs }))).toBe(true);
-    expect(
-      isWorldTabsPreference({
-        ...worldTabs,
+  it.each(['graph', 'writing'] as const)(
+    'acepta %s como sección base del mundo',
+    (section) => {
+      const worldTabs: WorldTabsPreference = {
+        currentWorldId: WORLD_ID,
         entries: {
           [WORLD_ID]: {
-            ...worldTabs.entries[WORLD_ID],
+            tabs: [{ kind: 'world', worldId: WORLD_ID, section }],
+            activeKey: `world:${WORLD_ID}`,
+          },
+        },
+      };
+
+      expect(isWorldTabsPreference(worldTabs)).toBe(true);
+      expect(isUiPreferences(createPreferences({ worldTabs }))).toBe(true);
+    },
+  );
+
+  it('rechaza una sección base desconocida', () => {
+    expect(
+      isWorldTabsPreference({
+        currentWorldId: WORLD_ID,
+        entries: {
+          [WORLD_ID]: {
             tabs: [
               { kind: 'world', worldId: WORLD_ID, section: 'desconocida' },
             ],
+            activeKey: `world:${WORLD_ID}`,
           },
         },
       }),
