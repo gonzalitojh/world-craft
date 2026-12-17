@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -10,6 +10,7 @@ import {
 import {
   graphTypeOptions,
   type GraphFilterOption,
+  type GraphFilters,
   type GraphNode,
 } from '@/renderer/graph/graph-model';
 import { I18nProvider } from '@/renderer/i18n/provider';
@@ -18,6 +19,10 @@ import { es as messages } from '@/renderer/messages/es';
 const entityTypes: readonly GraphFilterOption[] = [
   { id: 'type-character', label: 'Personaje' },
   { id: 'type-city', label: 'Ciudad' },
+];
+const threeEntityTypes: readonly GraphFilterOption[] = [
+  ...entityTypes,
+  { id: 'type-forest', label: 'Bosque' },
 ];
 const relationTypes: readonly GraphFilterOption[] = [
   { id: 'rel-located', label: 'Ubicado en' },
@@ -73,6 +78,65 @@ function renderControls(
   return callbacks;
 }
 
+/**
+ * Monta los controles con estado real de filtros: cada cambio se refleja en la
+ * interfaz, como en la sesión del grafo. Sirve para comprobar el resumen del
+ * botón tras marcar varios tipos.
+ */
+function renderStatefulControls(
+  initialFilters: GraphFilters = {},
+  entityTypeOptions: readonly GraphFilterOption[] = entityTypes,
+): { readonly onFiltersChange: ReturnType<typeof vi.fn> } {
+  const onFiltersChange = vi.fn();
+
+  function StatefulControls(): ReactElement {
+    const [filters, setFilters] = useState<GraphFilters>(initialFilters);
+
+    return (
+      <GraphControls
+        filters={filters}
+        entityTypeOptions={entityTypeOptions}
+        relationTypeOptions={[]}
+        searchMatches={[]}
+        focusNodeId={null}
+        pinnedCount={0}
+        onFiltersChange={(next) => {
+          onFiltersChange(next);
+          setFilters(next);
+        }}
+        onFocusNode={vi.fn()}
+        onResetPinned={vi.fn()}
+      />
+    );
+  }
+
+  renderWithI18n(<StatefulControls />);
+
+  return { onFiltersChange };
+}
+
+/** Nombre accesible del botón y del panel del filtro de tipos. */
+function typeFilterName(): RegExp {
+  return new RegExp(`^${messages.graph.entityTypeFilter}:`);
+}
+
+function typeFilterTrigger(): HTMLElement {
+  return screen.getByRole('button', { name: typeFilterName() });
+}
+
+function typeFilterPanel(): HTMLElement {
+  return screen.getByRole('group', { name: typeFilterName() });
+}
+
+/** Abre el desplegable de tipos y devuelve su panel. */
+async function openTypeFilter(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<HTMLElement> {
+  await user.click(typeFilterTrigger());
+
+  return typeFilterPanel();
+}
+
 function matchList(): HTMLElement {
   return screen.getByRole('list', { name: messages.graph.searchMatches });
 }
@@ -108,18 +172,34 @@ describe('opciones de tipo del grafo', () => {
 });
 
 describe('controles del grafo', () => {
-  it('pinta «Todos los tipos» y una casilla por tipo disponible', () => {
+  it('resume «Todos los tipos» y despliega una casilla marcada por tipo', async () => {
+    const user = userEvent.setup();
     renderControls({
       entityTypeOptions: entityTypes,
       relationTypeOptions: relationTypes,
     });
 
-    const typeGroup = screen.getByRole('group', {
-      name: messages.graph.entityTypeFilter,
-    });
+    const trigger = typeFilterTrigger();
 
-    for (const name of [messages.graph.allTypes, 'Personaje', 'Ciudad']) {
-      expect(within(typeGroup).getByRole('checkbox', { name })).toBeChecked();
+    expect(trigger).toHaveAccessibleName(
+      `${messages.graph.entityTypeFilter}: ${messages.graph.allTypes}`,
+    );
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).not.toHaveAttribute('aria-controls');
+
+    const panel = await openTypeFilter(user);
+
+    expect(typeFilterTrigger()).toHaveAttribute('aria-expanded', 'true');
+    expect(typeFilterTrigger()).toHaveAttribute('aria-controls', panel.id);
+    expect(
+      within(panel).getByRole('button', { name: messages.graph.allTypes }),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('button', { name: messages.graph.noneTypes }),
+    ).toBeInTheDocument();
+
+    for (const name of ['Personaje', 'Ciudad']) {
+      expect(within(panel).getByRole('checkbox', { name })).toBeChecked();
     }
 
     const relationOptionTexts = within(
@@ -141,8 +221,9 @@ describe('controles del grafo', () => {
       filters: { search: 'mara', entityTypeIds: [] },
       entityTypeOptions: entityTypes,
     });
+    const panel = await openTypeFilter(user);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Ciudad' }));
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       search: 'mara',
@@ -150,19 +231,34 @@ describe('controles del grafo', () => {
     });
   });
 
-  it('volver a «Todos los tipos» quita el filtro de ficha', async () => {
+  it('«Todos los tipos» quita el filtro de ficha', async () => {
     const user = userEvent.setup();
     const callbacks = renderControls({
       filters: { entityTypeIds: ['type-city'] },
       entityTypeOptions: entityTypes,
     });
+    const panel = await openTypeFilter(user);
 
     await user.click(
-      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
+      within(panel).getByRole('button', { name: messages.graph.allTypes }),
     );
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       entityTypeIds: undefined,
+    });
+  });
+
+  it('«Ninguno» deja la selección vacía', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({ entityTypeOptions: entityTypes });
+    const panel = await openTypeFilter(user);
+
+    await user.click(
+      within(panel).getByRole('button', { name: messages.graph.noneTypes }),
+    );
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: [],
     });
   });
 
@@ -172,8 +268,9 @@ describe('controles del grafo', () => {
       filters: { entityTypeIds: ['type-city'] },
       entityTypeOptions: entityTypes,
     });
+    const panel = await openTypeFilter(user);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Ciudad' }));
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       entityTypeIds: [],
@@ -186,8 +283,9 @@ describe('controles del grafo', () => {
       filters: { entityTypeIds: ['type-city'] },
       entityTypeOptions: entityTypes,
     });
+    const panel = await openTypeFilter(user);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Personaje' }));
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       entityTypeIds: undefined,
@@ -197,55 +295,192 @@ describe('controles del grafo', () => {
   it('desmarcar un tipo de la selección completa conserva el resto', async () => {
     const user = userEvent.setup();
     const callbacks = renderControls({ entityTypeOptions: entityTypes });
+    const panel = await openTypeFilter(user);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+    await user.click(within(panel).getByRole('checkbox', { name: 'Ciudad' }));
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       entityTypeIds: ['type-character'],
     });
   });
 
-  it('con selección parcial «Todos» va suelto y cada tipo según su estado', () => {
+  it('marcar varios tipos actualiza el resumen del botón', async () => {
+    const user = userEvent.setup();
+    const { onFiltersChange } = renderStatefulControls(
+      { entityTypeIds: [] },
+      threeEntityTypes,
+    );
+
+    await openTypeFilter(user);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
+
+    expect(typeFilterTrigger()).toHaveAccessibleName(
+      `${messages.graph.entityTypeFilter}: Personaje`,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+
+    expect(typeFilterTrigger()).toHaveAccessibleName(
+      `${messages.graph.entityTypeFilter}: Personaje, Ciudad`,
+    );
+    expect(onFiltersChange).toHaveBeenNthCalledWith(1, {
+      entityTypeIds: ['type-character'],
+    });
+    expect(onFiltersChange).toHaveBeenNthCalledWith(2, {
+      entityTypeIds: ['type-character', 'type-city'],
+    });
+  });
+
+  it('con selección parcial el botón no dice «Todos» y cada casilla va según su estado', async () => {
+    const user = userEvent.setup();
     renderControls({
       filters: { entityTypeIds: ['type-city'] },
       entityTypeOptions: entityTypes,
     });
 
+    expect(typeFilterTrigger()).toHaveAccessibleName(
+      `${messages.graph.entityTypeFilter}: Ciudad`,
+    );
+
+    const panel = await openTypeFilter(user);
+
     expect(
-      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
-    ).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Ciudad' })).toBeChecked();
+      within(panel).getByRole('checkbox', { name: 'Ciudad' }),
+    ).toBeChecked();
     expect(
-      screen.getByRole('checkbox', { name: 'Personaje' }),
+      within(panel).getByRole('checkbox', { name: 'Personaje' }),
     ).not.toBeChecked();
   });
 
-  it('con teclado, espacio en «Todos los tipos» desmarca todos', async () => {
-    const user = userEvent.setup();
-    const callbacks = renderControls({ entityTypeOptions: entityTypes });
-    const allTypes = screen.getByRole('checkbox', {
-      name: messages.graph.allTypes,
+  it('resume la selección vacía como «Ninguno»', () => {
+    renderControls({
+      filters: { entityTypeIds: [] },
+      entityTypeOptions: entityTypes,
     });
 
-    allTypes.focus();
-    await user.keyboard(' ');
-
-    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
-      entityTypeIds: [],
-    });
+    expect(typeFilterTrigger()).toHaveAccessibleName(
+      `${messages.graph.entityTypeFilter}: ${messages.graph.noneTypes}`,
+    );
   });
 
-  it('con teclado, espacio en un tipo marcado lo desmarca', async () => {
+  it('con teclado, ArrowDown abre el panel y el foco entra en él', async () => {
     const user = userEvent.setup();
-    const callbacks = renderControls({ entityTypeOptions: entityTypes });
-    const city = screen.getByRole('checkbox', { name: 'Ciudad' });
+    renderControls({ entityTypeOptions: entityTypes });
 
-    city.focus();
+    typeFilterTrigger().focus();
+    await user.keyboard('{ArrowDown}');
+
+    const panel = typeFilterPanel();
+
+    expect(panel).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('button', { name: messages.graph.allTypes }),
+    ).toHaveFocus();
+  });
+
+  it('con teclado, Enter abre el panel', async () => {
+    const user = userEvent.setup();
+    renderControls({ entityTypeOptions: entityTypes });
+
+    typeFilterTrigger().focus();
+    await user.keyboard('{Enter}');
+
+    expect(typeFilterPanel()).toBeInTheDocument();
+  });
+
+  it('con teclado, espacio marca el tipo enfocado', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { entityTypeIds: [] },
+      entityTypeOptions: entityTypes,
+    });
+
+    typeFilterTrigger().focus();
+    await user.keyboard('{ArrowDown}');
+    // El foco entra en «Todos los tipos»: dos Tabs llegan a la primera casilla.
+    await user.tab();
+    await user.tab();
     await user.keyboard(' ');
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       entityTypeIds: ['type-character'],
     });
+  });
+
+  it('con teclado, espacio desmarca el tipo enfocado', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({ entityTypeOptions: entityTypes });
+
+    typeFilterTrigger().focus();
+    await user.keyboard('{ArrowDown}');
+    // El foco entra en «Todos los tipos»: dos Tabs llegan a la primera casilla.
+    await user.tab();
+    await user.tab();
+    await user.keyboard(' ');
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: ['type-city'],
+    });
+  });
+
+  it('con teclado, espacio en «Todos los tipos» quita el filtro', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { entityTypeIds: ['type-city'] },
+      entityTypeOptions: entityTypes,
+    });
+
+    await openTypeFilter(user);
+    await user.keyboard(' ');
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: undefined,
+    });
+  });
+
+  it('Escape cierra el panel y devuelve el foco al botón', async () => {
+    const user = userEvent.setup();
+    renderControls({ entityTypeOptions: entityTypes });
+
+    await openTypeFilter(user);
+    await user.keyboard('{Escape}');
+
+    expect(
+      screen.queryByRole('group', { name: typeFilterName() }),
+    ).toBeNull();
+    expect(typeFilterTrigger()).toHaveFocus();
+  });
+
+  it('un clic fuera cierra el panel', async () => {
+    const user = userEvent.setup();
+    renderControls({ entityTypeOptions: entityTypes });
+
+    await openTypeFilter(user);
+    await user.click(screen.getByLabelText(messages.graph.searchLabel));
+
+    expect(
+      screen.queryByRole('group', { name: typeFilterName() }),
+    ).toBeNull();
+  });
+
+  it('al salir del conjunto con Tab el panel se cierra por pérdida de foco', async () => {
+    const user = userEvent.setup();
+    renderControls({ entityTypeOptions: entityTypes });
+
+    await openTypeFilter(user);
+    expect(typeFilterPanel()).toBeInTheDocument();
+
+    // El foco entra en «Todos los tipos»; después van «Ninguno», las dos
+    // casillas y, por último, el tipo de relación, ya fuera del desplegable.
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+
+    expect(
+      screen.queryByRole('group', { name: typeFilterName() }),
+    ).toBeNull();
   });
 
   it('cambiar el tipo de relación emite los filtros con el id elegido', async () => {
@@ -397,6 +632,9 @@ describe('controles del grafo', () => {
     expect(
       screen.getByRole('group', { name: messages.graph.entityTypeFilter }),
     ).toBeInTheDocument();
+    expect(typeFilterTrigger()).toHaveAccessibleName(
+      `${messages.graph.entityTypeFilter}: ${messages.graph.allTypes}`,
+    );
 
     for (const label of [
       messages.graph.relationTypeFilter,
@@ -457,6 +695,7 @@ describe('presentación de los controles', () => {
         name: messages.graph.entityTypeFilter,
       }),
     ).toBeInTheDocument();
+    expect(typeFilterTrigger()).toBeInTheDocument();
     expect(
       within(group).getByLabelText(messages.graph.relationTypeFilter),
     ).toBeInTheDocument();

@@ -2208,6 +2208,7 @@ export const es = {
     entityTypeFilter: 'Tipo de ficha',
     relationTypeFilter: 'Tipo de relación',
     allTypes: 'Todos los tipos',
+    noneTypes: 'Ninguno',
     hideIsolated: 'Ocultar fichas sin relaciones',
     searchLabel: 'Buscar ficha',
     searchPlaceholder: 'Nombre o alias',

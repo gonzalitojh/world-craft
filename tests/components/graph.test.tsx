@@ -280,6 +280,17 @@ function controlsGroup(): HTMLElement {
   return screen.getByRole('group', { name: messages.graph.controlsGroup });
 }
 
+/** Abre el desplegable de tipos de ficha de la barra de controles. */
+async function openTypeFilter(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  await user.click(
+    screen.getByRole('button', {
+      name: new RegExp(`^${messages.graph.entityTypeFilter}:`),
+    }),
+  );
+}
+
 describe('página de grafo', () => {
   it('muestra la carga y después el resumen con nodos y aristas', async () => {
     const entities = deferred<EntityListResult>();
@@ -633,6 +644,7 @@ describe('página de grafo', () => {
 
     // Sin filtro están todos los tipos marcados: desmarcar Personaje deja
     // visible solo Ciudad.
+    await openTypeFilter(user);
     await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
 
     expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
@@ -926,6 +938,7 @@ describe('página de grafo', () => {
 
     // Desmarcar Personaje deja solo Ciudad para poder vaciar el grafo con la
     // búsqueda.
+    await openTypeFilter(user);
     await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
     await user.type(screen.getByLabelText(messages.graph.searchLabel), 'mara');
 
@@ -935,8 +948,9 @@ describe('página de grafo', () => {
     await user.clear(screen.getByLabelText(messages.graph.searchLabel));
     expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
 
+    await openTypeFilter(user);
     await user.click(
-      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
+      screen.getByRole('button', { name: messages.graph.allTypes }),
     );
     expect(screen.getByText(messages.graph.count(2, 1))).toBeInTheDocument();
   });
@@ -952,6 +966,7 @@ describe('página de grafo', () => {
 
     await screen.findByText(messages.graph.count(3, 1));
 
+    await openTypeFilter(user);
     await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
     await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
 
@@ -959,7 +974,7 @@ describe('página de grafo', () => {
     expect(controlsGroup()).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
+      screen.getByRole('button', { name: messages.graph.allTypes }),
     );
 
     expect(screen.getByText(messages.graph.count(3, 1))).toBeInTheDocument();
