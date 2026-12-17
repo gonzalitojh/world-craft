@@ -5,7 +5,6 @@ import {
   layoutGraph,
   normalizeGraphText,
   rankGraphSearchMatches,
-  type GraphFilters,
 } from '@/renderer/graph/graph-model';
 import type { EntitySummary } from '@/shared/contracts/entities';
 import type {
@@ -225,6 +224,19 @@ describe('filtros del modelo de grafo', () => {
     expect(model.edges).toEqual([]);
   });
 
+  it('con varios tipos de ficha muestra la unión', () => {
+    const model = buildGraphModel(entities, relations, {
+      entityTypeIds: [TYPE_CHARACTER, TYPE_CITY],
+    });
+
+    expect(model.nodes.map((node) => node.id)).toEqual([
+      'entity-bruma',
+      'entity-mara',
+      'entity-puerto',
+    ]);
+    expect(model.edges).toHaveLength(1);
+  });
+
   it('filtra por tipo de relación', () => {
     const model = buildGraphModel(entities, relations, {
       relationTypeIds: [REL_MENTOR],
@@ -275,17 +287,26 @@ describe('filtros del modelo de grafo', () => {
     expect(model.edges).toEqual([]);
   });
 
-  it('trata los filtros vacíos como el grafo completo', () => {
-    const filters: GraphFilters = {
-      entityTypeIds: [],
-      relationTypeIds: [],
-      search: '   ',
-      hideIsolated: false,
-    };
-
-    expect(buildGraphModel(entities, relations, filters)).toEqual(
+  it('no filtra con filtros ausentes ni con una búsqueda de solo espacios', () => {
+    expect(buildGraphModel(entities, relations, { search: '   ' })).toEqual(
       buildGraphModel(entities, relations),
     );
+  });
+
+  it('una lista de tipos vacía no deja pasar nada', () => {
+    const withoutEntities = buildGraphModel(entities, relations, {
+      entityTypeIds: [],
+    });
+
+    expect(withoutEntities.nodes).toEqual([]);
+    expect(withoutEntities.edges).toEqual([]);
+
+    const withoutRelations = buildGraphModel(entities, relations, {
+      relationTypeIds: [],
+    });
+
+    expect(withoutRelations.nodes).toHaveLength(3);
+    expect(withoutRelations.edges).toEqual([]);
   });
 
   it('normaliza texto sin acentos ni mayúsculas', () => {

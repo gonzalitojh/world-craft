@@ -579,10 +579,9 @@ describe('página de grafo', () => {
 
     await screen.findByText(messages.graph.count(3, 1));
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.entityTypeFilter),
-      TYPE_CITY,
-    );
+    // Sin filtro están todos los tipos marcados: desmarcar Personaje deja
+    // visible solo Ciudad.
+    await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
 
     expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
     expect(
@@ -873,10 +872,9 @@ describe('página de grafo', () => {
 
     await screen.findByText(messages.graph.count(2, 1));
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.entityTypeFilter),
-      TYPE_CITY,
-    );
+    // Desmarcar Personaje deja solo Ciudad para poder vaciar el grafo con la
+    // búsqueda.
+    await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
     await user.type(screen.getByLabelText(messages.graph.searchLabel), 'mara');
 
     expect(screen.getByText(messages.graph.count(0, 0))).toBeInTheDocument();
@@ -885,11 +883,34 @@ describe('página de grafo', () => {
     await user.clear(screen.getByLabelText(messages.graph.searchLabel));
     expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.entityTypeFilter),
-      '',
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
     );
     expect(screen.getByText(messages.graph.count(2, 1))).toBeInTheDocument();
+  });
+
+  it('sin ningún tipo marcado el grafo queda vacío y «Todos» lo restaura', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+
+    await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+
+    expect(screen.getByText(messages.graph.count(0, 0))).toBeInTheDocument();
+    expect(controlsGroup()).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
+    );
+
+    expect(screen.getByText(messages.graph.count(3, 1))).toBeInTheDocument();
   });
 
   it('seleccionar dos nodos abre un panel a cada lado', async () => {

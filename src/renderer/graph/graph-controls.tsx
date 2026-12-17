@@ -19,6 +19,43 @@ import type { GraphFilterOption, GraphFilters, GraphNode } from './graph-model';
 /** Máximo de coincidencias que ofrece la búsqueda rápida. */
 export const GRAPH_SEARCH_MATCH_LIMIT = 5;
 
+/**
+ * Ids efectivos del filtro de tipos: sin lista se consideran todos los
+ * disponibles y, con lista, solo los que existen entre las opciones.
+ */
+function effectiveTypeIds(
+  ids: readonly string[] | undefined,
+  options: readonly GraphFilterOption[],
+): ReadonlySet<string> {
+  if (ids === undefined) {
+    return new Set(options.map((option) => option.id));
+  }
+
+  return new Set(
+    options
+      .filter((option) => ids.includes(option.id))
+      .map((option) => option.id),
+  );
+}
+
+/**
+ * Filtro normalizado a partir de una selección: cubrir todos los tipos
+ * equivale a no filtrar (`undefined`); si no, se emite la lista en el orden
+ * de las opciones, vacía incluida.
+ */
+function normalizedTypeIds(
+  selection: ReadonlySet<string>,
+  options: readonly GraphFilterOption[],
+): readonly string[] | undefined {
+  if (options.every((option) => selection.has(option.id))) {
+    return undefined;
+  }
+
+  return options
+    .filter((option) => selection.has(option.id))
+    .map((option) => option.id);
+}
+
 export interface GraphControlsProps {
   /** Filtros activos; el control los edita sin guardar copia local. */
   readonly filters: GraphFilters;
@@ -40,16 +77,16 @@ export interface GraphControlsProps {
 /**
  * Controles de filtros, búsqueda y posiciones del Grafo.
  *
- * Los selectores son nativos y la casilla y el campo de búsqueda reutilizan las
- * primitivas accesibles del sistema de diseño: todo se recorre con teclado. La
- * lista de coincidencias son botones reales, no un listbox propio, para no
- * reimplementar el patrón de combobox; volver a pulsar la coincidencia activa
- * suelta el foco, de modo que pedir el mismo nodo otra vez vuelve a centrarlo.
+ * Los tipos de ficha se eligen con casillas múltiples (con «Todos los tipos»
+ * como atajo) y el tipo de relación con un selector único. Casillas, selector
+ * y campo de búsqueda reutilizan las primitivas accesibles del sistema de
+ * diseño: todo se recorre con teclado. La lista de coincidencias son botones
+ * reales, no un listbox propio, para no reimplementar el patrón de combobox;
+ * volver a pulsar la coincidencia activa suelta el foco, de modo que pedir el
+ * mismo nodo otra vez vuelve a centrarlo.
  *
- * Los selectores de tipo son de selección única: `GraphFilters` admite varias
- * ids, pero la barra ofrece un tipo por filtro y las combina entre sí. El
- * recorte y el orden de la lista corta de coincidencias los resuelve el modelo
- * (`rankGraphSearchMatches`); este componente solo pinta lo que recibe.
+ * El recorte y el orden de la lista corta de coincidencias los resuelve el
+ * modelo (`rankGraphSearchMatches`); este componente solo pinta lo que recibe.
  */
 export function GraphControls({
   filters,
@@ -66,17 +103,39 @@ export function GraphControls({
   const matchesLabelId = useId();
   const search = filters.search ?? '';
   const searching = search.trim().length > 0;
-  const entityTypeValue = filters.entityTypeIds?.[0] ?? '';
+  const selectedEntityTypeIds = effectiveTypeIds(
+    filters.entityTypeIds,
+    entityTypeOptions,
+  );
+  const allEntityTypesChecked =
+    filters.entityTypeIds === undefined
+      ? true
+      : entityTypeOptions.length > 0 &&
+        entityTypeOptions.every((option) =>
+          selectedEntityTypeIds.has(option.id),
+        );
   const relationTypeValue = filters.relationTypeIds?.[0] ?? '';
 
   const patchFilters = (patch: Partial<GraphFilters>): void => {
     onFiltersChange({ ...filters, ...patch });
   };
 
-  const handleEntityType = (event: ChangeEvent<HTMLSelectElement>): void => {
-    const value = event.target.value;
+  const handleEntityType = (event: ChangeEvent<HTMLInputElement>): void => {
+    const selection = new Set(selectedEntityTypeIds);
 
-    patchFilters({ entityTypeIds: value === '' ? undefined : [value] });
+    if (event.target.checked) {
+      selection.add(event.target.value);
+    } else {
+      selection.delete(event.target.value);
+    }
+
+    patchFilters({
+      entityTypeIds: normalizedTypeIds(selection, entityTypeOptions),
+    });
+  };
+
+  const handleAllEntityTypes = (event: ChangeEvent<HTMLInputElement>): void => {
+    patchFilters({ entityTypeIds: event.target.checked ? undefined : [] });
   };
 
   const handleRelationType = (event: ChangeEvent<HTMLSelectElement>): void => {
@@ -97,19 +156,27 @@ export function GraphControls({
       role="group"
       aria-label={messages.graph.controlsGroup}
     >
-      <SelectField
-        className="wc-graph-controls__field"
-        label={messages.graph.entityTypeFilter}
-        value={entityTypeValue}
-        onChange={handleEntityType}
-        options={[
-          { value: '', label: messages.graph.allTypes },
-          ...entityTypeOptions.map((option) => ({
-            value: option.id,
-            label: option.label,
-          })),
-        ]}
-      />
+      <fieldset className="wc-graph-controls__types">
+        <legend className="wc-graph-controls__types-legend">
+          {messages.graph.entityTypeFilter}
+        </legend>
+        <div className="wc-graph-controls__types-options">
+          <Checkbox
+            label={messages.graph.allTypes}
+            checked={allEntityTypesChecked}
+            onChange={handleAllEntityTypes}
+          />
+          {entityTypeOptions.map((option) => (
+            <Checkbox
+              key={option.id}
+              label={option.label}
+              value={option.id}
+              checked={selectedEntityTypeIds.has(option.id)}
+              onChange={handleEntityType}
+            />
+          ))}
+        </div>
+      </fieldset>
       <SelectField
         className="wc-graph-controls__field"
         label={messages.graph.relationTypeFilter}

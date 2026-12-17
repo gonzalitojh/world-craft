@@ -48,9 +48,10 @@ export interface GraphEdge {
 /**
  * Filtros combinables de la vista de Grafo.
  *
- * Una lista de tipos vacía o ausente no filtra: se muestran todos. La
- * búsqueda ignora acentos y mayúsculas y mira nombre y alias. Ocultar aislados
- * se aplica al final, cuando las aristas ya están filtradas.
+ * Una lista de tipos ausente no filtra: se muestran todos. Una lista vacía no
+ * contiene ningún tipo, así que no se muestra ninguno. La búsqueda ignora
+ * acentos y mayúsculas y mira nombre y alias. Ocultar aislados se aplica al
+ * final, cuando las aristas ya están filtradas.
  */
 export interface GraphFilters {
   readonly entityTypeIds?: readonly string[] | undefined;
@@ -111,10 +112,14 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+/**
+ * Conjunto de ids del filtro: `null` cuando la lista está ausente (no filtra);
+ * una lista vacía produce un conjunto vacío, que no deja pasar nada.
+ */
 function toIdSet(
   ids: readonly string[] | undefined,
 ): ReadonlySet<string> | null {
-  if (ids === undefined || ids.length === 0) {
+  if (ids === undefined) {
     return null;
   }
 
@@ -467,7 +472,7 @@ export interface GraphFilterOption {
  *
  * Se derivan de lo ya cargado en lugar de pedir otra lista por IPC: solo tiene
  * sentido filtrar por tipos que existen en el mundo abierto, y el orden es
- * estable para que el selector no baile entre renders.
+ * estable para que la lista de opciones no baile entre renders.
  */
 export function graphTypeOptions(
   entries: readonly { readonly typeId: string; readonly typeName: string }[],

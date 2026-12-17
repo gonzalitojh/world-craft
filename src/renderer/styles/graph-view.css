@@ -277,6 +277,28 @@
   min-inline-size: 11rem;
 }
 
+.wc-graph-controls__types {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wc-graph-controls__types-legend {
+  padding: 0;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+}
+
+.wc-graph-controls__types-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
 .wc-graph-controls__isolated {
   padding-block-end: var(--space-1);
 }

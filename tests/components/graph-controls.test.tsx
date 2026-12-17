@@ -108,36 +108,41 @@ describe('opciones de tipo del grafo', () => {
 });
 
 describe('controles del grafo', () => {
-  it('pinta «Todos los tipos» y una opción por tipo disponible', () => {
+  it('pinta «Todos los tipos» y una casilla por tipo disponible', () => {
     renderControls({
       entityTypeOptions: entityTypes,
       relationTypeOptions: relationTypes,
     });
 
-    const optionTexts = (select: HTMLElement): readonly (string | null)[] =>
-      within(select)
-        .getAllByRole('option')
-        .map((option) => option.textContent);
+    const typeGroup = screen.getByRole('group', {
+      name: messages.graph.entityTypeFilter,
+    });
 
-    expect(
-      optionTexts(screen.getByLabelText(messages.graph.entityTypeFilter)),
-    ).toEqual([messages.graph.allTypes, 'Personaje', 'Ciudad']);
-    expect(
-      optionTexts(screen.getByLabelText(messages.graph.relationTypeFilter)),
-    ).toEqual([messages.graph.allTypes, 'Ubicado en']);
+    for (const name of [messages.graph.allTypes, 'Personaje', 'Ciudad']) {
+      expect(within(typeGroup).getByRole('checkbox', { name })).toBeChecked();
+    }
+
+    const relationOptionTexts = within(
+      screen.getByLabelText(messages.graph.relationTypeFilter),
+    )
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+    expect(relationOptionTexts).toEqual([
+      messages.graph.allTypes,
+      'Ubicado en',
+    ]);
   });
 
   it('cambiar el tipo de ficha emite los filtros con el id elegido', async () => {
     const user = userEvent.setup();
     const callbacks = renderControls({
-      filters: { search: 'mara' },
+      // Sin tipos marcados: marcar uno emite solo ese id y conserva la búsqueda.
+      filters: { search: 'mara', entityTypeIds: [] },
       entityTypeOptions: entityTypes,
     });
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.entityTypeFilter),
-      'type-city',
-    );
+    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       search: 'mara',
@@ -152,13 +157,94 @@ describe('controles del grafo', () => {
       entityTypeOptions: entityTypes,
     });
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.entityTypeFilter),
-      '',
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
     );
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       entityTypeIds: undefined,
+    });
+  });
+
+  it('desmarcar el último tipo marcado emite la lista vacía', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { entityTypeIds: ['type-city'] },
+      entityTypeOptions: entityTypes,
+    });
+
+    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: [],
+    });
+  });
+
+  it('marcar el tipo que completa la selección normaliza a sin filtro', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { entityTypeIds: ['type-city'] },
+      entityTypeOptions: entityTypes,
+    });
+
+    await user.click(screen.getByRole('checkbox', { name: 'Personaje' }));
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: undefined,
+    });
+  });
+
+  it('desmarcar un tipo de la selección completa conserva el resto', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({ entityTypeOptions: entityTypes });
+
+    await user.click(screen.getByRole('checkbox', { name: 'Ciudad' }));
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: ['type-character'],
+    });
+  });
+
+  it('con selección parcial «Todos» va suelto y cada tipo según su estado', () => {
+    renderControls({
+      filters: { entityTypeIds: ['type-city'] },
+      entityTypeOptions: entityTypes,
+    });
+
+    expect(
+      screen.getByRole('checkbox', { name: messages.graph.allTypes }),
+    ).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Ciudad' })).toBeChecked();
+    expect(
+      screen.getByRole('checkbox', { name: 'Personaje' }),
+    ).not.toBeChecked();
+  });
+
+  it('con teclado, espacio en «Todos los tipos» desmarca todos', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({ entityTypeOptions: entityTypes });
+    const allTypes = screen.getByRole('checkbox', {
+      name: messages.graph.allTypes,
+    });
+
+    allTypes.focus();
+    await user.keyboard(' ');
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: [],
+    });
+  });
+
+  it('con teclado, espacio en un tipo marcado lo desmarca', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({ entityTypeOptions: entityTypes });
+    const city = screen.getByRole('checkbox', { name: 'Ciudad' });
+
+    city.focus();
+    await user.keyboard(' ');
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: ['type-character'],
     });
   });
 
@@ -308,9 +394,11 @@ describe('controles del grafo', () => {
     expect(
       screen.getByRole('group', { name: messages.graph.controlsGroup }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', { name: messages.graph.entityTypeFilter }),
+    ).toBeInTheDocument();
 
     for (const label of [
-      messages.graph.entityTypeFilter,
       messages.graph.relationTypeFilter,
       messages.graph.hideIsolated,
       messages.graph.searchLabel,
