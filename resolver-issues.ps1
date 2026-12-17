@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
     [ValidateNotNullOrEmpty()]
@@ -9,6 +9,11 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Forzar UTF-8 para evitar mojibake (Ã³, Ã©, etc.) en consola, logs y argumentos
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$OutputEncoding = [System.Text.Encoding]::UTF8
 
 $LogDir = ".opencode-batch-logs"
 if (-not (Test-Path -Path $LogDir)) {
@@ -42,7 +47,6 @@ Reglas obligatorias para esta ejecución automatizada:
     }
     $opencodeArgs += $prompt
 
-    # Evitar que PowerShell aborte antes de tiempo por mensajes en stderr
     $prevErrorAction = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
 
@@ -51,7 +55,7 @@ Reglas obligatorias para esta ejecución automatizada:
     & opencode @opencodeArgs 2>&1 | ForEach-Object {
         $line = $_.ToString()
         $outputLines.Add($line)
-        $line | Out-File -FilePath $logFile -Append -Encoding utf8
+        $line | Out-File -FilePath $logFile -Append -Encoding utf8BOM
 
         if ($_ -is [System.Management.Automation.ErrorRecord]) {
             Write-Host $line -ForegroundColor Red
@@ -79,7 +83,6 @@ Reglas obligatorias para esta ejecución automatizada:
         Write-Host "Detalle completo guardado en: $logFile" -ForegroundColor Yellow
         Write-Host "==========================================" -ForegroundColor Red
 
-        # Mostrar las últimas líneas relevantes del fallo si no quedaron visibles
         $tail = $outputLines | Select-Object -Last 15
         if ($tail) {
             Write-Host "--- Últimas líneas de salida ---" -ForegroundColor Yellow
