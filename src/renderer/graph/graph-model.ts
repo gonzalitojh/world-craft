@@ -455,3 +455,73 @@ export function layoutGraph(
 
   return result;
 }
+
+/** Opción de filtro por tipo, derivada de las fichas o relaciones cargadas. */
+export interface GraphFilterOption {
+  readonly id: string;
+  readonly label: string;
+}
+
+/**
+ * Tipos únicos de una lista de fichas o relaciones, ordenados por nombre.
+ *
+ * Se derivan de lo ya cargado en lugar de pedir otra lista por IPC: solo tiene
+ * sentido filtrar por tipos que existen en el mundo abierto, y el orden es
+ * estable para que el selector no baile entre renders.
+ */
+export function graphTypeOptions(
+  entries: readonly { readonly typeId: string; readonly typeName: string }[],
+): readonly GraphFilterOption[] {
+  const byId = new Map<string, string>();
+
+  for (const entry of entries) {
+    if (!byId.has(entry.typeId)) {
+      byId.set(entry.typeId, entry.typeName);
+    }
+  }
+
+  return [...byId.entries()]
+    .map(([id, label]) => ({ id, label }))
+    .sort((left, right) => left.label.localeCompare(right.label, 'es'));
+}
+
+/**
+ * Coincidencias de la búsqueda ordenadas por relevancia y recortadas.
+ *
+ * `nodes` ya viene filtrado por el término (nombre o alias); aquí se prioriza
+ * el prefijo del nombre, después el nombre contenido y al final el alias, con
+ * desempate estable por nombre e id. Así el recorte a la lista corta no oculta
+ * siempre a los mismos nodos.
+ */
+export function rankGraphSearchMatches(
+  nodes: readonly GraphNode[],
+  search: string,
+  limit: number,
+): readonly GraphNode[] {
+  const term = normalizeGraphText(search.trim());
+
+  if (term.length === 0 || limit <= 0) {
+    return [];
+  }
+
+  const score = (node: GraphNode): number => {
+    const name = normalizeGraphText(node.name);
+
+    if (name.startsWith(term)) {
+      return 0;
+    }
+
+    return name.includes(term) ? 1 : 2;
+  };
+
+  return [...nodes]
+    .map((node) => ({ node, score: score(node) }))
+    .sort(
+      (left, right) =>
+        left.score - right.score ||
+        left.node.name.localeCompare(right.node.name, 'es') ||
+        left.node.id.localeCompare(right.node.id, 'es'),
+    )
+    .slice(0, limit)
+    .map((entry) => entry.node);
+}

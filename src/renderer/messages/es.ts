@@ -2195,6 +2195,18 @@ export const es = {
     modeGroup: 'Presentación del grafo',
     modeSimple: 'Vista simple',
     modeFull: 'Vista completa',
+    controlsGroup: 'Filtros, búsqueda y posiciones del grafo',
+    entityTypeFilter: 'Tipo de ficha',
+    relationTypeFilter: 'Tipo de relación',
+    allTypes: 'Todos los tipos',
+    hideIsolated: 'Ocultar fichas sin relaciones',
+    searchLabel: 'Buscar ficha',
+    searchPlaceholder: 'Nombre o alias',
+    searchMatches: 'Coincidencias',
+    searchMatchCount: (count: number): string =>
+      count === 1 ? '1 coincidencia' : `${count} coincidencias`,
+    searchNoMatches: 'Ninguna ficha coincide con la búsqueda.',
+    resetPinned: 'Restablecer posiciones',
     nodeConnections: (name: string, connections: string): string =>
       connections.length === 0
         ? `${name} no tiene conexiones.`

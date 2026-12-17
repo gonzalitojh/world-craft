@@ -255,6 +255,77 @@
   gap: var(--space-1);
 }
 
+/* --- Controles de filtros, búsqueda y posiciones -------------------------- */
+
+/*
+ * Una sola fila que se envuelve: filtros y casilla a la izquierda, búsqueda
+ * flexible en medio y la acción de restablecer al final. Reutiliza las
+ * primitivas de campo del sistema de diseño; aquí solo se compone el conjunto.
+ */
+.wc-graph-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.wc-graph-controls__field {
+  min-inline-size: 11rem;
+}
+
+.wc-graph-controls__isolated {
+  padding-block-end: var(--space-1);
+}
+
+.wc-graph-controls__search {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 12rem;
+}
+
+.wc-graph-controls__matches {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wc-graph-controls__matches-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.wc-graph-controls__match-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wc-graph-controls__match-type {
+  margin-inline-start: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.wc-graph-controls__empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.wc-graph-controls__actions {
+  margin-inline-start: auto;
+}
+
 /* --- Barra de acciones y pista ------------------------------------------- */
 
 .wc-graph-canvas__actions {

@@ -22,10 +22,13 @@ import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
 import { useI18n } from '../i18n/provider';
 import { GraphCanvas, type GraphCanvasMode } from './graph-canvas';
+import { GRAPH_SEARCH_MATCH_LIMIT, GraphControls } from './graph-controls';
 import {
   buildGraphModel,
   EMPTY_GRAPH_FILTERS,
+  graphTypeOptions,
   layoutGraph,
+  rankGraphSearchMatches,
   type GraphFilters,
   type GraphPoint,
 } from './graph-model';
@@ -273,6 +276,42 @@ export function GraphPage({ world }: GraphPageProps) {
     [model, session.pinned],
   );
 
+  // Los tipos del filtro salen de lo ya cargado: solo se puede acotar por tipos
+  // presentes en el mundo y no hace falta otra petición ni otro estado de carga.
+  const entityTypeOptions = useMemo(
+    () => graphTypeOptions(snapshot.entities),
+    [snapshot.entities],
+  );
+  const relationTypeOptions = useMemo(
+    () => graphTypeOptions(snapshot.relations),
+    [snapshot.relations],
+  );
+  // Coincidencias de la búsqueda rápida: el modelo ya viene filtrado por el
+  // término; el modelo puro las ordena por relevancia y las recorta.
+  const searchMatches = useMemo(
+    () =>
+      rankGraphSearchMatches(
+        model.nodes,
+        session.filters.search ?? '',
+        GRAPH_SEARCH_MATCH_LIMIT,
+      ),
+    [model.nodes, session.filters.search],
+  );
+
+  // Un foco que ya no está en el modelo filtrado se suelta: si el nodo vuelve
+  // a aparecer, el lienzo debe poder centrarlo otra vez (si no, recuerda el
+  // último centrado y lo ignora). Los callbacks de la sesión son estables.
+  const { focusNodeId, setFocusNodeId } = session;
+
+  useEffect(() => {
+    if (
+      focusNodeId !== null &&
+      !model.nodes.some((node) => node.id === focusNodeId)
+    ) {
+      setFocusNodeId(null);
+    }
+  }, [model.nodes, focusNodeId, setFocusNodeId]);
+
   const emptyEntities =
     snapshot.state === 'ready' && snapshot.entities.length === 0;
   const emptyRelations =
@@ -363,6 +402,23 @@ export function GraphPage({ world }: GraphPageProps) {
               </Button>
             </div>
           </div>
+          {/*
+            Los controles editan la sesión, no una copia local: filtros, foco y
+            fijados siguen viviendo en un único sitio y el lienzo solo recibe el
+            resultado. Se mantienen visibles aunque un filtro vacíe el modelo,
+            para poder deshacerlo.
+          */}
+          <GraphControls
+            filters={session.filters}
+            entityTypeOptions={entityTypeOptions}
+            relationTypeOptions={relationTypeOptions}
+            searchMatches={searchMatches}
+            focusNodeId={session.focusNodeId}
+            pinnedCount={session.pinned.size}
+            onFiltersChange={session.setFilters}
+            onFocusNode={session.setFocusNodeId}
+            onResetPinned={session.clearPinned}
+          />
           <GraphCanvas
             key={world.id}
             nodes={model.nodes}

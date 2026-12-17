@@ -28,6 +28,7 @@ const WORLD_B = '01900000-0000-7000-8000-00000000000b';
 const TYPE_CHARACTER = '018f0000-0000-7000-8000-000000000101';
 const TYPE_CITY = '018f0000-0000-7000-8000-000000000102';
 const REL_LOCATED = '018f0000-0000-7000-8000-000000000201';
+const REL_NEAR = '018f0000-0000-7000-8000-000000000202';
 
 type EntityListResult = Awaited<ReturnType<WorldCraftApi['entities']['list']>>;
 type RelationListResult = Awaited<
@@ -131,6 +132,11 @@ const puerto = makeEntity('entity-puerto', 'Puerto Sal', {
 const bruma = makeEntity('entity-bruma', 'Bruma');
 
 const maraToPuerto = makeRelation('relation-1', mara, puerto);
+const puertoToBruma = makeRelation('relation-2', puerto, bruma, {
+  typeId: REL_NEAR,
+  typeKey: 'near',
+  typeName: 'Cerca de',
+});
 
 function renderWithI18n(ui: ReactElement) {
   return render(<I18nProvider locale="es">{ui}</I18nProvider>);
@@ -164,6 +170,62 @@ function installGraphApi(mocks: GraphApiMocks = {}): void {
       },
     } satisfies Partial<WorldCraftApi>,
   });
+}
+
+/** Rectángulo estable del lienzo: sin él la cámara no se mide en jsdom. */
+function stubGraphViewport(width = 800, height = 600): void {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+    () => ({
+      width,
+      height,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }),
+  );
+}
+
+function nodesLayer(): HTMLElement {
+  const layer = document.querySelector<HTMLElement>('.wc-graph-canvas__nodes');
+
+  if (layer === null) {
+    throw new Error('Falta la capa de nodos');
+  }
+
+  return layer;
+}
+
+/** Lee la cámara aplicada a la capa de nodos (`translate` + `scale`). */
+function cameraOf(layer: HTMLElement): {
+  x: number;
+  y: number;
+  scale: number;
+} {
+  const match = /translate\(([^)]+)px, ([^)]+)px\) scale\(([^)]+)\)/.exec(
+    layer.style.transform,
+  );
+
+  if (match === null) {
+    throw new Error(`Transform inesperado: ${layer.style.transform}`);
+  }
+
+  return {
+    x: Number(match[1]),
+    y: Number(match[2]),
+    scale: Number(match[3]),
+  };
+}
+
+function canvasGroup(): HTMLElement {
+  return screen.getByRole('group', { name: messages.graph.canvasLabel });
+}
+
+function controlsGroup(): HTMLElement {
+  return screen.getByRole('group', { name: messages.graph.controlsGroup });
 }
 
 describe('página de grafo', () => {
@@ -504,6 +566,380 @@ describe('página de grafo', () => {
     expect(document.querySelector('.wc-graph-node__cover')).toBeNull();
     expect(node.style.left).toBe(pinned.left);
     expect(node.style.top).toBe(pinned.top);
+  });
+
+  it('el filtro por tipo de ficha reduce el grafo de inmediato', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.graph.entityTypeFilter),
+      TYPE_CITY,
+    );
+
+    expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
+    expect(
+      within(canvasGroup()).queryByRole('button', { name: /Mara Viento/ }),
+    ).toBeNull();
+  });
+
+  it('el filtro por tipo de relación reduce las aristas', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto, puertoToBruma]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 2));
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.graph.relationTypeFilter),
+      REL_NEAR,
+    );
+
+    expect(screen.getByText(messages.graph.count(3, 1))).toBeInTheDocument();
+  });
+
+  it('ocultar fichas sin relaciones se activa y desactiva', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+    expect(
+      within(canvasGroup()).getByRole('button', { name: /Bruma/ }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText(messages.graph.hideIsolated));
+
+    expect(screen.getByText(messages.graph.count(2, 1))).toBeInTheDocument();
+    expect(
+      within(canvasGroup()).queryByRole('button', { name: /Bruma/ }),
+    ).toBeNull();
+
+    await user.click(screen.getByLabelText(messages.graph.hideIsolated));
+
+    expect(screen.getByText(messages.graph.count(3, 1))).toBeInTheDocument();
+    expect(
+      within(canvasGroup()).getByRole('button', { name: /Bruma/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('la búsqueda filtra el modelo y lista las coincidencias mientras se escribe', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+
+    await user.type(
+      screen.getByLabelText(messages.graph.searchLabel),
+      'puerto',
+    );
+
+    expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
+    expect(
+      within(canvasGroup()).getByRole('button', { name: /Puerto Sal/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(canvasGroup()).queryByRole('button', { name: /Mara Viento/ }),
+    ).toBeNull();
+    expect(
+      within(
+        screen.getByRole('list', { name: messages.graph.searchMatches }),
+      ).getByRole('button', { name: /Puerto Sal/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('elegir una coincidencia centra el nodo en el lienzo', async () => {
+    const user = userEvent.setup();
+    stubGraphViewport();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+    await user.type(screen.getByLabelText(messages.graph.searchLabel), 'mara');
+
+    await user.click(
+      within(
+        screen.getByRole('list', { name: messages.graph.searchMatches }),
+      ).getByRole('button', { name: /Mara Viento/ }),
+    );
+
+    const camera = cameraOf(nodesLayer());
+    const node = within(canvasGroup()).getByRole('button', {
+      name: /Mara Viento/,
+    });
+    const left = Number.parseFloat(node.style.left);
+    const top = Number.parseFloat(node.style.top);
+
+    // El nodo elegido queda en el centro del viewport (800 × 600). El estilo
+    // CSS redondea posiciones, así que se toleran centésimas de píxel.
+    expect(camera.x + left * camera.scale).toBeCloseTo(400, 2);
+    expect(camera.y + top * camera.scale).toBeCloseTo(300, 2);
+  });
+
+  it('la lista de coincidencias se corta en el máximo', async () => {
+    const user = userEvent.setup();
+    const first = makeEntity('entity-1', 'Nodo 1');
+    const second = makeEntity('entity-2', 'Nodo 2');
+    const many = [
+      first,
+      second,
+      makeEntity('entity-3', 'Nodo 3'),
+      makeEntity('entity-4', 'Nodo 4'),
+      makeEntity('entity-5', 'Nodo 5'),
+      makeEntity('entity-6', 'Nodo 6'),
+    ];
+    installGraphApi({
+      entities: async () => ipcOk(many),
+      relations: async () => ipcOk([makeRelation('relation-1', first, second)]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(6, 1));
+    await user.type(screen.getByLabelText(messages.graph.searchLabel), 'Nodo');
+
+    expect(
+      within(
+        screen.getByRole('list', { name: messages.graph.searchMatches }),
+      ).getAllByRole('button'),
+    ).toHaveLength(5);
+  });
+
+  it('sin coincidencias la búsqueda muestra su estado', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+    await user.type(screen.getByLabelText(messages.graph.searchLabel), 'zzz');
+
+    expect(within(controlsGroup()).getByRole('status')).toHaveTextContent(
+      messages.graph.searchNoMatches,
+    );
+    expect(
+      screen.queryByRole('list', { name: messages.graph.searchMatches }),
+    ).toBeNull();
+  });
+
+  it('la búsqueda ignora acentos y mayúsculas', async () => {
+    const user = userEvent.setup();
+    const nandu = makeEntity('entity-nandu', 'Ñandú');
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma, nandu]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(4, 1));
+    const search = screen.getByLabelText(messages.graph.searchLabel);
+
+    await user.type(search, 'BRUMA');
+
+    expect(
+      within(canvasGroup()).getByRole('button', { name: /Bruma/ }),
+    ).toBeInTheDocument();
+
+    await user.clear(search);
+    await user.type(search, 'nandu');
+
+    expect(
+      within(canvasGroup()).getByRole('button', { name: /Ñandú/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('repetir la búsqueda del mismo nodo vuelve a centrarlo', async () => {
+    const user = userEvent.setup();
+    stubGraphViewport();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+    await user.type(screen.getByLabelText(messages.graph.searchLabel), 'mara');
+
+    const match = within(
+      screen.getByRole('list', { name: messages.graph.searchMatches }),
+    ).getByRole('button', { name: /Mara Viento/ });
+    const layer = nodesLayer();
+
+    await user.click(match);
+    expect(match).toHaveAttribute('aria-pressed', 'true');
+
+    const centered = layer.style.transform;
+
+    fireEvent.keyDown(canvasGroup(), { key: 'ArrowLeft' });
+
+    const panned = layer.style.transform;
+
+    expect(panned).not.toBe(centered);
+
+    // Segundo clic: suelta el foco sin mover la cámara.
+    await user.click(match);
+    expect(match).toHaveAttribute('aria-pressed', 'false');
+    expect(layer.style.transform).toBe(panned);
+
+    // Tercer clic: vuelve a pedir el mismo nodo y lo centra otra vez.
+    await user.click(match);
+    expect(match).toHaveAttribute('aria-pressed', 'true');
+    expect(layer.style.transform).toBe(centered);
+  });
+
+  it('un foco fuera del modelo filtrado se suelta y se puede volver a centrar', async () => {
+    const user = userEvent.setup();
+    stubGraphViewport();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    const search = screen.getByLabelText(messages.graph.searchLabel);
+    const maraMatch = (): HTMLElement =>
+      within(
+        screen.getByRole('list', { name: messages.graph.searchMatches }),
+      ).getByRole('button', { name: /Mara Viento/ });
+
+    await user.type(search, 'mara');
+    await user.click(maraMatch());
+
+    const layer = nodesLayer();
+    const centered = layer.style.transform;
+
+    // Otro término la saca del modelo: el foco se suelta solo y la cámara se
+    // puede alejar sin perderlo.
+    await user.clear(search);
+    await user.type(search, 'puerto');
+    fireEvent.keyDown(canvasGroup(), { key: 'ArrowLeft' });
+
+    const panned = layer.style.transform;
+
+    expect(panned).not.toBe(centered);
+
+    await user.clear(search);
+    await user.type(search, 'mara');
+
+    // Un solo clic basta: el foco anterior ya no bloquea el centrado.
+    expect(maraMatch()).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(maraMatch());
+
+    expect(maraMatch()).toHaveAttribute('aria-pressed', 'true');
+    expect(layer.style.transform).toBe(centered);
+  });
+
+  it('un filtro que vacía el grafo mantiene los controles y se deshace', async () => {
+    const user = userEvent.setup();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.graph.entityTypeFilter),
+      TYPE_CITY,
+    );
+    await user.type(screen.getByLabelText(messages.graph.searchLabel), 'mara');
+
+    expect(screen.getByText(messages.graph.count(0, 0))).toBeInTheDocument();
+    expect(controlsGroup()).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText(messages.graph.searchLabel));
+    expect(screen.getByText(messages.graph.count(1, 0))).toBeInTheDocument();
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.graph.entityTypeFilter),
+      '',
+    );
+    expect(screen.getByText(messages.graph.count(2, 1))).toBeInTheDocument();
+  });
+
+  it('restablecer posiciones libera los fijados sin mover la cámara', async () => {
+    stubGraphViewport();
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    const reset = screen.getByRole('button', {
+      name: messages.graph.resetPinned,
+    });
+
+    expect(reset).toBeDisabled();
+
+    const maraNode = within(canvasGroup()).getByRole('button', {
+      name: /Mara Viento/,
+    });
+    const puertoNode = within(canvasGroup()).getByRole('button', {
+      name: /Puerto Sal/,
+    });
+
+    fireEvent.click(puertoNode);
+    expect(puertoNode).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.pointerDown(maraNode, {
+      button: 0,
+      pointerId: 1,
+      clientX: 0,
+      clientY: 0,
+    });
+    fireEvent.pointerMove(maraNode, { pointerId: 1, clientX: 60, clientY: 40 });
+    fireEvent.pointerUp(maraNode, { pointerId: 1 });
+
+    expect(maraNode).toHaveAttribute('data-pinned', 'true');
+    expect(reset).toBeEnabled();
+
+    const layer = nodesLayer();
+    const camera = layer.style.transform;
+
+    fireEvent.click(reset);
+
+    expect(maraNode).not.toHaveAttribute('data-pinned');
+    expect(layer.style.transform).toBe(camera);
+    expect(puertoNode).toHaveAttribute('aria-pressed', 'true');
+    expect(reset).toBeDisabled();
   });
 });
 

@@ -4,6 +4,7 @@ import {
   buildGraphModel,
   layoutGraph,
   normalizeGraphText,
+  rankGraphSearchMatches,
   type GraphFilters,
 } from '@/renderer/graph/graph-model';
 import type { EntitySummary } from '@/shared/contracts/entities';
@@ -289,6 +290,46 @@ describe('filtros del modelo de grafo', () => {
 
   it('normaliza texto sin acentos ni mayúsculas', () => {
     expect(normalizeGraphText('  Márgara Ñandú ')).toBe('  margara nandu ');
+  });
+});
+
+describe('coincidencias de búsqueda', () => {
+  const aurora = makeEntity('entity-aurora', 'Aurora', {
+    aliases: ['Nereida'],
+  });
+  const ceniza = makeEntity('entity-ceniza', 'Ceniza');
+  const nebula = makeEntity('entity-nebula', 'Nébula');
+  const nodes = buildGraphModel([aurora, ceniza, nebula], []).nodes;
+
+  it('prioriza el prefijo del nombre y después el nombre contenido', () => {
+    expect(
+      rankGraphSearchMatches(nodes, 'a', 5).map((node) => node.id),
+    ).toEqual(['entity-aurora', 'entity-ceniza', 'entity-nebula']);
+  });
+
+  it('cuenta como último candidato lo que solo coincide por alias', () => {
+    expect(
+      rankGraphSearchMatches(nodes, 'nereida', 5).map((node) => node.id),
+    ).toEqual(['entity-aurora', 'entity-ceniza', 'entity-nebula']);
+  });
+
+  it('recorta a la lista corta pedida', () => {
+    expect(rankGraphSearchMatches(nodes, 'a', 2)).toHaveLength(2);
+  });
+
+  it('sin término útil no devuelve coincidencias', () => {
+    expect(rankGraphSearchMatches(nodes, '   ', 5)).toEqual([]);
+    expect(rankGraphSearchMatches(nodes, 'aurora', 0)).toEqual([]);
+  });
+
+  it('desempata por nombre aunque el id vaya en otro orden', () => {
+    const mara = makeEntity('entity-z-mara', 'Mara Viento');
+    const bruma = makeEntity('entity-a-bruma', 'Bruma');
+    const tied = buildGraphModel([mara, bruma], []).nodes;
+
+    expect(rankGraphSearchMatches(tied, 'r', 2).map((node) => node.id)).toEqual(
+      ['entity-a-bruma', 'entity-z-mara'],
+    );
   });
 });
 
