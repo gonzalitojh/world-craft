@@ -65,6 +65,29 @@ const locatedIn: GraphEdge = {
   relationIds: ['relation-1'],
 };
 
+const bruma: GraphNode = {
+  id: 'entity-bruma',
+  name: 'Bruma',
+  typeId: 'type-creature',
+  typeKey: 'creature',
+  typeName: 'Criatura',
+  typeIcon: 'user-round',
+  typeColor: 'danger',
+  imageAssetId: null,
+  isFavorite: false,
+};
+
+const puertoToBruma: GraphEdge = {
+  id: 'relation-2',
+  sourceId: 'entity-puerto',
+  targetId: 'entity-bruma',
+  typeId: 'rel-near',
+  typeKey: 'near',
+  typeName: 'Cerca de',
+  typeColor: 'moss',
+  relationIds: ['relation-2'],
+};
+
 function makePositions(
   entries: readonly (readonly [
     string,
@@ -921,5 +944,188 @@ describe('lienzo del grafo', () => {
     fireEvent.keyDown(fitButton, { key: '+' });
 
     expect(zoomPercent()).toBeGreaterThan(before);
+  });
+
+  it('resalta las aristas y vecinos del nodo bajo el puntero y atenúa el resto', () => {
+    stubViewportRect();
+    const { container } = renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto, bruma]}
+        edges={[locatedIn, puertoToBruma]}
+        positions={makePositions([
+          ['entity-mara', { x: 100, y: 100 }],
+          ['entity-puerto', { x: 300, y: 200 }],
+          ['entity-bruma', { x: 500, y: 300 }],
+        ])}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const edgeStates = (): (string | null)[] =>
+      [...container.querySelectorAll('.wc-graph-canvas__edge')].map((edge) =>
+        edge.getAttribute('data-state'),
+      );
+
+    expect(edgeStates()).toEqual([null, null]);
+
+    const maraButton = screen.getByRole('button', { name: /Mara Viento/ });
+    fireEvent.pointerOver(maraButton);
+
+    expect(maraButton).toHaveAttribute('data-state', 'active');
+    expect(screen.getByRole('button', { name: /Puerto Sal/ })).toHaveAttribute(
+      'data-state',
+      'neighbor',
+    );
+    expect(screen.getByRole('button', { name: /Bruma/ })).toHaveAttribute(
+      'data-state',
+      'dimmed',
+    );
+    // Solo la arista incidente al nodo activo conserva el contraste.
+    expect(edgeStates()).toEqual(['highlighted', 'dimmed']);
+
+    fireEvent.pointerOut(maraButton);
+
+    expect(maraButton).not.toHaveAttribute('data-state');
+    expect(edgeStates()).toEqual([null, null]);
+  });
+
+  it('el foco resalta el nodo y describe sus conexiones de forma accesible', () => {
+    stubViewportRect();
+    renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[locatedIn]}
+        positions={positions}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const maraButton = screen.getByRole('button', { name: /Mara Viento/ });
+
+    expect(maraButton).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.focus(maraButton);
+
+    expect(maraButton).toHaveAttribute('data-state', 'active');
+
+    const describedBy = maraButton.getAttribute('aria-describedby');
+
+    expect(describedBy).not.toBeNull();
+    expect(document.getElementById(describedBy ?? '')).toHaveTextContent(
+      'Conexiones de Mara Viento: Puerto Sal (Ubicado en).',
+    );
+    expect(
+      within(
+        screen.getByRole('list', { name: messages.graph.edgesLabel }),
+      ).getByText('Mara Viento → Puerto Sal: Ubicado en'),
+    ).toHaveAttribute('aria-current', 'true');
+
+    fireEvent.blur(maraButton);
+
+    expect(maraButton).not.toHaveAttribute('data-state');
+    expect(maraButton).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('la selección más reciente mantiene el resaltado al cambiar de nodo', () => {
+    stubViewportRect();
+    const canvas = (selectedIds: readonly string[]): ReactElement => (
+      <I18nProvider locale="es">
+        <GraphCanvas
+          nodes={[mara, puerto]}
+          edges={[locatedIn]}
+          positions={positions}
+          selectedIds={selectedIds}
+          label={messages.graph.canvasLabel}
+        />
+      </I18nProvider>
+    );
+    const { rerender } = render(canvas(['entity-mara']));
+
+    expect(screen.getByRole('button', { name: /Mara Viento/ })).toHaveAttribute(
+      'data-state',
+      'active',
+    );
+    expect(screen.getByRole('button', { name: /Puerto Sal/ })).toHaveAttribute(
+      'data-state',
+      'neighbor',
+    );
+
+    rerender(canvas(['entity-mara', 'entity-puerto']));
+
+    expect(screen.getByRole('button', { name: /Puerto Sal/ })).toHaveAttribute(
+      'data-state',
+      'active',
+    );
+    expect(screen.getByRole('button', { name: /Mara Viento/ })).toHaveAttribute(
+      'data-state',
+      'neighbor',
+    );
+  });
+
+  it('un nodo aislado se resalta sin aristas y atenúa al resto', () => {
+    stubViewportRect();
+    const { container } = renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[]}
+        positions={positions}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const maraButton = screen.getByRole('button', { name: /Mara Viento/ });
+
+    fireEvent.pointerOver(maraButton);
+
+    expect(maraButton).toHaveAttribute('data-state', 'active');
+    expect(screen.getByRole('button', { name: /Puerto Sal/ })).toHaveAttribute(
+      'data-state',
+      'dimmed',
+    );
+    expect(container.querySelector('.wc-graph-canvas__edge')).toBeNull();
+    expect(
+      screen.getByText('Mara Viento no tiene conexiones.'),
+    ).toBeInTheDocument();
+  });
+
+  it('cambiar de modo conserva la cámara y el resaltado', () => {
+    stubViewportRect();
+    const canvas = (mode: 'simple' | 'full'): ReactElement => (
+      <I18nProvider locale="es">
+        <GraphCanvas
+          nodes={[mara, puerto]}
+          edges={[locatedIn]}
+          positions={positions}
+          mode={mode}
+          label={messages.graph.canvasLabel}
+        />
+      </I18nProvider>
+    );
+    const { container, rerender } = render(canvas('simple'));
+    const surface = viewport();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 1,
+      clientX: 0,
+      clientY: 0,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 1,
+      clientX: 40,
+      clientY: 30,
+    });
+    fireEvent.pointerUp(surface, { pointerId: 1 });
+
+    const camera = translationOf(nodesLayer(container));
+
+    fireEvent.pointerOver(screen.getByRole('button', { name: /Puerto Sal/ }));
+    expect(container.querySelector('.wc-graph-node__cover')).toBeNull();
+
+    rerender(canvas('full'));
+
+    expect(translationOf(nodesLayer(container))).toEqual(camera);
+    expect(screen.getByRole('button', { name: /Puerto Sal/ })).toHaveAttribute(
+      'data-state',
+      'active',
+    );
+    expect(container.querySelector('.wc-graph-node__cover')).not.toBeNull();
   });
 });

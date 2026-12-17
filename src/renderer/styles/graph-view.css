@@ -90,6 +90,22 @@
   pointer-events: none;
 }
 
+/*
+ * Resaltado de conexiones: las aristas del nodo activo recuperan su color y
+ * el resto se atenúa sin desaparecer, para que el conjunto siga legible.
+ */
+.wc-graph-canvas__edge {
+  transition: opacity var(--motion-fast) var(--ease-standard);
+}
+
+.wc-graph-canvas__edge[data-state='highlighted'] .wc-graph-canvas__edge-line {
+  stroke-opacity: 1;
+}
+
+.wc-graph-canvas__edge[data-state='dimmed'] {
+  opacity: 0.2;
+}
+
 /* --- Capa de nodos -------------------------------------------------------- */
 
 .wc-graph-canvas__nodes {
@@ -123,7 +139,9 @@
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
-  transition: box-shadow var(--motion-fast) var(--ease-standard);
+  transition:
+    box-shadow var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
 }
 
 .wc-graph-node:hover {
@@ -138,6 +156,20 @@
 .wc-graph-node[aria-pressed='true'] {
   border-color: var(--focus);
   box-shadow: 0 0 0 var(--focus-width) var(--focus);
+}
+
+/* Vecinos y nodo activo conservan el contraste; el resto se atenúa. */
+.wc-graph-node[data-state='neighbor'] {
+  border-color: var(--focus);
+}
+
+.wc-graph-node[data-state='active'] {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 var(--focus-width) var(--focus);
+}
+
+.wc-graph-node[data-state='dimmed'] {
+  opacity: 0.35;
 }
 
 .wc-graph-node[data-type-color='moss'] {
@@ -206,6 +238,23 @@
   object-fit: cover;
 }
 
+/* --- Presentación de la vista -------------------------------------------- */
+
+.wc-graph-view__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.wc-graph-view__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
 /* --- Barra de acciones y pista ------------------------------------------- */
 
 .wc-graph-canvas__actions {
@@ -256,7 +305,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wc-graph-node {
+  .wc-graph-node,
+  .wc-graph-canvas__edge {
     transition: none;
   }
 }

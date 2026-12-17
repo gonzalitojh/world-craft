@@ -431,6 +431,80 @@ describe('página de grafo', () => {
     expect(node.style.left).toBe(before.left);
     expect(node.style.top).toBe(before.top);
   });
+
+  it('el conmutador alterna simple y completa sin perder cámara ni fijados', async () => {
+    const puertoConPortada = makeEntity('entity-puerto', 'Puerto Sal', {
+      typeId: TYPE_CITY,
+      typeKey: 'city',
+      typeName: 'Ciudad',
+      typeIcon: 'building-2',
+      typeColor: 'ochre',
+      imageAssetId: 'asset-cover',
+    });
+    installGraphApi({
+      entities: async () => ipcOk([mara, puertoConPortada]),
+      relations: async () =>
+        ipcOk([makeRelation('relation-1', mara, puertoConPortada)]),
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({
+        width: 800,
+        height: 600,
+        top: 0,
+        left: 0,
+        right: 800,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    );
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    const node = await screen.findByRole('button', { name: /Mara Viento/ });
+    const layer = document.querySelector<HTMLElement>(
+      '.wc-graph-canvas__nodes',
+    );
+    const camera = layer?.style.transform;
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 1,
+      clientX: 0,
+      clientY: 0,
+    });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: 60, clientY: 40 });
+    fireEvent.pointerUp(node, { pointerId: 1 });
+
+    const pinned = { left: node.style.left, top: node.style.top };
+    const simple = screen.getByRole('button', {
+      name: messages.graph.modeSimple,
+    });
+    const full = screen.getByRole('button', {
+      name: messages.graph.modeFull,
+    });
+
+    expect(simple).toHaveAttribute('aria-pressed', 'true');
+    expect(full).toHaveAttribute('aria-pressed', 'false');
+    expect(document.querySelector('.wc-graph-node__cover')).toBeNull();
+
+    fireEvent.click(full);
+
+    expect(full).toHaveAttribute('aria-pressed', 'true');
+    expect(simple).toHaveAttribute('aria-pressed', 'false');
+    expect(document.querySelector('.wc-graph-node__cover')).not.toBeNull();
+    expect(node).toHaveAttribute('data-pinned', 'true');
+    expect(node.style.left).toBe(pinned.left);
+    expect(node.style.top).toBe(pinned.top);
+    expect(layer?.style.transform).toBe(camera);
+
+    fireEvent.click(simple);
+
+    expect(document.querySelector('.wc-graph-node__cover')).toBeNull();
+    expect(node.style.left).toBe(pinned.left);
+    expect(node.style.top).toBe(pinned.top);
+  });
 });
 
 describe('sesión del grafo', () => {

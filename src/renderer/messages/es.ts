@@ -2192,6 +2192,13 @@ export const es = {
     canvasLabel: 'Lienzo del grafo',
     canvasActions: 'Acciones del lienzo',
     edgesLabel: 'Conexiones del grafo',
+    modeGroup: 'Presentación del grafo',
+    modeSimple: 'Vista simple',
+    modeFull: 'Vista completa',
+    nodeConnections: (name: string, connections: string): string =>
+      connections.length === 0
+        ? `${name} no tiene conexiones.`
+        : `Conexiones de ${name}: ${connections}.`,
     canvasHint:
       'Arrastra para moverte, rueda para acercar; arrastra un nodo para fijarlo y pulsa Supr para soltarlo. Flechas, +, -, 0 y 1 con el teclado.',
     zoomIn: 'Acercar',

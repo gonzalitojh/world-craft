@@ -322,6 +322,18 @@ export interface GraphCanvasProps {
   readonly label: string;
 }
 
+/**
+ * Conexiones resaltadas alrededor de un nodo activo.
+ *
+ * El propio nodo siempre forma parte de `neighbors`, aunque esté aislado: así
+ * el resto se atenúa también cuando no tiene ninguna arista.
+ */
+interface GraphHighlight {
+  readonly nodeId: string;
+  readonly neighbors: ReadonlySet<string>;
+  readonly edgeIds: ReadonlySet<string>;
+}
+
 /** Arrastre de un nodo en curso, en coordenadas de pantalla y del mundo. */
 interface NodeDrag {
   readonly nodeId: string;
@@ -381,6 +393,11 @@ export function GraphCanvas({
   const [fittedViewport, setFittedViewport] = useState<GraphViewport | null>(
     null,
   );
+  // Último nodo centrado por `focusNodeId`, para no repetir el centrado.
+  const [centeredNodeId, setCenteredNodeId] = useState<string | null>(null);
+  // Nodo bajo el puntero y nodo con el foco del teclado: alimentan el
+  // resaltado de conexiones junto con la selección.
+  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const selected = selectedIds ?? [];
   const bounds = useMemo(
@@ -391,6 +408,51 @@ export function GraphCanvas({
     () => new Map(nodes.map((node) => [node.id, node])),
     [nodes],
   );
+  // Nodo activo del resaltado: gana el puntero, después el foco del teclado y,
+  // por último, la selección más reciente. Al salir del nodo se limpia.
+  const lastSelectedId =
+    selected.length === 0 ? null : (selected[selected.length - 1] ?? null);
+  const activeNodeId = hoveredNodeId ?? focusedNodeId ?? lastSelectedId;
+  const highlight = useMemo<GraphHighlight | null>(() => {
+    if (activeNodeId === null) {
+      return null;
+    }
+
+    const neighbors = new Set<string>([activeNodeId]);
+    const edgeIds = new Set<string>();
+
+    for (const edge of edges) {
+      if (edge.sourceId !== activeNodeId && edge.targetId !== activeNodeId) {
+        continue;
+      }
+
+      edgeIds.add(edge.id);
+      neighbors.add(edge.sourceId);
+      neighbors.add(edge.targetId);
+    }
+
+    return { nodeId: activeNodeId, neighbors, edgeIds };
+  }, [activeNodeId, edges]);
+  // Resumen accesible de las conexiones del nodo activo: el SVG es decorativo,
+  // así que el resaltado también se ofrece como texto a tecnologías de
+  // asistencia mediante `aria-describedby`.
+  const connectionSummaryId = useId();
+  const activeConnections = useMemo(() => {
+    if (highlight === null) {
+      return '';
+    }
+
+    return edges
+      .filter((edge) => highlight.edgeIds.has(edge.id))
+      .map((edge) => {
+        const otherId =
+          edge.sourceId === highlight.nodeId ? edge.targetId : edge.sourceId;
+        const otherName = nodesById.get(otherId)?.name ?? otherId;
+
+        return `${otherName} (${edge.typeName})`;
+      })
+      .join('; ');
+  }, [edges, highlight, nodesById]);
   // Posición visual del nodo que se arrastra: se superpone al layout sin
   // tocar el mapa recibido, y las aristas siguen al nodo mientras se mueve.
   const renderedPositions = useMemo(() => {
@@ -512,9 +574,9 @@ export function GraphCanvas({
   // nodo (tras un paneo) debe centrarlo otra vez.
   if (
     (focusNodeId === null || focusNodeId === undefined) &&
-    focusedNodeId !== null
+    centeredNodeId !== null
   ) {
-    setFocusedNodeId(null);
+    setCenteredNodeId(null);
   }
 
   // Foco externo: centra el nodo pedido sin tocar la escala. Solo reacciona a
@@ -523,14 +585,14 @@ export function GraphCanvas({
   if (
     focusNodeId !== null &&
     focusNodeId !== undefined &&
-    focusNodeId !== focusedNodeId &&
+    focusNodeId !== centeredNodeId &&
     viewport.width > 0 &&
     viewport.height > 0
   ) {
     const focusedPosition = positions.get(focusNodeId);
 
     if (focusedPosition !== undefined) {
-      setFocusedNodeId(focusNodeId);
+      setCenteredNodeId(focusNodeId);
       setCamera((current) =>
         centerGraphCamera(current, viewport, focusedPosition),
       );
@@ -847,6 +909,10 @@ export function GraphCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={endPan}
         onPointerCancel={endPan}
+        onPointerLeave={() => {
+          // Salir del lienzo limpia el resaltado transitorio del puntero.
+          setHoveredNodeId(null);
+        }}
         onLostPointerCapture={handleLostPointerCapture}
       >
         <svg
@@ -870,7 +936,17 @@ export function GraphCanvas({
               const middleY = (source.y + target.y) / 2;
 
               return (
-                <g key={edge.id} className="wc-graph-canvas__edge">
+                <g
+                  key={edge.id}
+                  className="wc-graph-canvas__edge"
+                  data-state={
+                    highlight === null
+                      ? undefined
+                      : highlight.edgeIds.has(edge.id)
+                        ? 'highlighted'
+                        : 'dimmed'
+                  }
+                >
                   <line
                     className="wc-graph-canvas__edge-line"
                     x1={source.x}
@@ -925,8 +1001,38 @@ export function GraphCanvas({
                     ? 'true'
                     : undefined
                 }
+                data-state={
+                  highlight === null
+                    ? undefined
+                    : node.id === highlight.nodeId
+                      ? 'active'
+                      : highlight.neighbors.has(node.id)
+                        ? 'neighbor'
+                        : 'dimmed'
+                }
                 aria-pressed={selected.includes(node.id)}
                 aria-keyshortcuts={position.pinned ? 'Delete' : undefined}
+                aria-describedby={
+                  highlight?.nodeId === node.id
+                    ? connectionSummaryId
+                    : undefined
+                }
+                onPointerEnter={() => {
+                  setHoveredNodeId(node.id);
+                }}
+                onPointerLeave={() => {
+                  setHoveredNodeId((current) =>
+                    current === node.id ? null : current,
+                  );
+                }}
+                onFocus={() => {
+                  setFocusedNodeId(node.id);
+                }}
+                onBlur={() => {
+                  setFocusedNodeId((current) =>
+                    current === node.id ? null : current,
+                  );
+                }}
                 onPointerDown={(event) => {
                   handleNodePointerDown(event, node.id);
                 }}
@@ -986,7 +1092,9 @@ export function GraphCanvas({
         {/*
           El SVG es decorativo; las conexiones se ofrecen a tecnologías de
           asistencia como lista, con los nombres de las fichas y del tipo de
-          relación, para que el color no sea la única información.
+          relación, para que el color no sea la única información. La lista
+          marca con `aria-current` las aristas resaltadas y el nodo activo se
+          describe con el resumen de más abajo.
         */}
         {edges.length > 0 ? (
           <ul
@@ -998,7 +1106,12 @@ export function GraphCanvas({
               const target = nodesById.get(edge.targetId);
 
               return (
-                <li key={edge.id}>
+                <li
+                  key={edge.id}
+                  aria-current={
+                    highlight?.edgeIds.has(edge.id) ? 'true' : undefined
+                  }
+                >
                   {`${source?.name ?? edge.sourceId} → ${
                     target?.name ?? edge.targetId
                   }: ${edge.typeName}`}
@@ -1007,6 +1120,17 @@ export function GraphCanvas({
             })}
           </ul>
         ) : null}
+
+        {/* Equivalente accesible del resaltado: qué conexiones tiene el nodo
+            activo, sin depender de la opacidad de las aristas. */}
+        <p id={connectionSummaryId} className="wc-visually-hidden">
+          {activeNodeId === null
+            ? ''
+            : messages.graph.nodeConnections(
+                nodesById.get(activeNodeId)?.name ?? activeNodeId,
+                activeConnections,
+              )}
+        </p>
 
         {/* Los cambios de posición fijada se anuncian sin mover el foco. */}
         <p

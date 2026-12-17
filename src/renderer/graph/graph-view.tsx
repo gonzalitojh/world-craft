@@ -325,11 +325,44 @@ export function GraphPage({ world }: GraphPageProps) {
 
       {showsGraph ? (
         <>
-          <p className="wc-page__section-lead">
+          <div className="wc-graph-view__toolbar">
             <Badge tone="neutral">
               {messages.graph.count(model.nodes.length, model.edges.length)}
             </Badge>
-          </p>
+            {/*
+              Conmutador de presentación: solo cambia el modo del lienzo. La
+              cámara y las posiciones fijadas viven en `GraphCanvas` y en la
+              sesión, así que alternar entre simple y completa no las reinicia.
+            */}
+            <div
+              className="wc-graph-view__modes"
+              role="group"
+              aria-label={messages.graph.modeGroup}
+            >
+              <Button
+                variant={session.mode === 'simple' ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={session.mode === 'simple'}
+                data-graph-mode="simple"
+                onClick={() => {
+                  session.setMode('simple');
+                }}
+              >
+                {messages.graph.modeSimple}
+              </Button>
+              <Button
+                variant={session.mode === 'full' ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={session.mode === 'full'}
+                data-graph-mode="full"
+                onClick={() => {
+                  session.setMode('full');
+                }}
+              >
+                {messages.graph.modeFull}
+              </Button>
+            </div>
+          </div>
           <GraphCanvas
             key={world.id}
             nodes={model.nodes}
