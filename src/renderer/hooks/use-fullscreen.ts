@@ -35,6 +35,15 @@ export interface UseFullscreenOptions {
   readonly focusOnEnter: () => void;
   /** Publica el anuncio de la transición en la región viva. */
   readonly announce: (message: string) => void;
+  /**
+   * Permite el modo de ventana cuando la Fullscreen API no confirma.
+   *
+   * `true` por defecto para no cambiar a los consumidores existentes. Con
+   * `false` se exige pantalla completa nativa: si la petición no confirma, el
+   * modo queda en `null` y se anuncia `copy.windowFallback` como explicación
+   * de la indisponibilidad.
+   */
+  readonly allowWindowFallback?: boolean;
 }
 
 export interface UseFullscreenResult {
@@ -62,6 +71,7 @@ export function useFullscreen({
   copy,
   focusOnEnter,
   announce,
+  allowWindowFallback = true,
 }: UseFullscreenOptions): UseFullscreenResult {
   const [mode, setMode] = useState<FullscreenMode | null>(null);
   const [pending, setPending] = useState(false);
@@ -109,6 +119,29 @@ export function useFullscreen({
     [announce, buttonRef, copy, focusOnEnter, setPendingValue],
   );
 
+  /**
+   * Resuelve una entrada nativa que no confirma.
+   *
+   * Con respaldo habilitado se activa el modo de ventana; si el consumidor
+   * exige pantalla completa nativa, el modo queda en `null`, se limpia lo
+   * pendiente y se anuncia `windowFallback` como motivo de la indisponibilidad.
+   */
+  const fallback = useCallback((): void => {
+    if (allowWindowFallback) {
+      applyMode('window');
+      return;
+    }
+
+    setPendingValue(false);
+    announce(copy.windowFallback);
+  }, [
+    allowWindowFallback,
+    announce,
+    applyMode,
+    copy.windowFallback,
+    setPendingValue,
+  ]);
+
   const enter = useCallback((): void => {
     // La entrada se bloquea hasta que el motor publica el lienzo; la salida de
     // un modo ya activo sigue permitida desde `toggle`.
@@ -126,7 +159,7 @@ export function useFullscreen({
       document.fullscreenEnabled === false ||
       typeof root.requestFullscreen !== 'function'
     ) {
-      applyMode('window');
+      fallback();
       return;
     }
 
@@ -138,7 +171,7 @@ export function useFullscreen({
     try {
       request = Promise.resolve(root.requestFullscreen());
     } catch {
-      applyMode('window');
+      fallback();
       return;
     }
 
@@ -158,7 +191,7 @@ export function useFullscreen({
         requestRef.current === requestId &&
         document.fullscreenElement !== root
       ) {
-        applyMode('window');
+        fallback();
       }
     }, FULLSCREEN_REQUEST_TIMEOUT_MS);
 
@@ -186,9 +219,9 @@ export function useFullscreen({
           applyMode('native');
         } else {
           // La API resolvió sin entrar de verdad (o entró otro elemento): se
-          // usa el modo de ventana para que el editor siga usable y el usuario
-          // reciba el aviso.
-          applyMode('window');
+          // resuelve según el respaldo configurado para que el editor siga
+          // usable y el usuario reciba el aviso.
+          fallback();
         }
       })
       .catch(() => {
@@ -197,10 +230,18 @@ export function useFullscreen({
         }
 
         if (document.fullscreenElement !== root) {
-          applyMode('window');
+          fallback();
         }
       });
-  }, [announce, applyMode, copy, enabled, rootRef, setPendingValue]);
+  }, [
+    announce,
+    applyMode,
+    copy,
+    enabled,
+    fallback,
+    rootRef,
+    setPendingValue,
+  ]);
 
   const exit = useCallback((): void => {
     const root = rootRef.current;
