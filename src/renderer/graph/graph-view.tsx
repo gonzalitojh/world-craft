@@ -20,6 +20,12 @@ import type { WorldDetail } from '../../shared/contracts/worlds';
 import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
+import { IconButton } from '../components/icon-button';
+import {
+  ExitFullscreenIcon,
+  FullscreenIcon,
+} from '../components/maps/map-icons';
+import { useFullscreen } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
 import { GraphCanvas, type GraphCanvasMode } from './graph-canvas';
 import { GRAPH_SEARCH_MATCH_LIMIT, GraphControls } from './graph-controls';
@@ -267,8 +273,11 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
   const { messages } = useI18n();
   const session = useGraphSession(world.id);
   const requestRef = useRef(0);
-  // Contiene el lienzo y los paneles: se usa para devolver el foco al nodo.
+  // Contiene el lienzo y los paneles: se usa para devolver el foco al nodo y
+  // como raíz de la pantalla completa del lienzo.
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [fullscreenAnnouncement, setFullscreenAnnouncement] = useState('');
   const [snapshot, setSnapshot] = useState<GraphSnapshot>(() =>
     loadingSnapshot(world.id),
   );
@@ -417,6 +426,27 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
     snapshot.entities.length > 0 &&
     snapshot.relations.length > 0;
 
+  // El lienzo es la superficie enfocable del escenario: al entrar en pantalla
+  // completa el foco va allí para poder mover la cámara con el teclado.
+  const focusCanvas = useCallback((): void => {
+    stageRef.current
+      ?.querySelector<HTMLElement>('.wc-graph-canvas__viewport')
+      ?.focus();
+  }, []);
+
+  // Pantalla completa real del escenario: sin respaldo de ventana. Si el
+  // navegador no la concede, el modo se queda apagado y se explica con el
+  // texto de reserva del hook; Esc y F11 siguen su comportamiento.
+  const fullscreen = useFullscreen({
+    rootRef: stageRef,
+    buttonRef: fullscreenButtonRef,
+    enabled: showsGraph,
+    copy: messages.graph.fullscreen,
+    focusOnEnter: focusCanvas,
+    announce: setFullscreenAnnouncement,
+    allowWindowFallback: false,
+  });
+
   return (
     <div className="wc-page wc-page--graph">
       <header className="wc-page__intro">
@@ -495,6 +525,30 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
                 {messages.graph.modeFull}
               </Button>
             </div>
+            {/*
+              El botón alterna entrar y salir; mientras la petición nativa está
+              pendiente queda bloqueado con el indicador del propio botón.
+            */}
+            <IconButton
+              ref={fullscreenButtonRef}
+              data-graph-action="fullscreen"
+              label={
+                fullscreen.mode === null
+                  ? messages.graph.fullscreen.enter
+                  : messages.graph.fullscreen.exit
+              }
+              icon={
+                fullscreen.mode === null ? (
+                  <FullscreenIcon />
+                ) : (
+                  <ExitFullscreenIcon />
+                )
+              }
+              pressed={fullscreen.mode !== null}
+              loading={fullscreen.pending}
+              aria-keyshortcuts="F11"
+              onClick={fullscreen.toggle}
+            />
           </div>
           {/*
             Los controles editan la sesión, no una copia local: filtros, foco y
@@ -519,7 +573,13 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
             seleccionado, no del modelo del lienzo, para mostrar también el
             resumen y las etiquetas.
           */}
-          <div className="wc-graph-view__stage" ref={stageRef}>
+          <div
+            className="wc-graph-view__stage"
+            ref={stageRef}
+            data-fullscreen={fullscreen.mode === null ? 'false' : 'true'}
+            data-fullscreen-mode={fullscreen.mode ?? undefined}
+            data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
+          >
             <GraphCanvas
               key={world.id}
               nodes={model.nodes}
@@ -548,6 +608,19 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
                 />
               );
             })}
+            {/*
+              Dentro del escenario (el elemento que pasa a pantalla completa)
+              para que las transiciones se sigan anunciando mientras dura el
+              modo nativo.
+            */}
+            <p
+              className="wc-visually-hidden"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {fullscreenAnnouncement}
+            </p>
           </div>
         </>
       ) : null}

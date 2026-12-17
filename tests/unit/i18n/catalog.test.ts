@@ -170,6 +170,21 @@ describe('catálogo de mensajes', () => {
     );
   });
 
+  it('expone las claves de pantalla completa del grafo (#338)', () => {
+    const fullscreen = es.graph.fullscreen;
+
+    expect(fullscreen.enter).toBe('Pantalla completa');
+    expect(fullscreen.exit).toBe('Salir de pantalla completa');
+    expect(fullscreen.activating.trim()).not.toBe('');
+    expect(fullscreen.entered.trim()).not.toBe('');
+    expect(fullscreen.exited.trim()).not.toBe('');
+    // El texto de reserva explica la indisponibilidad: el grafo nunca activa
+    // el modo ventana, solo la pantalla completa real.
+    expect(fullscreen.windowFallback).toBe(
+      'La pantalla completa real no está disponible en este entorno.',
+    );
+  });
+
   it('expone un objeto I18n completo para componentes y módulos puros', () => {
     const i18n: I18n = createI18n('es');
 

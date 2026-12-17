@@ -2195,6 +2195,15 @@ export const es = {
     modeGroup: 'Presentación del grafo',
     modeSimple: 'Vista simple',
     modeFull: 'Vista completa',
+    fullscreen: {
+      enter: 'Pantalla completa',
+      exit: 'Salir de pantalla completa',
+      activating: 'Activando pantalla completa…',
+      entered: 'Pantalla completa activada. Pulsa Esc para salir.',
+      exited: 'Pantalla completa desactivada.',
+      windowFallback:
+        'La pantalla completa real no está disponible en este entorno.',
+    },
     controlsGroup: 'Filtros, búsqueda y posiciones del grafo',
     entityTypeFilter: 'Tipo de ficha',
     relationTypeFilter: 'Tipo de relación',

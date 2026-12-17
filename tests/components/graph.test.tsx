@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GraphPage, useGraphSession } from '@/renderer/graph/graph-view';
 import { I18nProvider } from '@/renderer/i18n/provider';
@@ -189,6 +189,58 @@ function stubGraphViewport(width = 800, height = 600): void {
   );
 }
 
+interface GraphFullscreenStub {
+  readonly requestFullscreen: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  readonly exitFullscreen: ReturnType<typeof vi.fn<() => Promise<void>>>;
+  setElement(element: Element | null): void;
+}
+
+/**
+ * Simula la Fullscreen API del navegador sobre el escenario del grafo: la
+ * petición nativa, la salida y el elemento que el documento considera en
+ * pantalla completa.
+ */
+function installGraphFullscreen(stage: HTMLElement): GraphFullscreenStub {
+  let element: Element | null = null;
+  const requestFullscreen = vi.fn<() => Promise<void>>(async () => {
+    element = stage;
+  });
+  const exitFullscreen = vi.fn<() => Promise<void>>(async () => {
+    element = null;
+  });
+
+  Object.defineProperties(document, {
+    fullscreenEnabled: { configurable: true, get: () => true },
+    fullscreenElement: { configurable: true, get: () => element },
+  });
+  Object.defineProperty(stage, 'requestFullscreen', {
+    configurable: true,
+    value: requestFullscreen,
+  });
+  Object.defineProperty(document, 'exitFullscreen', {
+    configurable: true,
+    value: exitFullscreen,
+  });
+
+  return {
+    requestFullscreen,
+    exitFullscreen,
+    setElement(next) {
+      element = next;
+    },
+  };
+}
+
+function graphStage(): HTMLElement {
+  const stage = document.querySelector<HTMLElement>('.wc-graph-view__stage');
+
+  if (stage === null) {
+    throw new Error('Falta el escenario del grafo');
+  }
+
+  return stage;
+}
+
 function nodesLayer(): HTMLElement {
   const layer = document.querySelector<HTMLElement>('.wc-graph-canvas__nodes');
 
@@ -253,7 +305,7 @@ describe('página de grafo', () => {
     ).toBeInTheDocument();
     // La región viva del lienzo permanece vacía; el estado de carga ya no está.
     expect(screen.queryByText(messages.graph.loading)).toBeNull();
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(within(canvasGroup()).getByRole('status')).toBeEmptyDOMElement();
     expect(
       within(
         screen.getByRole('group', { name: messages.graph.canvasLabel }),
@@ -1101,6 +1153,147 @@ describe('página de grafo', () => {
     expect(layer.style.transform).toBe(camera);
     expect(puertoNode).toHaveAttribute('aria-pressed', 'true');
     expect(reset).toBeDisabled();
+  });
+});
+
+describe('página de grafo: pantalla completa', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'fullscreenEnabled');
+    Reflect.deleteProperty(document, 'fullscreenElement');
+    Reflect.deleteProperty(document, 'exitFullscreen');
+  });
+
+  async function renderGraph(): Promise<void> {
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+  }
+
+  function toggle(name: string): HTMLElement {
+    return screen.getByRole('button', { name });
+  }
+
+  it('el botón entra en pantalla completa nativa del escenario y sale con el botón', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+    const fullscreen = installGraphFullscreen(stage);
+    const enter = toggle(messages.graph.fullscreen.enter);
+
+    await user.click(enter);
+
+    expect(fullscreen.requestFullscreen).toHaveBeenCalledTimes(1);
+    expect(stage).toHaveAttribute('data-fullscreen', 'true');
+    expect(stage).toHaveAttribute('data-fullscreen-mode', 'native');
+    // El foco entra en el lienzo para poder mover la cámara con el teclado.
+    expect(canvasGroup()).toHaveFocus();
+
+    const exit = toggle(messages.graph.fullscreen.exit);
+
+    expect(exit).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(exit);
+
+    expect(fullscreen.exitFullscreen).toHaveBeenCalledTimes(1);
+    expect(stage).toHaveAttribute('data-fullscreen', 'false');
+    expect(stage).not.toHaveAttribute('data-fullscreen-mode');
+    expect(enter).toHaveFocus();
+    expect(
+      screen.getByText(messages.graph.fullscreen.exited),
+    ).toBeInTheDocument();
+  });
+
+  it('el botón se bloquea mientras la petición está pendiente', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+    const fullscreen = installGraphFullscreen(stage);
+    const request = deferred<void>();
+
+    fullscreen.requestFullscreen.mockImplementation(() => request.promise);
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    const pending = toggle(messages.graph.fullscreen.enter);
+
+    expect(pending).toBeDisabled();
+    expect(pending).toHaveAttribute('aria-busy', 'true');
+    expect(stage).toHaveAttribute('data-fullscreen-pending', 'true');
+
+    await act(async () => {
+      fullscreen.setElement(stage);
+      request.resolve();
+    });
+
+    expect(stage).toHaveAttribute('data-fullscreen-mode', 'native');
+    expect(stage).not.toHaveAttribute('data-fullscreen-pending');
+  });
+
+  it('si el navegador no la concede no activa el modo ventana y lo explica', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    expect(stage).toHaveAttribute('data-fullscreen', 'false');
+    expect(stage).not.toHaveAttribute('data-fullscreen-mode');
+    expect(
+      screen.getByText(messages.graph.fullscreen.windowFallback),
+    ).toBeInTheDocument();
+    expect(canvasGroup()).not.toHaveFocus();
+  });
+
+  it('F11 sale del modo nativo y devuelve el foco al botón', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+    const fullscreen = installGraphFullscreen(stage);
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'F11' });
+    });
+
+    expect(fullscreen.exitFullscreen).toHaveBeenCalledTimes(1);
+    expect(stage).toHaveAttribute('data-fullscreen', 'false');
+    expect(toggle(messages.graph.fullscreen.enter)).toHaveFocus();
+  });
+
+  it('la salida del navegador con Esc sincroniza el estado y devuelve el foco', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+    const fullscreen = installGraphFullscreen(stage);
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    fullscreen.setElement(null);
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+
+    expect(stage).toHaveAttribute('data-fullscreen', 'false');
+    expect(toggle(messages.graph.fullscreen.enter)).toHaveFocus();
+    expect(
+      screen.getByText(messages.graph.fullscreen.exited),
+    ).toBeInTheDocument();
   });
 });
 
