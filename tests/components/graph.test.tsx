@@ -1,5 +1,6 @@
 import {
   act,
+  fireEvent,
   render,
   renderHook,
   screen,
@@ -188,7 +189,9 @@ describe('página de grafo', () => {
     expect(
       await screen.findByText(messages.graph.count(2, 1)),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('status')).toBeNull();
+    // La región viva del lienzo permanece vacía; el estado de carga ya no está.
+    expect(screen.queryByText(messages.graph.loading)).toBeNull();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(
       within(
         screen.getByRole('group', { name: messages.graph.canvasLabel }),
@@ -381,6 +384,52 @@ describe('página de grafo', () => {
     await screen.findByRole('group', { name: messages.graph.canvasLabel });
 
     expect(onOpenEntity).not.toHaveBeenCalled();
+  });
+
+  it('arrastrar un nodo lo fija y Supr lo devuelve al layout', async () => {
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => ({
+        width: 800,
+        height: 600,
+        top: 0,
+        left: 0,
+        right: 800,
+        bottom: 600,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }),
+    );
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    const node = await screen.findByRole('button', { name: /Mara Viento/ });
+    const before = { left: node.style.left, top: node.style.top };
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 1,
+      clientX: 0,
+      clientY: 0,
+    });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: 60, clientY: 40 });
+    fireEvent.pointerUp(node, { pointerId: 1 });
+
+    // La posición soltada llega a la sesión y el layout la respeta.
+    expect(node).toHaveAttribute('data-pinned', 'true');
+    expect(node.style.left).not.toBe(before.left);
+    expect(node.style.top).not.toBe(before.top);
+
+    fireEvent.keyDown(node, { key: 'Delete' });
+
+    // Al liberar la fijación, el layout determinista lo recoloca donde estaba.
+    expect(node).not.toHaveAttribute('data-pinned');
+    expect(node.style.left).toBe(before.left);
+    expect(node.style.top).toBe(before.top);
   });
 });
 

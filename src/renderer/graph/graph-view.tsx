@@ -339,6 +339,8 @@ export function GraphPage({ world }: GraphPageProps) {
             selectedIds={session.selectedIds}
             focusNodeId={session.focusNodeId}
             onSelectNode={session.toggleSelected}
+            onPinNode={session.pin}
+            onUnpinNode={session.unpin}
             label={messages.graph.canvasLabel}
           />
         </>

@@ -77,6 +77,9 @@ export const GRAPH_FIT_PADDING = 48;
 /** Desplazamiento de las flechas del teclado, en píxeles CSS. */
 export const GRAPH_KEYBOARD_PAN = 48;
 
+/** Movimiento mínimo, en píxeles de pantalla, para que un clic sea arrastre. */
+export const GRAPH_DRAG_THRESHOLD = 4;
+
 /** Mitad del ancho máximo de un nodo, para que el encuadre no lo recorte. */
 const NODE_MARGIN_X = 120;
 
@@ -306,8 +309,31 @@ export interface GraphCanvasProps {
   readonly selectedIds?: readonly string[];
   readonly focusNodeId?: string | null;
   readonly onSelectNode?: (nodeId: string) => void;
+  /**
+   * Emite la posición final de un nodo arrastrado para fijarla en la vista.
+   *
+   * Sin este callback el arrastre sigue funcionando en el lienzo, pero la
+   * posición no se conserva al recalcular el layout.
+   */
+  readonly onPinNode?: (nodeId: string, point: GraphPoint) => void;
+  /** Suelta la posición fijada de un nodo para que el layout lo recolque. */
+  readonly onUnpinNode?: (nodeId: string) => void;
   /** Nombre accesible del lienzo. */
   readonly label: string;
+}
+
+/** Arrastre de un nodo en curso, en coordenadas de pantalla y del mundo. */
+interface NodeDrag {
+  readonly nodeId: string;
+  readonly pointerId: number;
+  /** Punto de la pantalla donde bajó el puntero. */
+  readonly origin: GraphPoint;
+  /** Posición del mundo del nodo al empezar el gesto. */
+  readonly base: GraphPoint;
+  /** Última posición del mundo calculada mientras se arrastra. */
+  readonly position: GraphPoint;
+  /** El puntero superó el umbral: el gesto ya es arrastre y no clic. */
+  readonly moved: boolean;
 }
 
 const INITIAL_CAMERA: GraphCamera = { x: 0, y: 0, scale: 1 };
@@ -329,6 +355,8 @@ export function GraphCanvas({
   selectedIds,
   focusNodeId,
   onSelectNode,
+  onPinNode,
+  onUnpinNode,
   label,
 }: GraphCanvasProps) {
   const { messages } = useI18n();
@@ -340,6 +368,11 @@ export function GraphCanvas({
   );
   const [panning, setPanning] = useState(false);
   const panOriginRef = useRef<GraphPoint | null>(null);
+  const [nodeDrag, setNodeDrag] = useState<NodeDrag | null>(null);
+  // El clic que sigue a un arrastre no debe seleccionar: se marca al soltar y
+  // se consume en el siguiente `click` (o se descarta al volver a pulsar).
+  const suppressNodeClickRef = useRef(false);
+  const [announcement, setAnnouncement] = useState('');
   // Último tamaño medido: al redimensionar se compensa la cámara con la mitad
   // del delta para conservar el punto del mundo que estaba en el centro.
   const viewportRef = useRef<GraphViewport>(INITIAL_VIEWPORT);
@@ -358,6 +391,24 @@ export function GraphCanvas({
     () => new Map(nodes.map((node) => [node.id, node])),
     [nodes],
   );
+  // Posición visual del nodo que se arrastra: se superpone al layout sin
+  // tocar el mapa recibido, y las aristas siguen al nodo mientras se mueve.
+  const renderedPositions = useMemo(() => {
+    if (nodeDrag === null || !nodeDrag.moved) {
+      return positions;
+    }
+
+    const next = new Map(positions);
+    const current = positions.get(nodeDrag.nodeId);
+
+    next.set(nodeDrag.nodeId, {
+      x: nodeDrag.position.x,
+      y: nodeDrag.position.y,
+      pinned: current?.pinned ?? false,
+    });
+
+    return next;
+  }, [nodeDrag, positions]);
 
   // Medición del viewport: `ResizeObserver` cuando existe y, si no (jsdom o
   // navegadores antiguos), rectángulo inicial más listener de `resize`.
@@ -618,6 +669,104 @@ export function GraphCanvas({
     setPanning(false);
   };
 
+  const handleNodePointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    nodeId: string,
+  ): void => {
+    if (event.button !== 0) {
+      return;
+    }
+
+    const position = positions.get(nodeId);
+
+    if (position === undefined) {
+      return;
+    }
+
+    suppressNodeClickRef.current = false;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setNodeDrag({
+      nodeId,
+      pointerId: event.pointerId,
+      origin: { x: event.clientX, y: event.clientY },
+      base: { x: position.x, y: position.y },
+      position: { x: position.x, y: position.y },
+      moved: false,
+    });
+  };
+
+  const handleNodePointerMove = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+  ): void => {
+    const drag = nodeDrag;
+
+    if (drag === null || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    const deltaX = event.clientX - drag.origin.x;
+    const deltaY = event.clientY - drag.origin.y;
+
+    // Bajo el umbral el gesto sigue siendo un clic: el nodo no se mueve.
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < GRAPH_DRAG_THRESHOLD) {
+      return;
+    }
+
+    const scale = safeScale(camera.scale);
+
+    setNodeDrag({
+      ...drag,
+      moved: true,
+      position: {
+        x: drag.base.x + deltaX / scale,
+        y: drag.base.y + deltaY / scale,
+      },
+    });
+  };
+
+  const finishNodeDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    commit: boolean,
+  ): void => {
+    const drag = nodeDrag;
+
+    if (drag === null || drag.pointerId !== event.pointerId) {
+      return;
+    }
+
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    }
+
+    if (commit && drag.moved) {
+      suppressNodeClickRef.current = true;
+
+      // Sin destino en la vista el nodo volvería al layout al recalcularse:
+      // se avisa solo cuando la posición fijada se conserva de verdad.
+      if (onPinNode !== undefined) {
+        onPinNode(drag.nodeId, drag.position);
+        setAnnouncement(
+          messages.graph.nodePinned(
+            nodesById.get(drag.nodeId)?.name ?? drag.nodeId,
+          ),
+        );
+      }
+    }
+
+    setNodeDrag(null);
+  };
+
+  const unpinNode = (nodeId: string): void => {
+    if (onUnpinNode === undefined) {
+      return;
+    }
+
+    onUnpinNode(nodeId);
+    setAnnouncement(
+      messages.graph.nodeUnpinned(nodesById.get(nodeId)?.name ?? nodeId),
+    );
+  };
+
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     // Los atajos del lienzo no deben robar teclas a un campo editable futuro
     // dentro de la barra de acciones ni repetir una tecla ya gestionada.
@@ -709,8 +858,9 @@ export function GraphCanvas({
             transform={`translate(${camera.x} ${camera.y}) scale(${camera.scale})`}
           >
             {edges.map((edge) => {
-              const source = positions.get(edge.sourceId);
-              const target = positions.get(edge.targetId);
+              // Las aristas siguen al nodo arrastrado, no solo a los botones.
+              const source = renderedPositions.get(edge.sourceId);
+              const target = renderedPositions.get(edge.targetId);
 
               if (source === undefined || target === undefined) {
                 return null;
@@ -754,7 +904,7 @@ export function GraphCanvas({
           }}
         >
           {nodes.map((node) => {
-            const position = positions.get(node.id);
+            const position = renderedPositions.get(node.id);
 
             // Sin posición no hay dónde pintarlo: el nodo existe en el modelo
             // pero el layout todavía no lo ha colocado.
@@ -769,9 +919,49 @@ export function GraphCanvas({
                 className="wc-graph-node"
                 style={{ left: position.x, top: position.y }}
                 data-type-color={node.typeColor}
+                data-pinned={position.pinned ? 'true' : undefined}
+                data-dragging={
+                  nodeDrag?.moved === true && nodeDrag.nodeId === node.id
+                    ? 'true'
+                    : undefined
+                }
                 aria-pressed={selected.includes(node.id)}
+                aria-keyshortcuts={position.pinned ? 'Delete' : undefined}
+                onPointerDown={(event) => {
+                  handleNodePointerDown(event, node.id);
+                }}
+                onPointerMove={handleNodePointerMove}
+                onPointerUp={(event) => {
+                  finishNodeDrag(event, true);
+                }}
+                onPointerCancel={(event) => {
+                  finishNodeDrag(event, false);
+                }}
+                onLostPointerCapture={() => {
+                  setNodeDrag(null);
+                }}
                 onClick={() => {
+                  // El clic que cierra un arrastre no selecciona.
+                  if (suppressNodeClickRef.current) {
+                    suppressNodeClickRef.current = false;
+                    return;
+                  }
+
                   onSelectNode?.(node.id);
+                }}
+                onDoubleClick={() => {
+                  if (position.pinned) {
+                    unpinNode(node.id);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Delete' || !position.pinned) {
+                    return;
+                  }
+
+                  event.preventDefault();
+                  event.stopPropagation();
+                  unpinNode(node.id);
                 }}
               >
                 <span className="wc-graph-node__icon" aria-hidden="true">
@@ -817,6 +1007,16 @@ export function GraphCanvas({
             })}
           </ul>
         ) : null}
+
+        {/* Los cambios de posición fijada se anuncian sin mover el foco. */}
+        <p
+          className="wc-visually-hidden"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {announcement}
+        </p>
       </div>
 
       <div

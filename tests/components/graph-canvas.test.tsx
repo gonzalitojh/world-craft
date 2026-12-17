@@ -7,6 +7,7 @@ import {
   centerGraphCamera,
   clampGraphScale,
   fitGraphCamera,
+  GRAPH_DRAG_THRESHOLD,
   GRAPH_MAX_SCALE,
   GRAPH_MIN_SCALE,
   graphBounds,
@@ -65,10 +66,16 @@ const locatedIn: GraphEdge = {
 };
 
 function makePositions(
-  entries: readonly (readonly [string, { x: number; y: number }])[],
+  entries: readonly (readonly [
+    string,
+    { x: number; y: number; pinned?: boolean },
+  ])[],
 ): ReadonlyMap<string, GraphPosition> {
   return new Map(
-    entries.map(([id, point]) => [id, { ...point, pinned: false }]),
+    entries.map(([id, point]) => [
+      id,
+      { x: point.x, y: point.y, pinned: point.pinned ?? false },
+    ]),
   );
 }
 
@@ -530,6 +537,198 @@ describe('lienzo del grafo', () => {
     fireEvent.pointerUp(viewport(), { pointerId: 1 });
 
     expect(translationOf(nodesLayer(container))).toEqual(before);
+  });
+
+  it('arrastrar un nodo lo mueve y al soltar lo fija', () => {
+    stubViewportRect();
+    const onPinNode = vi.fn();
+    const { container } = renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[locatedIn]}
+        positions={positions}
+        onPinNode={onPinNode}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const node = screen.getByRole('button', { name: /Mara Viento/ });
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: 50, clientY: 30 });
+
+    // Con la cámara al 100 %, el nodo sigue al puntero y su arista también.
+    expect(node.style.left).toBe('140px');
+    expect(node.style.top).toBe('120px');
+    expect(
+      container.querySelector('.wc-graph-canvas__edge-line'),
+    ).toHaveAttribute('x1', '140');
+
+    fireEvent.pointerUp(node, { pointerId: 1 });
+
+    expect(onPinNode).toHaveBeenCalledWith('entity-mara', { x: 140, y: 120 });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      messages.graph.nodePinned('Mara Viento'),
+    );
+  });
+
+  it('un clic sin superar el umbral selecciona y no fija', () => {
+    stubViewportRect();
+    const onSelectNode = vi.fn();
+    const onPinNode = vi.fn();
+
+    renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[locatedIn]}
+        positions={positions}
+        onSelectNode={onSelectNode}
+        onPinNode={onPinNode}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const node = screen.getByRole('button', { name: /Mara Viento/ });
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+    });
+    // Movimiento por debajo del umbral: el gesto sigue siendo un clic.
+    fireEvent.pointerMove(node, {
+      pointerId: 1,
+      clientX: 10 + GRAPH_DRAG_THRESHOLD / 2,
+      clientY: 10,
+    });
+    fireEvent.pointerUp(node, { pointerId: 1 });
+    fireEvent.click(node);
+
+    expect(onSelectNode).toHaveBeenCalledWith('entity-mara');
+    expect(onPinNode).not.toHaveBeenCalled();
+  });
+
+  it('soltar un arrastre no dispara la selección', () => {
+    stubViewportRect();
+    const onSelectNode = vi.fn();
+    const onPinNode = vi.fn();
+
+    renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[locatedIn]}
+        positions={positions}
+        onSelectNode={onSelectNode}
+        onPinNode={onPinNode}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const node = screen.getByRole('button', { name: /Mara Viento/ });
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: 90, clientY: 70 });
+    fireEvent.pointerUp(node, { pointerId: 1 });
+    fireEvent.click(node);
+
+    expect(onPinNode).toHaveBeenCalledTimes(1);
+    expect(onSelectNode).not.toHaveBeenCalled();
+  });
+
+  it('cancelar el puntero descarta el arrastre sin fijar', () => {
+    stubViewportRect();
+    const onPinNode = vi.fn();
+
+    renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[locatedIn]}
+        positions={positions}
+        onPinNode={onPinNode}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const node = screen.getByRole('button', { name: /Mara Viento/ });
+
+    fireEvent.pointerDown(node, {
+      button: 0,
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+    });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: 90, clientY: 70 });
+    expect(node.style.left).not.toBe('100px');
+
+    fireEvent.pointerCancel(node, { pointerId: 1 });
+
+    expect(onPinNode).not.toHaveBeenCalled();
+    expect(node.style.left).toBe('100px');
+    expect(node.style.top).toBe('100px');
+  });
+
+  it('Supr y doble clic liberan la fijación de un nodo', () => {
+    stubViewportRect();
+    const onUnpinNode = vi.fn();
+
+    renderWithI18n(
+      <GraphCanvas
+        nodes={[mara, puerto]}
+        edges={[locatedIn]}
+        positions={makePositions([
+          ['entity-mara', { x: 100, y: 100, pinned: true }],
+          ['entity-puerto', { x: 300, y: 200 }],
+        ])}
+        onUnpinNode={onUnpinNode}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const node = screen.getByRole('button', { name: /Mara Viento/ });
+
+    expect(node).toHaveAttribute('data-pinned', 'true');
+    expect(node).toHaveAttribute('aria-keyshortcuts', 'Delete');
+
+    fireEvent.keyDown(node, { key: 'Delete' });
+
+    expect(onUnpinNode).toHaveBeenCalledWith('entity-mara');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      messages.graph.nodeUnpinned('Mara Viento'),
+    );
+
+    fireEvent.doubleClick(node);
+
+    expect(onUnpinNode).toHaveBeenCalledTimes(2);
+  });
+
+  it('un nodo sin fijar no responde a Supr ni al doble clic', () => {
+    stubViewportRect();
+    const onUnpinNode = vi.fn();
+
+    renderWithI18n(
+      <GraphCanvas
+        nodes={[mara]}
+        edges={[]}
+        positions={positions}
+        onUnpinNode={onUnpinNode}
+        label={messages.graph.canvasLabel}
+      />,
+    );
+    const node = screen.getByRole('button', { name: /Mara Viento/ });
+
+    expect(node).not.toHaveAttribute('data-pinned');
+    expect(node).not.toHaveAttribute('aria-keyshortcuts');
+
+    fireEvent.keyDown(node, { key: 'Delete' });
+    fireEvent.doubleClick(node);
+
+    expect(onUnpinNode).not.toHaveBeenCalled();
   });
 
   it('los botones de encuadre y 100 % mueven la cámara', () => {

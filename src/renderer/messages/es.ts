@@ -2193,12 +2193,16 @@ export const es = {
     canvasActions: 'Acciones del lienzo',
     edgesLabel: 'Conexiones del grafo',
     canvasHint:
-      'Arrastra para moverte, rueda para acercar; flechas, +, -, 0 y 1 con el teclado.',
+      'Arrastra para moverte, rueda para acercar; arrastra un nodo para fijarlo y pulsa Supr para soltarlo. Flechas, +, -, 0 y 1 con el teclado.',
     zoomIn: 'Acercar',
     zoomOut: 'Alejar',
     fit: 'Encuadrar',
     actualSize: 'Ver al 100 %',
     zoomLevel: (percent: number): string => `Zoom ${percent} %`,
+    nodePinned: (name: string): string =>
+      `Posición de ${name} fijada en el lienzo.`,
+    nodeUnpinned: (name: string): string =>
+      `Posición de ${name} liberada; vuelve a la disposición automática.`,
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',
