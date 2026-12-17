@@ -892,6 +892,146 @@ describe('página de grafo', () => {
     expect(screen.getByText(messages.graph.count(2, 1))).toBeInTheDocument();
   });
 
+  it('seleccionar dos nodos abre un panel a cada lado', async () => {
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Mara Viento/ }),
+    );
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Puerto Sal/ }),
+    );
+
+    expect(screen.getByRole('region', { name: 'Mara Viento' })).toHaveClass(
+      'wc-graph-inspector--left',
+    );
+    expect(screen.getByRole('region', { name: 'Puerto Sal' })).toHaveClass(
+      'wc-graph-inspector--right',
+    );
+  });
+
+  it('un tercer nodo sustituye el panel más antiguo sin mover el otro', async () => {
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+
+    for (const name of [/Mara Viento/, /Puerto Sal/, /Bruma/]) {
+      fireEvent.click(within(canvasGroup()).getByRole('button', { name }));
+    }
+
+    expect(screen.queryByRole('region', { name: 'Mara Viento' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Puerto Sal' })).toHaveClass(
+      'wc-graph-inspector--right',
+    );
+    expect(screen.getByRole('region', { name: 'Bruma' })).toHaveClass(
+      'wc-graph-inspector--left',
+    );
+  });
+
+  it('volver a pulsar el mismo nodo cierra su panel', async () => {
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    const node = within(canvasGroup()).getByRole('button', {
+      name: /Mara Viento/,
+    });
+
+    fireEvent.click(node);
+
+    expect(
+      screen.getByRole('region', { name: 'Mara Viento' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(node);
+
+    expect(screen.queryByRole('region', { name: 'Mara Viento' })).toBeNull();
+  });
+
+  it('cerrar un panel libera su lado y devuelve el foco al nodo', async () => {
+    const user = userEvent.setup();
+
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto, bruma]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={() => {}} />);
+
+    await screen.findByText(messages.graph.count(3, 1));
+
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Mara Viento/ }),
+    );
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Puerto Sal/ }),
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.graph.inspectorClose('Puerto Sal'),
+      }),
+    );
+
+    expect(screen.queryByRole('region', { name: 'Puerto Sal' })).toBeNull();
+    expect(
+      within(canvasGroup()).getByRole('button', { name: /Puerto Sal/ }),
+    ).toHaveFocus();
+
+    // El lado derecho quedó libre: el siguiente panel lo ocupa.
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Bruma/ }),
+    );
+
+    expect(screen.getByRole('region', { name: 'Bruma' })).toHaveClass(
+      'wc-graph-inspector--right',
+    );
+  });
+
+  it('abrir ficha desde el panel usa la pestaña existente y conserva el grafo', async () => {
+    const user = userEvent.setup();
+    const onOpenEntity = vi.fn();
+
+    installGraphApi({
+      entities: async () => ipcOk([mara, puerto]),
+      relations: async () => ipcOk([maraToPuerto]),
+    });
+
+    renderWithI18n(<GraphPage world={worldA} onOpenEntity={onOpenEntity} />);
+
+    await screen.findByText(messages.graph.count(2, 1));
+
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Mara Viento/ }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.graph.inspectorOpen }),
+    );
+
+    expect(onOpenEntity).toHaveBeenCalledWith('entity-mara');
+    expect(
+      screen.getByRole('region', { name: 'Mara Viento' }),
+    ).toBeInTheDocument();
+    expect(canvasGroup()).toBeInTheDocument();
+  });
+
   it('restablecer posiciones libera los fijados sin mover la cámara', async () => {
     stubGraphViewport();
     installGraphApi({
@@ -959,9 +1099,78 @@ describe('sesión del grafo', () => {
 
     expect(result.current.filters).toEqual({});
     expect(result.current.pinned.size).toBe(0);
+    expect(result.current.inspectors).toEqual([]);
     expect(result.current.selectedIds).toEqual([]);
     expect(result.current.focusNodeId).toBeNull();
     expect(result.current.mode).toBe('simple');
+  });
+
+  it('reparte los paneles entre los dos lados y sustituye el más antiguo', () => {
+    const { result } = renderSession(WORLD_A);
+
+    act(() => {
+      result.current.toggleSelected('a');
+    });
+
+    expect(result.current.inspectors).toEqual([{ nodeId: 'a', side: 'left' }]);
+
+    act(() => {
+      result.current.toggleSelected('b');
+    });
+
+    expect(result.current.inspectors).toEqual([
+      { nodeId: 'a', side: 'left' },
+      { nodeId: 'b', side: 'right' },
+    ]);
+
+    act(() => {
+      result.current.toggleSelected('c');
+    });
+
+    expect(result.current.inspectors).toEqual([
+      { nodeId: 'b', side: 'right' },
+      { nodeId: 'c', side: 'left' },
+    ]);
+    expect(result.current.selectedIds).toEqual(['b', 'c']);
+  });
+
+  it('cerrar un panel libera su lado para el siguiente', () => {
+    const { result } = renderSession(WORLD_A);
+
+    act(() => {
+      result.current.toggleSelected('a');
+      result.current.toggleSelected('b');
+    });
+
+    act(() => {
+      result.current.closeInspector('a');
+    });
+
+    expect(result.current.inspectors).toEqual([{ nodeId: 'b', side: 'right' }]);
+
+    act(() => {
+      result.current.toggleSelected('c');
+    });
+
+    expect(result.current.inspectors).toEqual([
+      { nodeId: 'b', side: 'right' },
+      { nodeId: 'c', side: 'left' },
+    ]);
+  });
+
+  it('seleccionar dos veces el mismo nodo lo deselecciona', () => {
+    const { result } = renderSession(WORLD_A);
+
+    act(() => {
+      result.current.toggleSelected('a');
+    });
+
+    act(() => {
+      result.current.toggleSelected('a');
+    });
+
+    expect(result.current.inspectors).toEqual([]);
+    expect(result.current.selectedIds).toEqual([]);
   });
 
   it('conserva el estado de la sesión al re-renderizar con el mismo mundo', () => {

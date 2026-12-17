@@ -326,6 +326,39 @@
   margin-inline-start: auto;
 }
 
+/* --- Paneles de inspección ------------------------------------------------ */
+
+/*
+ * El escenario es el contexto posicionado de los paneles: flotan sobre el
+ * lienzo, uno anclado a cada lado. El ancho se acota a la mitad del espacio
+ * (y como mucho 18rem) para que dos paneles abiertos convivan sin tapar el
+ * canvas entero, y la altura al propio escenario: con muchas etiquetas el
+ * panel hace scroll en lugar de desbordar el grafo. El contenido reutiliza
+ * `.wc-panel`, así que aquí solo se coloca y se eleva el conjunto.
+ */
+.wc-graph-view__stage {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.wc-graph-inspector {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  z-index: var(--z-raised);
+  inline-size: min(18rem, calc(50% - var(--space-3)));
+  max-block-size: calc(100% - var(--space-4));
+  overflow-y: auto;
+  box-shadow: var(--shadow-1);
+}
+
+.wc-graph-inspector--left {
+  inset-inline-start: var(--space-2);
+}
+
+.wc-graph-inspector--right {
+  inset-inline-end: var(--space-2);
+}
+
 /* --- Barra de acciones y pista ------------------------------------------- */
 
 .wc-graph-canvas__actions {

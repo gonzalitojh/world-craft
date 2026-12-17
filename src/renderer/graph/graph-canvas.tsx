@@ -994,6 +994,7 @@ export function GraphCanvas({
                 type="button"
                 className="wc-graph-node"
                 style={{ left: position.x, top: position.y }}
+                data-node-id={node.id}
                 data-type-color={node.typeColor}
                 data-pinned={position.pinned ? 'true' : undefined}
                 data-dragging={

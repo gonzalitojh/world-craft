@@ -2222,6 +2222,10 @@ export const es = {
       `Posición de ${name} fijada en el lienzo.`,
     nodeUnpinned: (name: string): string =>
       `Posición de ${name} liberada; vuelve a la disposición automática.`,
+    inspectorOpen: 'Abrir ficha',
+    inspectorClose: (name: string): string => `Cerrar el panel de ${name}`,
+    inspectorFavorite: 'Favorita',
+    inspectorNotFavorite: 'No favorita',
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',

@@ -24,6 +24,10 @@ import { useI18n } from '../i18n/provider';
 import { GraphCanvas, type GraphCanvasMode } from './graph-canvas';
 import { GRAPH_SEARCH_MATCH_LIMIT, GraphControls } from './graph-controls';
 import {
+  GraphInspectorPanel,
+  type GraphInspectorSide,
+} from './graph-inspector-panel';
+import {
   buildGraphModel,
   EMPTY_GRAPH_FILTERS,
   graphTypeOptions,
@@ -42,22 +46,32 @@ export type GraphLoadState = 'loading' | 'ready' | 'error';
 /** Modo de la vista: simple o completa. */
 export type GraphMode = GraphCanvasMode;
 
-/** Estado de sesión de la vista: filtros, fijados, selección y foco. */
+/** Nodo inspeccionado y lado del lienzo que ocupa mientras está abierto. */
+export interface GraphInspectorEntry {
+  readonly nodeId: string;
+  readonly side: GraphInspectorSide;
+}
+
+/** Estado de sesión de la vista: filtros, fijados, paneles y foco. */
 export interface GraphSessionState {
   filters: GraphFilters;
   pinned: ReadonlyMap<string, GraphPoint>;
-  selectedIds: readonly string[];
+  /** Paneles abiertos, del más antiguo al más reciente; como máximo dos. */
+  inspectors: readonly GraphInspectorEntry[];
   focusNodeId: string | null;
   mode: GraphMode;
 }
 
 /** Estado de sesión junto a las acciones que lo cambian. */
 export interface GraphSession extends GraphSessionState {
+  /** Ids de los nodos inspeccionados, en orden de llegada (máximo dos). */
+  readonly selectedIds: readonly string[];
   setFilters: (filters: GraphFilters) => void;
   pin: (nodeId: string, point: GraphPoint) => void;
   unpin: (nodeId: string) => void;
   clearPinned: () => void;
   toggleSelected: (nodeId: string) => void;
+  closeInspector: (nodeId: string) => void;
   clearSelected: () => void;
   setFocusNodeId: (nodeId: string | null) => void;
   setMode: (mode: GraphMode) => void;
@@ -67,10 +81,41 @@ function createGraphSessionState(): GraphSessionState {
   return {
     filters: EMPTY_GRAPH_FILTERS,
     pinned: new Map<string, GraphPoint>(),
-    selectedIds: [],
+    inspectors: [],
     focusNodeId: null,
     mode: 'simple',
   };
+}
+
+/**
+ * Abre el panel de un nodo o sustituye el más antiguo.
+ *
+ * Con los dos lados ocupados se reemplaza el panel más antiguo conservando su
+ * lado, de modo que el otro panel no se mueve. Mientras haya un lado libre, el
+ * nuevo panel ocupa el primero disponible (izquierda antes que derecha).
+ */
+function openInspector(
+  inspectors: readonly GraphInspectorEntry[],
+  nodeId: string,
+): readonly GraphInspectorEntry[] {
+  if (inspectors.length < 2) {
+    const side: GraphInspectorSide = inspectors.some(
+      (inspector) => inspector.side === 'left',
+    )
+      ? 'right'
+      : 'left';
+
+    return [...inspectors, { nodeId, side }];
+  }
+
+  const oldest = inspectors[0];
+
+  if (oldest === undefined) {
+    // Imposible: con menos de dos paneles se abre sin reemplazar.
+    return [{ nodeId, side: 'left' }];
+  }
+
+  return [...inspectors.slice(1), { nodeId, side: oldest.side }];
 }
 
 /**
@@ -127,21 +172,41 @@ export function useGraphSession(worldId: string): GraphSession {
   }, []);
 
   const toggleSelected = useCallback((nodeId: string) => {
+    setSession((current) => {
+      if (current.inspectors.some((inspector) => inspector.nodeId === nodeId)) {
+        return {
+          ...current,
+          inspectors: current.inspectors.filter(
+            (inspector) => inspector.nodeId !== nodeId,
+          ),
+        };
+      }
+
+      return {
+        ...current,
+        inspectors: openInspector(current.inspectors, nodeId),
+      };
+    });
+  }, []);
+
+  const closeInspector = useCallback((nodeId: string) => {
     setSession((current) =>
-      current.selectedIds.includes(nodeId)
+      current.inspectors.some((inspector) => inspector.nodeId === nodeId)
         ? {
             ...current,
-            selectedIds: current.selectedIds.filter((id) => id !== nodeId),
+            inspectors: current.inspectors.filter(
+              (inspector) => inspector.nodeId !== nodeId,
+            ),
           }
-        : { ...current, selectedIds: [...current.selectedIds, nodeId] },
+        : current,
     );
   }, []);
 
   const clearSelected = useCallback(() => {
     setSession((current) =>
-      current.selectedIds.length === 0
+      current.inspectors.length === 0
         ? current
-        : { ...current, selectedIds: [] },
+        : { ...current, inspectors: [] },
     );
   }, []);
 
@@ -155,11 +220,13 @@ export function useGraphSession(worldId: string): GraphSession {
 
   return {
     ...session,
+    selectedIds: session.inspectors.map((inspector) => inspector.nodeId),
     setFilters,
     pin,
     unpin,
     clearPinned,
     toggleSelected,
+    closeInspector,
     clearSelected,
     setFocusNodeId,
     setMode,
@@ -183,8 +250,8 @@ export interface GraphPageProps {
   /**
    * Abre la pestaña de una ficha existente.
    *
-   * Contrato para el lienzo y los paneles: el lienzo ya selecciona nodos y
-   * abrir su ficha se conectará aquí más adelante.
+   * Lo usan los paneles de inspección: crea o activa la pestaña de la ficha sin
+   * cerrar el grafo.
    */
   readonly onOpenEntity: (entityId: string) => void;
 }
@@ -196,10 +263,12 @@ export interface GraphPageProps {
  * vista y se descartan las respuestas obsoletas con un contador, para que una
  * petición lenta de un mundo anterior no pise el actual.
  */
-export function GraphPage({ world }: GraphPageProps) {
+export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
   const { messages } = useI18n();
   const session = useGraphSession(world.id);
   const requestRef = useRef(0);
+  // Contiene el lienzo y los paneles: se usa para devolver el foco al nodo.
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [snapshot, setSnapshot] = useState<GraphSnapshot>(() =>
     loadingSnapshot(world.id),
   );
@@ -275,6 +344,12 @@ export function GraphPage({ world }: GraphPageProps) {
       }),
     [model, session.pinned],
   );
+  // Ficha completa de cada nodo por id: los paneles de inspección muestran
+  // datos que el modelo del lienzo no necesita (resumen y etiquetas).
+  const entityById = useMemo(
+    () => new Map(snapshot.entities.map((entity) => [entity.id, entity])),
+    [snapshot.entities],
+  );
 
   // Los tipos del filtro salen de lo ya cargado: solo se puede acotar por tipos
   // presentes en el mundo y no hace falta otra petición ni otro estado de carga.
@@ -311,6 +386,25 @@ export function GraphPage({ world }: GraphPageProps) {
       setFocusNodeId(null);
     }
   }, [model.nodes, focusNodeId, setFocusNodeId]);
+
+  const { closeInspector } = session;
+  const handleCloseInspector = useCallback(
+    (nodeId: string) => {
+      closeInspector(nodeId);
+
+      // Devuelve el foco al nodo inspeccionado; si un filtro ya lo ocultó, al
+      // lienzo, para no perder la navegación por teclado.
+      const stage = stageRef.current;
+      const node = Array.from(
+        stage?.querySelectorAll<HTMLElement>('.wc-graph-node') ?? [],
+      ).find((button) => button.dataset.nodeId === nodeId);
+
+      (
+        node ?? stage?.querySelector<HTMLElement>('.wc-graph-canvas__viewport')
+      )?.focus();
+    },
+    [closeInspector],
+  );
 
   const emptyEntities =
     snapshot.state === 'ready' && snapshot.entities.length === 0;
@@ -419,19 +513,42 @@ export function GraphPage({ world }: GraphPageProps) {
             onFocusNode={session.setFocusNodeId}
             onResetPinned={session.clearPinned}
           />
-          <GraphCanvas
-            key={world.id}
-            nodes={model.nodes}
-            edges={model.edges}
-            positions={positions}
-            mode={session.mode}
-            selectedIds={session.selectedIds}
-            focusNodeId={session.focusNodeId}
-            onSelectNode={session.toggleSelected}
-            onPinNode={session.pin}
-            onUnpinNode={session.unpin}
-            label={messages.graph.canvasLabel}
-          />
+          {/*
+            Los paneles de inspección flotan sobre el lienzo: el escenario los
+            coloca uno por lado. Se alimentan de la ficha completa del nodo
+            seleccionado, no del modelo del lienzo, para mostrar también el
+            resumen y las etiquetas.
+          */}
+          <div className="wc-graph-view__stage" ref={stageRef}>
+            <GraphCanvas
+              key={world.id}
+              nodes={model.nodes}
+              edges={model.edges}
+              positions={positions}
+              mode={session.mode}
+              selectedIds={session.selectedIds}
+              focusNodeId={session.focusNodeId}
+              onSelectNode={session.toggleSelected}
+              onPinNode={session.pin}
+              onUnpinNode={session.unpin}
+              label={messages.graph.canvasLabel}
+            />
+            {session.inspectors.map((inspector) => {
+              const entity = entityById.get(inspector.nodeId);
+
+              return entity === undefined ? null : (
+                <GraphInspectorPanel
+                  key={inspector.nodeId}
+                  entity={entity}
+                  side={inspector.side}
+                  onClose={() => {
+                    handleCloseInspector(inspector.nodeId);
+                  }}
+                  onOpenEntity={onOpenEntity}
+                />
+              );
+            })}
+          </div>
         </>
       ) : null}
     </div>
