@@ -635,10 +635,10 @@ describe('migraciones', () => {
       try {
         const migrated = upgraded.client.sqlite;
 
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(4);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(5);
         expect(upgraded.backup).not.toBeNull();
-        expect(migrated.pragma('user_version', { simple: true })).toBe(12);
+        expect(migrated.pragma('user_version', { simple: true })).toBe(13);
         expect(migrated.pragma('integrity_check', { simple: true })).toBe('ok');
 
         const read = (
@@ -783,6 +783,16 @@ describe('migraciones', () => {
             join(
               REPOSITORY_MIGRATIONS_DIR,
               'rollback',
+              '0012_writing.down.sql',
+            ),
+            'utf8',
+          ),
+        );
+        database.exec(
+          await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
               '0011_entity_custom_sections.down.sql',
             ),
             'utf8',
@@ -893,6 +903,16 @@ describe('migraciones', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(
+          await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
+              '0012_writing.down.sql',
+            ),
+            'utf8',
+          ),
+        );
         database.exec(
           await readFile(
             join(
@@ -1080,12 +1100,12 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(11);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(12);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite.pragma('user_version', { simple: true }),
-        ).toBe(12);
+        ).toBe(13);
         expect(
           upgraded.client.sqlite
             .prepare('SELECT value FROM app_settings WHERE key = ?')
@@ -1095,7 +1115,7 @@ describe('migraciones', () => {
           upgraded.client.sqlite
             .prepare('SELECT count(*) AS total FROM schema_migrations')
             .get(),
-        ).toEqual({ total: 12 });
+        ).toEqual({ total: 13 });
 
         expect(
           upgraded.client.sqlite
@@ -1248,8 +1268,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(9);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(10);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite
@@ -1355,8 +1375,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(8);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(9);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite
@@ -1484,8 +1504,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(7);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(8);
         expect(upgraded.backup).not.toBeNull();
         expect(
           upgraded.client.sqlite
@@ -1693,8 +1713,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(6);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(7);
         expect(upgraded.backup).not.toBeNull();
 
         const upgradedSqlite = upgraded.client.sqlite;
@@ -1974,10 +1994,10 @@ describe('migraciones', () => {
       try {
         const migrated = upgraded.client.sqlite;
 
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(5);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(6);
         expect(upgraded.backup).not.toBeNull();
-        expect(migrated.pragma('user_version', { simple: true })).toBe(12);
+        expect(migrated.pragma('user_version', { simple: true })).toBe(13);
 
         expect(
           migrated
@@ -2193,10 +2213,20 @@ describe('migraciones', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
-        // El rollback de 0001 solo es válido después de deshacer 0010, 0009,
-        // 0008, 0007, 0006, 0005, 0004, 0003 y 0002, porque las relaciones, las
-        // fichas, `entity_types`, `worlds` y las versiones referencian tablas
-        // anteriores.
+        // El rollback de 0001 solo es válido después de deshacer 0012, 0011,
+        // 0010, 0009, 0008, 0007, 0006, 0005, 0004, 0003 y 0002, porque las
+        // relaciones, las fichas, `entity_types`, `worlds` y las versiones
+        // referencian tablas anteriores.
+        database.exec(
+          await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
+              '0012_writing.down.sql',
+            ),
+            'utf8',
+          ),
+        );
         database.exec(
           await readFile(
             join(
@@ -2255,8 +2285,8 @@ describe('migraciones', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(12);
-        expect(reapplied.appliedMigrations).toBe(11);
+        expect(reapplied.schemaVersion).toBe(13);
+        expect(reapplied.appliedMigrations).toBe(12);
         expect(reapplied.backup).not.toBeNull();
       } finally {
         closeDatabase(reapplied.client.sqlite);

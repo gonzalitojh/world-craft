@@ -72,9 +72,9 @@ describe('arranque de la base de datos', () => {
         // 0000_init + 0001_assets + 0002_worlds + 0003_entity_types +
         // 0004_entities + 0005_relations + 0006_search + 0007_trash_versions +
         // 0008_world_description + 0009_assets_world_fk + 0010_maps +
-        // 0011_entity_custom_sections =>
-        // user_version 12 (número de migraciones, no el prefijo de la etiqueta).
-        expect(database.pragma('user_version', { simple: true })).toBe(12);
+        // 0011_entity_custom_sections + 0012_writing =>
+        // user_version 13 (número de migraciones, no el prefijo de la etiqueta).
+        expect(database.pragma('user_version', { simple: true })).toBe(13);
 
         const tables = (
           database
@@ -115,8 +115,8 @@ describe('arranque de la base de datos', () => {
         closeDatabase(database);
       }
 
-      expect(result.schemaVersion).toBe(12);
-      expect(result.appliedMigrations).toBe(12);
+      expect(result.schemaVersion).toBe(13);
+      expect(result.appliedMigrations).toBe(13);
       expect(result.newDatabase).toBe(true);
       expect(result.backup).toBeNull();
       expect(await readdir(test.paths.preMigrationBackupsDir)).toEqual([]);
@@ -161,7 +161,7 @@ describe('arranque de la base de datos', () => {
         expect(second.newDatabase).toBe(false);
         expect(second.appliedMigrations).toBe(0);
         expect(second.backup).toBeNull();
-        expect(second.schemaVersion).toBe(12);
+        expect(second.schemaVersion).toBe(13);
         expect(
           second.client.sqlite.pragma('journal_mode', { simple: true }),
         ).toBe('wal');
@@ -187,7 +187,7 @@ describe('arranque de la base de datos', () => {
       closeDatabase(first.client.sqlite);
 
       const database = openDatabase({ file: test.paths.databaseFile });
-      database.pragma('user_version = 13');
+      database.pragma('user_version = 14');
       closeDatabase(database);
 
       const result = expectSafeMode(
@@ -198,7 +198,7 @@ describe('arranque de la base de datos', () => {
         'DB_VERSION_AHEAD',
       );
 
-      expect(result.schemaVersion).toBe(13);
+      expect(result.schemaVersion).toBe(14);
     } finally {
       await test.cleanup();
     }

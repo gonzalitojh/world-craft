@@ -85,6 +85,13 @@
       "when": 1797430455728,
       "tag": "0011_entity_custom_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797544308517,
+      "tag": "0012_writing",
+      "breakpoints": true
     }
   ]
 }

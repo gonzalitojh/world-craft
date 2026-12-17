@@ -17,6 +17,11 @@ import { relationTypes, relations } from './relations';
 import { searchDocuments } from './search';
 import { entityVersions } from './versions';
 import { activityLog, worlds } from './worlds';
+import {
+  writingChapterVersions,
+  writingChapters,
+  writingIdeas,
+} from './writing';
 
 export {
   activityLog,
@@ -34,6 +39,9 @@ export {
   searchDocuments,
   tags,
   worlds,
+  writingChapterVersions,
+  writingChapters,
+  writingIdeas,
 };
 
 /** Migraciones aplicadas sobre esta base. */
@@ -69,4 +77,7 @@ export const schema = {
   searchDocuments,
   entityVersions,
   maps,
+  writingChapters,
+  writingChapterVersions,
+  writingIdeas,
 } as const;

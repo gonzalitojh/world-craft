@@ -221,8 +221,8 @@ describe('migración 0010_maps', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(12);
-        expect(upgraded.appliedMigrations).toBe(2);
+        expect(upgraded.schemaVersion).toBe(13);
+        expect(upgraded.appliedMigrations).toBe(3);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -233,7 +233,7 @@ describe('migración 0010_maps', () => {
 
         const sqlite = upgraded.client.sqlite;
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(12);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(13);
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
 
@@ -553,6 +553,10 @@ describe('migración 0010_maps', () => {
       );
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackWritingSql = await readFile(
+        join(REPOSITORY_MIGRATIONS_DIR, 'rollback', '0012_writing.down.sql'),
+        'utf8',
+      );
       const rollbackCustomSectionsSql = await readFile(
         join(
           REPOSITORY_MIGRATIONS_DIR,
@@ -568,6 +572,7 @@ describe('migración 0010_maps', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackWritingSql);
         database.exec(rollbackCustomSectionsSql);
         database.exec(rollbackSql);
 
@@ -606,8 +611,8 @@ describe('migración 0010_maps', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(12);
-        expect(reapplied.appliedMigrations).toBe(2);
+        expect(reapplied.schemaVersion).toBe(13);
+        expect(reapplied.appliedMigrations).toBe(3);
         expect(reapplied.backup).not.toBeNull();
         expect(
           reapplied.client.sqlite

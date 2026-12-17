@@ -499,7 +499,7 @@ describe('importación de un mundo', () => {
 
     expect(activity).toBeDefined();
 
-    expect(readUserVersion(fixture.sqlite)).toBe(12);
+    expect(readUserVersion(fixture.sqlite)).toBe(13);
     await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
     expect((await readdir(fixture.assetsTempDir)).length).toBe(0);
   });
@@ -992,7 +992,7 @@ describe('importación de un mundo', () => {
       );
     }
 
-    expect(readUserVersion(fixture.sqlite)).toBe(12);
+    expect(readUserVersion(fixture.sqlite)).toBe(13);
     expect(JSON.stringify(document)).toBe(snapshot);
     await expect(readdir(fixture.importsTempDir)).resolves.toEqual([]);
     expect(await readdir(fixture.assetsTempDir)).toEqual([]);
