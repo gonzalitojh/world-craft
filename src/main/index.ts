@@ -452,9 +452,9 @@ if (!hasSingleInstanceLock) {
 
       // El editor gestiona F11 en el renderer para su pantalla completa. El
       // menú por defecto de Electron incluye `togglefullscreen` con ese
-      // acelerador y lo procesa antes que la página, así que se retira. Sin
-      // menú desaparecen los aceleradores nativos de desarrollo (Ctrl+R y
-      // Ctrl+Shift+I); el flujo de desarrollo sigue siendo `pnpm dev`.
+      // acelerador y lo procesa antes que la página, así que se retira. Los
+      // atajos de desarrollo que se pierden con el menú (DevTools y recarga) se
+      // registran en `window.ts` mientras la app no esté empaquetada.
       Menu.setApplicationMenu(null);
 
       createMainWindow(startupTheme);

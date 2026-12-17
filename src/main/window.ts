@@ -57,6 +57,43 @@ export function getCurrentTheme(): ThemePreference {
 }
 
 /**
+ * Registra los atajos de desarrollo que aportaría el menú por defecto.
+ *
+ * Sin menú de aplicación no existen aceleradores nativos, así que se
+ * interceptan en `before-input-event`, antes de que lleguen a la página:
+ * F12 y Ctrl/Cmd+Shift+I alternan DevTools, y Ctrl/Cmd+R recarga. F11 no se
+ * toca: el renderer gestiona la pantalla completa del editor.
+ *
+ * Solo se instala en desarrollo; en la versión empaquetada DevTools está
+ * deshabilitado y la recarga no tiene sentido.
+ */
+function registerDevelopmentShortcuts(window: BrowserWindow): void {
+  window.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') {
+      return;
+    }
+
+    const key = input.key.toLowerCase();
+    const withCommandKey = input.control || input.meta;
+    const isDevTools =
+      key === 'f12' || (key === 'i' && input.shift && withCommandKey);
+    const isReload = key === 'r' && withCommandKey;
+
+    if (!isDevTools && !isReload) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (isDevTools) {
+      window.webContents.toggleDevTools();
+    } else {
+      window.webContents.reload();
+    }
+  });
+}
+
+/**
  * Restaura y enfoca la ventana principal si ya está visible.
  *
  * Durante el arranque la ventana sigue oculta a propósito: la compuerta de
@@ -98,6 +135,11 @@ export function createMainWindow(
   );
 
   mainWindow = window;
+
+  // En desarrollo no hay menú que aporte los aceleradores nativos.
+  if (!app.isPackaged) {
+    registerDevelopmentShortcuts(window);
+  }
 
   let readyToShow = false;
   let finishedLoad = false;

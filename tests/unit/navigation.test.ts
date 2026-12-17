@@ -43,7 +43,10 @@ type PermissionRequestHandler = (
   permission: string,
   callback: (granted: boolean) => void,
 ) => void;
-type PermissionCheckHandler = () => boolean;
+type PermissionCheckHandler = (
+  contents: unknown,
+  permission: string,
+) => boolean;
 type BeforeRequestHandler = (
   details: { url: string },
   callback: (response: { cancel?: boolean }) => void,
@@ -280,20 +283,27 @@ describe('navigation guards', () => {
 });
 
 describe('session guards', () => {
-  it('deniega cualquier permiso del navegador', () => {
+  it('solo concede la pantalla completa y deniega el resto de permisos', () => {
     const { session, getPermissionCheck, getPermissionRequest } =
       createFakeSession();
 
     registerSessionGuards(session, { development: true });
 
-    expect(getPermissionCheck()?.()).toBe(false);
+    const check = getPermissionCheck();
 
-    let granted: boolean | null = null;
-    getPermissionRequest()?.(undefined, 'camera', (value) => {
-      granted = value;
-    });
+    expect(check?.(undefined, 'fullscreen')).toBe(true);
+    expect(check?.(undefined, 'camera')).toBe(false);
 
-    expect(granted).toBe(false);
+    const request = (permission: string) => {
+      let granted: boolean | null = null;
+      getPermissionRequest()?.(undefined, permission, (value) => {
+        granted = value;
+      });
+      return granted;
+    };
+
+    expect(request('fullscreen')).toBe(true);
+    expect(request('camera')).toBe(false);
   });
 
   it('solo deja pasar loopback en desarrollo', () => {

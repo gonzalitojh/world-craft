@@ -1,11 +1,12 @@
 /**
- * Guards de sesión: permisos denegados, descargas bloqueadas y cancelación de
- * peticiones remotas.
+ * Guards de sesión: permisos restringidos, descargas bloqueadas y cancelación
+ * de peticiones remotas.
  *
  * Todo permiso del navegador (cámara, micrófono, notificaciones, ubicación...)
- * se deniega por defecto. Las descargas se cancelan en origen y las peticiones
- * HTTP(S) y WebSocket se cancelan salvo el loopback que Vite necesita en
- * desarrollo (ADR 0004).
+ * se deniega salvo `fullscreen`, que exige la Fullscreen API del lienzo del
+ * editor. Las descargas se cancelan en origen y las peticiones HTTP(S) y
+ * WebSocket se cancelan salvo el loopback que Vite necesita en desarrollo
+ * (ADR 0004).
  */
 import type { Session } from 'electron';
 
@@ -16,11 +17,15 @@ export function registerSessionGuards(
   ses: Session,
   options: { readonly development: boolean },
 ): void {
-  ses.setPermissionRequestHandler((_contents, _permission, callback) => {
-    callback(false);
+  // La pantalla completa del editor se pide desde la página; cualquier otro
+  // permiso (media, notificaciones, ubicación...) sigue denegado.
+  ses.setPermissionRequestHandler((_contents, permission, callback) => {
+    callback(permission === 'fullscreen');
   });
 
-  ses.setPermissionCheckHandler(() => false);
+  ses.setPermissionCheckHandler((_contents, permission) => {
+    return permission === 'fullscreen';
+  });
 
   // `will-download` vive en la sesión, no en `webContents`. Sin descargas no
   // hay escritura de archivos iniciada desde el renderer.
