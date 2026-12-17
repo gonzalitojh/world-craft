@@ -79,6 +79,9 @@ export function useFullscreen({
   const pendingRef = useRef(false);
   const requestRef = useRef(0);
   const timerRef = useRef<number | null>(null);
+  // Elemento que llegó a pantalla completa: al desmontar `rootRef.current`
+  // puede ser ya null y aun así hay que salir del modo nativo.
+  const activeRootRef = useRef<HTMLElement | null>(null);
 
   const setPendingValue = useCallback((value: boolean): void => {
     if (pendingRef.current === value) {
@@ -166,6 +169,10 @@ export function useFullscreen({
     setPendingValue(true);
     announce(copy.activating);
 
+    // Se recuerda la raíz antes de pedir el modo nativo: la promesa puede
+    // resolverse después de que el consumidor se desmonte.
+    activeRootRef.current = root;
+
     let request: Promise<void>;
 
     try {
@@ -182,6 +189,10 @@ export function useFullscreen({
 
     requestRef.current = requestId;
 
+    // El timeout ya publicó el error de esta petición: una confirmación tardía
+    // no debe repetir el aviso.
+    let timedOut = false;
+
     const timer = window.setTimeout(() => {
       if (timerRef.current === timer) {
         timerRef.current = null;
@@ -191,6 +202,10 @@ export function useFullscreen({
         requestRef.current === requestId &&
         document.fullscreenElement !== root
       ) {
+        // La petición sigue viva: la API puede confirmar más tarde y
+        // `fullscreenchange` es la fuente de verdad. Solo se publica un error
+        // recuperable para que el usuario pueda reintentar.
+        timedOut = true;
         fallback();
       }
     }, FULLSCREEN_REQUEST_TIMEOUT_MS);
@@ -217,7 +232,7 @@ export function useFullscreen({
 
         if (current === root) {
           applyMode('native');
-        } else {
+        } else if (!timedOut) {
           // La API resolvió sin entrar de verdad (o entró otro elemento): se
           // resuelve según el respaldo configurado para que el editor siga
           // usable y el usuario reciba el aviso.
@@ -229,9 +244,19 @@ export function useFullscreen({
           return;
         }
 
-        if (document.fullscreenElement !== root) {
-          fallback();
+        if (document.fullscreenElement === root) {
+          applyMode('native');
+          return;
         }
+
+        if (timedOut) {
+          // El motivo ya se anunció con el timeout: solo se asegura que no
+          // quede nada pendiente.
+          setPendingValue(false);
+          return;
+        }
+
+        fallback();
       });
   }, [
     announce,
@@ -290,8 +315,6 @@ export function useFullscreen({
 
   /** Sincroniza el estado con la salida del navegador (Esc, gesto o sistema). */
   useEffect(() => {
-    const rootAtMount = rootRef.current;
-
     const handleFullscreenChange = (): void => {
       const root = rootRef.current;
 
@@ -300,6 +323,7 @@ export function useFullscreen({
       }
 
       if (document.fullscreenElement === root) {
+        activeRootRef.current = root;
         applyMode('native');
         return;
       }
@@ -311,8 +335,25 @@ export function useFullscreen({
 
     document.addEventListener('fullscreenchange', handleFullscreenChange);
 
+    // La limpieza del listener no sale de pantalla completa: se separa del
+    // desmontaje para que un re-render o un cambio de props (identidades
+    // nuevas de `applyMode` o `rootRef`) no expulse al usuario justo después
+    // de entrar.
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
+    };
+  }, [applyMode, rootRef]);
+
+  /**
+   * Limpieza de desmontaje.
+   *
+   * Solo usa refs, así que nunca se vuelve a ejecutar por un re-render: al
+   * desmontar de verdad invalida la petición en curso, cancela el timeout y,
+   * si la ventana seguía en pantalla completa, la abandona para no quedar
+   * atrapada en ella.
+   */
+  useEffect(() => {
+    return () => {
       pendingRef.current = false;
       requestRef.current += 1;
 
@@ -321,16 +362,17 @@ export function useFullscreen({
         timerRef.current = null;
       }
 
-      // Al desmontar, la ventana no puede quedar atrapada en pantalla completa.
+      const activeRoot = activeRootRef.current;
+
       if (
-        rootAtMount !== null &&
-        document.fullscreenElement === rootAtMount &&
+        activeRoot !== null &&
+        document.fullscreenElement === activeRoot &&
         typeof document.exitFullscreen === 'function'
       ) {
         void Promise.resolve(document.exitFullscreen()).catch(() => undefined);
       }
     };
-  }, [applyMode, rootRef]);
+  }, []);
 
   /**
    * Aísla el editor del resto del shell mientras dura la pantalla completa.

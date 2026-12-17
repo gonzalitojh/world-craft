@@ -442,6 +442,12 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
     allowWindowFallback: false,
   });
 
+  // Sin respaldo de ventana, `windowFallback` solo se anuncia cuando la
+  // pantalla completa nativa no está disponible: sirve como estado de error
+  // sin añadir otro estado al hook.
+  const fullscreenFailed =
+    fullscreenAnnouncement === messages.graph.fullscreen.windowFallback;
+
   // Una única instancia de los controles, colocada en el flujo de la página o
   // dentro del escenario según el modo: en pantalla completa nativa solo se
   // pinta el subárbol del escenario, así que los filtros deben vivir ahí para
@@ -541,6 +547,26 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
             </div>
           </div>
           {/*
+            Aviso visible de que la pantalla completa nativa no está
+            disponible. Va fuera del escenario porque solo se muestra cuando
+            no se está en modo nativo; la región viva de dentro se vacía para
+            no anunciar el mismo texto dos veces.
+          */}
+          {fullscreenFailed ? (
+            <section className="wc-alert wc-alert--inline" role="alert">
+              <p>{messages.graph.fullscreen.windowFallback}</p>
+              <div className="wc-alert__actions">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={fullscreen.enter}
+                >
+                  {messages.graph.retry}
+                </Button>
+              </div>
+            </section>
+          ) : null}
+          {/*
             Los controles editan la sesión, no una copia local: filtros, foco y
             fijados siguen viviendo en un único sitio y el lienzo solo recibe el
             resultado. Se mantienen visibles aunque un filtro vacíe el modelo,
@@ -609,7 +635,7 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
               aria-live="polite"
               aria-atomic="true"
             >
-              {fullscreenAnnouncement}
+              {fullscreenFailed ? '' : fullscreenAnnouncement}
             </p>
           </div>
         </>

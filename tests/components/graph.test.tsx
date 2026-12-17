@@ -1450,6 +1450,66 @@ describe('página de grafo: pantalla completa', () => {
     expect(stage.contains(group)).toBe(false);
     expect(group).not.toHaveClass('wc-graph-controls--floating');
   });
+
+  it('si la petición nativa se rechaza muestra el aviso visible y el reintento entra en modo nativo', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+    const fullscreen = installGraphFullscreen(stage);
+
+    fullscreen.requestFullscreen.mockRejectedValueOnce(new Error('denegado'));
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    const alert = await screen.findByRole('alert');
+
+    expect(
+      within(alert).getByText(messages.graph.fullscreen.windowFallback),
+    ).toBeInTheDocument();
+    // La región viva no duplica el aviso visible.
+    expect(
+      within(stage).queryByText(messages.graph.fullscreen.windowFallback),
+    ).toBeNull();
+
+    // El reintento vuelve a pedir la API y esta vez confirma.
+    fullscreen.requestFullscreen.mockImplementation(async () => {
+      fullscreen.setElement(stage);
+    });
+
+    await user.click(
+      within(alert).getByRole('button', { name: messages.graph.retry }),
+    );
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(stage).toHaveAttribute('data-fullscreen-mode', 'native');
+  });
+
+  it('un re-render con la pantalla completa nativa activa no llama a exitFullscreen', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+    const fullscreen = installGraphFullscreen(stage);
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    expect(stage).toHaveAttribute('data-fullscreen-mode', 'native');
+
+    // Abrir el panel de inspección re-renderiza la página con el hook montado
+    // y nuevas identidades de estado, sin salir del modo nativo.
+    fireEvent.click(
+      within(canvasGroup()).getByRole('button', { name: /Mara Viento/ }),
+    );
+
+    expect(
+      screen.getByRole('region', { name: 'Mara Viento' }),
+    ).toBeInTheDocument();
+    expect(fullscreen.exitFullscreen).not.toHaveBeenCalled();
+    expect(stage).toHaveAttribute('data-fullscreen-mode', 'native');
+  });
 });
 
 describe('sesión del grafo', () => {
