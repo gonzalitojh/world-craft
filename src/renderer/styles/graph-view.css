@@ -259,7 +259,8 @@
 
 /*
  * Una sola fila que se envuelve: filtros y casilla a la izquierda, búsqueda
- * flexible en medio y la acción de restablecer al final. Reutiliza las
+ * flexible en medio (acotada para que filtros y acciones conserven sitio en
+ * la misma fila) y la acción de restablecer al final. Reutiliza las
  * primitivas de campo del sistema de diseño; aquí solo se compone el conjunto.
  */
 .wc-graph-controls {
@@ -425,10 +426,22 @@
 
 .wc-graph-controls__search {
   display: flex;
-  flex: 1 1 14rem;
+  flex: 1 1 10rem;
   flex-direction: column;
   gap: var(--space-1);
-  min-inline-size: 12rem;
+  min-inline-size: 8rem;
+  max-inline-size: 20rem;
+}
+
+/*
+ * Campo compacto solo dentro del buscador del grafo: la primitiva global
+ * mantiene su altura; aquí se reduce el relleno para que el filtro no domine
+ * la fila de controles. Sin recortes: los nombres largos deben envolver.
+ */
+.wc-graph-controls__search .wc-field__control {
+  min-block-size: 1.75rem;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
 }
 
 .wc-graph-controls__matches {
