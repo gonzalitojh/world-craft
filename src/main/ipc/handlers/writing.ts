@@ -8,10 +8,7 @@
  * renderer (ADR 0004).
  */
 import { IPC_CHANNELS } from '../../../shared/contracts/channels';
-import {
-  WritingInputError,
-  type WritingService,
-} from '../../writing/service';
+import { WritingInputError, type WritingService } from '../../writing/service';
 import { IpcInputError } from '../errors';
 import { defineIpcHandler, type IpcHandlers } from '../registry';
 import {
@@ -84,12 +81,11 @@ export function createWritingIpcHandlers(
   service: WritingService,
 ): WritingIpcHandlers {
   return {
-    [IPC_CHANNELS.writingChaptersList]:
-      defineIpcHandler<ChapterListPayload>({
-        schema: chapterListPayloadSchema,
-        handle: (payload) =>
-          runWritingOperation(() => service.listChapters(payload)),
-      }),
+    [IPC_CHANNELS.writingChaptersList]: defineIpcHandler<ChapterListPayload>({
+      schema: chapterListPayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.listChapters(payload)),
+    }),
 
     [IPC_CHANNELS.writingChaptersGet]: defineIpcHandler<ChapterGetPayload>({
       schema: chapterGetPayloadSchema,
@@ -125,19 +121,17 @@ export function createWritingIpcHandlers(
           runWritingOperation(() => service.removeChapter(payload)),
       }),
 
-    [IPC_CHANNELS.writingChaptersSave]:
-      defineIpcHandler<ChapterSavePayload>({
-        schema: chapterSavePayloadSchema,
-        handle: (payload) =>
-          runWritingOperation(() => service.saveChapter(payload)),
-      }),
+    [IPC_CHANNELS.writingChaptersSave]: defineIpcHandler<ChapterSavePayload>({
+      schema: chapterSavePayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.saveChapter(payload)),
+    }),
 
-    [IPC_CHANNELS.writingVersionsList]:
-      defineIpcHandler<VersionListPayload>({
-        schema: versionListPayloadSchema,
-        handle: (payload) =>
-          runWritingOperation(() => service.listVersions(payload)),
-      }),
+    [IPC_CHANNELS.writingVersionsList]: defineIpcHandler<VersionListPayload>({
+      schema: versionListPayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.listVersions(payload)),
+    }),
 
     [IPC_CHANNELS.writingVersionsCreate]:
       defineIpcHandler<VersionCreatePayload>({

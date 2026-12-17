@@ -16,9 +16,7 @@ import {
   WRITING_VERSION_LABEL_MAX_LENGTH,
   WRITING_VERSION_LIST_LIMIT_MAX,
 } from '../../../shared/contracts/writing';
-import {
-  entityDescriptionDocumentSchema,
-} from '../../../shared/entities/description';
+import { entityDescriptionDocumentSchema } from '../../../shared/entities/description';
 import { UUID_V7_PATTERN } from '../../db/ids';
 
 const idSchema = z.string().regex(UUID_V7_PATTERN);
