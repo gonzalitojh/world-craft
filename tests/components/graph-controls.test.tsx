@@ -26,6 +26,11 @@ const threeEntityTypes: readonly GraphFilterOption[] = [
 ];
 const relationTypes: readonly GraphFilterOption[] = [
   { id: 'rel-located', label: 'Ubicado en' },
+  { id: 'rel-near', label: 'Cerca de' },
+];
+const threeRelationTypes: readonly GraphFilterOption[] = [
+  ...relationTypes,
+  { id: 'rel-rival', label: 'Rival de' },
 ];
 
 function makeNode(id: string, name: string, typeName = 'Personaje'): GraphNode {
@@ -86,6 +91,7 @@ function renderControls(
 function renderStatefulControls(
   initialFilters: GraphFilters = {},
   entityTypeOptions: readonly GraphFilterOption[] = entityTypes,
+  relationTypeOptions: readonly GraphFilterOption[] = [],
 ): { readonly onFiltersChange: ReturnType<typeof vi.fn> } {
   const onFiltersChange = vi.fn();
 
@@ -96,7 +102,7 @@ function renderStatefulControls(
       <GraphControls
         filters={filters}
         entityTypeOptions={entityTypeOptions}
-        relationTypeOptions={[]}
+        relationTypeOptions={relationTypeOptions}
         searchMatches={[]}
         focusNodeId={null}
         pinnedCount={0}
@@ -115,26 +121,35 @@ function renderStatefulControls(
   return { onFiltersChange };
 }
 
+/** Filtro de tipo al que apuntan los helpers: fichas o relaciones. */
+type TypeFilterKind = 'entity' | 'relation';
+
+const typeFilterLabels: Record<TypeFilterKind, string> = {
+  entity: messages.graph.entityTypeFilter,
+  relation: messages.graph.relationTypeFilter,
+};
+
 /** Nombre accesible del botón y del panel del filtro de tipos. */
-function typeFilterName(): RegExp {
-  return new RegExp(`^${messages.graph.entityTypeFilter}:`);
+function typeFilterName(kind: TypeFilterKind = 'entity'): RegExp {
+  return new RegExp(`^${typeFilterLabels[kind]}:`);
 }
 
-function typeFilterTrigger(): HTMLElement {
-  return screen.getByRole('button', { name: typeFilterName() });
+function typeFilterTrigger(kind: TypeFilterKind = 'entity'): HTMLElement {
+  return screen.getByRole('button', { name: typeFilterName(kind) });
 }
 
-function typeFilterPanel(): HTMLElement {
-  return screen.getByRole('group', { name: typeFilterName() });
+function typeFilterPanel(kind: TypeFilterKind = 'entity'): HTMLElement {
+  return screen.getByRole('group', { name: typeFilterName(kind) });
 }
 
 /** Abre el desplegable de tipos y devuelve su panel. */
 async function openTypeFilter(
   user: ReturnType<typeof userEvent.setup>,
+  kind: TypeFilterKind = 'entity',
 ): Promise<HTMLElement> {
-  await user.click(typeFilterTrigger());
+  await user.click(typeFilterTrigger(kind));
 
-  return typeFilterPanel();
+  return typeFilterPanel(kind);
 }
 
 function matchList(): HTMLElement {
@@ -202,16 +217,11 @@ describe('controles del grafo', () => {
       expect(within(panel).getByRole('checkbox', { name })).toBeChecked();
     }
 
-    const relationOptionTexts = within(
-      screen.getByLabelText(messages.graph.relationTypeFilter),
-    )
-      .getAllByRole('option')
-      .map((option) => option.textContent);
+    const relationPanel = await openTypeFilter(user, 'relation');
 
-    expect(relationOptionTexts).toEqual([
-      messages.graph.allTypes,
-      'Ubicado en',
-    ]);
+    for (const name of ['Ubicado en', 'Cerca de']) {
+      expect(within(relationPanel).getByRole('checkbox', { name })).toBeChecked();
+    }
   });
 
   it('cambiar el tipo de ficha emite los filtros con el id elegido', async () => {
@@ -485,16 +495,179 @@ describe('controles del grafo', () => {
 
   it('cambiar el tipo de relación emite los filtros con el id elegido', async () => {
     const user = userEvent.setup();
-    const callbacks = renderControls({ relationTypeOptions: relationTypes });
+    const callbacks = renderControls({
+      filters: { relationTypeIds: [] },
+      relationTypeOptions: relationTypes,
+    });
+    const panel = await openTypeFilter(user, 'relation');
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.relationTypeFilter),
-      'rel-located',
-    );
+    await user.click(within(panel).getByRole('checkbox', { name: 'Ubicado en' }));
 
     expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
       relationTypeIds: ['rel-located'],
     });
+  });
+
+  it('marcar varios tipos de relación emite la lista en el orden de las opciones', async () => {
+    const user = userEvent.setup();
+    const { onFiltersChange } = renderStatefulControls(
+      { relationTypeIds: [] },
+      entityTypes,
+      threeRelationTypes,
+    );
+
+    await openTypeFilter(user, 'relation');
+    await user.click(screen.getByRole('checkbox', { name: 'Rival de' }));
+
+    expect(typeFilterTrigger('relation')).toHaveAccessibleName(
+      `${messages.graph.relationTypeFilter}: Rival de`,
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Ubicado en' }));
+
+    expect(typeFilterTrigger('relation')).toHaveAccessibleName(
+      `${messages.graph.relationTypeFilter}: Ubicado en, Rival de`,
+    );
+    expect(onFiltersChange).toHaveBeenNthCalledWith(1, {
+      relationTypeIds: ['rel-rival'],
+    });
+    expect(onFiltersChange).toHaveBeenNthCalledWith(2, {
+      relationTypeIds: ['rel-located', 'rel-rival'],
+    });
+  });
+
+  it('desmarcar hasta ninguno resume «Ninguno» y emite la lista vacía', async () => {
+    const user = userEvent.setup();
+    const { onFiltersChange } = renderStatefulControls(
+      {},
+      entityTypes,
+      relationTypes,
+    );
+
+    await openTypeFilter(user, 'relation');
+    await user.click(screen.getByRole('checkbox', { name: 'Ubicado en' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Cerca de' }));
+
+    expect(typeFilterTrigger('relation')).toHaveAccessibleName(
+      `${messages.graph.relationTypeFilter}: ${messages.graph.noneTypes}`,
+    );
+    expect(onFiltersChange).toHaveBeenNthCalledWith(1, {
+      relationTypeIds: ['rel-near'],
+    });
+    expect(onFiltersChange).toHaveBeenNthCalledWith(2, {
+      relationTypeIds: [],
+    });
+  });
+
+  it('«Todos los tipos» quita el filtro de relación', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { relationTypeIds: ['rel-located'] },
+      relationTypeOptions: relationTypes,
+    });
+    const panel = await openTypeFilter(user, 'relation');
+
+    await user.click(
+      within(panel).getByRole('button', { name: messages.graph.allTypes }),
+    );
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      relationTypeIds: undefined,
+    });
+  });
+
+  it('«Ninguno» deja la selección de relación vacía', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({ relationTypeOptions: relationTypes });
+    const panel = await openTypeFilter(user, 'relation');
+
+    await user.click(
+      within(panel).getByRole('button', { name: messages.graph.noneTypes }),
+    );
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      relationTypeIds: [],
+    });
+  });
+
+  it('marcar el tipo que completa las relaciones normaliza a sin filtro', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { relationTypeIds: ['rel-located'] },
+      relationTypeOptions: relationTypes,
+    });
+    const panel = await openTypeFilter(user, 'relation');
+
+    await user.click(within(panel).getByRole('checkbox', { name: 'Cerca de' }));
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      relationTypeIds: undefined,
+    });
+  });
+
+  it('los filtros de ficha y relación conviven sin pisarse', async () => {
+    const user = userEvent.setup();
+    const callbacks = renderControls({
+      filters: { entityTypeIds: ['type-city'], relationTypeIds: [] },
+      entityTypeOptions: entityTypes,
+      relationTypeOptions: relationTypes,
+    });
+
+    const entityPanel = await openTypeFilter(user);
+    const relationPanel = await openTypeFilter(user, 'relation');
+
+    // Cada desplegable usa ids propios y abrir uno cierra el otro.
+    expect(relationPanel.id).not.toBe(entityPanel.id);
+    expect(screen.queryByRole('group', { name: typeFilterName() })).toBeNull();
+
+    await user.click(
+      within(relationPanel).getByRole('checkbox', { name: 'Cerca de' }),
+    );
+
+    expect(callbacks.onFiltersChange).toHaveBeenCalledWith({
+      entityTypeIds: ['type-city'],
+      relationTypeIds: ['rel-near'],
+    });
+  });
+
+  it('con teclado, Enter y espacio abren el panel de relación', async () => {
+    const user = userEvent.setup();
+    renderControls({ relationTypeOptions: relationTypes });
+
+    typeFilterTrigger('relation').focus();
+    await user.keyboard('{Enter}');
+
+    expect(typeFilterPanel('relation')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+    await user.keyboard(' ');
+
+    expect(typeFilterPanel('relation')).toBeInTheDocument();
+  });
+
+  it('Escape cierra el panel de relación y devuelve el foco al botón', async () => {
+    const user = userEvent.setup();
+    renderControls({ relationTypeOptions: relationTypes });
+
+    await openTypeFilter(user, 'relation');
+    await user.keyboard('{Escape}');
+
+    expect(
+      screen.queryByRole('group', { name: typeFilterName('relation') }),
+    ).toBeNull();
+    expect(typeFilterTrigger('relation')).toHaveFocus();
+  });
+
+  it('un clic fuera cierra el panel de relación', async () => {
+    const user = userEvent.setup();
+    renderControls({ relationTypeOptions: relationTypes });
+
+    await openTypeFilter(user, 'relation');
+    await user.click(screen.getByLabelText(messages.graph.searchLabel));
+
+    expect(
+      screen.queryByRole('group', { name: typeFilterName('relation') }),
+    ).toBeNull();
   });
 
   it('la casilla de aislados se marca y se desmarca', async () => {
@@ -635,9 +808,14 @@ describe('controles del grafo', () => {
     expect(typeFilterTrigger()).toHaveAccessibleName(
       `${messages.graph.entityTypeFilter}: ${messages.graph.allTypes}`,
     );
+    expect(
+      screen.getByRole('group', { name: messages.graph.relationTypeFilter }),
+    ).toBeInTheDocument();
+    expect(typeFilterTrigger('relation')).toHaveAccessibleName(
+      `${messages.graph.relationTypeFilter}: ${messages.graph.allTypes}`,
+    );
 
     for (const label of [
-      messages.graph.relationTypeFilter,
       messages.graph.hideIsolated,
       messages.graph.searchLabel,
     ]) {
@@ -697,8 +875,11 @@ describe('presentación de los controles', () => {
     ).toBeInTheDocument();
     expect(typeFilterTrigger()).toBeInTheDocument();
     expect(
-      within(group).getByLabelText(messages.graph.relationTypeFilter),
+      within(group).getByRole('group', {
+        name: messages.graph.relationTypeFilter,
+      }),
     ).toBeInTheDocument();
+    expect(typeFilterTrigger('relation')).toBeInTheDocument();
     expect(
       within(group).getByLabelText(messages.graph.hideIsolated),
     ).toBeInTheDocument();

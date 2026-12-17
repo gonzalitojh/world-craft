@@ -280,13 +280,14 @@ function controlsGroup(): HTMLElement {
   return screen.getByRole('group', { name: messages.graph.controlsGroup });
 }
 
-/** Abre el desplegable de tipos de ficha de la barra de controles. */
+/** Abre un desplegable de tipos de la barra de controles. */
 async function openTypeFilter(
   user: ReturnType<typeof userEvent.setup>,
+  label: string = messages.graph.entityTypeFilter,
 ): Promise<void> {
   await user.click(
     screen.getByRole('button', {
-      name: new RegExp(`^${messages.graph.entityTypeFilter}:`),
+      name: new RegExp(`^${label}:`),
     }),
   );
 }
@@ -664,10 +665,10 @@ describe('página de grafo', () => {
 
     await screen.findByText(messages.graph.count(3, 2));
 
-    await user.selectOptions(
-      screen.getByLabelText(messages.graph.relationTypeFilter),
-      REL_NEAR,
-    );
+    // Sin filtro todas las casillas están marcadas: desmarcar «Ubicado en»
+    // deja solo las aristas de «Cerca de».
+    await openTypeFilter(user, messages.graph.relationTypeFilter);
+    await user.click(screen.getByRole('checkbox', { name: 'Ubicado en' }));
 
     expect(screen.getByText(messages.graph.count(3, 1))).toBeInTheDocument();
   });

@@ -11,7 +11,6 @@ import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
-import { SelectField } from '../components/select-field';
 import { TextField } from '../components/text-field';
 import { useI18n } from '../i18n/provider';
 import type { GraphFilterOption, GraphFilters, GraphNode } from './graph-model';
@@ -104,13 +103,15 @@ interface GraphMultiSelectProps {
 }
 
 /**
- * Desplegable local de selección múltiple para los tipos de ficha.
+ * Desplegable local de selección múltiple para los filtros de tipo.
  *
  * El disparador resume la selección y abre un panel con las casillas y los
  * atajos «Todos» y «Ninguno». Se cierra con Escape (devolviendo el foco al
  * botón), con un clic fuera o al abandonar el conjunto con Tab; el panel no
- * atrapa el foco, así que las casillas nativas se recorren en orden. No es una
- * primitiva compartida: solo lo usa la barra del Grafo.
+ * atrapa el foco, así que las casillas nativas se recorren en orden. Los ids
+ * del disparador y del panel salen de `useId`, así que varias instancias
+ * conviven en la misma barra sin repetir `aria-controls`. No es una primitiva
+ * compartida: solo lo usa la barra del Grafo.
  */
 function GraphMultiSelect({
   label,
@@ -267,13 +268,13 @@ function GraphMultiSelect({
 /**
  * Controles de filtros, búsqueda y posiciones del Grafo.
  *
- * Los tipos de ficha se eligen en un desplegable de casillas múltiples (con
- * «Todos» y «Ninguno» como atajos) y el tipo de relación con un selector
- * único. Casillas, selector y campo de búsqueda reutilizan las primitivas
- * accesibles del sistema de diseño: todo se recorre con teclado. La lista de
- * coincidencias son botones reales, no un listbox propio, para no reimplementar
- * el patrón de combobox; volver a pulsar la coincidencia activa suelta el foco,
- * de modo que pedir el mismo nodo otra vez vuelve a centrarlo.
+ * Los tipos de ficha y los de relación se eligen en desplegables de casillas
+ * múltiples (con «Todos» y «Ninguno» como atajos). Casillas y campo de
+ * búsqueda reutilizan las primitivas accesibles del sistema de diseño: todo se
+ * recorre con teclado. La lista de coincidencias son botones reales, no un
+ * listbox propio, para no reimplementar el patrón de combobox; volver a pulsar
+ * la coincidencia activa suelta el foco, de modo que pedir el mismo nodo otra
+ * vez vuelve a centrarlo.
  *
  * El recorte y el orden de la lista corta de coincidencias los resuelve el
  * modelo (`rankGraphSearchMatches`); este componente solo pinta lo que recibe.
@@ -305,7 +306,6 @@ export function GraphControls({
         entityTypeOptions.every((option) =>
           selectedEntityTypeIds.has(option.id),
         );
-  const relationTypeValue = filters.relationTypeIds?.[0] ?? '';
   const selectedEntityTypeLabels = entityTypeOptions
     .filter((option) => selectedEntityTypeIds.has(option.id))
     .map((option) => option.label);
@@ -314,6 +314,25 @@ export function GraphControls({
     : selectedEntityTypeLabels.length === 0
       ? messages.graph.noneTypes
       : selectedEntityTypeLabels.join(', ');
+  const selectedRelationTypeIds = effectiveTypeIds(
+    filters.relationTypeIds,
+    relationTypeOptions,
+  );
+  const allRelationTypesChecked =
+    filters.relationTypeIds === undefined
+      ? true
+      : relationTypeOptions.length > 0 &&
+        relationTypeOptions.every((option) =>
+          selectedRelationTypeIds.has(option.id),
+        );
+  const selectedRelationTypeLabels = relationTypeOptions
+    .filter((option) => selectedRelationTypeIds.has(option.id))
+    .map((option) => option.label);
+  const relationTypeSummary = allRelationTypesChecked
+    ? messages.graph.allTypes
+    : selectedRelationTypeLabels.length === 0
+      ? messages.graph.noneTypes
+      : selectedRelationTypeLabels.join(', ');
 
   const patchFilters = (patch: Partial<GraphFilters>): void => {
     onFiltersChange({ ...filters, ...patch });
@@ -341,10 +360,26 @@ export function GraphControls({
     patchFilters({ entityTypeIds: [] });
   };
 
-  const handleRelationType = (event: ChangeEvent<HTMLSelectElement>): void => {
-    const value = event.target.value;
+  const handleRelationType = (id: string, checked: boolean): void => {
+    const selection = new Set(selectedRelationTypeIds);
 
-    patchFilters({ relationTypeIds: value === '' ? undefined : [value] });
+    if (checked) {
+      selection.add(id);
+    } else {
+      selection.delete(id);
+    }
+
+    patchFilters({
+      relationTypeIds: normalizedTypeIds(selection, relationTypeOptions),
+    });
+  };
+
+  const handleAllRelationTypes = (): void => {
+    patchFilters({ relationTypeIds: undefined });
+  };
+
+  const handleNoRelationTypes = (): void => {
+    patchFilters({ relationTypeIds: [] });
   };
 
   const handleSearch = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -379,19 +414,22 @@ export function GraphControls({
           onSelectNone={handleNoEntityTypes}
         />
       </fieldset>
-      <SelectField
-        className="wc-graph-controls__field"
-        label={messages.graph.relationTypeFilter}
-        value={relationTypeValue}
-        onChange={handleRelationType}
-        options={[
-          { value: '', label: messages.graph.allTypes },
-          ...relationTypeOptions.map((option) => ({
-            value: option.id,
-            label: option.label,
-          })),
-        ]}
-      />
+      <fieldset className="wc-graph-controls__types">
+        <legend className="wc-graph-controls__types-legend">
+          {messages.graph.relationTypeFilter}
+        </legend>
+        <GraphMultiSelect
+          label={messages.graph.relationTypeFilter}
+          options={relationTypeOptions}
+          selectedIds={selectedRelationTypeIds}
+          summary={relationTypeSummary}
+          allLabel={messages.graph.allTypes}
+          noneLabel={messages.graph.noneTypes}
+          onToggleOption={handleRelationType}
+          onSelectAll={handleAllRelationTypes}
+          onSelectNone={handleNoRelationTypes}
+        />
+      </fieldset>
       <div className="wc-graph-controls__isolated">
         <Checkbox
           label={messages.graph.hideIsolated}
