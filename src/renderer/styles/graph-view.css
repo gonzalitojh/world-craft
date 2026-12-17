@@ -348,6 +348,33 @@
   margin-inline-start: auto;
 }
 
+/*
+ * Variante flotante: solo se usa en pantalla completa, cuando los controles
+ * viven dentro del escenario. Se ancla abajo a la derecha para no tapar la
+ * barra de zoom (arriba a la derecha) ni la pista de uso (abajo a la
+ * izquierda). El contenedor no captura clics fuera de su caja: al ser
+ * absoluto, el resto del lienzo sigue recibiendo puntero y teclado.
+ */
+.wc-graph-controls--floating {
+  position: absolute;
+  inset-block-end: var(--space-2);
+  inset-inline-end: var(--space-2);
+  z-index: var(--z-raised);
+  max-inline-size: min(36rem, calc(100% - var(--space-4)));
+  /*
+   * Se reserva el alto de la barra de zoom (arriba a la derecha) además del
+   * margen: así el panel, anclado abajo, nunca se solapa con ella.
+   */
+  max-block-size: calc(100% - var(--space-4) - 3rem);
+  margin-block-end: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+}
+
 /* --- Paneles de inspección ------------------------------------------------ */
 
 /*
@@ -361,6 +388,16 @@
 .wc-graph-view__stage {
   position: relative;
   min-inline-size: 0;
+}
+
+/*
+ * En pantalla completa el escenario ocupa el viewport: el lienzo se estira con
+ * él para que los controles flotantes (anclados al escenario) queden sobre el
+ * grafo y no en una zona vacía inferior.
+ */
+.wc-graph-view__stage:fullscreen .wc-graph-canvas,
+.wc-graph-view__stage[data-fullscreen='true'] .wc-graph-canvas {
+  block-size: 100%;
 }
 
 .wc-graph-inspector {

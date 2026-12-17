@@ -417,3 +417,54 @@ describe('controles del grafo', () => {
     expect(screen.getByText(messages.graph.searchMatches)).toBeInTheDocument();
   });
 });
+
+describe('presentación de los controles', () => {
+  it('por defecto se pinta en el flujo, sin la clase flotante', () => {
+    renderControls();
+
+    const group = screen.getByRole('group', {
+      name: messages.graph.controlsGroup,
+    });
+
+    expect(group).toHaveClass('wc-graph-controls');
+    expect(group).not.toHaveClass('wc-graph-controls--floating');
+  });
+
+  it('con variant="floating" añade la clase flotante sin duplicar el grupo', () => {
+    renderControls({ variant: 'floating' });
+
+    const groups = screen.getAllByRole('group', {
+      name: messages.graph.controlsGroup,
+    });
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toHaveClass('wc-graph-controls');
+    expect(groups[0]).toHaveClass('wc-graph-controls--floating');
+  });
+
+  it('la variante flotante conserva el contenido y la semántica', () => {
+    renderControls({ variant: 'floating' });
+
+    const group = screen.getByRole('group', {
+      name: messages.graph.controlsGroup,
+    });
+
+    expect(
+      within(group).getByLabelText(messages.graph.searchLabel),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByRole('group', {
+        name: messages.graph.entityTypeFilter,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByLabelText(messages.graph.relationTypeFilter),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByLabelText(messages.graph.hideIsolated),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByRole('button', { name: messages.graph.resetPinned }),
+    ).toBeInTheDocument();
+  });
+});

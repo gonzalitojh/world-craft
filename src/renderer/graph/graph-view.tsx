@@ -447,6 +447,25 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
     allowWindowFallback: false,
   });
 
+  // Una única instancia de los controles, colocada en el flujo de la página o
+  // dentro del escenario según el modo: en pantalla completa nativa solo se
+  // pinta el subárbol del escenario, así que los filtros deben vivir ahí para
+  // seguir disponibles. Nunca se renderizan las dos copias a la vez.
+  const graphControls = (
+    <GraphControls
+      variant={fullscreen.mode === null ? 'inline' : 'floating'}
+      filters={session.filters}
+      entityTypeOptions={entityTypeOptions}
+      relationTypeOptions={relationTypeOptions}
+      searchMatches={searchMatches}
+      focusNodeId={session.focusNodeId}
+      pinnedCount={session.pinned.size}
+      onFiltersChange={session.setFilters}
+      onFocusNode={session.setFocusNodeId}
+      onResetPinned={session.clearPinned}
+    />
+  );
+
   return (
     <div className="wc-page wc-page--graph">
       <header className="wc-page__intro">
@@ -554,19 +573,9 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
             Los controles editan la sesión, no una copia local: filtros, foco y
             fijados siguen viviendo en un único sitio y el lienzo solo recibe el
             resultado. Se mantienen visibles aunque un filtro vacíe el modelo,
-            para poder deshacerlo.
+            para poder deshacerlo. En pantalla completa se anclan al escenario.
           */}
-          <GraphControls
-            filters={session.filters}
-            entityTypeOptions={entityTypeOptions}
-            relationTypeOptions={relationTypeOptions}
-            searchMatches={searchMatches}
-            focusNodeId={session.focusNodeId}
-            pinnedCount={session.pinned.size}
-            onFiltersChange={session.setFilters}
-            onFocusNode={session.setFocusNodeId}
-            onResetPinned={session.clearPinned}
-          />
+          {fullscreen.mode === null ? graphControls : null}
           {/*
             Los paneles de inspección flotan sobre el lienzo: el escenario los
             coloca uno por lado. Se alimentan de la ficha completa del nodo
@@ -580,6 +589,12 @@ export function GraphPage({ world, onOpenEntity }: GraphPageProps) {
             data-fullscreen-mode={fullscreen.mode ?? undefined}
             data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
           >
+            {/*
+              En pantalla completa los controles flotan sobre el lienzo dentro
+              del propio escenario (el único subárbol que el navegador pinta en
+              modo nativo).
+            */}
+            {fullscreen.mode === null ? null : graphControls}
             <GraphCanvas
               key={world.id}
               nodes={model.nodes}

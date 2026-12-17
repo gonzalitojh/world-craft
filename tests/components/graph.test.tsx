@@ -1295,6 +1295,77 @@ describe('página de grafo: pantalla completa', () => {
       screen.getByText(messages.graph.fullscreen.exited),
     ).toBeInTheDocument();
   });
+
+  it('sin pantalla completa los controles quedan fuera del escenario y una sola vez', async () => {
+    await renderGraph();
+
+    const stage = graphStage();
+    const group = controlsGroup();
+
+    expect(
+      screen.getAllByRole('group', { name: messages.graph.controlsGroup }),
+    ).toHaveLength(1);
+    expect(stage.contains(group)).toBe(false);
+    expect(group).not.toHaveClass('wc-graph-controls--floating');
+  });
+
+  it('en pantalla completa los controles flotan dentro del escenario y las acciones del lienzo siguen presentes', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+
+    installGraphFullscreen(stage);
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+
+    const group = within(stage).getByRole('group', {
+      name: messages.graph.controlsGroup,
+    });
+
+    expect(
+      screen.getAllByRole('group', { name: messages.graph.controlsGroup }),
+    ).toHaveLength(1);
+    expect(group).toHaveClass('wc-graph-controls--floating');
+    expect(
+      within(group).getByLabelText(messages.graph.searchLabel),
+    ).toBeInTheDocument();
+
+    // La barra de zoom del lienzo sigue dentro del escenario y visible.
+    const actions = within(stage).getByRole('group', {
+      name: messages.graph.canvasActions,
+    });
+
+    expect(actions).toHaveClass('wc-graph-canvas__actions');
+    expect(actions).toBeVisible();
+
+    // Grupos distintos y no anidados: jsdom no calcula geometría, así que se
+    // comprueba la estructura, no que uno tape visualmente al otro.
+    expect(group.contains(actions)).toBe(false);
+    expect(actions.contains(group)).toBe(false);
+  });
+
+  it('al salir los controles vuelven al flujo, fuera del escenario y sin flotar', async () => {
+    const user = userEvent.setup();
+
+    await renderGraph();
+
+    const stage = graphStage();
+
+    installGraphFullscreen(stage);
+
+    await user.click(toggle(messages.graph.fullscreen.enter));
+    await user.click(toggle(messages.graph.fullscreen.exit));
+
+    const group = controlsGroup();
+
+    expect(
+      screen.getAllByRole('group', { name: messages.graph.controlsGroup }),
+    ).toHaveLength(1);
+    expect(stage.contains(group)).toBe(false);
+    expect(group).not.toHaveClass('wc-graph-controls--floating');
+  });
 });
 
 describe('sesión del grafo', () => {

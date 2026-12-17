@@ -56,7 +56,21 @@ function normalizedTypeIds(
     .map((option) => option.id);
 }
 
+/**
+ * Presentación de los controles: en el flujo de la página o flotando sobre el
+ * escenario cuando este ocupa la pantalla completa.
+ */
+export type GraphControlsVariant = 'inline' | 'floating';
+
 export interface GraphControlsProps {
+  /**
+   * Presentación del conjunto. `floating` solo cambia la clase del contenedor
+   * para anclarlo sobre el lienzo; contenido, orden de foco y semántica son
+   * los mismos en ambas variantes.
+   *
+   * @default 'inline'
+   */
+  readonly variant?: GraphControlsVariant;
   /** Filtros activos; el control los edita sin guardar copia local. */
   readonly filters: GraphFilters;
   readonly entityTypeOptions: readonly GraphFilterOption[];
@@ -89,6 +103,7 @@ export interface GraphControlsProps {
  * modelo (`rankGraphSearchMatches`); este componente solo pinta lo que recibe.
  */
 export function GraphControls({
+  variant = 'inline',
   filters,
   entityTypeOptions,
   relationTypeOptions,
@@ -152,7 +167,11 @@ export function GraphControls({
 
   return (
     <div
-      className="wc-graph-controls"
+      className={
+        variant === 'floating'
+          ? 'wc-graph-controls wc-graph-controls--floating'
+          : 'wc-graph-controls'
+      }
       role="group"
       aria-label={messages.graph.controlsGroup}
     >
