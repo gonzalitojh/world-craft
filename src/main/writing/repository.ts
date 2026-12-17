@@ -12,7 +12,7 @@
  * documento JSON se guarda y se devuelve tal cual; su validación corresponde al
  * servicio.
  */
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
 
 import type { WorldCraftDatabase } from '../db/client';
 import {
@@ -113,6 +113,7 @@ export interface WritingRepository {
   ): boolean;
   deleteIdea(worldId: string, ideaId: string): boolean;
 
+  countManualVersions(chapterId: string): number;
   listVersions(
     chapterId: string,
     limit: number,
@@ -382,6 +383,21 @@ export function createWritingRepository(
         .run();
 
       return result.changes > 0;
+    },
+
+    countManualVersions(chapterId) {
+      const row = database
+        .select({ total: count() })
+        .from(writingChapterVersions)
+        .where(
+          and(
+            eq(writingChapterVersions.chapterId, chapterId),
+            eq(writingChapterVersions.origin, 'manual'),
+          ),
+        )
+        .get();
+
+      return row?.total ?? 0;
     },
 
     listVersions(chapterId, limit) {

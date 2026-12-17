@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   createWorldCraftApi,
   WORLD_CRAFT_API_KEY,
+  type WorldCraftApi,
 } from '@/shared/contracts/world-craft-api';
 import { APP_VERSION } from '@/shared/app-info';
 import { IPC_CHANNELS, isIpcChannel } from '@/shared/contracts/channels';
@@ -135,6 +136,7 @@ describe('world-craft-api', () => {
       'assets',
       'trash',
       'versions',
+      'writing',
       'transfer',
       'data',
     ]);
@@ -194,6 +196,7 @@ describe('world-craft-api', () => {
     expect(Object.isFrozen(api.maps)).toBe(true);
     expect(Object.isFrozen(api.search)).toBe(true);
     expect(Object.isFrozen(api.assets)).toBe(true);
+    expect(Object.isFrozen(api.writing)).toBe(true);
     expect(Object.isFrozen(api.transfer)).toBe(true);
     expect(Object.isFrozen(api.data)).toBe(true);
 
@@ -1063,5 +1066,172 @@ describe('world-craft-api', () => {
       ok: false,
       error: { code: 'INTERNAL_ERROR' },
     });
+  });
+
+  it('expone escritura con guardas y objetos congelados', async () => {
+    const chapter = {
+      id: '01900000-0000-7000-8000-000000000020',
+      worldId: world.id,
+      title: 'El umbral',
+      orderIndex: 0,
+      wordCount: 3,
+      textPreview: 'Hola mundo cruel',
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_001_000,
+    };
+    const detail = {
+      ...chapter,
+      document: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Hola mundo cruel' }],
+          },
+        ],
+      },
+      text: 'Hola mundo cruel',
+    };
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === IPC_CHANNELS.writingChaptersList) {
+        return { ok: true, data: [chapter] };
+      }
+
+      if (channel === IPC_CHANNELS.writingChaptersGet) {
+        return { ok: true, data: null };
+      }
+
+      if (channel === IPC_CHANNELS.writingChaptersCreate) {
+        return { ok: true, data: detail };
+      }
+
+      if (channel === IPC_CHANNELS.writingChaptersSave) {
+        return { ok: true, data: { ...detail, wordCount: -1 } };
+      }
+
+      return { ok: true, data: { created: false, reason: 'manual-limit' } };
+    });
+    const api = createWorldCraftApi({ invoke });
+
+    expect(Object.keys(api.writing)).toEqual([
+      'listChapters',
+      'getChapter',
+      'createChapter',
+      'renameChapter',
+      'reorderChapter',
+      'removeChapter',
+      'saveChapter',
+      'listVersions',
+      'createVersion',
+      'restoreVersion',
+      'listIdeas',
+      'createIdea',
+      'updateIdea',
+      'setIdeaStatus',
+      'removeIdea',
+    ]);
+    expect(Object.isFrozen(api.writing)).toBe(true);
+
+    await expect(
+      api.writing.listChapters({ worldId: world.id }),
+    ).resolves.toEqual({ ok: true, data: [chapter] });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.writingChaptersList, {
+      worldId: world.id,
+    });
+
+    await expect(
+      api.writing.getChapter({ worldId: world.id, chapterId: chapter.id }),
+    ).resolves.toEqual({ ok: true, data: null });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.writingChaptersGet, {
+      worldId: world.id,
+      chapterId: chapter.id,
+    });
+
+    const createInput = { worldId: world.id, title: chapter.title };
+
+    await expect(api.writing.createChapter(createInput)).resolves.toEqual({
+      ok: true,
+      data: detail,
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingChaptersCreate,
+      createInput,
+    );
+
+    await expect(
+      api.writing.saveChapter({
+        worldId: world.id,
+        chapterId: chapter.id,
+        document: null,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.writingChaptersSave, {
+      worldId: world.id,
+      chapterId: chapter.id,
+      document: null,
+    });
+
+    const versionInput = {
+      worldId: world.id,
+      chapterId: chapter.id,
+      label: 'Hito',
+    };
+
+    await expect(api.writing.createVersion(versionInput)).resolves.toEqual({
+      ok: true,
+      data: { created: false, reason: 'manual-limit' },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingVersionsCreate,
+      versionInput,
+    );
+  });
+
+  it('acepta null y degrada una idea malformada en las guardas de ideas', async () => {
+    const ideaId = '01900000-0000-7000-8000-000000000030';
+    interface IdeaGuardCase {
+      readonly channel: string;
+      readonly input: Record<string, unknown>;
+      readonly call: (api: WorldCraftApi) => Promise<unknown>;
+    }
+    const cases: readonly IdeaGuardCase[] = [
+      {
+        channel: IPC_CHANNELS.writingIdeasUpdate,
+        input: { worldId: world.id, ideaId, text: 'Idea editada' },
+        call: (api) =>
+          api.writing.updateIdea({
+            worldId: world.id,
+            ideaId,
+            text: 'Idea editada',
+          }),
+      },
+      {
+        channel: IPC_CHANNELS.writingIdeasSetStatus,
+        input: { worldId: world.id, ideaId, status: 'resolved' },
+        call: (api) =>
+          api.writing.setIdeaStatus({
+            worldId: world.id,
+            ideaId,
+            status: 'resolved',
+          }),
+      },
+    ];
+
+    for (const { channel, input, call } of cases) {
+      const invoke = vi.fn(async () => ({ ok: true, data: null }));
+      const api = createWorldCraftApi({ invoke });
+
+      await expect(call(api)).resolves.toEqual({ ok: true, data: null });
+      expect(invoke.mock.calls).toEqual([[channel, input]]);
+
+      const brokenInvoke = vi.fn(async () => ({ ok: true, data: { id: 1 } }));
+      const brokenApi = createWorldCraftApi({ invoke: brokenInvoke });
+
+      await expect(call(brokenApi)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      });
+      expect(brokenInvoke.mock.calls).toEqual([[channel, input]]);
+    }
   });
 });

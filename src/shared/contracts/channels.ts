@@ -86,6 +86,21 @@ export const IPC_CHANNELS = {
   mapsImportGeoJson: 'maps:importGeoJson',
   mapsImportBackground: 'maps:importBackground',
   mapsReadBackground: 'maps:readBackground',
+  writingChaptersList: 'writingChapters:list',
+  writingChaptersGet: 'writingChapters:get',
+  writingChaptersCreate: 'writingChapters:create',
+  writingChaptersRename: 'writingChapters:rename',
+  writingChaptersReorder: 'writingChapters:reorder',
+  writingChaptersRemove: 'writingChapters:remove',
+  writingChaptersSave: 'writingChapters:save',
+  writingVersionsList: 'writingVersions:list',
+  writingVersionsCreate: 'writingVersions:create',
+  writingVersionsRestore: 'writingVersions:restore',
+  writingIdeasList: 'writingIdeas:list',
+  writingIdeasCreate: 'writingIdeas:create',
+  writingIdeasUpdate: 'writingIdeas:update',
+  writingIdeasSetStatus: 'writingIdeas:setStatus',
+  writingIdeasRemove: 'writingIdeas:remove',
 } as const;
 
 /** Unión de todos los canales admitidos. */

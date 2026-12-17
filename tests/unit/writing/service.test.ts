@@ -8,6 +8,7 @@ import {
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const CHAPTER_ID = '01900000-0000-7000-8000-000000000002';
 const IDEA_ID = '01900000-0000-7000-8000-000000000003';
+const VERSION_ID = '01900000-0000-7000-8000-000000000004';
 
 describe('servicio de escritura no disponible', () => {
   const service = createUnavailableWritingService();
@@ -50,6 +51,28 @@ describe('servicio de escritura no disponible', () => {
           document: null,
         }),
     ],
+    [
+      'listVersions',
+      () => service.listVersions({ worldId: WORLD_ID, chapterId: CHAPTER_ID }),
+    ],
+    [
+      'createVersion',
+      () =>
+        service.createVersion({
+          worldId: WORLD_ID,
+          chapterId: CHAPTER_ID,
+          label: 'Hito',
+        }),
+    ],
+    [
+      'restoreVersion',
+      () =>
+        service.restoreVersion({
+          worldId: WORLD_ID,
+          chapterId: CHAPTER_ID,
+          versionId: VERSION_ID,
+        }),
+    ],
     ['listIdeas', () => service.listIdeas({ worldId: WORLD_ID })],
     [
       'createIdea',
@@ -80,7 +103,7 @@ describe('servicio de escritura no disponible', () => {
   ];
 
   it('lanza en todos sus métodos', () => {
-    expect(operations).toHaveLength(12);
+    expect(operations).toHaveLength(15);
 
     for (const [name, operation] of operations) {
       expect(operation, name).toThrow(

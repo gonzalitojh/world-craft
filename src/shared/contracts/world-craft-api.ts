@@ -167,6 +167,35 @@ import {
   type WorldCraftVersionsApi,
 } from './versions';
 import {
+  isWritingChapterDeleteResult,
+  isWritingChapterDetail,
+  isWritingChapterList,
+  isWritingChapterVersionList,
+  isWritingIdea,
+  isWritingIdeaList,
+  isWritingIdeaRemoveResult,
+  isWritingVersionCreateResult,
+  isWritingVersionRestoreResult,
+  type WritingChapterCreateInput,
+  type WritingChapterDetail,
+  type WritingChapterGetInput,
+  type WritingChapterListInput,
+  type WritingChapterRemoveInput,
+  type WritingChapterRenameInput,
+  type WritingChapterReorderInput,
+  type WritingChapterSaveInput,
+  type WritingIdea,
+  type WritingIdeaCreateInput,
+  type WritingIdeaListInput,
+  type WritingIdeaRemoveInput,
+  type WritingIdeaSetStatusInput,
+  type WritingIdeaUpdateInput,
+  type WritingVersionCreateInput,
+  type WritingVersionListInput,
+  type WritingVersionRestoreInput,
+  type WorldCraftWritingApi,
+} from './writing';
+import {
   isWorldActivityList,
   isWorldDeleteResult,
   isWorldDetail,
@@ -283,6 +312,7 @@ export interface WorldCraftApi {
   readonly assets: WorldCraftAssetsApi;
   readonly trash: WorldCraftTrashApi;
   readonly versions: WorldCraftVersionsApi;
+  readonly writing: WorldCraftWritingApi;
   readonly transfer: WorldCraftTransferApi;
   readonly data: WorldCraftDataApi;
 }
@@ -397,13 +427,23 @@ function isNullableRelationEdge(value: unknown): value is RelationEdge | null {
   return value === null || isRelationEdge(value);
 }
 
+function isNullableWritingChapterDetail(
+  value: unknown,
+): value is WritingChapterDetail | null {
+  return value === null || isWritingChapterDetail(value);
+}
+
+function isNullableWritingIdea(value: unknown): value is WritingIdea | null {
+  return value === null || isWritingIdea(value);
+}
+
 /**
  * Construye la API congelada del preload.
  *
  * Se congelan el objeto raíz, `appInfo`, `shell`, `updates`, `preferences`,
  * `worlds`, `entityTypes`, `entities`, `tags`, `relationTypes`, `relations`,
- * `search`, `assets`, `trash`, `versions`, `transfer` y `data` para que el
- * renderer no pueda sustituirlos en tiempo de ejecución.
+ * `search`, `assets`, `trash`, `versions`, `writing`, `transfer` y `data` para
+ * que el renderer no pueda sustituirlos en tiempo de ejecución.
  */
 export function createWorldCraftApi(
   options: WorldCraftApiOptions,
@@ -767,6 +807,95 @@ export function createWorldCraftApi(
       ),
   });
 
+  const writing: WorldCraftWritingApi = Object.freeze({
+    listChapters: (input: WritingChapterListInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersList,
+        input,
+        isWritingChapterList,
+      ),
+    getChapter: (input: WritingChapterGetInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersGet,
+        input,
+        isNullableWritingChapterDetail,
+      ),
+    createChapter: (input: WritingChapterCreateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersCreate,
+        input,
+        isWritingChapterDetail,
+      ),
+    renameChapter: (input: WritingChapterRenameInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersRename,
+        input,
+        isNullableWritingChapterDetail,
+      ),
+    reorderChapter: (input: WritingChapterReorderInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersReorder,
+        input,
+        isWritingChapterList,
+      ),
+    removeChapter: (input: WritingChapterRemoveInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersRemove,
+        input,
+        isWritingChapterDeleteResult,
+      ),
+    saveChapter: (input: WritingChapterSaveInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersSave,
+        input,
+        isNullableWritingChapterDetail,
+      ),
+    listVersions: (input: WritingVersionListInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingVersionsList,
+        input,
+        isWritingChapterVersionList,
+      ),
+    createVersion: (input: WritingVersionCreateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingVersionsCreate,
+        input,
+        isWritingVersionCreateResult,
+      ),
+    restoreVersion: (input: WritingVersionRestoreInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingVersionsRestore,
+        input,
+        isWritingVersionRestoreResult,
+      ),
+    listIdeas: (input: WritingIdeaListInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingIdeasList,
+        input,
+        isWritingIdeaList,
+      ),
+    createIdea: (input: WritingIdeaCreateInput) =>
+      invokeWorldCommand(IPC_CHANNELS.writingIdeasCreate, input, isWritingIdea),
+    updateIdea: (input: WritingIdeaUpdateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingIdeasUpdate,
+        input,
+        isNullableWritingIdea,
+      ),
+    setIdeaStatus: (input: WritingIdeaSetStatusInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingIdeasSetStatus,
+        input,
+        isNullableWritingIdea,
+      ),
+    removeIdea: (input: WritingIdeaRemoveInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingIdeasRemove,
+        input,
+        isWritingIdeaRemoveResult,
+      ),
+  });
+
   const transfer: WorldCraftTransferApi = Object.freeze({
     exportWorld: (worldId: string) =>
       invokeWorldCommand(
@@ -871,6 +1000,7 @@ export function createWorldCraftApi(
     assets,
     trash,
     versions,
+    writing,
     transfer,
     data,
   });

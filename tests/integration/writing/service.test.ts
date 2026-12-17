@@ -15,6 +15,7 @@ import type {
   EntityRichTextNode,
 } from '@/shared/contracts/entities';
 import type { WritingIdeaStatus } from '@/shared/contracts/writing';
+import { MANUAL_VERSION_MAX } from '@/shared/contracts/versions';
 
 import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
 
@@ -872,5 +873,203 @@ describe('servicio de escritura: mundos ausentes', () => {
     expectWritesRejected(fixture, worldId, chapter.id, idea.id);
 
     expect(tableCounts(fixture.sqlite)).toEqual(before);
+  });
+});
+
+describe('servicio de escritura: versiones de capítulo', () => {
+  it('lista vacío para un mundo o un capítulo inexistente y rechaza crear en un mundo ausente', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+
+    expect(
+      fixture.service.listVersions({
+        worldId: MISSING_WORLD_ID,
+        chapterId: MISSING_CHAPTER_ID,
+      }),
+    ).toEqual([]);
+    expect(
+      fixture.service.listVersions({ worldId, chapterId: MISSING_CHAPTER_ID }),
+    ).toEqual([]);
+
+    expectWritingError(
+      () =>
+        fixture.service.createVersion({
+          worldId: MISSING_WORLD_ID,
+          chapterId: MISSING_CHAPTER_ID,
+          label: 'Hito',
+        }),
+      'WRITING_WORLD_NOT_FOUND',
+    );
+
+    expect(
+      fixture.service.createVersion({
+        worldId,
+        chapterId: MISSING_CHAPTER_ID,
+        label: 'Hito',
+      }),
+    ).toEqual({ created: false, reason: 'not-found' });
+  });
+
+  it('aplica el tope exacto de versiones manuales por capítulo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const insert = fixture.sqlite.prepare(
+      `INSERT INTO writing_chapter_versions
+         (id, chapter_id, document, text, text_preview, origin, label, created_at)
+       VALUES (?, ?, NULL, '', '', 'manual', ?, ?)`,
+    );
+
+    // Se siembra una menos que el tope: la siguiente manual entra justo en el
+    // límite y la posterior se rechaza.
+    for (let index = 0; index < MANUAL_VERSION_MAX - 1; index += 1) {
+      insert.run(
+        `seed-version-${String(index).padStart(4, '0')}`,
+        chapter.id,
+        `Semilla ${index}`,
+        BASE_TIME + index,
+      );
+    }
+
+    expect(
+      fixture.service.createVersion({
+        worldId,
+        chapterId: chapter.id,
+        label: 'La última',
+      }),
+    ).toMatchObject({ created: true });
+
+    expect(
+      fixture.service.createVersion({
+        worldId,
+        chapterId: chapter.id,
+        label: 'De más',
+      }),
+    ).toEqual({ created: false, reason: 'manual-limit' });
+  });
+
+  it('crea una versión manual con metadatos y la devuelve en el historial', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Hola mundo'),
+    });
+
+    const created = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: '  Hito del faro  ',
+    });
+
+    expect(created.created).toBe(true);
+
+    if (!created.created) {
+      throw new Error('Se esperaba una versión creada.');
+    }
+
+    expect(created.version).toMatchObject({
+      chapterId: chapter.id,
+      origin: 'manual',
+      label: 'Hito del faro',
+      textPreview: 'Hola mundo',
+    });
+    expect(created.version.createdAt).toBeGreaterThan(chapter.updatedAt);
+
+    const history = fixture.service.listVersions({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(history.map((version) => version.id)).toContain(created.version.id);
+  });
+
+  it('rechaza una etiqueta vacía sin crear la versión', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    expectWritingError(
+      () =>
+        fixture.service.createVersion({
+          worldId,
+          chapterId: chapter.id,
+          label: '   ',
+        }),
+      'WRITING_VERSION_LABEL_INVALID',
+    );
+    expect(
+      fixture.service.listVersions({ worldId, chapterId: chapter.id }),
+    ).toEqual([]);
+  });
+
+  it('restaura una versión, registra el estado saliente y evita repetir', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Original'),
+    });
+
+    const created = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: 'Antes de reescribir',
+    });
+
+    if (!created.created) {
+      throw new Error('Se esperaba una versión creada.');
+    }
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Modificado'),
+    });
+
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: created.version.id,
+      }),
+    ).toEqual({ restored: true });
+
+    const restored = fixture.service.getChapter({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(restored?.text).toBe('Original');
+    expect(restored?.wordCount).toBe(1);
+
+    const history = fixture.service.listVersions({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(history.some((version) => version.origin === 'restore')).toBe(true);
+
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: created.version.id,
+      }),
+    ).toEqual({ restored: false, reason: 'unchanged' });
+
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: MISSING_CHAPTER_ID,
+      }),
+    ).toEqual({ restored: false, reason: 'not-found' });
   });
 });

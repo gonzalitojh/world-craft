@@ -100,6 +100,10 @@ import {
   createWorldsService,
 } from './worlds/service';
 import {
+  createUnavailableWritingService,
+  createWritingService,
+} from './writing/service';
+import {
   applyAppTheme,
   createMainWindow,
   focusMainWindow,
@@ -251,6 +255,13 @@ if (!hasSingleInstanceLock) {
         database === null
           ? createUnavailableVersionsService()
           : createVersionsService({
+              database: database.orm,
+              sqlite: database.sqlite,
+            });
+      const writing =
+        database === null
+          ? createUnavailableWritingService()
+          : createWritingService({
               database: database.orm,
               sqlite: database.sqlite,
             });
@@ -433,6 +444,7 @@ if (!hasSingleInstanceLock) {
           assets,
           trash,
           versions,
+          writing,
           transfer: transferCoordinator,
           data,
           pickImages: pickImageFiles,

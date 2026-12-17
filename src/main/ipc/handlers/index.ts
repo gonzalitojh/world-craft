@@ -23,6 +23,10 @@ import type { TrashService } from '../../trash/service';
 import type { UpdatesService } from '../../updates/service';
 import type { VersionsService } from '../../versions/service';
 import type { WorldsService } from '../../worlds/service';
+import {
+  createUnavailableWritingService,
+  type WritingService,
+} from '../../writing/service';
 import type { IpcHandlers } from '../registry';
 import { createAssetIpcHandlers } from './assets';
 import { createDataIpcHandlers } from './data';
@@ -38,6 +42,7 @@ import { createTrashIpcHandlers } from './trash';
 import { createUpdateIpcHandlers } from './updates';
 import { createVersionsIpcHandlers } from './versions';
 import { createWorldIpcHandlers } from './worlds';
+import { createWritingIpcHandlers } from './writing';
 
 /** Dependencias externas que los handlers necesitan del proceso principal. */
 export interface IpcDependencies {
@@ -61,7 +66,8 @@ export interface IpcDependencies {
   readonly trash: TrashService;
   readonly versions: VersionsService;
   readonly transfer: TransferCoordinator;
-  /** Si falta, se usa el servicio inerte de modo seguro. */
+  /** Si faltan, se usan los servicios inertes de modo seguro. */
+  readonly writing?: WritingService;
   readonly data?: DataService;
   readonly pickImages: () => Promise<readonly string[]>;
 }
@@ -94,6 +100,9 @@ export function createIpcHandlers(dependencies: IpcDependencies): IpcHandlers {
     ...createSearchIpcHandlers(dependencies.search),
     ...createTrashIpcHandlers(dependencies.trash),
     ...createVersionsIpcHandlers(dependencies.versions),
+    ...createWritingIpcHandlers(
+      dependencies.writing ?? createUnavailableWritingService(),
+    ),
     ...createAssetIpcHandlers({
       service: dependencies.assets,
       pickImages: dependencies.pickImages,
