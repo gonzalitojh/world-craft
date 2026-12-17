@@ -28,6 +28,13 @@ describe('rutas por hash del shell', () => {
     expect(isPersistedView('graph')).toBe(false);
   });
 
+  it('no trata Escritura como vista global del shell', () => {
+    // `writing` es una sección del mundo, no un destino del rail: no tiene
+    // hash propio ni se recuerda como última vista.
+    expect(resolveAppView('#/writing')).toBeNull();
+    expect(isPersistedView('writing')).toBe(false);
+  });
+
   it('nunca persiste las vistas internas en lastView', () => {
     expect(isPersistedView('samples')).toBe(false);
     expect(isPersistedView('worlds')).toBe(true);

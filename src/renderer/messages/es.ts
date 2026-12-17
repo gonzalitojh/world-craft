@@ -30,6 +30,7 @@ export const es = {
       maps: 'Mapas',
       map: 'Mapa',
       graph: 'Grafo',
+      writing: 'Escritura',
       trash: 'Papelera',
       settings: 'Ajustes',
       samples: 'Muestras',
@@ -2237,6 +2238,19 @@ export const es = {
     inspectorClose: (name: string): string => `Cerrar el panel de ${name}`,
     inspectorFavorite: 'Favorita',
     inspectorNotFavorite: 'No favorita',
+  },
+  writing: {
+    title: 'Escritura',
+    lead: 'Redacta el manuscrito del mundo por capítulos.',
+    loading: 'Cargando el manuscrito…',
+    errorTitle: 'No se pudo cargar el manuscrito',
+    errorDescription: 'No se pudieron leer los capítulos de este mundo.',
+    retry: 'Volver a intentar',
+    noWorldTitle: 'Ningún mundo abierto',
+    noWorldDescription: 'Abre un mundo para empezar a escribir.',
+    emptyTitle: 'El manuscrito está vacío',
+    emptyDescription: (worldName: string): string =>
+      `Todavía no hay capítulos en «${worldName}».`,
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',

@@ -79,6 +79,7 @@ describe('catálogo de mensajes', () => {
           maps: 'Maps',
           map: 'Map',
           graph: 'Graph',
+          writing: 'Writing',
           trash: 'Trash',
           samples: 'Samples',
           settings: 'Settings',
