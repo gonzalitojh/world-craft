@@ -12,7 +12,7 @@
  * documento JSON se guarda y se devuelve tal cual; su validación corresponde al
  * servicio.
  */
-import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import type { WorldCraftDatabase } from '../db/client';
 import {
@@ -113,16 +113,21 @@ export interface WritingRepository {
   ): boolean;
   deleteIdea(worldId: string, ideaId: string): boolean;
 
-  countManualVersions(chapterId: string): number;
   listVersions(
     chapterId: string,
     limit: number,
   ): readonly ChapterVersionRecord[];
+  /** Todas las versiones del capítulo, de la más reciente a la más antigua. */
+  listAllVersions(chapterId: string): readonly ChapterVersionRecord[];
+  /** Versión más reciente o `null` si el capítulo no tiene historial. */
+  findLatestVersion(chapterId: string): ChapterVersionRecord | null;
   findVersion(
     chapterId: string,
     versionId: string,
   ): ChapterVersionRecord | null;
   insertVersion(record: ChapterVersionRecord): void;
+  /** Borra las versiones indicadas; la poda decide cuáles. */
+  deleteVersions(ids: readonly string[]): void;
 }
 
 interface ChapterRow {
@@ -385,21 +390,6 @@ export function createWritingRepository(
       return result.changes > 0;
     },
 
-    countManualVersions(chapterId) {
-      const row = database
-        .select({ total: count() })
-        .from(writingChapterVersions)
-        .where(
-          and(
-            eq(writingChapterVersions.chapterId, chapterId),
-            eq(writingChapterVersions.origin, 'manual'),
-          ),
-        )
-        .get();
-
-      return row?.total ?? 0;
-    },
-
     listVersions(chapterId, limit) {
       return database
         .select()
@@ -412,6 +402,34 @@ export function createWritingRepository(
         .limit(limit)
         .all()
         .map(toChapterVersionRecord);
+    },
+
+    listAllVersions(chapterId) {
+      return database
+        .select()
+        .from(writingChapterVersions)
+        .where(eq(writingChapterVersions.chapterId, chapterId))
+        .orderBy(
+          desc(writingChapterVersions.createdAt),
+          desc(writingChapterVersions.id),
+        )
+        .all()
+        .map(toChapterVersionRecord);
+    },
+
+    findLatestVersion(chapterId) {
+      const row = database
+        .select()
+        .from(writingChapterVersions)
+        .where(eq(writingChapterVersions.chapterId, chapterId))
+        .orderBy(
+          desc(writingChapterVersions.createdAt),
+          desc(writingChapterVersions.id),
+        )
+        .limit(1)
+        .get();
+
+      return row === undefined ? null : toChapterVersionRecord(row);
     },
 
     findVersion(chapterId, versionId) {
@@ -442,6 +460,17 @@ export function createWritingRepository(
           label: record.label,
           createdAt: record.createdAt,
         })
+        .run();
+    },
+
+    deleteVersions(ids) {
+      if (ids.length === 0) {
+        return;
+      }
+
+      database
+        .delete(writingChapterVersions)
+        .where(inArray(writingChapterVersions.id, [...ids]))
         .run();
     },
   };

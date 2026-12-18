@@ -21,8 +21,12 @@ import type {
   EntityRichTextNode,
 } from '@/shared/contracts/entities';
 import type { WritingIdeaStatus } from '@/shared/contracts/writing';
-import { MANUAL_VERSION_MAX } from '@/shared/contracts/versions';
-
+import {
+  AUTO_VERSION_MAX,
+  AUTO_VERSION_RETENTION_MS,
+  MANUAL_VERSION_MAX,
+  VERSION_COALESCE_WINDOW_MS,
+} from '@/shared/contracts/versions';
 import { createTestDatabase, type TempDatabase } from '../helpers/temp-db';
 
 const BASE_TIME = 1_760_000_000_000;
@@ -37,6 +41,8 @@ interface WritingFixture {
   readonly worlds: WorldsService;
   readonly service: WritingService;
   readonly backupsDir: string;
+  /** Avanza el reloj inyectado para cruzar ventanas de agrupación. */
+  readonly advance: (milliseconds: number) => void;
   close(): Promise<void>;
 }
 
@@ -58,8 +64,9 @@ async function createWritingFixture(): Promise<WritingFixture> {
   }
 
   let tick = 0;
+  let offset = 0;
   let idCounter = 0;
-  const now = (): number => BASE_TIME + (tick += 1) * 1_000;
+  const now = (): number => BASE_TIME + offset + (tick += 1) * 1_000;
   const generateId = (): string => {
     idCounter += 1;
     return `01900000-0000-7000-8000-${String(idCounter).padStart(12, '0')}`;
@@ -81,6 +88,9 @@ async function createWritingFixture(): Promise<WritingFixture> {
       generateId,
       backupsDir,
     }),
+    advance(milliseconds) {
+      offset += milliseconds;
+    },
     async close() {
       closeDatabase(sqlite);
       await test.cleanup();
@@ -961,6 +971,11 @@ describe('servicio de escritura: versiones de capítulo', () => {
         label: 'De más',
       }),
     ).toEqual({ created: false, reason: 'manual-limit' });
+    expect(
+      fixture.service
+        .listVersions({ worldId, chapterId: chapter.id, limit: 200 })
+        .filter((version) => version.origin === 'manual'),
+    ).toHaveLength(MANUAL_VERSION_MAX);
   });
 
   it('crea una versión manual con metadatos y la devuelve en el historial', async () => {
@@ -1084,6 +1099,164 @@ describe('servicio de escritura: versiones de capítulo', () => {
         worldId,
         chapterId: chapter.id,
         versionId: MISSING_CHAPTER_ID,
+      }),
+    ).toEqual({ restored: false, reason: 'not-found' });
+  });
+
+  it('agrupa ráfagas automáticas y solo versiona cambios reales', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const save = (text: string): void => {
+      fixture.service.saveChapter({
+        worldId,
+        chapterId: chapter.id,
+        document: documentWith(text),
+      });
+    };
+    const history = (): ReturnType<WritingService['listVersions']> =>
+      fixture.service.listVersions({ worldId, chapterId: chapter.id });
+
+    // El primer guardado no deja versión: el estado saliente está vacío.
+    save('A');
+    expect(history()).toEqual([]);
+
+    save('B');
+    save('C');
+    expect(history()).toHaveLength(1);
+    expect(history()[0]).toMatchObject({
+      origin: 'auto',
+      label: null,
+      textPreview: 'A',
+    });
+
+    // Guardar el mismo contenido no abre otra versión.
+    fixture.advance(VERSION_COALESCE_WINDOW_MS + 1_000);
+    save('C');
+    expect(history()).toHaveLength(1);
+
+    // Pasada la ventana, la siguiente edición abre otra ráfaga.
+    fixture.advance(VERSION_COALESCE_WINDOW_MS + 1_000);
+    save('D');
+    expect(history()).toHaveLength(2);
+    expect(history()[0]?.textPreview).toBe('C');
+  });
+
+  it('poda automáticas por máximo y retención sin tocar manuales', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const save = (text: string): void => {
+      fixture.service.saveChapter({
+        worldId,
+        chapterId: chapter.id,
+        document: documentWith(text),
+      });
+    };
+    const history = () =>
+      fixture.service.listVersions({
+        worldId,
+        chapterId: chapter.id,
+        limit: 200,
+      });
+
+    save('v0');
+
+    for (let index = 1; index <= AUTO_VERSION_MAX + 5; index += 1) {
+      fixture.advance(VERSION_COALESCE_WINDOW_MS + 1_000);
+      save(`v${index}`);
+    }
+
+    expect(
+      history().filter((version) => version.origin === 'auto'),
+    ).toHaveLength(AUTO_VERSION_MAX);
+
+    const manual = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: 'Conservar',
+    });
+
+    expect(manual.created).toBe(true);
+
+    // Pasada la retención solo sobrevive la automática más reciente; la
+    // manual nunca se poda.
+    fixture.advance(AUTO_VERSION_RETENTION_MS + 24 * 60 * 60 * 1000);
+    save('después de la retención');
+
+    const after = history();
+
+    expect(after.filter((version) => version.origin === 'auto')).toHaveLength(
+      1,
+    );
+    expect(after.filter((version) => version.origin === 'manual')).toHaveLength(
+      1,
+    );
+  });
+
+  it('restaura conservando el saliente y rechaza un capítulo eliminado', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Original'),
+    });
+
+    const manual = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: 'Hito',
+    });
+
+    if (!manual.created) {
+      throw new Error('Se esperaba una versión manual.');
+    }
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Modificado'),
+    });
+
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: manual.version.id,
+      }),
+    ).toEqual({ restored: true });
+    expect(
+      fixture.service.getChapter({ worldId, chapterId: chapter.id })?.text,
+    ).toBe('Original');
+
+    const history = fixture.service.listVersions({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    expect(
+      history.find((version) => version.origin === 'restore')?.textPreview,
+    ).toBe('Modificado');
+
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: manual.version.id,
+      }),
+    ).toEqual({ restored: false, reason: 'unchanged' });
+
+    expect(
+      fixture.service.removeChapter({ worldId, chapterId: chapter.id }),
+    ).toEqual({ deleted: true });
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: manual.version.id,
       }),
     ).toEqual({ restored: false, reason: 'not-found' });
   });

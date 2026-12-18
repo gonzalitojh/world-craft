@@ -30,10 +30,6 @@ import {
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
   WRITING_IDEAS_MAX_PER_WORLD,
   WRITING_IDEA_TEXT_MAX_LENGTH,
-  WRITING_VERSION_LABEL_MAX_LENGTH,
-  WRITING_VERSION_LIST_LIMIT_DEFAULT,
-  WRITING_VERSION_LIST_LIMIT_MAX,
-  WRITING_VERSION_PREVIEW_MAX_LENGTH,
   type WritingBackupState,
   type WritingChapterCreateInput,
   type WritingChapterDeleteResult,
@@ -60,7 +56,6 @@ import {
   type WritingVersionRestoreInput,
   type WritingVersionRestoreResult,
 } from '../../shared/contracts/writing';
-import { MANUAL_VERSION_MAX } from '../../shared/contracts/versions';
 import {
   entityDescriptionDocumentSchema,
   extractEntityDescriptionText,
@@ -76,9 +71,10 @@ import {
 import {
   createWritingRepository,
   type ChapterRecord,
-  type ChapterVersionRecord,
   type IdeaRecord,
 } from './repository';
+import { countWords, truncateText } from './text';
+import { createWritingVersions, normalizeVersionLabel } from './versions';
 
 /** Códigos estables de entrada rechazada. */
 export type WritingInputErrorCode =
@@ -155,6 +151,7 @@ export function createWritingService(
   const repository = createWritingRepository(options.database);
   const now = options.now ?? Date.now;
   const generateId = options.generateId ?? generateUuidv7;
+  const versions = createWritingVersions({ repository, generateId });
   // Drizzle usa la misma conexión de better-sqlite3: una transacción nativa
   // agrupa las lecturas de recuento y las escrituras de orden sin otra capa.
   const write = <T>(operation: () => T): T =>
@@ -403,6 +400,16 @@ export function createWritingService(
           return null;
         }
 
+        // Solo un cambio real abre una ráfaga: guardar el mismo contenido no
+        // llena el historial con versiones idénticas. La versión guarda el
+        // estado saliente dentro de la misma transacción que el guardado.
+        if (
+          existing.document !== content.document ||
+          existing.text !== content.text
+        ) {
+          versions.recordAuto(existing, at);
+        }
+
         const updated = repository.findChapter(input.worldId, input.chapterId);
 
         return updated === null ? null : toChapterDetail(updated);
@@ -430,9 +437,7 @@ export function createWritingService(
         return [];
       }
 
-      return repository
-        .listVersions(input.chapterId, clampVersionLimit(input.limit))
-        .map(toVersionSummary);
+      return versions.list(input.chapterId, input.limit);
     },
 
     createVersion(input) {
@@ -447,29 +452,13 @@ export function createWritingService(
           return { created: false, reason: 'not-found' };
         }
 
-        if (
-          repository.countManualVersions(input.chapterId) >= MANUAL_VERSION_MAX
-        ) {
-          return { created: false, reason: 'manual-limit' };
+        const label = normalizeVersionLabel(input.label);
+
+        if (label === null) {
+          throw new WritingInputError('WRITING_VERSION_LABEL_INVALID');
         }
 
-        const record: ChapterVersionRecord = {
-          id: generateId(),
-          chapterId: input.chapterId,
-          document: chapter.document,
-          text: chapter.text,
-          textPreview: truncateText(
-            chapter.text,
-            WRITING_VERSION_PREVIEW_MAX_LENGTH,
-          ),
-          origin: 'manual',
-          label: normalizeVersionLabel(input.label),
-          createdAt: at,
-        };
-
-        repository.insertVersion(record);
-
-        return { created: true, version: toVersionSummary(record) };
+        return versions.createManual(chapter, label, at);
       });
 
       if (result.created && backups !== null) {
@@ -497,52 +486,7 @@ export function createWritingService(
           return { restored: false, reason: 'not-found' };
         }
 
-        const version = repository.findVersion(
-          input.chapterId,
-          input.versionId,
-        );
-
-        if (version === null) {
-          return { restored: false, reason: 'not-found' };
-        }
-
-        if (
-          chapter.document === version.document &&
-          chapter.text === version.text
-        ) {
-          return { restored: false, reason: 'unchanged' };
-        }
-
-        if (
-          !repository.updateChapterContent(
-            input.worldId,
-            input.chapterId,
-            version.document,
-            version.text,
-            countWords(version.text),
-            at,
-          )
-        ) {
-          return { restored: false, reason: 'not-found' };
-        }
-
-        // El estado previo se conserva como versión de seguridad: restaurar
-        // nunca destruye contenido de forma irreversible.
-        repository.insertVersion({
-          id: generateId(),
-          chapterId: input.chapterId,
-          document: chapter.document,
-          text: chapter.text,
-          textPreview: truncateText(
-            chapter.text,
-            WRITING_VERSION_PREVIEW_MAX_LENGTH,
-          ),
-          origin: 'restore',
-          label: null,
-          createdAt: at,
-        });
-
-        return { restored: true };
+        return versions.restore(chapter, input.versionId, at);
       });
 
       if (result.restored) {
@@ -714,21 +658,6 @@ function normalizeChapterTitle(raw: unknown): string {
   return title;
 }
 
-/** Normaliza la etiqueta manual de una versión: recorta y exige 1..máximo. */
-function normalizeVersionLabel(raw: unknown): string {
-  if (typeof raw !== 'string') {
-    throw new WritingInputError('WRITING_VERSION_LABEL_INVALID');
-  }
-
-  const label = raw.trim();
-
-  if (label.length === 0 || label.length > WRITING_VERSION_LABEL_MAX_LENGTH) {
-    throw new WritingInputError('WRITING_VERSION_LABEL_INVALID');
-  }
-
-  return label;
-}
-
 /** Normaliza una idea: saltos CRLF/CR a LF y recorta extremos. */
 function normalizeIdeaText(raw: unknown): string {
   if (typeof raw !== 'string') {
@@ -801,23 +730,6 @@ function normalizeChapterContent(
 }
 
 /**
- * Palabras separadas por espacios en blanco; texto vacío cuenta cero.
- *
- * El texto plano de las listas incluye el marcador del ítem (`•` o `1.`), que
- * no es una palabra del autor y se descarta al contar.
- */
-function countWords(text: string): number {
-  return text
-    .trim()
-    .split(/\s+/)
-    .filter((token) => token.length > 0 && !isListMarker(token)).length;
-}
-
-function isListMarker(token: string): boolean {
-  return token === '•' || /^\d+\.$/.test(token);
-}
-
-/**
  * Lee el documento guardado con tolerancia a datos heredados.
  *
  * Si el JSON no parsea o no cumple el esquema se devuelve `null`, pero el texto
@@ -857,49 +769,12 @@ function toChapterSummary(record: ChapterRecord): WritingChapterSummary {
   };
 }
 
-/** Recorta un texto sin partir un par sustituto (emoji). */
-function truncateText(text: string, max: number): string {
-  if (text.length <= max) {
-    return text;
-  }
-
-  const last = text.charCodeAt(max - 1);
-  const isHighSurrogate = last >= 0xd800 && last <= 0xdbff;
-
-  return text.slice(0, isHighSurrogate ? max - 1 : max);
-}
-
 function toChapterDetail(record: ChapterRecord): WritingChapterDetail {
   return {
     ...toChapterSummary(record),
     document: readChapterDocument(record.document),
     text: record.text,
   };
-}
-
-function toVersionSummary(
-  record: ChapterVersionRecord,
-): WritingChapterVersionSummary {
-  return {
-    id: record.id,
-    chapterId: record.chapterId,
-    origin: record.origin,
-    label: record.label,
-    textPreview: record.textPreview,
-    createdAt: record.createdAt,
-  };
-}
-
-/** Acota el límite de la lista de versiones entre 1 y el máximo. */
-function clampVersionLimit(limit: number | undefined): number {
-  if (limit === undefined || !Number.isFinite(limit)) {
-    return WRITING_VERSION_LIST_LIMIT_DEFAULT;
-  }
-
-  return Math.min(
-    WRITING_VERSION_LIST_LIMIT_MAX,
-    Math.max(1, Math.trunc(limit)),
-  );
 }
 
 function toIdea(record: IdeaRecord): WritingIdea {
