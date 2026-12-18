@@ -194,6 +194,95 @@ describe('editor de novela', () => {
     expect(documentText(editor)).toBe('— H«ola »mundo');
   });
 
+  it('Diálogo con selección ocupa un solo paso de historial', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 2, to: 6 });
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('— H«ola »mundo');
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(documentText(editor)).toBe('Hola mundo');
+
+    await act(async () => {
+      editor.commands.redo();
+    });
+
+    expect(documentText(editor)).toBe('— H«ola »mundo');
+  });
+
+  it('Diálogo sin selección ocupa un solo paso de historial', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('— Hola mundo');
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(documentText(editor)).toBe('Hola mundo');
+  });
+
+  it('cada pulsación de Diálogo es un paso de historial propio', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    });
+
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', {
+      name: messages.writing.editor.dialogue,
+    });
+
+    await user.click(button);
+    await user.click(button);
+
+    expect(documentText(editor)).toBe('— — Hola');
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(documentText(editor)).toBe('— Hola');
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(documentText(editor)).toBe('Hola');
+  });
+
   it('el botón Diálogo se activa con el teclado', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola'),
@@ -255,6 +344,69 @@ describe('editor de novela', () => {
     expect(editor.isActive('blockquote')).toBe(true);
     expect(hasHardBreak(editor)).toBe(true);
     expect(documentText(editor)).toBe('Hola mundo');
+  });
+
+  it('Poema ocupa un solo paso de historial', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 2, to: 6 });
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.verse }),
+    );
+
+    expect(editor.isActive('blockquote')).toBe(true);
+    expect(hasHardBreak(editor)).toBe(true);
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(editor.isActive('blockquote')).toBe(false);
+    expect(hasHardBreak(editor)).toBe(false);
+    expect(documentText(editor)).toBe('Hola mundo');
+
+    await act(async () => {
+      editor.commands.redo();
+    });
+
+    expect(editor.isActive('blockquote')).toBe(true);
+    expect(hasHardBreak(editor)).toBe(true);
+  });
+
+  it('Poema sin selección ocupa un solo paso de historial', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.verse }),
+    );
+
+    expect(editor.isActive('blockquote')).toBe(true);
+    expect(hasHardBreak(editor)).toBe(true);
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(editor.isActive('blockquote')).toBe(false);
+    expect(hasHardBreak(editor)).toBe(false);
+    expect(documentText(editor)).toBe('Hola');
   });
 
   it('en modo lectura no monta barra, acciones ni atributos de formulario', async () => {

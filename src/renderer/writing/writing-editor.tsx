@@ -9,6 +9,7 @@
  * sin tocar el documento. No guarda: notifica cada cambio para que la vista
  * mantenga el borrador.
  */
+import { closeHistory } from '@tiptap/pm/history';
 import type { Editor } from '@tiptap/react';
 import { useId, useRef, useState, type RefObject } from 'react';
 
@@ -92,6 +93,10 @@ export function WritingEditor({
     const $to = instance.state.doc.resolve(to);
     const transaction = instance.state.tr;
 
+    // Cada acción es su propio paso de deshacer: no se funde con la edición
+    // anterior ni con la siguiente pulsación del botón.
+    closeHistory(transaction);
+
     if (!empty && $to.parent.inlineContent) {
       // De atrás hacia delante: las posiciones menores no se desplazan.
       transaction.insert(to, instance.schema.text(CLOSE_QUOTE));
@@ -120,6 +125,10 @@ export function WritingEditor({
         if (hardBreak === undefined) {
           return false;
         }
+
+        // Un solo paso de historial para la cita y el salto, aislado de la
+        // edición anterior y de la siguiente pulsación.
+        closeHistory(tr);
 
         // La selección ya viene desplazada por la cita: el salto cae al final
         // de lo seleccionado sin borrar el texto.
