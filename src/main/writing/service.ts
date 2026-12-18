@@ -5,8 +5,10 @@
  * títulos, textos y etiquetas, aplica los límites del contrato, mantiene el
  * orden contiguo desde cero y serializa el documento enriquecido con su texto
  * plano y recuento de palabras.
- * No conoce Electron ni IPC: recibe la base compartida, el reloj y el generador
- * de IDs, y agrupa cada mutación en una transacción de SQLite.
+ * No conoce Electron ni IPC: recibe la base compartida, la carpeta opcional de
+ * respaldos, el reloj y el generador de IDs, y agrupa cada mutación en una
+ * transacción de SQLite. Tras confirmar el guardado escribe la copia espejo en
+ * archivo; un fallo de esa copia no deshace el contenido ya guardado.
  *
  * Política de errores:
  * - Entrada inválida (título, documento, texto, estado de idea o etiqueta de
@@ -32,6 +34,7 @@ import {
   WRITING_VERSION_LIST_LIMIT_DEFAULT,
   WRITING_VERSION_LIST_LIMIT_MAX,
   WRITING_VERSION_PREVIEW_MAX_LENGTH,
+  type WritingBackupState,
   type WritingChapterCreateInput,
   type WritingChapterDeleteResult,
   type WritingChapterDetail,
@@ -65,6 +68,11 @@ import {
 import type { WorldCraftDatabase } from '../db/client';
 import type { SqliteDatabase } from '../db/connection';
 import { generateUuidv7 } from '../db/ids';
+import {
+  createWritingBackup,
+  type WritingBackup,
+  type WritingChapterMirrorSource,
+} from './backup';
 import {
   createWritingRepository,
   type ChapterRecord,
@@ -117,7 +125,9 @@ export interface WritingService {
     input: WritingVersionListInput,
   ): readonly WritingChapterVersionSummary[];
   createVersion(input: WritingVersionCreateInput): WritingVersionCreateResult;
-  restoreVersion(input: WritingVersionRestoreInput): WritingVersionRestoreResult;
+  restoreVersion(
+    input: WritingVersionRestoreInput,
+  ): WritingVersionRestoreResult;
   listIdeas(input: WritingIdeaListInput): readonly WritingIdea[];
   createIdea(input: WritingIdeaCreateInput): WritingIdea;
   updateIdea(input: WritingIdeaUpdateInput): WritingIdea | null;
@@ -130,6 +140,10 @@ export interface WritingServiceOptions {
   readonly database: WorldCraftDatabase;
   /** Conexión subyacente para agrupar cada mutación. */
   readonly sqlite: SqliteDatabase;
+  /** Carpeta de la copia espejo en archivo; sin ella no se copia. */
+  readonly backupsDir?: string | undefined;
+  /** Copias fechadas por capítulo; por defecto, la retención del módulo. */
+  readonly backupRetentionMax?: number | undefined;
   readonly now?: () => number;
   readonly generateId?: () => string;
 }
@@ -145,6 +159,44 @@ export function createWritingService(
   // agrupa las lecturas de recuento y las escrituras de orden sin otra capa.
   const write = <T>(operation: () => T): T =>
     options.sqlite.transaction(operation)();
+
+  // La copia espejo es independiente de la base: si falla, el guardado ya
+  // confirmado se mantiene y solo se informa del estado de la copia.
+  const backups: WritingBackup | null =
+    options.backupsDir === undefined
+      ? null
+      : createWritingBackup({
+          backupsDir: options.backupsDir,
+          retentionMax: options.backupRetentionMax,
+        });
+
+  const mirrorSource = (
+    chapter: WritingChapterDetail,
+    savedAt = chapter.updatedAt,
+  ): WritingChapterMirrorSource => ({
+    id: chapter.id,
+    worldId: chapter.worldId,
+    title: chapter.title,
+    document: chapter.document,
+    text: chapter.text,
+    savedAt,
+  });
+
+  const mirrorChapter = (
+    chapter: WritingChapterDetail,
+    milestone: boolean,
+    savedAt?: number,
+  ): WritingBackupState | undefined => {
+    if (backups === null) {
+      return undefined;
+    }
+
+    const source = mirrorSource(chapter, savedAt);
+
+    return milestone
+      ? backups.writeMilestone(source)
+      : backups.writeLatest(source);
+  };
 
   const worldAlive = (worldId: string): boolean => {
     const state = repository.worldState(worldId);
@@ -225,7 +277,7 @@ export function createWritingService(
     renameChapter(input) {
       const at = now();
 
-      return write(() => {
+      const renamed = write((): WritingChapterDetail | null => {
         requireWorldAlive(input.worldId);
 
         const existing = repository.findChapter(input.worldId, input.chapterId);
@@ -244,6 +296,13 @@ export function createWritingService(
 
         return toChapterDetail(updated);
       });
+
+      if (renamed !== null) {
+        // El espejo guarda también el título: se refresca al renombrar.
+        mirrorChapter(renamed, false);
+      }
+
+      return renamed;
     },
 
     reorderChapter(input) {
@@ -320,7 +379,7 @@ export function createWritingService(
     saveChapter(input) {
       const at = now();
 
-      return write(() => {
+      const saved = write((): WritingChapterDetail | null => {
         requireWorldAlive(input.worldId);
 
         const existing = repository.findChapter(input.worldId, input.chapterId);
@@ -348,6 +407,16 @@ export function createWritingService(
 
         return updated === null ? null : toChapterDetail(updated);
       });
+
+      if (saved === null) {
+        return null;
+      }
+
+      // La copia se escribe después de confirmar la transacción: si falla, el
+      // capítulo sigue guardado y el estado `failed` lo informa.
+      const backup = mirrorChapter(saved, false);
+
+      return backup === undefined ? saved : { ...saved, backup };
     },
 
     listVersions(input) {
@@ -369,7 +438,7 @@ export function createWritingService(
     createVersion(input) {
       const at = now();
 
-      return write((): WritingVersionCreateResult => {
+      const result = write((): WritingVersionCreateResult => {
         requireWorldAlive(input.worldId);
 
         const chapter = repository.findChapter(input.worldId, input.chapterId);
@@ -402,12 +471,24 @@ export function createWritingService(
 
         return { created: true, version: toVersionSummary(record) };
       });
+
+      if (result.created && backups !== null) {
+        // Hito manual: además del último espejo se conserva una copia fechada
+        // con retención. Un fallo no invalida la versión ya guardada.
+        const chapter = repository.findChapter(input.worldId, input.chapterId);
+
+        if (chapter !== null) {
+          mirrorChapter(toChapterDetail(chapter), true, at);
+        }
+      }
+
+      return result;
     },
 
     restoreVersion(input) {
       const at = now();
 
-      return write((): WritingVersionRestoreResult => {
+      const result = write((): WritingVersionRestoreResult => {
         requireWorldAlive(input.worldId);
 
         const chapter = repository.findChapter(input.worldId, input.chapterId);
@@ -463,6 +544,17 @@ export function createWritingService(
 
         return { restored: true };
       });
+
+      if (result.restored) {
+        // El contenido restaurado es el nuevo estado: el espejo se refresca.
+        const updated = repository.findChapter(input.worldId, input.chapterId);
+
+        if (updated !== null) {
+          mirrorChapter(toChapterDetail(updated), false);
+        }
+      }
+
+      return result;
     },
 
     listIdeas(input) {

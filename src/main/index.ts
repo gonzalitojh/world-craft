@@ -264,6 +264,9 @@ if (!hasSingleInstanceLock) {
           : createWritingService({
               database: database.orm,
               sqlite: database.sqlite,
+              ...(dataPaths === null
+                ? {}
+                : { backupsDir: dataPaths.writingBackupsDir }),
             });
       const versionRecorder =
         database === null

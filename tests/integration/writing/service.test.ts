@@ -1,8 +1,14 @@
+import { readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { WorldCraftDatabase } from '@/main/db/client';
 import { closeDatabase, type SqliteDatabase } from '@/main/db/connection';
 import { initializeDatabase } from '@/main/db/startup';
+import {
+  createWritingBackup,
+  WRITING_BACKUP_RETENTION_MAX,
+} from '@/main/writing/backup';
 import {
   createWritingService,
   WritingInputError,
@@ -30,6 +36,7 @@ interface WritingFixture {
   readonly database: WorldCraftDatabase;
   readonly worlds: WorldsService;
   readonly service: WritingService;
+  readonly backupsDir: string;
   close(): Promise<void>;
 }
 
@@ -59,13 +66,21 @@ async function createWritingFixture(): Promise<WritingFixture> {
   };
   const sqlite = startup.client.sqlite;
   const database = startup.client.orm;
+  const backupsDir = join(test.userDataDir, 'writing-backups');
 
   return {
     test,
     sqlite,
     database,
+    backupsDir,
     worlds: createWorldsService({ database, sqlite, now, generateId }),
-    service: createWritingService({ database, sqlite, now, generateId }),
+    service: createWritingService({
+      database,
+      sqlite,
+      now,
+      generateId,
+      backupsDir,
+    }),
     async close() {
       closeDatabase(sqlite);
       await test.cleanup();
@@ -1071,5 +1086,133 @@ describe('servicio de escritura: versiones de capítulo', () => {
         versionId: MISSING_CHAPTER_ID,
       }),
     ).toEqual({ restored: false, reason: 'not-found' });
+  });
+});
+
+describe('servicio de escritura: copia espejo en archivo', () => {
+  it('deja un espejo válido tras cada guardado y reemplaza el anterior', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({
+      worldId,
+      title: 'Espejo del faro',
+    });
+    const backup = createWritingBackup({ backupsDir: fixture.backupsDir });
+    const document = documentWith('Hola', 'mundo cruel');
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document,
+    });
+
+    expect(saved?.backup).toBe('saved');
+    expect(backup.readLatest(chapter.id)).toMatchObject({
+      id: chapter.id,
+      worldId,
+      title: 'Espejo del faro',
+      document,
+      text: 'Hola\nmundo cruel',
+      savedAt: saved?.updatedAt,
+    });
+
+    const second = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Otro texto'),
+    });
+
+    expect(backup.readLatest(chapter.id)?.text).toBe('Otro texto');
+    expect(backup.readLatest(chapter.id)?.savedAt).toBe(second?.updatedAt);
+    expect(await readdir(fixture.backupsDir)).toEqual([`${chapter.id}.json`]);
+  });
+
+  it('un fallo de la copia no pierde el contenido guardado en la base', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    // La carpeta de respaldos está ocupada por un archivo: la copia falla,
+    // pero el capítulo ya está confirmado en SQLite.
+    await rm(fixture.backupsDir, { recursive: true, force: true });
+    await writeFile(fixture.backupsDir, 'no soy una carpeta');
+
+    const saved = fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Sigue a salvo'),
+    });
+
+    expect(saved?.backup).toBe('failed');
+    expect(saved?.text).toBe('Sigue a salvo');
+    expect(
+      fixture.service.getChapter({ worldId, chapterId: chapter.id })?.text,
+    ).toBe('Sigue a salvo');
+  });
+
+  it('conserva copias fechadas de los hitos de versión con retención', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido'),
+    });
+
+    for (let index = 0; index < WRITING_BACKUP_RETENTION_MAX + 2; index += 1) {
+      expect(
+        fixture.service.createVersion({
+          worldId,
+          chapterId: chapter.id,
+          label: `Hito ${index}`,
+        }).created,
+      ).toBe(true);
+    }
+
+    const files = await readdir(fixture.backupsDir);
+    const milestones = files.filter((name) => name !== `${chapter.id}.json`);
+
+    expect(milestones).toHaveLength(WRITING_BACKUP_RETENTION_MAX);
+    expect(files).toContain(`${chapter.id}.json`);
+  });
+
+  it('refresca el espejo al restaurar una versión', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+    const backup = createWritingBackup({ backupsDir: fixture.backupsDir });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Original'),
+    });
+
+    const created = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: 'Antes de reescribir',
+    });
+
+    if (!created.created) {
+      throw new Error('Se esperaba una versión creada.');
+    }
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Modificado'),
+    });
+
+    expect(
+      fixture.service.restoreVersion({
+        worldId,
+        chapterId: chapter.id,
+        versionId: created.version.id,
+      }),
+    ).toEqual({ restored: true });
+    expect(backup.readLatest(chapter.id)?.text).toBe('Original');
   });
 });

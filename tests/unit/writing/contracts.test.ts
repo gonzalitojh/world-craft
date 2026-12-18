@@ -7,6 +7,7 @@ import {
   WRITING_IDEA_TEXT_MAX_LENGTH,
   WRITING_VERSION_LABEL_MAX_LENGTH,
   WRITING_VERSION_PREVIEW_MAX_LENGTH,
+  isWritingBackupState,
   isWritingChapterDeleteResult,
   isWritingChapterDetail,
   isWritingChapterList,
@@ -170,6 +171,22 @@ describe('contrato de capítulos', () => {
     );
     expect(isWritingChapterDetail({ ...chapterDetail, extra: true })).toBe(
       true,
+    );
+  });
+
+  it('valida el estado de la copia espejo del guardado', () => {
+    expect(isWritingBackupState('saved')).toBe(true);
+    expect(isWritingBackupState('failed')).toBe(true);
+    expect(isWritingBackupState('pending')).toBe(false);
+    expect(isWritingBackupState(undefined)).toBe(false);
+    expect(isWritingChapterDetail({ ...chapterDetail, backup: 'saved' })).toBe(
+      true,
+    );
+    expect(isWritingChapterDetail({ ...chapterDetail, backup: 'failed' })).toBe(
+      true,
+    );
+    expect(isWritingChapterDetail({ ...chapterDetail, backup: 'otro' })).toBe(
+      false,
     );
   });
 });

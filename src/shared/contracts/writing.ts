@@ -69,6 +69,16 @@ export const WRITING_IDEA_TEXT_MAX_LENGTH = 2_000;
 /** Máximo de ideas por mundo. */
 export const WRITING_IDEAS_MAX_PER_WORLD = 1_000;
 
+/**
+ * Estados de la copia espejo en archivo de un capítulo guardado.
+ *
+ * `failed` no invalida el guardado: el contenido ya está en SQLite y el
+ * siguiente guardado vuelve a intentar la copia.
+ */
+export const WRITING_BACKUP_STATES = ['saved', 'failed'] as const;
+
+export type WritingBackupState = (typeof WRITING_BACKUP_STATES)[number];
+
 /** Resumen de un capítulo para listas y paneles. */
 export interface WritingChapterSummary {
   readonly id: string;
@@ -88,6 +98,11 @@ export interface WritingChapterDetail extends WritingChapterSummary {
   readonly document: EntityRichTextDocument | null;
   /** Texto plano completo derivado del documento. */
   readonly text: string;
+  /**
+   * Estado de la copia espejo escrita al guardar; ausente en las lecturas o
+   * cuando no hay carpeta de respaldos configurada.
+   */
+  readonly backup?: WritingBackupState | undefined;
 }
 
 /** Datos para listar los capítulos de un mundo. */
@@ -324,6 +339,16 @@ export function isWritingChapterMoveDirection(
   );
 }
 
+/** Indica si un valor es un estado de la copia espejo admitido. */
+export function isWritingBackupState(
+  value: unknown,
+): value is WritingBackupState {
+  return (
+    typeof value === 'string' &&
+    (WRITING_BACKUP_STATES as readonly string[]).includes(value)
+  );
+}
+
 /** Comprueba la forma de un resumen de capítulo. */
 export function isWritingChapterSummary(
   value: unknown,
@@ -357,7 +382,8 @@ export function isWritingChapterDetail(
     (candidate.document === null ||
       isEntityRichTextDocument(candidate.document)) &&
     typeof candidate.text === 'string' &&
-    candidate.text.length <= WRITING_CHAPTER_TEXT_MAX_LENGTH
+    candidate.text.length <= WRITING_CHAPTER_TEXT_MAX_LENGTH &&
+    (candidate.backup === undefined || isWritingBackupState(candidate.backup))
   );
 }
 
