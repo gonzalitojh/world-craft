@@ -329,7 +329,7 @@ describe('vista de Escritura con capítulos', () => {
     expect(chapterButton(second.title)).not.toHaveAttribute('aria-current');
   });
 
-  it('pinta el panel de lluvia de ideas cuando los capítulos están listos', async () => {
+  it('ofrece dos subsecciones y recuerda la activa durante la sesión', async () => {
     const chapter = makeChapter();
     const listIdeas = vi.fn(async () => ipcOk<readonly WritingIdea[]>([]));
 
@@ -339,6 +339,63 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const manuscriptTab = screen.getByRole('tab', {
+      name: messages.writing.subviews.manuscript,
+    });
+    const ideasTab = screen.getByRole('tab', {
+      name: messages.writing.subviews.ideas,
+    });
+
+    expect(manuscriptTab).toHaveAttribute('aria-selected', 'true');
+    expect(ideasTab).toHaveAttribute('aria-selected', 'false');
+
+    const user = userEvent.setup();
+
+    await user.click(ideasTab);
+
+    expect(ideasTab).toHaveAttribute('aria-selected', 'true');
+    expect(
+      await screen.findByRole('heading', {
+        level: 3,
+        name: messages.writing.ideas.title,
+      }),
+    ).toBeInTheDocument();
+    // En Ideas no se monta el editor del manuscrito: cada subsección ocupa el
+    // ancho completo.
+    expect(
+      screen.queryByRole('heading', { level: 3, name: chapter.title }),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(listIdeas).toHaveBeenCalledWith({ worldId: WORLD_A });
+    });
+
+    await user.click(manuscriptTab);
+
+    expect(manuscriptTab).toHaveAttribute('aria-selected', 'true');
+    expect(
+      screen.getByRole('heading', { level: 3, name: chapter.title }),
+    ).toBeInTheDocument();
+    expect(chapterButton(chapter.title)).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+  });
+
+  it('un fallo del manuscrito no oculta la subsección Ideas', async () => {
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcErr('INTERNAL_ERROR')),
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('alert');
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('tab', { name: messages.writing.subviews.ideas }),
+    );
 
     expect(
       await screen.findByRole('heading', {
@@ -346,10 +403,39 @@ describe('vista de Escritura con capítulos', () => {
         name: messages.writing.ideas.title,
       }),
     ).toBeInTheDocument();
+  });
 
-    await waitFor(() => {
-      expect(listIdeas).toHaveBeenCalledWith({ worldId: WORLD_A });
+  it('cambiar de subsección conserva el capítulo activo y el borrador', async () => {
+    const chapter = makeChapter();
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
     });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.writing.editor.dialogue,
+      }),
+    );
+    expect(editorContent()).toHaveTextContent('—');
+
+    await user.click(
+      screen.getByRole('tab', { name: messages.writing.subviews.ideas }),
+    );
+    await user.click(
+      screen.getByRole('tab', { name: messages.writing.subviews.manuscript }),
+    );
+
+    expect(editorContent()).toHaveTextContent('—');
+    expect(chapterButton(chapter.title)).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
   });
 
   it('cambia el capítulo activo al elegir otro sin recargar', async () => {

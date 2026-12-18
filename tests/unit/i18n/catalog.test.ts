@@ -186,6 +186,11 @@ describe('catálogo de mensajes', () => {
     );
   });
 
+  it('expone las etiquetas de las subsecciones de escritura (#365)', () => {
+    expect(es.writing.subviews.manuscript).toBe('Libro / Manuscrito');
+    expect(es.writing.subviews.ideas).toBe('Ideas');
+  });
+
   it('expone un objeto I18n completo para componentes y módulos puros', () => {
     const i18n: I18n = createI18n('es');
 

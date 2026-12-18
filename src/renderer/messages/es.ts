@@ -2242,6 +2242,10 @@ export const es = {
   writing: {
     title: 'Escritura',
     lead: 'Redacta el manuscrito del mundo por capítulos.',
+    subviews: {
+      manuscript: 'Libro / Manuscrito',
+      ideas: 'Ideas',
+    },
     loading: 'Cargando el manuscrito…',
     errorTitle: 'No se pudo cargar el manuscrito',
     errorDescription: 'No se pudieron leer los capítulos de este mundo.',

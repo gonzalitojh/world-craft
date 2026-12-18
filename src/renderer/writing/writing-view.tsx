@@ -23,6 +23,7 @@ import type {
 } from '../../shared/contracts/writing';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
+import { Tabs } from '../components/tabs';
 import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { WritingBrainstormPanel } from './writing-brainstorm-panel';
@@ -563,148 +564,172 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
           description={writing.noWorldDescription}
           headingLevel={3}
         />
-      ) : status === 'loading' ? (
-        <p className="wc-page__status" role="status">
-          {writing.loading}
-        </p>
-      ) : status === 'error' ? (
-        <section className="wc-alert" role="alert">
-          <h3 className="wc-alert__title">{writing.errorTitle}</h3>
-          <p>{writing.errorDescription}</p>
-          <div className="wc-alert__actions">
-            <Button variant="secondary" onClick={retryLoad}>
-              {writing.retry}
-            </Button>
-          </div>
-        </section>
       ) : (
-        <div className="wc-writing">
-          <WritingChaptersPanel
-            chapters={chapters}
-            activeChapterId={activeChapterId}
-            busy={pending}
-            onSelect={setActiveChapterId}
-            onCreate={() => {
-              void handleCreate();
-            }}
-            onRename={(chapterId, title) => {
-              void handleRename(chapterId, title);
-            }}
-            onMove={(chapterId, direction) => {
-              void handleMove(chapterId, direction);
-            }}
-            onDelete={(chapterId) => {
-              void handleDelete(chapterId);
-            }}
-          />
-
-          <div className="wc-writing__main">
-            {operationError ? (
-              <p className="wc-form__error" role="alert">
-                {writing.chapters.operationError}
-              </p>
-            ) : null}
-
-            {activeChapter === null ? (
-              <EmptyState
-                title={writing.emptyTitle}
-                description={writing.emptyDescription(world.name)}
-                headingLevel={3}
-              />
-            ) : (
-              <>
-                <h3 className="wc-page__section-title">
-                  {activeChapter.title}
-                </h3>
-                <p className="wc-page__note">
-                  {writing.chapters.position(
-                    formats.formatNumber(activeIndex + 1),
-                  )}
-                  {' · '}
-                  {formats.plural(
-                    activeChapter.wordCount,
-                    writing.chapters.wordCount,
-                  )}
-                </p>
-
-                {chapterStatus === 'loading' ? (
+        <Tabs
+          label={writing.title}
+          items={[
+            {
+              id: 'manuscript',
+              label: writing.subviews.manuscript,
+              content:
+                status === 'loading' ? (
                   <p className="wc-page__status" role="status">
-                    {writing.editor.loading}
+                    {writing.loading}
                   </p>
-                ) : chapterStatus === 'error' ? (
+                ) : status === 'error' ? (
                   <section className="wc-alert" role="alert">
-                    <h4 className="wc-alert__title">
-                      {writing.editor.errorTitle}
-                    </h4>
-                    <p>{writing.editor.errorDescription}</p>
+                    <h3 className="wc-alert__title">{writing.errorTitle}</h3>
+                    <p>{writing.errorDescription}</p>
                     <div className="wc-alert__actions">
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setChapterRevision((current) => current + 1);
-                        }}
-                      >
+                      <Button variant="secondary" onClick={retryLoad}>
                         {writing.retry}
                       </Button>
                     </div>
                   </section>
-                ) : chapterStatus === 'ready' && chapterSnapshot !== null ? (
-                  <>
-                    <div
-                      className="wc-writing-editor__status"
-                      role="group"
-                      aria-label={writing.autosave.groupLabel}
-                    >
-                      <p
-                        className={
-                          autosave.state === 'error'
-                            ? 'wc-form__error'
-                            : 'wc-page__note'
-                        }
-                        role={autosave.state === 'error' ? 'alert' : 'status'}
-                      >
-                        {writing.autosave[autosave.state]}
-                      </p>
-                      {autosave.state === 'error' ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            void autosave.retry();
-                          }}
-                        >
-                          {writing.autosave.retry}
-                        </Button>
+                ) : (
+                  <div className="wc-writing">
+                    <WritingChaptersPanel
+                      chapters={chapters}
+                      activeChapterId={activeChapterId}
+                      busy={pending}
+                      onSelect={setActiveChapterId}
+                      onCreate={() => {
+                        void handleCreate();
+                      }}
+                      onRename={(chapterId, title) => {
+                        void handleRename(chapterId, title);
+                      }}
+                      onMove={(chapterId, direction) => {
+                        void handleMove(chapterId, direction);
+                      }}
+                      onDelete={(chapterId) => {
+                        void handleDelete(chapterId);
+                      }}
+                    />
+
+                    <div className="wc-writing__main">
+                      {operationError ? (
+                        <p className="wc-form__error" role="alert">
+                          {writing.chapters.operationError}
+                        </p>
                       ) : null}
-                    </div>
-                    <div onBlur={handleEditorBlur}>
-                      <WritingEditor
-                        document={chapterSnapshot.draft}
-                        chapterTitle={activeChapter.title}
-                        candidates={candidates.candidates}
-                        candidatesState={candidates.state}
-                        onRetryCandidates={candidates.retry}
-                        onChange={handleChapterChange}
-                        onOpenEntity={onOpenEntity}
-                      />
-                    </div>
-                  </>
-                ) : null}
 
-                <WritingHistoryPanel
-                  worldId={worldId}
-                  chapterId={activeChapter.id}
-                  disabled={pending || autosave.state === 'error'}
-                  onBeforeAction={autosave.flush}
-                  onRestored={handleChapterRestored}
-                  onNotify={announce}
-                />
-              </>
-            )}
+                      {activeChapter === null ? (
+                        <EmptyState
+                          title={writing.emptyTitle}
+                          description={writing.emptyDescription(world.name)}
+                          headingLevel={3}
+                        />
+                      ) : (
+                        <>
+                          <h3 className="wc-page__section-title">
+                            {activeChapter.title}
+                          </h3>
+                          <p className="wc-page__note">
+                            {writing.chapters.position(
+                              formats.formatNumber(activeIndex + 1),
+                            )}
+                            {' · '}
+                            {formats.plural(
+                              activeChapter.wordCount,
+                              writing.chapters.wordCount,
+                            )}
+                          </p>
 
-            <WritingBrainstormPanel worldId={worldId} onNotify={announce} />
-          </div>
-        </div>
+                          {chapterStatus === 'loading' ? (
+                            <p className="wc-page__status" role="status">
+                              {writing.editor.loading}
+                            </p>
+                          ) : chapterStatus === 'error' ? (
+                            <section className="wc-alert" role="alert">
+                              <h4 className="wc-alert__title">
+                                {writing.editor.errorTitle}
+                              </h4>
+                              <p>{writing.editor.errorDescription}</p>
+                              <div className="wc-alert__actions">
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => {
+                                    setChapterRevision(
+                                      (current) => current + 1,
+                                    );
+                                  }}
+                                >
+                                  {writing.retry}
+                                </Button>
+                              </div>
+                            </section>
+                          ) : chapterStatus === 'ready' &&
+                            chapterSnapshot !== null ? (
+                            <>
+                              <div
+                                className="wc-writing-editor__status"
+                                role="group"
+                                aria-label={writing.autosave.groupLabel}
+                              >
+                                <p
+                                  className={
+                                    autosave.state === 'error'
+                                      ? 'wc-form__error'
+                                      : 'wc-page__note'
+                                  }
+                                  role={
+                                    autosave.state === 'error'
+                                      ? 'alert'
+                                      : 'status'
+                                  }
+                                >
+                                  {writing.autosave[autosave.state]}
+                                </p>
+                                {autosave.state === 'error' ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => {
+                                      void autosave.retry();
+                                    }}
+                                  >
+                                    {writing.autosave.retry}
+                                  </Button>
+                                ) : null}
+                              </div>
+                              <div onBlur={handleEditorBlur}>
+                                <WritingEditor
+                                  document={chapterSnapshot.draft}
+                                  chapterTitle={activeChapter.title}
+                                  candidates={candidates.candidates}
+                                  candidatesState={candidates.state}
+                                  onRetryCandidates={candidates.retry}
+                                  onChange={handleChapterChange}
+                                  onOpenEntity={onOpenEntity}
+                                />
+                              </div>
+                            </>
+                          ) : null}
+
+                          <WritingHistoryPanel
+                            worldId={worldId}
+                            chapterId={activeChapter.id}
+                            disabled={pending || autosave.state === 'error'}
+                            onBeforeAction={autosave.flush}
+                            onRestored={handleChapterRestored}
+                            onNotify={announce}
+                          />
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ),
+            },
+            {
+              id: 'ideas',
+              label: writing.subviews.ideas,
+              content: (
+                <WritingBrainstormPanel worldId={worldId} onNotify={announce} />
+              ),
+            },
+          ]}
+        />
       )}
 
       <p className="wc-visually-hidden" role="status" aria-live="polite">
