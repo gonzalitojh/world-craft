@@ -7,6 +7,11 @@
  * conservando el libro y el capítulo activos. También carga el documento del
  * capítulo activo, mantiene su borrador en memoria y lo autoguarda por IPC con
  * estado visible.
+ *
+ * La columna lateral lista los libros y la principal decide según la selección:
+ * la portada del libro (`WritingBookView`) mientras no hay capítulo activo o la
+ * vista del capítulo con su editor e historial cuando se elige uno. Volver al
+ * libro cierra el capítulo tras forzar su autoguardado.
  */
 import {
   useCallback,
@@ -29,8 +34,8 @@ import { Tabs } from '../components/tabs';
 import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { WritingBooksPanel } from './writing-books-panel';
+import { WritingBookView } from './writing-book-view';
 import { WritingBrainstormPanel } from './writing-brainstorm-panel';
-import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
 import { WritingHistoryPanel } from './writing-history-panel';
 import { useWritingAutosave } from './use-writing-autosave';
@@ -378,7 +383,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
         current !== null &&
         request.chapters.some((chapter) => chapter.id === current)
           ? current
-          : (request.chapters[0]?.id ?? null),
+          : null,
       );
       setLoadState({ worldId: targetWorldId, status: 'ready' });
       setOperationError(null);
@@ -566,14 +571,13 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   /**
    * Decide el capítulo activo tras una recarga.
    *
-   * Conserva el actual (o `preferredId`) si sigue existiendo; si no, cae en
-   * `fallbackIndex` acotado a la lista. Así, al eliminar el activo, se elige
-   * el vecino de la misma posición o el anterior si era el último.
+   * Conserva el actual (o `preferredId`) si sigue existiendo. Si no hay nada
+   * seleccionado, la portada del libro sigue visible: solo un capítulo pedido
+   * que ya no existe cae en el primero de la lista.
    */
   const reconcileActive = (
     list: readonly WritingChapterSummary[],
     preferredId: string | null = null,
-    fallbackIndex = 0,
   ): void => {
     setActiveChapterId((current) => {
       // Se prefiere el id pedido y, si ya no existe, el activo anterior: una
@@ -587,9 +591,11 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
         }
       }
 
-      const index = Math.min(Math.max(fallbackIndex, 0), list.length - 1);
+      if (preferredId === null) {
+        return null;
+      }
 
-      return list[index]?.id ?? null;
+      return list[0]?.id ?? null;
     });
   };
 
@@ -748,14 +754,13 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
         setOperationError(writing.chapters.operationError);
         return;
       }
-
-      if (afterCreate.status === 'ok') {
-        reconcileActive(afterCreate.chapters, created.data.id);
-      }
     } else {
       endPending();
-      reconcileActive(request.chapters, null, deletedIndex);
     }
+
+    // La portada del libro sigue siendo el destino tras eliminar: el capítulo
+    // cerrado no se reabre en otro vecino.
+    setActiveChapterId(null);
 
     if (removedTitle !== undefined && worldIdRef.current === worldId) {
       announce(writing.chapters.removed(removedTitle));
@@ -828,6 +833,18 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   );
   const activeChapter =
     activeIndex === -1 ? null : (chapters[activeIndex] ?? null);
+  const activeBook = books.find((book) => book.id === activeBookId) ?? null;
+
+  /**
+   * Vuelve a la portada del libro cerrando el capítulo activo.
+   *
+   * Fuerza el autoguardado pendiente antes de descartar el borrador: el
+   * capítulo se cierra igual que al cambiar de capítulo o libro.
+   */
+  const handleBackToBook = (): void => {
+    void autosave.flush();
+    setActiveChapterId(null);
+  };
 
   const retryLoad = (): void => {
     if (worldId === null) {
@@ -897,24 +914,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                           void handleRenameBook(bookId, title);
                         }}
                       />
-                      <WritingChaptersPanel
-                        chapters={chapters}
-                        activeChapterId={activeChapterId}
-                        busy={pending}
-                        onSelect={setActiveChapterId}
-                        onCreate={() => {
-                          void handleCreate();
-                        }}
-                        onRename={(chapterId, title) => {
-                          void handleRename(chapterId, title);
-                        }}
-                        onMove={(chapterId, direction) => {
-                          void handleMove(chapterId, direction);
-                        }}
-                        onDelete={(chapterId) => {
-                          void handleDelete(chapterId);
-                        }}
-                      />
                     </div>
 
                     <div className="wc-writing__main">
@@ -940,14 +939,42 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                             </Button>
                           </div>
                         </section>
-                      ) : activeChapter === null ? (
+                      ) : activeBook === null ? (
                         <EmptyState
                           title={writing.emptyTitle}
                           description={writing.emptyDescription(world.name)}
                           headingLevel={3}
                         />
+                      ) : activeChapter === null ? (
+                        <WritingBookView
+                          book={activeBook}
+                          chapters={chapters}
+                          busy={pending}
+                          onSelectChapter={setActiveChapterId}
+                          onCreateChapter={() => {
+                            void handleCreate();
+                          }}
+                          onRenameChapter={(chapterId, title) => {
+                            void handleRename(chapterId, title);
+                          }}
+                          onMoveChapter={(chapterId, direction) => {
+                            void handleMove(chapterId, direction);
+                          }}
+                          onDeleteChapter={(chapterId) => {
+                            void handleDelete(chapterId);
+                          }}
+                        />
                       ) : (
                         <>
+                          <div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={handleBackToBook}
+                            >
+                              {writing.chapters.backToBook}
+                            </Button>
+                          </div>
                           <h3 className="wc-page__section-title">
                             {activeChapter.title}
                           </h3>

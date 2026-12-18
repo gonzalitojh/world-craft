@@ -221,6 +221,12 @@ export function WritingChaptersPanel({
                       <span className="wc-writing-chapter__title">
                         {chapter.title}
                       </span>
+                      {chapter.summary === undefined ||
+                      chapter.summary.length === 0 ? null : (
+                        <span className="wc-writing-chapter__summary">
+                          {chapter.summary}
+                        </span>
+                      )}
                       <span className="wc-writing-chapter__meta">
                         {writing.chapters.position(
                           formats.formatNumber(index + 1),

@@ -2290,6 +2290,10 @@ export const es = {
       renamed: (title: string): string => `Capítulo renombrado a «${title}».`,
       moved: (title: string): string => `Capítulo «${title}» reordenado.`,
       removed: (title: string): string => `Capítulo «${title}» eliminado.`,
+      backToBook: 'Volver al libro',
+    },
+    bookView: {
+      noDescription: 'Este libro todavía no tiene descripción.',
     },
     books: {
       panelTitle: 'Libros',

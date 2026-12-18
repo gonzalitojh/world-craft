@@ -911,7 +911,8 @@ describe('conexión de la tira de pestañas con App', () => {
       }),
     );
 
-    // La vista real de Escritura sustituye al resumen con su marco y su vacío.
+    // La vista real de Escritura sustituye al resumen con su marco y la
+    // portada del libro inicial, sin descripción ni capítulos.
     expect(
       await screen.findByRole('heading', {
         level: 2,
@@ -919,10 +920,10 @@ describe('conexión de la tira de pestañas con App', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      await screen.findByRole('heading', { name: messages.writing.emptyTitle }),
+      await screen.findByText(messages.writing.bookView.noDescription),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(messages.writing.emptyDescription(world.name)),
+      screen.getByText(messages.writing.chapters.empty),
     ).toBeInTheDocument();
 
     // La sección no es una pestaña de elemento: el h1 sigue siendo el mundo.
@@ -1603,7 +1604,7 @@ describe('pestañas persistidas entre arranques', () => {
       }),
     ).toHaveAttribute('aria-current', 'page');
     expect(
-      await screen.findByText(messages.writing.emptyDescription(world.name)),
+      await screen.findByText(messages.writing.chapters.empty),
     ).toBeInTheDocument();
   });
 

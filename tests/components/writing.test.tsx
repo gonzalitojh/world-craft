@@ -361,8 +361,36 @@ async function openRemoveDialog(
   });
 }
 
+/** Abre la portada del libro y espera su lista de capítulos. */
+async function bookView(): Promise<HTMLElement> {
+  return screen.findByRole('list', {
+    name: messages.writing.chapters.listLabel,
+  });
+}
+
+/** Abre un capítulo desde la portada del libro. */
+async function openChapter(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+): Promise<void> {
+  const list = await bookView();
+
+  await user.click(
+    within(list).getByRole('button', { name: new RegExp(`^${title}`) }),
+  );
+}
+
+/** Vuelve de la vista de capítulo a la portada del libro. */
+async function backToBook(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  await user.click(
+    screen.getByRole('button', { name: messages.writing.chapters.backToBook }),
+  );
+}
+
 describe('vista de Escritura con capítulos', () => {
-  it('carga los capítulos al montar y activa el primero', async () => {
+  it('carga los capítulos al montar y los lista en la portada del libro', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -377,15 +405,17 @@ describe('vista de Escritura con capítulos', () => {
     renderWriting(worldA);
 
     expect(screen.getByText(messages.writing.loading)).toBeInTheDocument();
-    expect(
-      await screen.findByRole('heading', { level: 3, name: first.title }),
-    ).toBeInTheDocument();
+    await bookView();
     expect(writing.listChapters).toHaveBeenCalledWith({
       worldId: WORLD_A,
       bookId: BOOK_A,
     });
-    expect(chapterButton(first.title)).toHaveAttribute('aria-current', 'true');
-    expect(chapterButton(second.title)).not.toHaveAttribute('aria-current');
+    expect(chapterButton(first.title)).toBeInTheDocument();
+    expect(chapterButton(second.title)).toBeInTheDocument();
+    // Ningún capítulo se abre solo: la portada del libro manda hasta elegir uno.
+    expect(
+      screen.queryByRole('heading', { level: 3, name: first.title }),
+    ).toBeNull();
   });
 
   it('pinta los libros con sus recuentos y marca el activo', async () => {
@@ -516,7 +546,7 @@ describe('vista de Escritura con capítulos', () => {
     });
   });
 
-  it('seleccionar otro libro recarga sus capítulos y activa el suyo', async () => {
+  it('seleccionar otro libro recarga sus capítulos en su portada', async () => {
     const bookB = makeBook({
       id: BOOK_B,
       title: 'Libro segundo',
@@ -548,24 +578,25 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapterA.title });
+    await bookView();
 
     const user = userEvent.setup();
 
     await user.click(bookButton(bookB.title));
 
-    expect(
-      await screen.findByRole('heading', { level: 3, name: chapterB.title }),
-    ).toBeInTheDocument();
-    expect(listChapters).toHaveBeenLastCalledWith({
-      worldId: WORLD_A,
-      bookId: BOOK_B,
+    await waitFor(() => {
+      expect(listChapters).toHaveBeenLastCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_B,
+      });
     });
-    expect(chapterButton(chapterB.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+    expect(await screen.findByText(chapterB.title)).toBeInTheDocument();
     expect(screen.queryByText(chapterA.title)).toBeNull();
+    // La portada no abre capítulos por sí sola; el documento llega al elegirlo.
+    expect(getChapter).not.toHaveBeenCalled();
+
+    await user.click(chapterButton(chapterB.title));
+
     await waitFor(() => {
       expect(getChapter).toHaveBeenLastCalledWith({
         worldId: WORLD_A,
@@ -573,6 +604,9 @@ describe('vista de Escritura con capítulos', () => {
         chapterId: chapterB.id,
       });
     });
+    expect(
+      await screen.findByRole('heading', { level: 3, name: chapterB.title }),
+    ).toBeInTheDocument();
   });
 
   it('cambiar de libro guarda el borrador pendiente del anterior con su bookId', async () => {
@@ -607,10 +641,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapterA.title });
 
     const user = userEvent.setup();
 
+    await openChapter(user, chapterA.title);
     await user.click(
       await screen.findByRole('button', {
         name: messages.writing.editor.dialogue,
@@ -661,7 +695,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
 
     const manuscriptTab = screen.getByRole('tab', {
       name: messages.writing.subviews.manuscript,
@@ -672,8 +709,6 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(manuscriptTab).toHaveAttribute('aria-selected', 'true');
     expect(ideasTab).toHaveAttribute('aria-selected', 'false');
-
-    const user = userEvent.setup();
 
     await user.click(ideasTab);
 
@@ -699,10 +734,6 @@ describe('vista de Escritura con capítulos', () => {
     expect(
       screen.getByRole('heading', { level: 3, name: chapter.title }),
     ).toBeInTheDocument();
-    expect(chapterButton(chapter.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
   });
 
   it('un fallo del manuscrito no oculta la subsección Ideas', async () => {
@@ -735,10 +766,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
 
     const user = userEvent.setup();
 
+    await openChapter(user, chapter.title);
     await user.click(
       await screen.findByRole('button', {
         name: messages.writing.editor.dialogue,
@@ -754,10 +785,9 @@ describe('vista de Escritura con capítulos', () => {
     );
 
     expect(editorContent()).toHaveTextContent('—');
-    expect(chapterButton(chapter.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+    expect(
+      screen.getByRole('heading', { level: 3, name: chapter.title }),
+    ).toBeInTheDocument();
   });
 
   it('cambia el capítulo activo al elegir otro sin recargar', async () => {
@@ -772,21 +802,25 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
+    await user.click(chapterButton(first.title));
+    expect(
+      await screen.findByRole('heading', { level: 3, name: first.title }),
+    ).toBeInTheDocument();
+
+    await backToBook(user);
     await user.click(chapterButton(second.title));
 
-    expect(chapterButton(second.title)).toHaveAttribute('aria-current', 'true');
-    expect(chapterButton(first.title)).not.toHaveAttribute('aria-current');
     expect(
-      screen.getByRole('heading', { level: 3, name: second.title }),
+      await screen.findByRole('heading', { level: 3, name: second.title }),
     ).toBeInTheDocument();
     expect(writing.listChapters).toHaveBeenCalledTimes(1);
   });
 
-  it('sin capítulos conserva el vacío y crea el primero', async () => {
+  it('sin capítulos muestra el vacío del libro y crea el primero', async () => {
     const created = makeChapter({ id: 'cap-new', title: 'Capítulo nuevo' });
     let store: WritingChapterSummary[] = [];
     const writing = installWritingApi({
@@ -802,10 +836,7 @@ describe('vista de Escritura con capítulos', () => {
     renderWriting(worldA);
 
     expect(
-      await screen.findByRole('heading', { name: messages.writing.emptyTitle }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(messages.writing.emptyDescription(worldA.name)),
+      await screen.findByText(messages.writing.chapters.empty),
     ).toBeInTheDocument();
 
     const user = userEvent.setup();
@@ -820,13 +851,10 @@ describe('vista de Escritura con capítulos', () => {
         bookId: BOOK_A,
       });
     });
+    // Crear desde la portada abre el capítulo nuevo en el editor.
     expect(
       await screen.findByRole('heading', { level: 3, name: created.title }),
     ).toBeInTheDocument();
-    expect(chapterButton(created.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
     expect(writing.listChapters).toHaveBeenCalledTimes(2);
   });
 
@@ -854,9 +882,8 @@ describe('vista de Escritura con capítulos', () => {
       screen.getByRole('button', { name: messages.writing.retry }),
     );
 
-    expect(
-      await screen.findByRole('heading', { level: 3, name: chapter.title }),
-    ).toBeInTheDocument();
+    await bookView();
+    expect(chapterButton(chapter.title)).toBeInTheDocument();
     expect(listChapters).toHaveBeenCalledTimes(2);
   });
 
@@ -870,7 +897,7 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -882,10 +909,6 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(alert).toHaveTextContent(messages.writing.chapters.operationError);
     expect(chapterButton(chapter.title)).toBeInTheDocument();
-    expect(chapterButton(chapter.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
   });
 
   it('al eliminar el activo elige el vecino de la misma posición', async () => {
@@ -912,11 +935,9 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
-
-    await user.click(chapterButton(second.title));
 
     const dialog = await openRemoveDialog(user, second.title);
 
@@ -932,14 +953,17 @@ describe('vista de Escritura con capítulos', () => {
       chapterId: second.id,
     });
     await waitFor(() => {
-      expect(chapterButton(third.title)).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
+      expect(screen.queryByText(second.title)).toBeNull();
     });
+    expect(chapterButton(first.title)).toBeInTheDocument();
+    expect(chapterButton(third.title)).toBeInTheDocument();
+    // Eliminar no reabre otro capítulo: la portada del libro sigue visible.
+    expect(
+      screen.queryByRole('heading', { level: 3, name: third.title }),
+    ).toBeNull();
   });
 
-  it('al eliminar el último capítulo crea uno vacío y lo activa', async () => {
+  it('al eliminar el último capítulo crea uno vacío en la portada', async () => {
     const only = makeChapter({ id: 'cap-1', title: 'Capítulo único' });
     const created = makeChapter({ id: 'cap-new', title: 'Capítulo nuevo' });
     let store: WritingChapterSummary[] = [only];
@@ -958,7 +982,7 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: only.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -976,13 +1000,10 @@ describe('vista de Escritura con capítulos', () => {
         bookId: BOOK_A,
       });
     });
+    expect(await screen.findByText(created.title)).toBeInTheDocument();
     expect(
-      await screen.findByRole('heading', { level: 3, name: created.title }),
-    ).toBeInTheDocument();
-    expect(chapterButton(created.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+      screen.queryByRole('heading', { level: 3, name: created.title }),
+    ).toBeNull();
   });
 
   it('el doble clic en crear solo lanza una operación', async () => {
@@ -995,7 +1016,7 @@ describe('vista de Escritura con capítulos', () => {
     installWritingApi({ listChapters, createChapter });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -1052,19 +1073,14 @@ describe('vista de Escritura con capítulos', () => {
       </I18nProvider>,
     );
 
-    expect(
-      await screen.findByRole('heading', { level: 3, name: chapterB.title }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(chapterB.title)).toBeInTheDocument();
 
     await act(async () => {
       slowA.resolve(ipcOk([chapterA]));
     });
 
     expect(screen.queryByText(chapterA.title)).toBeNull();
-    expect(chapterButton(chapterB.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+    expect(chapterButton(chapterB.title)).toBeInTheDocument();
   });
 
   it('sin mundo no llama a la API', async () => {
@@ -1087,7 +1103,7 @@ describe('vista de Escritura con capítulos', () => {
     expect(listChapters).not.toHaveBeenCalled();
   });
 
-  it('renombra y recarga conservando el capítulo activo', async () => {
+  it('renombra y recarga la lista sin abrir capítulos', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1114,11 +1130,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
-    await user.click(chapterButton(second.title));
     await user.click(
       screen.getByRole('button', {
         name: messages.writing.chapters.renameNamed(second.title),
@@ -1147,10 +1162,7 @@ describe('vista de Escritura con capítulos', () => {
       title: 'Capítulo dos bis',
     });
     await waitFor(() => {
-      expect(chapterButton('Capítulo dos bis')).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
+      expect(chapterButton('Capítulo dos bis')).toBeInTheDocument();
     });
   });
 
@@ -1172,7 +1184,7 @@ describe('vista de Escritura con capítulos', () => {
     installWritingApi({ listChapters, reorderChapter });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -1213,7 +1225,7 @@ describe('vista de Escritura con capítulos', () => {
     expect(screen.queryByText(messages.writing.emptyTitle)).toBeNull();
   });
 
-  it('al eliminar el activo si era el último de varios elige el anterior', async () => {
+  it('al eliminar el último de varios conserva el resto en la portada', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1237,11 +1249,9 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
-
-    await user.click(chapterButton(third.title));
 
     const dialog = await openRemoveDialog(user, third.title);
 
@@ -1252,11 +1262,10 @@ describe('vista de Escritura con capítulos', () => {
     );
 
     await waitFor(() => {
-      expect(chapterButton(second.title)).toHaveAttribute(
-        'aria-current',
-        'true',
-      );
+      expect(screen.queryByText(third.title)).toBeNull();
     });
+    expect(chapterButton(first.title)).toBeInTheDocument();
+    expect(chapterButton(second.title)).toBeInTheDocument();
   });
 
   it('un error al renombrar avisa y conserva lista y activo', async () => {
@@ -1273,11 +1282,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
-    await user.click(chapterButton(second.title));
     await user.click(
       screen.getByRole('button', {
         name: messages.writing.chapters.renameNamed(second.title),
@@ -1303,10 +1311,10 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(alert).toHaveTextContent(messages.writing.chapters.operationError);
     expect(chapterButton(first.title)).toBeInTheDocument();
-    expect(chapterButton(second.title)).toHaveAttribute('aria-current', 'true');
+    expect(chapterButton(second.title)).toBeInTheDocument();
   });
 
-  it('un error al reordenar avisa y conserva lista y activo', async () => {
+  it('un error al reordenar avisa y conserva la lista', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1320,7 +1328,7 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -1334,13 +1342,12 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(alert).toHaveTextContent(messages.writing.chapters.operationError);
     expect(within(chapterList()).getAllByRole('listitem')).toHaveLength(2);
-    expect(chapterButton(first.title)).toHaveAttribute('aria-current', 'true');
     expect(within(chapterList()).getAllByRole('listitem')[0]).toHaveTextContent(
       first.title,
     );
   });
 
-  it('un error al eliminar avisa y conserva lista y activo', async () => {
+  it('un error al eliminar avisa y conserva la lista', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1354,7 +1361,7 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -1370,10 +1377,10 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(alert).toHaveTextContent(messages.writing.chapters.operationError);
     expect(within(chapterList()).getAllByRole('listitem')).toHaveLength(2);
-    expect(chapterButton(first.title)).toHaveAttribute('aria-current', 'true');
+    expect(chapterButton(first.title)).toBeInTheDocument();
   });
 
-  it('tras mover un capítulo el activo sigue marcado', async () => {
+  it('tras mover un capítulo la lista mantiene el orden devuelto', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1392,7 +1399,7 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -1407,8 +1414,9 @@ describe('vista de Escritura con capítulos', () => {
         messages.writing.chapters.position('2'),
       );
     });
-    expect(chapterButton(first.title)).toHaveAttribute('aria-current', 'true');
-    expect(chapterButton(second.title)).not.toHaveAttribute('aria-current');
+    expect(within(chapterList()).getAllByRole('listitem')[0]).toHaveTextContent(
+      second.title,
+    );
   });
 
   it('tras un error de operación se libera busy y se puede reintentar', async () => {
@@ -1421,7 +1429,7 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
+    await bookView();
 
     const user = userEvent.setup();
     const create = (): HTMLElement =>
@@ -1464,7 +1472,7 @@ describe('vista de Escritura con capítulos', () => {
 
     const view = renderWriting(worldA);
 
-    await screen.findByRole('heading', { level: 3, name: chapterA.title });
+    await bookView();
 
     const user = userEvent.setup();
 
@@ -1480,19 +1488,14 @@ describe('vista de Escritura con capítulos', () => {
       </I18nProvider>,
     );
 
-    expect(
-      await screen.findByRole('heading', { level: 3, name: chapterB.title }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(chapterB.title)).toBeInTheDocument();
 
     await act(async () => {
       pendingCreate.resolve(ipcOk(makeDetail(chapterA)));
     });
 
     expect(screen.queryByText(chapterA.title)).toBeNull();
-    expect(chapterButton(chapterB.title)).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+    expect(chapterButton(chapterB.title)).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: messages.writing.chapters.create }),
     ).toBeEnabled();
@@ -1528,12 +1531,15 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
+
+    const user = userEvent.setup();
+
+    await openChapter(user, first.title);
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('Texto del primer capítulo');
     });
 
-    const user = userEvent.setup();
-
+    await backToBook(user);
     await user.click(chapterButton(second.title));
 
     await waitFor(() => {
@@ -1557,7 +1563,6 @@ describe('vista de Escritura con capítulos', () => {
     );
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
 
     await waitFor(() => {
       expect(listEntities).toHaveBeenCalledWith({
@@ -1589,10 +1594,11 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
 
     const user = userEvent.setup();
 
+    await openChapter(user, first.title);
+    await backToBook(user);
     await user.click(chapterButton(second.title));
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('Texto del segundo');
@@ -1623,15 +1629,16 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
 
     const alert = await screen.findByRole('alert');
 
     expect(alert).toHaveTextContent(messages.writing.editor.errorTitle);
 
     failing = false;
-
-    const user = userEvent.setup();
 
     await user.click(
       within(alert).getByRole('button', { name: messages.writing.retry }),
@@ -1656,9 +1663,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
 
     const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
     const dialogue = await screen.findByRole('button', {
       name: messages.writing.editor.dialogue,
     });
@@ -1686,7 +1694,7 @@ describe('vista de Escritura con capítulos', () => {
     ).toBeInTheDocument();
   });
 
-  it('cambiar de capítulo fuerza el guardado pendiente del anterior', async () => {
+  it('volver al libro fuerza el guardado pendiente del capítulo', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1704,15 +1712,16 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
 
     const user = userEvent.setup();
+
+    await openChapter(user, first.title);
     const dialogue = await screen.findByRole('button', {
       name: messages.writing.editor.dialogue,
     });
 
     await user.click(dialogue);
-    await user.click(chapterButton(second.title));
+    await backToBook(user);
 
     await waitFor(() => {
       expect(saveChapter).toHaveBeenCalledWith(
@@ -1738,9 +1747,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
 
     const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
     const dialogue = await screen.findByRole('button', {
       name: messages.writing.editor.dialogue,
     });
@@ -1788,9 +1798,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
 
     const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
 
     await user.click(
       await screen.findByRole('button', {
@@ -1871,11 +1882,13 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
+
+    const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('Texto original del capítulo');
     });
-
-    const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: /^Historial/ }));
 
@@ -1924,9 +1937,10 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: chapter.title });
 
     const user = userEvent.setup();
+
+    await openChapter(user, chapter.title);
 
     await user.click(
       await screen.findByRole('button', {
@@ -1993,14 +2007,16 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
-    await screen.findByRole('heading', { level: 3, name: first.title });
 
     const user = userEvent.setup();
 
+    await openChapter(user, first.title);
     await user.click(screen.getByRole('button', { name: /^Historial/ }));
     await screen.findByText('Versión del capítulo uno');
 
-    await user.click(chapterButton(second.title));
+    await backToBook(user);
+    await openChapter(user, second.title);
+    await user.click(screen.getByRole('button', { name: /^Historial/ }));
 
     await screen.findByText('Versión del capítulo dos');
     expect(listVersions).toHaveBeenLastCalledWith({
@@ -2031,7 +2047,7 @@ describe('vista de Escritura con capítulos', () => {
 
     const { container } = renderWriting(worldA);
 
-    await screen.findByRole('heading', { level: 3, name: first.title });
+    await bookView();
 
     const results = await axeCore.run(container, {
       rules: { 'color-contrast': { enabled: false } },

@@ -152,6 +152,19 @@
   overflow-wrap: anywhere;
 }
 
+/* Resumen breve del capítulo: dos líneas como máximo, sin empujar acciones. */
+.wc-writing-chapter__summary {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .wc-writing-chapter__actions,
 .wc-writing-book__actions {
   display: flex;
@@ -168,6 +181,26 @@
   .wc-writing-book__select {
     transition: none;
   }
+}
+
+/* --- Portada del libro ---------------------------------------------------- */
+
+.wc-writing-book-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.wc-writing-book-view__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-book-view__header > * {
+  margin: 0;
 }
 
 /* --- Historial del capítulo ---------------------------------------------- */
