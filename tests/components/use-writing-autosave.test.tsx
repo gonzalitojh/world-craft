@@ -11,6 +11,8 @@ import type {
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
 const WORLD = '01900000-0000-7000-8000-00000000000a';
+const BOOK_A = 'book-a';
+const BOOK_B = 'book-b';
 const CHAPTER_A = 'cap-a';
 const CHAPTER_B = 'cap-b';
 const BASE_TIME = 1_760_000_000_000;
@@ -32,6 +34,7 @@ function detail(
   return {
     id: chapterId,
     worldId: WORLD,
+    bookId: BOOK_A,
     title: chapterId,
     orderIndex: 0,
     wordCount: 0,
@@ -49,6 +52,7 @@ type Save = (
 
 interface Harness {
   readonly worldId: string | null;
+  readonly bookId: string | null;
   readonly chapterId: string | null;
   readonly save: Save;
   readonly debounceMs: number;
@@ -75,6 +79,7 @@ function renderAutosave(overrides: Partial<Harness> = {}) {
     );
   const props: Harness = {
     worldId: overrides.worldId === undefined ? WORLD : overrides.worldId,
+    bookId: overrides.bookId === undefined ? BOOK_A : overrides.bookId,
     chapterId:
       overrides.chapterId === undefined ? CHAPTER_A : overrides.chapterId,
     save,
@@ -86,6 +91,7 @@ function renderAutosave(overrides: Partial<Harness> = {}) {
     (current: Harness) =>
       useWritingAutosave({
         worldId: current.worldId,
+        bookId: current.bookId,
         chapterId: current.chapterId,
         save: current.save,
         debounceMs: current.debounceMs,
@@ -118,6 +124,7 @@ describe('autoguardado del capítulo', () => {
     });
     expect(save).toHaveBeenCalledWith({
       worldId: WORLD,
+      bookId: BOOK_A,
       chapterId: CHAPTER_A,
       document: second,
     });
@@ -140,6 +147,28 @@ describe('autoguardado del capítulo', () => {
     });
     expect(save).toHaveBeenCalledWith({
       worldId: WORLD,
+      bookId: BOOK_A,
+      chapterId: CHAPTER_A,
+      document,
+    });
+  });
+
+  it('cambiar de libro fuerza el guardado pendiente del anterior', async () => {
+    const { result, rerender, props, save } = renderAutosave();
+    const document = richDocument('libro A');
+
+    act(() => {
+      result.current.schedule(document);
+    });
+    rerender({ ...props, bookId: BOOK_B });
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+    // El borrador se guarda con el libro al que pertenecía, no con el nuevo.
+    expect(save).toHaveBeenCalledWith({
+      worldId: WORLD,
+      bookId: BOOK_A,
       chapterId: CHAPTER_A,
       document,
     });
@@ -184,6 +213,7 @@ describe('autoguardado del capítulo', () => {
     expect(save).toHaveBeenCalledTimes(2);
     expect(save).toHaveBeenLastCalledWith({
       worldId: WORLD,
+      bookId: BOOK_A,
       chapterId: CHAPTER_A,
       document,
     });

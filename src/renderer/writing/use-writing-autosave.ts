@@ -27,6 +27,7 @@ export const WRITING_AUTOSAVE_DEBOUNCE_MS = 600;
 /** Último borrador conocido de un capítulo. */
 interface PendingSave {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
   readonly document: EntityRichTextDocument | null;
 }
@@ -34,6 +35,7 @@ interface PendingSave {
 /** Identificadores del capítulo activo. */
 interface ActiveChapter {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
 }
 
@@ -41,6 +43,8 @@ interface ActiveChapter {
 export interface UseWritingAutosaveOptions {
   /** Mundo abierto; `null` deshabilita el guardado. */
   readonly worldId: string | null;
+  /** Libro activo; `null` deshabilita el guardado. */
+  readonly bookId: string | null;
   /** Capítulo activo; al cambiar se fuerza el guardado pendiente. */
   readonly chapterId: string | null;
   /** Escritura del capítulo por IPC. */
@@ -71,9 +75,13 @@ export interface UseWritingAutosaveResult {
   readonly retry: () => Promise<void>;
 }
 
-/** Clave de la cola: mundo y capítulo nunca se mezclan. */
-function chapterKey(worldId: string, chapterId: string): string {
-  return `${worldId}\u0000${chapterId}`;
+/** Clave de la cola: mundo, libro y capítulo nunca se mezclan. */
+function chapterKey(
+  worldId: string,
+  bookId: string,
+  chapterId: string,
+): string {
+  return `${worldId}\u0000${bookId}\u0000${chapterId}`;
 }
 
 /**
@@ -85,17 +93,20 @@ function chapterKey(worldId: string, chapterId: string): string {
  */
 export function useWritingAutosave({
   worldId,
+  bookId,
   chapterId,
   save,
   debounceMs = WRITING_AUTOSAVE_DEBOUNCE_MS,
   onSaved,
 }: UseWritingAutosaveOptions): UseWritingAutosaveResult {
   const activeKey =
-    worldId === null || chapterId === null
+    worldId === null || bookId === null || chapterId === null
       ? null
-      : chapterKey(worldId, chapterId);
+      : chapterKey(worldId, bookId, chapterId);
   const activeIdsRef = useRef<ActiveChapter | null>(
-    worldId === null || chapterId === null ? null : { worldId, chapterId },
+    worldId === null || bookId === null || chapterId === null
+      ? null
+      : { worldId, bookId, chapterId },
   );
   const activeKeyRef = useRef<string | null>(activeKey);
   const saveRef = useRef(save);
@@ -153,6 +164,7 @@ export function useWritingAutosave({
       try {
         result = await saveRef.current({
           worldId: entry.worldId,
+          bookId: entry.bookId,
           chapterId: entry.chapterId,
           document: entry.document,
         });
@@ -238,6 +250,7 @@ export function useWritingAutosave({
 
       pendingRef.current.set(key, {
         worldId: ids.worldId,
+        bookId: ids.bookId,
         chapterId: ids.chapterId,
         document,
       });
@@ -268,12 +281,14 @@ export function useWritingAutosave({
 
     activeKeyRef.current = activeKey;
     activeIdsRef.current =
-      worldId === null || chapterId === null ? null : { worldId, chapterId };
+      worldId === null || bookId === null || chapterId === null
+        ? null
+        : { worldId, bookId, chapterId };
 
     if (previous !== null && previous !== activeKey) {
       void flush();
     }
-  }, [activeKey, chapterId, worldId, flush]);
+  }, [activeKey, bookId, chapterId, worldId, flush]);
 
   // Al desmontar se intenta guardar lo pendiente. La cola sobrevive al
   // componente para que la escritura llegue igualmente al proceso principal.

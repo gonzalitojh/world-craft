@@ -2291,6 +2291,37 @@ export const es = {
       moved: (title: string): string => `Capítulo «${title}» reordenado.`,
       removed: (title: string): string => `Capítulo «${title}» eliminado.`,
     },
+    books: {
+      panelTitle: 'Libros',
+      panelDescription:
+        'Elige el libro del manuscrito o crea uno nuevo para separar tramas.',
+      listLabel: 'Libros del mundo',
+      empty: 'Todavía no hay libros. Crea el primero para empezar.',
+      create: 'Crear libro',
+      renameNamed: (title: string): string => `Renombrar «${title}»`,
+      chapterCount: {
+        one: '{count} capítulo',
+        other: '{count} capítulos',
+      },
+      wordCount: {
+        one: '{count} palabra',
+        other: '{count} palabras',
+      },
+      renameTitle: 'Renombrar libro',
+      renameLabel: 'Título del libro',
+      renameHint: (max: string): string =>
+        `Escribe entre 1 y ${max} caracteres.`,
+      renameRequired: 'Escribe un título para el libro.',
+      renameTooLong: (max: string): string =>
+        `El título no puede superar los ${max} caracteres.`,
+      renameSubmit: 'Guardar',
+      cancel: 'Cancelar',
+      operationError:
+        'No se pudo completar la operación con los libros. Vuelve a intentarlo.',
+      loadErrorDescription: 'No se pudieron leer los libros de este mundo.',
+      created: (title: string): string => `Libro «${title}» creado.`,
+      renamed: (title: string): string => `Libro renombrado a «${title}».`,
+    },
     editor: {
       labelNamed: (title: string): string => `Texto del capítulo «${title}»`,
       actionsLabel: 'Acciones rápidas de escritura',

@@ -27,6 +27,14 @@
   min-width: 0;
 }
 
+/* Columna lateral: libros encima de capítulos. */
+.wc-writing__side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 /* --- Editor del capítulo -------------------------------------------------- */
 
 .wc-writing-editor {
@@ -56,7 +64,8 @@
 
 /* --- Lista de capítulos --------------------------------------------------- */
 
-.wc-writing-chapter-list {
+.wc-writing-chapter-list,
+.wc-writing-book-list {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -65,11 +74,13 @@
   list-style: none;
 }
 
-.wc-writing-chapter-list__item + .wc-writing-chapter-list__item {
+.wc-writing-chapter-list__item + .wc-writing-chapter-list__item,
+.wc-writing-book-list__item + .wc-writing-book-list__item {
   border-block-start: 1px solid var(--border);
 }
 
-.wc-writing-chapter {
+.wc-writing-chapter,
+.wc-writing-book {
   display: flex;
   align-items: start;
   gap: var(--space-1);
@@ -81,7 +92,8 @@
  * El botón de selección ocupa la fila: el título largo parte en varias líneas
  * y nunca empuja las acciones fuera del panel.
  */
-.wc-writing-chapter__select {
+.wc-writing-chapter__select,
+.wc-writing-book__select {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -98,27 +110,32 @@
   transition: background-color var(--motion-fast) var(--ease-standard);
 }
 
-.wc-writing-chapter__select:hover:not(:disabled) {
+.wc-writing-chapter__select:hover:not(:disabled),
+.wc-writing-book__select:hover:not(:disabled) {
   background-color: var(--surface-sunken);
 }
 
-.wc-writing-chapter__select[aria-current='true'] {
+.wc-writing-chapter__select[aria-current='true'],
+.wc-writing-book__select[aria-current='true'] {
   border-color: var(--accent);
   background-color: var(--accent-surface);
 }
 
 /* Sobre la superficie de acento el metadato hereda el texto principal, que
  * mantiene el contraste; `--muted` no está verificado en esa pareja. */
-.wc-writing-chapter__select[aria-current='true'] .wc-writing-chapter__meta {
+.wc-writing-chapter__select[aria-current='true'] .wc-writing-chapter__meta,
+.wc-writing-book__select[aria-current='true'] .wc-writing-book__meta {
   color: var(--fg);
 }
 
-.wc-writing-chapter__select:disabled {
+.wc-writing-chapter__select:disabled,
+.wc-writing-book__select:disabled {
   color: var(--disabled-text);
   cursor: not-allowed;
 }
 
-.wc-writing-chapter__title {
+.wc-writing-chapter__title,
+.wc-writing-book__title {
   min-width: 0;
   font-size: var(--text-base);
   font-weight: var(--weight-medium);
@@ -126,7 +143,8 @@
   overflow-wrap: anywhere;
 }
 
-.wc-writing-chapter__meta {
+.wc-writing-chapter__meta,
+.wc-writing-book__meta {
   min-width: 0;
   color: var(--muted);
   font-size: var(--text-xs);
@@ -134,7 +152,8 @@
   overflow-wrap: anywhere;
 }
 
-.wc-writing-chapter__actions {
+.wc-writing-chapter__actions,
+.wc-writing-book__actions {
   display: flex;
   flex: 0 0 auto;
   flex-wrap: wrap;
@@ -145,7 +164,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wc-writing-chapter__select {
+  .wc-writing-chapter__select,
+  .wc-writing-book__select {
     transition: none;
   }
 }

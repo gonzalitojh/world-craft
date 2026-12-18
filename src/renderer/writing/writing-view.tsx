@@ -2,10 +2,11 @@
  * Sección de Escritura de un mundo.
  *
  * Es una sección del mundo, no una pestaña propia: no llama a la API de
- * pestañas. La vista es dueña de la lista de capítulos: los carga por IPC,
- * bloquea mutaciones concurrentes y recarga tras cada cambio conservando el
- * capítulo activo. También carga el documento del capítulo activo, mantiene su
- * borrador en memoria y lo autoguarda por IPC con estado visible.
+ * pestañas. La vista es dueña de las listas de libros y de capítulos: las carga
+ * por IPC, bloquea mutaciones concurrentes y recarga tras cada cambio
+ * conservando el libro y el capítulo activos. También carga el documento del
+ * capítulo activo, mantiene su borrador en memoria y lo autoguarda por IPC con
+ * estado visible.
  */
 import {
   useCallback,
@@ -18,6 +19,7 @@ import {
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type { WorldDetail } from '../../shared/contracts/worlds';
 import type {
+  WritingBookSummary,
   WritingChapterMoveDirection,
   WritingChapterSummary,
 } from '../../shared/contracts/writing';
@@ -26,13 +28,14 @@ import { EmptyState } from '../components/empty-state';
 import { Tabs } from '../components/tabs';
 import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
+import { WritingBooksPanel } from './writing-books-panel';
 import { WritingBrainstormPanel } from './writing-brainstorm-panel';
 import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
 import { WritingHistoryPanel } from './writing-history-panel';
 import { useWritingAutosave } from './use-writing-autosave';
 
-/** Estado de la lista de capítulos. */
+/** Estado de la lista de capítulos o de libros. */
 type ChaptersStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 /** Estado del documento del capítulo activo. */
@@ -46,6 +49,7 @@ type ChapterStatus = 'idle' | 'loading' | 'ready' | 'error';
  */
 interface ChapterSnapshot {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
   readonly revision: number;
   readonly status: 'ready' | 'error';
@@ -59,7 +63,13 @@ type ChaptersRequest =
       readonly chapters: readonly WritingChapterSummary[];
     }
   | { readonly status: 'error' }
-  /** La respuesta llegó tarde: otro mundo o otra carga ya manda. */
+  /** La respuesta llegó tarde: otro mundo, libro o carga ya manda. */
+  | { readonly status: 'stale' };
+
+/** Resultado interno de una lectura de libros. */
+type BooksRequest =
+  | { readonly status: 'ok'; readonly books: readonly WritingBookSummary[] }
+  | { readonly status: 'error' }
   | { readonly status: 'stale' };
 
 export interface WritingPageProps {
@@ -84,9 +94,11 @@ export interface WritingPageProps {
 /**
  * Sección de Escritura de un mundo.
  *
- * Carga los capítulos del mundo activo al montarse y al cambiar de mundo
- * (la vista no se remonta entre mundos, así que un token descarta respuestas
- * obsoletas). Las mutaciones se serializan con un bloqueo síncrono y, al
+ * Carga los libros del mundo activo al montarse y al cambiar de mundo (la
+ * vista no se remonta entre mundos, así que un token descarta respuestas
+ * obsoletas). Con el libro activo carga sus capítulos; al cambiar de libro
+ * cierra el capítulo anterior tras forzar su autoguardado y recarga la lista
+ * del nuevo. Las mutaciones se serializan con un bloqueo síncrono y, al
  * terminar, recargan la lista; el manuscrito nunca se queda sin capítulos. Al
  * cambiar de capítulo se carga su documento por IPC y se descarta el borrador
  * anterior: el efecto limpia la lectura en vuelo antes de la siguiente.
@@ -99,6 +111,8 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   const [chapters, setChapters] = useState<readonly WritingChapterSummary[]>(
     [],
   );
+  const [books, setBooks] = useState<readonly WritingBookSummary[]>([]);
+  const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   // Resultado de la última carga y mundo al que pertenece. El estado «cargando»
   // se deriva en render cuando aún no hay resultado para el mundo abierto, para
@@ -107,8 +121,12 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     readonly worldId: string | null;
     readonly status: ChaptersStatus;
   }>({ worldId: null, status: 'idle' });
+  const [booksLoadState, setBooksLoadState] = useState<{
+    readonly worldId: string | null;
+    readonly status: ChaptersStatus;
+  }>({ worldId: null, status: 'idle' });
   const [pending, setPending] = useState(false);
-  const [operationError, setOperationError] = useState(false);
+  const [operationError, setOperationError] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
   // Documento del capítulo activo y borrador en memoria. Se guarda junto al
   // capítulo y la revisión a los que pertenece para no aplicar respuestas
@@ -120,9 +138,10 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   const worldId = world?.id ?? null;
   const candidates = useEntityCandidates(worldId);
   // Autoguardado del capítulo activo: la vista le entrega cada borrador y pinta
-  // su estado; al cambiar de capítulo o desmontar se fuerza lo pendiente.
+  // su estado; al cambiar de capítulo, libro o mundo se fuerza lo pendiente.
   const autosave = useWritingAutosave({
     worldId,
+    bookId: activeBookId,
     chapterId: activeChapterId,
     save: api.saveChapter,
     onSaved: (saved) => {
@@ -144,6 +163,15 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   });
   // Sin resultado para el mundo abierto se pinta «cargando»: el efecto no
   // fija estado de forma síncrona.
+  const booksStatus: ChaptersStatus =
+    worldId === null
+      ? 'idle'
+      : booksLoadState.worldId === worldId
+        ? booksLoadState.status
+        : 'loading';
+  // Los capítulos solo se piden cuando la lista de libros del mundo ya llegó.
+  const booksReady =
+    worldId !== null && booksStatus === 'ready' && activeBookId !== null;
   const status: ChaptersStatus =
     worldId === null
       ? 'idle'
@@ -155,32 +183,170 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
       ? 'idle'
       : chapterSnapshot !== null &&
           chapterSnapshot.worldId === worldId &&
+          chapterSnapshot.bookId === activeBookId &&
           chapterSnapshot.chapterId === activeChapterId &&
           chapterSnapshot.revision === chapterRevision
         ? chapterSnapshot.status
         : 'loading';
   // Token de la última lectura: solo la respuesta más reciente escribe estado.
   const loadTokenRef = useRef(0);
-  // Mundo al que pertenece el token; una mutación del mundo anterior no debe
-  // pisar la carga del nuevo.
+  // Token de la última lectura de libros: dos cargas del mismo mundo no pueden
+  // aplicar una lista antigua después de una nueva.
+  const booksTokenRef = useRef(0);
+  // Mundo y libro a los que pertenece el token; una mutación del mundo o libro
+  // anterior no debe pisar la carga del nuevo.
   const worldIdRef = useRef<string | null>(worldId);
+  const bookIdRef = useRef<string | null>(null);
   // Bloqueo síncrono: `pending` llega tarde a los dobles clics.
   const pendingRef = useRef(false);
 
-  const requestChapters = useCallback(
-    async (targetWorldId: string): Promise<ChaptersRequest> => {
-      // Una operación pendiente de un mundo que ya no está abierto no recarga.
+  /**
+   * Fija el libro activo y cierra el capítulo y la lista anteriores.
+   *
+   * El autoguardado pendiente ya quedó asociado a su libro en la cola del
+   * hook, que fuerza el guardado al cambiar de clave; por eso aquí solo se
+   * reinicia el estado de lectura.
+   */
+  const resetToBook = useCallback((nextBookId: string | null): void => {
+    bookIdRef.current = nextBookId;
+    setActiveBookId(nextBookId);
+    setActiveChapterId(null);
+    setChapters([]);
+
+    if (worldIdRef.current !== null && nextBookId !== null) {
+      setLoadState({ worldId: worldIdRef.current, status: 'loading' });
+    }
+  }, []);
+
+  /** Aplica una lista de libros y reconcilia el libro activo. */
+  const applyBooks = useCallback(
+    (
+      list: readonly WritingBookSummary[],
+      preferredId: string | null = null,
+    ): void => {
+      setBooks(list);
+
+      const current = bookIdRef.current;
+      let next: string | null = null;
+
+      for (const candidate of [preferredId, current]) {
+        if (candidate !== null && list.some((book) => book.id === candidate)) {
+          next = candidate;
+          break;
+        }
+      }
+
+      next ??= list[0]?.id ?? null;
+
+      if (next !== current) {
+        resetToBook(next);
+      }
+    },
+    [resetToBook],
+  );
+
+  /** Cambia de libro cerrando el capítulo anterior tras forzar su guardado. */
+  const switchBook = (nextBookId: string): void => {
+    if (bookIdRef.current === nextBookId) {
+      return;
+    }
+
+    void autosave.flush();
+    resetToBook(nextBookId);
+  };
+
+  const requestBooks = useCallback(
+    async (targetWorldId: string): Promise<BooksRequest> => {
       if (worldIdRef.current !== targetWorldId) {
+        return { status: 'stale' };
+      }
+
+      booksTokenRef.current += 1;
+      const token = booksTokenRef.current;
+      const result = await api.listBooks({ worldId: targetWorldId });
+
+      if (
+        token !== booksTokenRef.current ||
+        worldIdRef.current !== targetWorldId
+      ) {
+        return { status: 'stale' };
+      }
+
+      return result.ok
+        ? { status: 'ok', books: result.data }
+        : { status: 'error' };
+    },
+    [api],
+  );
+
+  const loadBooks = useCallback(
+    async (targetWorldId: string): Promise<void> => {
+      const request = await requestBooks(targetWorldId);
+
+      if (request.status === 'stale') {
+        return;
+      }
+
+      if (request.status === 'error') {
+        setBooksLoadState({ worldId: targetWorldId, status: 'error' });
+        return;
+      }
+
+      let list = request.books;
+
+      if (list.length === 0) {
+        // Un mundo sin libros recibe uno inicial: el manuscrito siempre tiene
+        // dónde crear capítulos. Es una defensa extra: el servicio ya garantiza
+        // el libro inicial al listar.
+        const token = booksTokenRef.current;
+        const created = await api.createBook({ worldId: targetWorldId });
+
+        if (
+          token !== booksTokenRef.current ||
+          worldIdRef.current !== targetWorldId
+        ) {
+          return;
+        }
+
+        if (!created.ok) {
+          setBooksLoadState({ worldId: targetWorldId, status: 'error' });
+          return;
+        }
+
+        list = [created.data];
+      }
+
+      applyBooks(list);
+      setBooksLoadState({ worldId: targetWorldId, status: 'ready' });
+    },
+    [api, applyBooks, requestBooks],
+  );
+
+  const requestChapters = useCallback(
+    async (
+      targetWorldId: string,
+      targetBookId: string,
+    ): Promise<ChaptersRequest> => {
+      // Una operación pendiente de un mundo o libro que ya no está abierto no
+      // recarga.
+      if (
+        worldIdRef.current !== targetWorldId ||
+        bookIdRef.current !== targetBookId
+      ) {
         return { status: 'stale' };
       }
 
       loadTokenRef.current += 1;
       const token = loadTokenRef.current;
-      const result = await api.listChapters({ worldId: targetWorldId });
+      const result = await api.listChapters({
+        worldId: targetWorldId,
+        bookId: targetBookId,
+      });
 
       if (
         token !== loadTokenRef.current ||
-        worldIdRef.current !== targetWorldId
+        worldIdRef.current !== targetWorldId ||
+        bookIdRef.current !== targetBookId
       ) {
         return { status: 'stale' };
       }
@@ -196,8 +362,8 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   );
 
   const loadChapters = useCallback(
-    async (targetWorldId: string): Promise<void> => {
-      const request = await requestChapters(targetWorldId);
+    async (targetWorldId: string, targetBookId: string): Promise<void> => {
+      const request = await requestChapters(targetWorldId, targetBookId);
 
       if (request.status === 'stale') {
         return;
@@ -215,7 +381,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
           : (request.chapters[0]?.id ?? null),
       );
       setLoadState({ worldId: targetWorldId, status: 'ready' });
-      setOperationError(false);
+      setOperationError(null);
     },
     [requestChapters],
   );
@@ -232,13 +398,13 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   const handleChapterRestored = (): void => {
     setChapterRevision((current) => current + 1);
 
-    if (worldId === null) {
+    if (worldId === null || activeBookId === null) {
       return;
     }
 
-    void requestChapters(worldId).then((request) => {
+    void requestChapters(worldId, activeBookId).then((request) => {
       if (request.status === 'error') {
-        setOperationError(true);
+        setOperationError(writing.chapters.operationError);
       }
     });
   };
@@ -247,37 +413,65 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     worldIdRef.current = worldId;
 
     if (worldId === null) {
-      // Sin mundo no se pinta la lista; invalidar el token descarta cualquier
+      // Sin mundo no se pinta la lista; invalidar los tokens descarta cualquier
       // carga en vuelo sin tocar estado desde el efecto.
       loadTokenRef.current += 1;
+      booksTokenRef.current += 1;
       return;
     }
 
     // La carga se difiere para no fijar estado de forma síncrona en el efecto
     // (mismo patrón que la lista de mapas).
     const timer = window.setTimeout(() => {
-      void loadChapters(worldId);
+      void loadBooks(worldId);
     }, 0);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [worldId, loadChapters]);
+  }, [worldId, loadBooks]);
+
+  // Carga los capítulos del libro activo. Espera a que la lista de libros del
+  // mundo esté lista: así nunca se piden capítulos de un libro de otro mundo.
+  useEffect(() => {
+    if (!booksReady || worldId === null || activeBookId === null) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void loadChapters(worldId, activeBookId);
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [booksReady, worldId, activeBookId, loadChapters]);
 
   // Carga el documento del capítulo activo. La limpieza del efecto cancela la
-  // lectura anterior: cambiar de capítulo o de mundo nunca aplica su respuesta.
+  // lectura anterior: cambiar de capítulo, libro o mundo nunca aplica su
+  // respuesta.
   useEffect(() => {
-    if (worldId === null || activeChapterId === null) {
+    if (
+      !booksReady ||
+      worldId === null ||
+      activeBookId === null ||
+      activeChapterId === null
+    ) {
       return;
     }
 
     const targetWorldId = worldId;
+    const targetBookId = activeBookId;
     const targetChapterId = activeChapterId;
     const revision = chapterRevision;
     let cancelled = false;
 
     void api
-      .getChapter({ worldId: targetWorldId, chapterId: targetChapterId })
+      .getChapter({
+        worldId: targetWorldId,
+        bookId: targetBookId,
+        chapterId: targetChapterId,
+      })
       .then((result) => {
         if (cancelled) {
           return;
@@ -286,6 +480,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
         if (!result.ok || result.data === null) {
           setChapterSnapshot({
             worldId: targetWorldId,
+            bookId: targetBookId,
             chapterId: targetChapterId,
             revision,
             status: 'error',
@@ -296,6 +491,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
 
         setChapterSnapshot({
           worldId: targetWorldId,
+          bookId: targetBookId,
           chapterId: targetChapterId,
           revision,
           status: 'ready',
@@ -306,7 +502,14 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [api, worldId, activeChapterId, chapterRevision]);
+  }, [
+    api,
+    booksReady,
+    worldId,
+    activeBookId,
+    activeChapterId,
+    chapterRevision,
+  ]);
 
   // Solo se aceptan ediciones del capítulo que sigue activo: el editor se
   // desmonta al cambiar, así que una transición tardía no puede pisar el nuevo.
@@ -320,6 +523,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
       current === null ||
       current.status !== 'ready' ||
       current.worldId !== worldId ||
+      current.bookId !== activeBookId ||
       current.chapterId !== activeChapterId
     ) {
       return;
@@ -350,7 +554,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
 
     pendingRef.current = true;
     setPending(true);
-    setOperationError(false);
+    setOperationError(null);
     return true;
   };
 
@@ -390,23 +594,26 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   };
 
   const handleCreate = async (): Promise<void> => {
-    if (worldId === null || !beginPending()) {
+    if (worldId === null || activeBookId === null || !beginPending()) {
       return;
     }
 
-    const created = await api.createChapter({ worldId });
+    const created = await api.createChapter({
+      worldId,
+      bookId: activeBookId,
+    });
 
     if (!created.ok) {
       endPending();
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
-    const request = await requestChapters(worldId);
+    const request = await requestChapters(worldId, activeBookId);
     endPending();
 
     if (request.status === 'error') {
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
@@ -420,23 +627,28 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     chapterId: string,
     title: string,
   ): Promise<void> => {
-    if (worldId === null || !beginPending()) {
+    if (worldId === null || activeBookId === null || !beginPending()) {
       return;
     }
 
-    const result = await api.renameChapter({ worldId, chapterId, title });
+    const result = await api.renameChapter({
+      worldId,
+      bookId: activeBookId,
+      chapterId,
+      title,
+    });
 
     if (!result.ok || result.data === null) {
       endPending();
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
-    const request = await requestChapters(worldId);
+    const request = await requestChapters(worldId, activeBookId);
     endPending();
 
     if (request.status === 'error') {
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
@@ -450,13 +662,18 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     chapterId: string,
     direction: WritingChapterMoveDirection,
   ): Promise<void> => {
-    if (worldId === null || !beginPending()) {
+    if (worldId === null || activeBookId === null || !beginPending()) {
       return;
     }
 
-    const result = await api.reorderChapter({ worldId, chapterId, direction });
+    const result = await api.reorderChapter({
+      worldId,
+      bookId: activeBookId,
+      chapterId,
+      direction,
+    });
 
-    if (worldIdRef.current !== worldId) {
+    if (worldIdRef.current !== worldId || bookIdRef.current !== activeBookId) {
       endPending();
       return;
     }
@@ -464,7 +681,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     endPending();
 
     if (!result.ok) {
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
@@ -478,7 +695,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   };
 
   const handleDelete = async (chapterId: string): Promise<void> => {
-    if (worldId === null || !beginPending()) {
+    if (worldId === null || activeBookId === null || !beginPending()) {
       return;
     }
 
@@ -486,19 +703,23 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
       (chapter) => chapter.id === chapterId,
     );
     const removedTitle = chapters[deletedIndex]?.title;
-    const result = await api.removeChapter({ worldId, chapterId });
+    const result = await api.removeChapter({
+      worldId,
+      bookId: activeBookId,
+      chapterId,
+    });
 
     if (!result.ok || !result.data.deleted) {
       endPending();
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
-    const request = await requestChapters(worldId);
+    const request = await requestChapters(worldId, activeBookId);
 
     if (request.status === 'error') {
       endPending();
-      setOperationError(true);
+      setOperationError(writing.chapters.operationError);
       return;
     }
 
@@ -509,19 +730,22 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
 
     if (request.chapters.length === 0) {
       // El manuscrito nunca se queda sin capítulos: se crea uno vacío.
-      const created = await api.createChapter({ worldId });
+      const created = await api.createChapter({
+        worldId,
+        bookId: activeBookId,
+      });
 
       if (!created.ok) {
         endPending();
-        setOperationError(true);
+        setOperationError(writing.chapters.operationError);
         return;
       }
 
-      const afterCreate = await requestChapters(worldId);
+      const afterCreate = await requestChapters(worldId, activeBookId);
       endPending();
 
       if (afterCreate.status === 'error') {
-        setOperationError(true);
+        setOperationError(writing.chapters.operationError);
         return;
       }
 
@@ -538,6 +762,67 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     }
   };
 
+  const handleSelectBook = (bookId: string): void => {
+    switchBook(bookId);
+  };
+
+  const handleCreateBook = async (): Promise<void> => {
+    if (worldId === null || !beginPending()) {
+      return;
+    }
+
+    const created = await api.createBook({ worldId });
+
+    if (!created.ok) {
+      endPending();
+      setOperationError(writing.books.operationError);
+      return;
+    }
+
+    const request = await requestBooks(worldId);
+    endPending();
+
+    if (request.status === 'error') {
+      setOperationError(writing.books.operationError);
+      return;
+    }
+
+    if (request.status === 'ok') {
+      applyBooks(request.books, created.data.id);
+      announce(writing.books.created(created.data.title));
+    }
+  };
+
+  const handleRenameBook = async (
+    bookId: string,
+    title: string,
+  ): Promise<void> => {
+    if (worldId === null || !beginPending()) {
+      return;
+    }
+
+    const result = await api.renameBook({ worldId, bookId, title });
+
+    if (!result.ok || result.data === null) {
+      endPending();
+      setOperationError(writing.books.operationError);
+      return;
+    }
+
+    const request = await requestBooks(worldId);
+    endPending();
+
+    if (request.status === 'error') {
+      setOperationError(writing.books.operationError);
+      return;
+    }
+
+    if (request.status === 'ok') {
+      applyBooks(request.books);
+      announce(writing.books.renamed(result.data.title));
+    }
+  };
+
   const activeIndex = chapters.findIndex(
     (chapter) => chapter.id === activeChapterId,
   );
@@ -545,9 +830,20 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     activeIndex === -1 ? null : (chapters[activeIndex] ?? null);
 
   const retryLoad = (): void => {
-    if (worldId !== null) {
-      setLoadState({ worldId, status: 'loading' });
-      void loadChapters(worldId);
+    if (worldId === null) {
+      return;
+    }
+
+    if (booksStatus === 'error') {
+      setBooksLoadState({ worldId, status: 'loading' });
+      void loadBooks(worldId);
+      return;
+    }
+
+    setLoadState({ worldId, status: 'loading' });
+
+    if (activeBookId !== null) {
+      void loadChapters(worldId, activeBookId);
     }
   };
 
@@ -572,14 +868,14 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
               id: 'manuscript',
               label: writing.subviews.manuscript,
               content:
-                status === 'loading' ? (
+                booksStatus === 'loading' ? (
                   <p className="wc-page__status" role="status">
                     {writing.loading}
                   </p>
-                ) : status === 'error' ? (
+                ) : booksStatus === 'error' ? (
                   <section className="wc-alert" role="alert">
                     <h3 className="wc-alert__title">{writing.errorTitle}</h3>
-                    <p>{writing.errorDescription}</p>
+                    <p>{writing.books.loadErrorDescription}</p>
                     <div className="wc-alert__actions">
                       <Button variant="secondary" onClick={retryLoad}>
                         {writing.retry}
@@ -588,33 +884,63 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                   </section>
                 ) : (
                   <div className="wc-writing">
-                    <WritingChaptersPanel
-                      chapters={chapters}
-                      activeChapterId={activeChapterId}
-                      busy={pending}
-                      onSelect={setActiveChapterId}
-                      onCreate={() => {
-                        void handleCreate();
-                      }}
-                      onRename={(chapterId, title) => {
-                        void handleRename(chapterId, title);
-                      }}
-                      onMove={(chapterId, direction) => {
-                        void handleMove(chapterId, direction);
-                      }}
-                      onDelete={(chapterId) => {
-                        void handleDelete(chapterId);
-                      }}
-                    />
+                    <div className="wc-writing__side">
+                      <WritingBooksPanel
+                        books={books}
+                        activeBookId={activeBookId}
+                        busy={pending}
+                        onSelect={handleSelectBook}
+                        onCreate={() => {
+                          void handleCreateBook();
+                        }}
+                        onRename={(bookId, title) => {
+                          void handleRenameBook(bookId, title);
+                        }}
+                      />
+                      <WritingChaptersPanel
+                        chapters={chapters}
+                        activeChapterId={activeChapterId}
+                        busy={pending}
+                        onSelect={setActiveChapterId}
+                        onCreate={() => {
+                          void handleCreate();
+                        }}
+                        onRename={(chapterId, title) => {
+                          void handleRename(chapterId, title);
+                        }}
+                        onMove={(chapterId, direction) => {
+                          void handleMove(chapterId, direction);
+                        }}
+                        onDelete={(chapterId) => {
+                          void handleDelete(chapterId);
+                        }}
+                      />
+                    </div>
 
                     <div className="wc-writing__main">
-                      {operationError ? (
+                      {operationError !== null ? (
                         <p className="wc-form__error" role="alert">
-                          {writing.chapters.operationError}
+                          {operationError}
                         </p>
                       ) : null}
 
-                      {activeChapter === null ? (
+                      {status === 'loading' ? (
+                        <p className="wc-page__status" role="status">
+                          {writing.loading}
+                        </p>
+                      ) : status === 'error' ? (
+                        <section className="wc-alert" role="alert">
+                          <h3 className="wc-alert__title">
+                            {writing.errorTitle}
+                          </h3>
+                          <p>{writing.errorDescription}</p>
+                          <div className="wc-alert__actions">
+                            <Button variant="secondary" onClick={retryLoad}>
+                              {writing.retry}
+                            </Button>
+                          </div>
+                        </section>
+                      ) : activeChapter === null ? (
                         <EmptyState
                           title={writing.emptyTitle}
                           description={writing.emptyDescription(world.name)}

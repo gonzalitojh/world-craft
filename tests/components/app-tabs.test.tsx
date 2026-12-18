@@ -242,6 +242,27 @@ function installApi(
     // su vacío existente sin tocar las aserciones de navegación.
     writing: {
       listChapters: vi.fn(async () => ({ ok: true, data: [] })),
+      listBooks: vi.fn(async ({ worldId }: { readonly worldId: string }) => ({
+        ok: true,
+        data: [
+          {
+            id: 'book-1',
+            worldId,
+            title: 'Manuscrito',
+            description: '',
+            orderIndex: 0,
+            chapterCount: 0,
+            wordCount: 0,
+            createdAt: 0,
+            updatedAt: 0,
+          },
+        ],
+      })),
+      createBook: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      })),
+      renameBook: vi.fn(async () => ({ ok: true, data: null })),
       createChapter: vi.fn(async () => ({
         ok: false,
         error: { code: 'INTERNAL_ERROR' },
@@ -898,7 +919,7 @@ describe('conexión de la tira de pestañas con App', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { name: messages.writing.emptyTitle }),
+      await screen.findByRole('heading', { name: messages.writing.emptyTitle }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(messages.writing.emptyDescription(world.name)),

@@ -22,6 +22,8 @@ import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import type {
   WorldCraftWritingApi,
+  WritingBookRenameInput,
+  WritingBookSummary,
   WritingChapterDetail,
   WritingChapterGetInput,
   WritingChapterListInput,
@@ -45,6 +47,8 @@ import { plainTextToRichTextDocument } from '@/shared/entities/description';
 const BASE_TIME = 1_760_000_000_000;
 const WORLD_A = '01900000-0000-7000-8000-00000000000a';
 const WORLD_B = '01900000-0000-7000-8000-00000000000b';
+const BOOK_A = '01900000-0000-7000-8000-0000000000ba';
+const BOOK_B = '01900000-0000-7000-8000-0000000000bb';
 
 beforeAll(() => {
   // jsdom no implementa los métodos modales del `<dialog>` nativo.
@@ -118,12 +122,30 @@ function makeWorld(id: string, name: string): WorldDetail {
 const worldA = makeWorld(WORLD_A, 'Las Mareas Grises');
 const worldB = makeWorld(WORLD_B, 'El Bosque Ahogado');
 
+function makeBook(
+  overrides: Partial<WritingBookSummary> = {},
+): WritingBookSummary {
+  return {
+    id: BOOK_A,
+    worldId: WORLD_A,
+    title: 'Libro primero',
+    description: '',
+    orderIndex: 0,
+    chapterCount: 0,
+    wordCount: 0,
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    ...overrides,
+  };
+}
+
 function makeChapter(
   overrides: Partial<WritingChapterSummary> = {},
 ): WritingChapterSummary {
   return {
     id: 'cap-1',
     worldId: WORLD_A,
+    bookId: BOOK_A,
     title: 'Capítulo uno',
     orderIndex: 0,
     wordCount: 0,
@@ -180,6 +202,9 @@ function richDocument(text: string): EntityRichTextDocument {
 /** Subconjunto de la API de escritura que consume la vista. */
 type WritingViewApi = Pick<
   WorldCraftWritingApi,
+  | 'listBooks'
+  | 'createBook'
+  | 'renameBook'
   | 'listChapters'
   | 'getChapter'
   | 'createChapter'
@@ -203,6 +228,10 @@ function installWritingApi(
     ipcOk<readonly EntitySummary[]>([]),
 ): WritingViewApi {
   const writing: WritingViewApi = {
+    listBooks: async ({ worldId }) => ipcOk([makeBook({ worldId })]),
+    createBook: async ({ worldId }) => ipcOk(makeBook({ worldId })),
+    renameBook: async ({ bookId, title }: WritingBookRenameInput) =>
+      ipcOk(makeBook({ id: bookId, title })),
     listChapters: async () => ipcOk<readonly WritingChapterSummary[]>([]),
     // El capítulo pedido siempre existe y llega vacío salvo que la prueba lo
     // sobrescriba: así el editor monta sin ruido en el resto de casos.
@@ -280,6 +309,33 @@ function chapterButton(title: string): HTMLElement {
   });
 }
 
+function bookList(): HTMLElement {
+  return screen.getByRole('list', {
+    name: messages.writing.books.listLabel,
+  });
+}
+
+function bookButton(title: string): HTMLElement {
+  return within(bookList()).getByRole('button', {
+    name: new RegExp(`^${title}`),
+  });
+}
+
+async function openRenameBookDialog(
+  user: ReturnType<typeof userEvent.setup>,
+  title: string,
+): Promise<HTMLElement> {
+  await user.click(
+    screen.getByRole('button', {
+      name: messages.writing.books.renameNamed(title),
+    }),
+  );
+
+  return screen.getByRole('dialog', {
+    name: messages.writing.books.renameTitle,
+  });
+}
+
 function editorContent(): HTMLElement {
   const content = document.querySelector<HTMLElement>('.wc-editor__content');
 
@@ -324,9 +380,275 @@ describe('vista de Escritura con capítulos', () => {
     expect(
       await screen.findByRole('heading', { level: 3, name: first.title }),
     ).toBeInTheDocument();
-    expect(writing.listChapters).toHaveBeenCalledWith({ worldId: WORLD_A });
+    expect(writing.listChapters).toHaveBeenCalledWith({
+      worldId: WORLD_A,
+      bookId: BOOK_A,
+    });
     expect(chapterButton(first.title)).toHaveAttribute('aria-current', 'true');
     expect(chapterButton(second.title)).not.toHaveAttribute('aria-current');
+  });
+
+  it('pinta los libros con sus recuentos y marca el activo', async () => {
+    const first = makeBook({
+      id: BOOK_A,
+      title: 'Libro primero',
+      chapterCount: 2,
+      wordCount: 120,
+    });
+    const second = makeBook({
+      id: BOOK_B,
+      title: 'Libro segundo',
+      orderIndex: 1,
+      chapterCount: 0,
+      wordCount: 0,
+    });
+
+    installWritingApi({ listBooks: vi.fn(async () => ipcOk([first, second])) });
+
+    renderWriting(worldA);
+
+    await screen.findByRole('list', { name: messages.writing.books.listLabel });
+
+    expect(within(bookList()).getAllByRole('listitem')).toHaveLength(2);
+    expect(bookButton(first.title)).toHaveTextContent(
+      '2 capítulos · 120 palabras',
+    );
+    expect(bookButton(second.title)).toHaveTextContent(
+      '0 capítulos · 0 palabras',
+    );
+    expect(bookButton(first.title)).toHaveAttribute('aria-current', 'true');
+    expect(bookButton(second.title)).not.toHaveAttribute('aria-current');
+  });
+
+  it('crear un libro lo añade a la lista y lo activa', async () => {
+    const initial = makeBook({ id: BOOK_A, title: 'Libro primero' });
+    const created = makeBook({
+      id: BOOK_B,
+      title: 'Libro segundo',
+      orderIndex: 1,
+    });
+    let store: WritingBookSummary[] = [initial];
+    const writing = installWritingApi({
+      listBooks: vi.fn(async () => ipcOk([...store])),
+      createBook: vi.fn(async () => {
+        store = [...store, created];
+        return ipcOk(created);
+      }),
+      listChapters: vi.fn(async () =>
+        ipcOk<readonly WritingChapterSummary[]>([]),
+      ),
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('list', {
+      name: messages.writing.books.listLabel,
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.books.create }),
+    );
+
+    await waitFor(() => {
+      expect(writing.createBook).toHaveBeenCalledWith({ worldId: WORLD_A });
+    });
+    await waitFor(() => {
+      expect(bookButton(created.title)).toHaveAttribute('aria-current', 'true');
+    });
+    expect(bookButton(initial.title)).not.toHaveAttribute('aria-current');
+    expect(
+      screen.getByText(messages.writing.books.created(created.title)),
+    ).toBeInTheDocument();
+  });
+
+  it('renombra un libro y conserva el activo', async () => {
+    const first = makeBook({ id: BOOK_A, title: 'Libro primero' });
+    const second = makeBook({
+      id: BOOK_B,
+      title: 'Libro segundo',
+      orderIndex: 1,
+    });
+    let store: WritingBookSummary[] = [first, second];
+    const writing = installWritingApi({
+      listBooks: vi.fn(async () => ipcOk([...store])),
+      renameBook: vi.fn(async ({ bookId, title }: WritingBookRenameInput) => {
+        store = store.map((book) =>
+          book.id === bookId ? { ...book, title } : book,
+        );
+        const renamed = store.find((book) => book.id === bookId);
+
+        return renamed === undefined ? ipcOk(null) : ipcOk(renamed);
+      }),
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('list', {
+      name: messages.writing.books.listLabel,
+    });
+
+    const user = userEvent.setup();
+    const dialog = await openRenameBookDialog(user, first.title);
+    const input = within(dialog).getByLabelText(
+      messages.writing.books.renameLabel,
+    );
+
+    expect(input).toHaveValue(first.title);
+
+    await user.clear(input);
+    await user.type(input, 'Libro primero bis');
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.writing.books.renameSubmit,
+      }),
+    );
+
+    expect(writing.renameBook).toHaveBeenCalledWith({
+      worldId: WORLD_A,
+      bookId: first.id,
+      title: 'Libro primero bis',
+    });
+    await waitFor(() => {
+      expect(bookButton('Libro primero bis')).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+    });
+  });
+
+  it('seleccionar otro libro recarga sus capítulos y activa el suyo', async () => {
+    const bookB = makeBook({
+      id: BOOK_B,
+      title: 'Libro segundo',
+      orderIndex: 1,
+    });
+    const chapterA = makeChapter({
+      id: 'cap-a',
+      bookId: BOOK_A,
+      title: 'Capítulo del libro A',
+    });
+    const chapterB = makeChapter({
+      id: 'cap-b',
+      bookId: BOOK_B,
+      title: 'Capítulo del libro B',
+    });
+    const listChapters = vi.fn(async ({ bookId }: WritingChapterListInput) =>
+      ipcOk<readonly WritingChapterSummary[]>(
+        bookId === BOOK_B ? [chapterB] : [chapterA],
+      ),
+    );
+    const getChapter = vi.fn(async ({ bookId }: WritingChapterGetInput) =>
+      ipcOk(makeDetail(bookId === BOOK_B ? chapterB : chapterA)),
+    );
+
+    installWritingApi({
+      listBooks: vi.fn(async () => ipcOk([makeBook(), bookB])),
+      listChapters,
+      getChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapterA.title });
+
+    const user = userEvent.setup();
+
+    await user.click(bookButton(bookB.title));
+
+    expect(
+      await screen.findByRole('heading', { level: 3, name: chapterB.title }),
+    ).toBeInTheDocument();
+    expect(listChapters).toHaveBeenLastCalledWith({
+      worldId: WORLD_A,
+      bookId: BOOK_B,
+    });
+    expect(chapterButton(chapterB.title)).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(screen.queryByText(chapterA.title)).toBeNull();
+    await waitFor(() => {
+      expect(getChapter).toHaveBeenLastCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_B,
+        chapterId: chapterB.id,
+      });
+    });
+  });
+
+  it('cambiar de libro guarda el borrador pendiente del anterior con su bookId', async () => {
+    const bookB = makeBook({
+      id: BOOK_B,
+      title: 'Libro segundo',
+      orderIndex: 1,
+    });
+    const chapterA = makeChapter({
+      id: 'cap-a',
+      bookId: BOOK_A,
+      title: 'Capítulo del libro A',
+    });
+    const chapterB = makeChapter({
+      id: 'cap-b',
+      bookId: BOOK_B,
+      title: 'Capítulo del libro B',
+    });
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      listBooks: vi.fn(async () => ipcOk([makeBook(), bookB])),
+      listChapters: vi.fn(async ({ bookId }: WritingChapterListInput) =>
+        ipcOk<readonly WritingChapterSummary[]>(
+          bookId === BOOK_B ? [chapterB] : [chapterA],
+        ),
+      ),
+      saveChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapterA.title });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.writing.editor.dialogue,
+      }),
+    );
+    expect(
+      screen.getByText(messages.writing.autosave.dirty),
+    ).toBeInTheDocument();
+
+    await user.click(bookButton(bookB.title));
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          worldId: WORLD_A,
+          bookId: BOOK_A,
+          chapterId: chapterA.id,
+        }),
+      );
+    });
+    await drain();
+  });
+
+  it('sin libros crea uno inicial y lo activa', async () => {
+    const created = makeBook({ id: BOOK_B, title: 'Libro inicial' });
+    const writing = installWritingApi({
+      listBooks: vi.fn(async () => ipcOk<readonly WritingBookSummary[]>([])),
+      createBook: vi.fn(async () => ipcOk(created)),
+    });
+
+    renderWriting(worldA);
+
+    await waitFor(() => {
+      expect(writing.createBook).toHaveBeenCalledWith({ worldId: WORLD_A });
+    });
+    await waitFor(() => {
+      expect(bookButton(created.title)).toHaveAttribute('aria-current', 'true');
+    });
   });
 
   it('ofrece dos subsecciones y recuerda la activa durante la sesión', async () => {
@@ -493,7 +815,10 @@ describe('vista de Escritura con capítulos', () => {
     );
 
     await waitFor(() => {
-      expect(writing.createChapter).toHaveBeenCalledWith({ worldId: WORLD_A });
+      expect(writing.createChapter).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+      });
     });
     expect(
       await screen.findByRole('heading', { level: 3, name: created.title }),
@@ -603,6 +928,7 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(writing.removeChapter).toHaveBeenCalledWith({
       worldId: WORLD_A,
+      bookId: BOOK_A,
       chapterId: second.id,
     });
     await waitFor(() => {
@@ -645,7 +971,10 @@ describe('vista de Escritura con capítulos', () => {
     );
 
     await waitFor(() => {
-      expect(writing.createChapter).toHaveBeenCalledWith({ worldId: WORLD_A });
+      expect(writing.createChapter).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+      });
     });
     expect(
       await screen.findByRole('heading', { level: 3, name: created.title }),
@@ -711,7 +1040,10 @@ describe('vista de Escritura con capítulos', () => {
     const view = renderWriting(worldA);
 
     await waitFor(() => {
-      expect(listChapters).toHaveBeenCalledWith({ worldId: WORLD_A });
+      expect(listChapters).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+      });
     });
 
     view.rerender(
@@ -810,6 +1142,7 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(writing.renameChapter).toHaveBeenCalledWith({
       worldId: WORLD_A,
+      bookId: BOOK_A,
       chapterId: second.id,
       title: 'Capítulo dos bis',
     });
@@ -851,6 +1184,7 @@ describe('vista de Escritura con capítulos', () => {
 
     expect(reorderChapter).toHaveBeenCalledWith({
       worldId: WORLD_A,
+      bookId: BOOK_A,
       chapterId: first.id,
       direction: 'down',
     });
@@ -1208,6 +1542,7 @@ describe('vista de Escritura con capítulos', () => {
     expect(editorContent()).not.toHaveTextContent('Texto del primer capítulo');
     expect(getChapter).toHaveBeenLastCalledWith({
       worldId: WORLD_A,
+      bookId: BOOK_A,
       chapterId: 'cap-2',
     });
   });
@@ -1340,7 +1675,11 @@ describe('vista de Escritura con capítulos', () => {
       { timeout: 3_000 },
     );
     expect(saveChapter).toHaveBeenCalledWith(
-      expect.objectContaining({ worldId: WORLD_A, chapterId: chapter.id }),
+      expect.objectContaining({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+        chapterId: chapter.id,
+      }),
     );
     expect(
       await screen.findByText(messages.writing.autosave.saved),
@@ -1377,7 +1716,7 @@ describe('vista de Escritura con capítulos', () => {
 
     await waitFor(() => {
       expect(saveChapter).toHaveBeenCalledWith(
-        expect.objectContaining({ chapterId: first.id }),
+        expect.objectContaining({ bookId: BOOK_A, chapterId: first.id }),
       );
     });
     await drain();
@@ -1476,7 +1815,11 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     expect(saveChapter).toHaveBeenCalledWith(
-      expect.objectContaining({ worldId: WORLD_A, chapterId: chapter.id }),
+      expect.objectContaining({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+        chapterId: chapter.id,
+      }),
     );
 
     await user.type(
