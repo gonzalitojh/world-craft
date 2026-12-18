@@ -4,17 +4,20 @@
  * Envuelve `RichTextEditor` con la etiqueta del capítulo, las menciones del
  * mundo y dos acciones rápidas de novela: «Diálogo» inserta una raya al inicio
  * del párrafo y entrecomilla la selección con comillas angulares, y «Poema o
- * canción» activa la cita y añade un salto duro para escribir versos. No guarda:
- * notifica cada cambio para que la vista mantenga el borrador.
+ * canción» activa la cita y añade un salto duro para escribir versos. El
+ * control del corrector enciende o apaga la revisión ortográfica de la sesión
+ * sin tocar el documento. No guarda: notifica cada cambio para que la vista
+ * mantenga el borrador.
  */
 import type { Editor } from '@tiptap/react';
-import { useId, useRef, type RefObject } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
 
 import type {
   EntityRichTextDocument,
   EntitySummary,
 } from '../../shared/contracts/entities';
 import { Button } from '../components/button';
+import { Checkbox } from '../components/checkbox';
 import { RichTextEditor } from '../components/editor/rich-text-editor';
 import { useI18n } from '../i18n/provider';
 
@@ -44,6 +47,9 @@ const DIALOGUE_DASH = '— ';
 const OPEN_QUOTE = '«';
 const CLOSE_QUOTE = '»';
 
+/** Idioma inicial del corrector; admite cualquier código BCP 47. */
+const SPELLCHECK_LANGUAGE = 'es';
+
 /**
  * Editor enriquecido del capítulo con las acciones rápidas de novela.
  *
@@ -68,6 +74,7 @@ export function WritingEditor({
   const statusId = useId();
   const localRef = useRef<Editor | null>(null);
   const editor = editorRef ?? localRef;
+  const [spellCheck, setSpellCheck] = useState(true);
 
   const insertDialogue = (): void => {
     const instance = editor.current;
@@ -155,6 +162,14 @@ export function WritingEditor({
           >
             {text.verse}
           </Button>
+          <Checkbox
+            label={text.spellCheck}
+            checked={spellCheck}
+            disabled={disabled}
+            onChange={(event) => {
+              setSpellCheck(event.target.checked);
+            }}
+          />
         </div>
       )}
 
@@ -165,6 +180,8 @@ export function WritingEditor({
         candidates={candidates}
         disabled={disabled}
         readOnly={readOnly}
+        spellCheck={spellCheck}
+        language={SPELLCHECK_LANGUAGE}
         entityLinks={candidatesState === 'ready' ? 'enabled' : 'disabled'}
         onChange={onChange}
         {...(onOpenEntity === undefined ? {} : { onOpenEntity })}

@@ -65,6 +65,13 @@ export interface RichTextEditorProps {
   readonly disabled?: boolean;
   /** Modo lectura: sin barra, sin selector y sin atributos de formulario. */
   readonly readOnly?: boolean;
+  /**
+   * Corrector ortográfico del área editable. Ausente conserva la herencia del
+   * contenedor (activada en la ventana); `false` lo apaga sin tocar el texto.
+   */
+  readonly spellCheck?: boolean | undefined;
+  /** Código BCP 47 del idioma del texto; ausente no declara idioma. */
+  readonly language?: string | undefined;
   /** `off` no monta enlace ni menciones; `disabled` los deja deshabilitados. */
   readonly entityLinks?: EntityLinkMode;
   /** Con `false`, Ctrl/Cmd+clic y «Abrir enlace» no navegan. */
@@ -96,6 +103,8 @@ export function RichTextEditor({
   hint,
   disabled = false,
   readOnly = false,
+  spellCheck,
+  language,
   entityLinks = 'enabled',
   navigateLinks = true,
   onChange,
@@ -150,6 +159,10 @@ export function RichTextEditor({
     editorProps: {
       attributes: {
         class: 'wc-editor__content',
+        ...(spellCheck === undefined
+          ? {}
+          : { spellcheck: spellCheck ? 'true' : 'false' }),
+        ...(language === undefined ? {} : { lang: language }),
       },
     },
     onUpdate: ({ editor: current }) => {
@@ -316,6 +329,29 @@ export function RichTextEditor({
     mentionState.open,
     activeOptionId,
   ]);
+
+  // El corrector y el idioma son atributos del área editable, no del
+  // documento: se actualizan en el DOM sin transacción para que el cambio sea
+  // inmediato y no dispare `onUpdate` ni el autoguardado.
+  useEffect(() => {
+    if (editor === null) {
+      return;
+    }
+
+    const dom = editor.view.dom;
+
+    if (spellCheck === undefined) {
+      dom.removeAttribute('spellcheck');
+    } else {
+      dom.setAttribute('spellcheck', spellCheck ? 'true' : 'false');
+    }
+
+    if (language === undefined) {
+      dom.removeAttribute('lang');
+    } else {
+      dom.setAttribute('lang', language);
+    }
+  }, [editor, spellCheck, language]);
 
   useEffect(() => {
     if (editor === null) {

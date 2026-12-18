@@ -2295,6 +2295,7 @@ export const es = {
         'Inserta una raya al inicio del párrafo y entrecomilla la selección con comillas angulares.',
       verse: 'Poema o canción',
       verseHint: 'Activa la cita y añade un salto de verso.',
+      spellCheck: 'Corrector ortográfico',
       loading: 'Cargando el capítulo…',
       errorTitle: 'No se pudo cargar el capítulo',
       errorDescription:

@@ -120,15 +120,19 @@ interface HarnessOptions {
   readonly readOnly?: boolean;
   readonly disabled?: boolean;
   readonly candidates?: readonly EntitySummary[];
+  readonly spellCheck?: boolean;
+  readonly language?: string;
   readonly onChange?: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity?: (entityId: string) => void;
 }
 
-function renderEditor(options: HarnessOptions = {}) {
-  const editorRef = createRef<Editor>();
-  const onChange = options.onChange ?? vi.fn();
-  const onOpenEntity = options.onOpenEntity ?? vi.fn();
-  const view = render(
+function editorTree(
+  options: HarnessOptions,
+  editorRef: RefObject<Editor | null>,
+  onChange: (document: EntityRichTextDocument | null) => void,
+  onOpenEntity: (entityId: string) => void,
+) {
+  return (
     <I18nProvider locale="es">
       <RichTextEditor
         document={options.document ?? null}
@@ -137,14 +141,28 @@ function renderEditor(options: HarnessOptions = {}) {
         hint={messages.entities.detail.descriptionHint}
         readOnly={options.readOnly ?? false}
         disabled={options.disabled ?? false}
+        spellCheck={options.spellCheck}
+        language={options.language}
         onChange={onChange}
         onOpenEntity={onOpenEntity}
         editorRef={editorRef}
       />
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
 
-  return { ...view, editorRef, onChange, onOpenEntity };
+function renderEditor(options: HarnessOptions = {}) {
+  const editorRef = createRef<Editor>();
+  const onChange = options.onChange ?? vi.fn();
+  const onOpenEntity = options.onOpenEntity ?? vi.fn();
+  const view = render(editorTree(options, editorRef, onChange, onOpenEntity));
+  const rerenderWith = (next: HarnessOptions): void => {
+    view.rerender(
+      editorTree({ ...options, ...next }, editorRef, onChange, onOpenEntity),
+    );
+  };
+
+  return { ...view, editorRef, onChange, onOpenEntity, rerenderWith };
 }
 
 async function ready(editorRef: RefObject<Editor | null>): Promise<Editor> {
@@ -1042,5 +1060,50 @@ describe('modo lectura', () => {
     ]) {
       expect(dom).not.toHaveAttribute(attribute);
     }
+  });
+});
+
+describe('corrector ortográfico e idioma', () => {
+  it('sin props no declara corrector ni idioma', async () => {
+    const { editorRef } = renderEditor();
+
+    await ready(editorRef);
+
+    expect(editorElement()).not.toHaveAttribute('spellcheck');
+    expect(editorElement()).not.toHaveAttribute('lang');
+  });
+
+  it('aplica spellcheck y lang al área editable', async () => {
+    const { editorRef } = renderEditor({ spellCheck: true, language: 'es' });
+
+    await ready(editorRef);
+
+    expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+    expect(editorElement()).toHaveAttribute('lang', 'es');
+  });
+
+  it('desactivar el corrector actualiza el atributo sin tocar el documento', async () => {
+    const onChange = vi.fn();
+    const { editorRef, rerenderWith } = renderEditor({
+      document: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Hola' }] },
+        ],
+      },
+      spellCheck: true,
+      language: 'es',
+      onChange,
+    });
+    const editor = await ready(editorRef);
+
+    onChange.mockClear();
+
+    rerenderWith({ spellCheck: false });
+
+    expect(editorElement()).toHaveAttribute('spellcheck', 'false');
+    expect(editorElement()).toHaveAttribute('lang', 'es');
+    expect(editor.getText()).toBe('Hola');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

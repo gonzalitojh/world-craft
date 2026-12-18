@@ -266,6 +266,7 @@ describe('editor de novela', () => {
     expect(
       screen.queryByRole('button', { name: messages.writing.editor.dialogue }),
     ).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
     expect(editorElement().getAttribute('role')).toBeNull();
     expect(editorElement().getAttribute('aria-label')).toBeNull();
     expect(editorElement().getAttribute('tabindex')).toBeNull();
@@ -302,5 +303,49 @@ describe('editor de novela', () => {
     );
 
     expect(onRetryCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it('el corrector arranca activo en español con un control accesible', async () => {
+    const { editorRef } = renderWritingEditor();
+
+    await ready(editorRef);
+
+    expect(
+      screen.getByRole('checkbox', {
+        name: messages.writing.editor.spellCheck,
+      }),
+    ).toBeChecked();
+    expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+    expect(editorElement()).toHaveAttribute('lang', 'es');
+  });
+
+  it('desactivar el corrector no altera el documento ni dispara cambios', async () => {
+    const onChange = vi.fn();
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+      onChange,
+    });
+    const editor = await ready(editorRef);
+    const before = editor.getJSON();
+
+    onChange.mockClear();
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: messages.writing.editor.spellCheck,
+      }),
+    );
+
+    expect(
+      screen.getByRole('checkbox', {
+        name: messages.writing.editor.spellCheck,
+      }),
+    ).not.toBeChecked();
+    expect(editorElement()).toHaveAttribute('spellcheck', 'false');
+    expect(editorRef.current).toBe(editor);
+    expect(editor.getJSON()).toEqual(before);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
