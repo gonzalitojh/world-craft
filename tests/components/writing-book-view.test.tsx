@@ -68,7 +68,7 @@ const chapters = [chapterOne, chapterTwo];
 
 function createHandlers() {
   return {
-    onSelectChapter: vi.fn(),
+    onOpenChapter: vi.fn(),
     onCreateChapter: vi.fn(),
     onRenameChapter: vi.fn(),
     onMoveChapter: vi.fn(),
@@ -164,15 +164,29 @@ describe('portada del libro', () => {
 
   it('selecciona un capítulo y crea uno nuevo desde la portada', async () => {
     const user = userEvent.setup();
-    const { onSelectChapter, onCreateChapter } = renderBookView();
+    const { onOpenChapter, onCreateChapter } = renderBookView();
 
     await user.click(chapterButton(chapterOne.title));
     await user.click(
       screen.getByRole('button', { name: messages.writing.chapters.create }),
     );
 
-    expect(onSelectChapter).toHaveBeenCalledWith(chapterOne.id);
+    expect(onOpenChapter).toHaveBeenCalledWith(chapterOne);
     expect(onCreateChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('gestiona un capítulo sin abrirlo', async () => {
+    const user = userEvent.setup();
+    const { onOpenChapter, onMoveChapter } = renderBookView();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.writing.chapters.moveDownNamed(chapterOne.title),
+      }),
+    );
+
+    expect(onMoveChapter).toHaveBeenCalledWith(chapterOne.id, 'down');
+    expect(onOpenChapter).not.toHaveBeenCalled();
   });
 
   it('con busy deshabilita las acciones y no crea capítulos', async () => {

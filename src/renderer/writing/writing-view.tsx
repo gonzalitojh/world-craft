@@ -58,8 +58,7 @@ export interface WritingPageProps {
    * selección no navega.
    */
   readonly onOpenChapter?:
-    | ((chapter: WritingChapterSummary) => void)
-    | undefined;
+    ((chapter: WritingChapterSummary) => void) | undefined;
 }
 
 /**
@@ -359,15 +358,6 @@ export function WritingPage({ world, onOpenChapter }: WritingPageProps) {
   const endPending = (): void => {
     pendingRef.current = false;
     setPending(false);
-  };
-
-  /** Pide al shell abrir el capítulo elegido en su pestaña. */
-  const handleSelectChapter = (chapterId: string): void => {
-    const chapter = chapters.find((candidate) => candidate.id === chapterId);
-
-    if (chapter !== undefined) {
-      onOpenChapter?.(chapter);
-    }
   };
 
   const handleCreate = async (): Promise<void> => {
@@ -702,7 +692,7 @@ export function WritingPage({ world, onOpenChapter }: WritingPageProps) {
                           book={activeBook}
                           chapters={chapters}
                           busy={pending}
-                          onSelectChapter={handleSelectChapter}
+                          onOpenChapter={onOpenChapter}
                           onCreateChapter={() => {
                             void handleCreate();
                           }}

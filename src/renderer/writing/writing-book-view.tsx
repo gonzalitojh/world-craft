@@ -23,7 +23,14 @@ export interface WritingBookViewProps {
   readonly chapters: readonly WritingChapterSummary[];
   /** Deshabilita toda acción mientras hay una mutación pendiente. */
   readonly busy?: boolean;
-  readonly onSelectChapter: (chapterId: string) => void;
+  /**
+   * Abre un capítulo en su pestaña del shell.
+   *
+   * La portada no edita capítulos: solo pide su apertura. Sin callback (p. ej.
+   * en pruebas aisladas) la selección no navega.
+   */
+  readonly onOpenChapter?:
+    ((chapter: WritingChapterSummary) => void) | undefined;
   readonly onCreateChapter: () => void;
   readonly onRenameChapter: (chapterId: string, title: string) => void;
   readonly onMoveChapter: (
@@ -45,7 +52,7 @@ export function WritingBookView({
   book,
   chapters,
   busy = false,
-  onSelectChapter,
+  onOpenChapter,
   onCreateChapter,
   onRenameChapter,
   onMoveChapter,
@@ -82,7 +89,15 @@ export function WritingBookView({
         chapters={chapters}
         activeChapterId={null}
         busy={busy}
-        onSelect={onSelectChapter}
+        onSelect={(chapterId) => {
+          const chapter = chapters.find(
+            (candidate) => candidate.id === chapterId,
+          );
+
+          if (chapter !== undefined) {
+            onOpenChapter?.(chapter);
+          }
+        }}
         onCreate={onCreateChapter}
         onRename={onRenameChapter}
         onMove={onMoveChapter}
