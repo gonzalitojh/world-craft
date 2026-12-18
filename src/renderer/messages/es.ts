@@ -2303,6 +2303,15 @@ export const es = {
       mentionsError: 'No se pudieron cargar las menciones del mundo.',
       mentionsRetry: 'Reintentar',
     },
+    autosave: {
+      groupLabel: 'Estado del guardado del capítulo',
+      idle: 'Sin cambios',
+      dirty: 'Cambios sin guardar',
+      saving: 'Guardando…',
+      saved: 'Guardado',
+      error: 'No se pudo guardar el capítulo. El texto sigue en el editor.',
+      retry: 'Reintentar',
+    },
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',

@@ -4,10 +4,16 @@
  * Es una sección del mundo, no una pestaña propia: no llama a la API de
  * pestañas. La vista es dueña de la lista de capítulos: los carga por IPC,
  * bloquea mutaciones concurrentes y recarga tras cada cambio conservando el
- * capítulo activo. También carga el documento del capítulo activo y mantiene su
- * borrador en memoria; el guardado llega en la issue siguiente.
+ * capítulo activo. También carga el documento del capítulo activo, mantiene su
+ * borrador en memoria y lo autoguarda por IPC con estado visible.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+} from 'react';
 
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type { WorldDetail } from '../../shared/contracts/worlds';
@@ -21,6 +27,7 @@ import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
+import { useWritingAutosave } from './use-writing-autosave';
 
 /** Estado de la lista de capítulos. */
 type ChaptersStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -109,6 +116,29 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
 
   const worldId = world?.id ?? null;
   const candidates = useEntityCandidates(worldId);
+  // Autoguardado del capítulo activo: la vista le entrega cada borrador y pinta
+  // su estado; al cambiar de capítulo o desmontar se fuerza lo pendiente.
+  const autosave = useWritingAutosave({
+    worldId,
+    chapterId: activeChapterId,
+    save: api.saveChapter,
+    onSaved: (saved) => {
+      // Refresca solo los metadatos derivados del texto; el título puede haber
+      // cambiado por otra operación y no se pisa con la respuesta del guardado.
+      setChapters((current) =>
+        current.map((chapter) =>
+          chapter.id === saved.id
+            ? {
+                ...chapter,
+                wordCount: saved.wordCount,
+                textPreview: saved.textPreview,
+                updatedAt: saved.updatedAt,
+              }
+            : chapter,
+        ),
+      );
+    },
+  });
   // Sin resultado para el mundo abierto se pinta «cargando»: el efecto no
   // fija estado de forma síncrona.
   const status: ChaptersStatus =
@@ -254,21 +284,33 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
 
   // Solo se aceptan ediciones del capítulo que sigue activo: el editor se
   // desmonta al cambiar, así que una transición tardía no puede pisar el nuevo.
+  // El borrador aceptado se encola para el autoguardado.
   const handleChapterChange = (
     document: EntityRichTextDocument | null,
   ): void => {
-    setChapterSnapshot((current) => {
-      if (
-        current === null ||
-        current.status !== 'ready' ||
-        current.worldId !== worldId ||
-        current.chapterId !== activeChapterId
-      ) {
-        return current;
-      }
+    const current = chapterSnapshot;
 
-      return { ...current, draft: document };
-    });
+    if (
+      current === null ||
+      current.status !== 'ready' ||
+      current.worldId !== worldId ||
+      current.chapterId !== activeChapterId
+    ) {
+      return;
+    }
+
+    setChapterSnapshot({ ...current, draft: document });
+    autosave.schedule(document);
+  };
+
+  const handleEditorBlur = (event: FocusEvent<HTMLDivElement>): void => {
+    const next = event.relatedTarget;
+
+    if (next instanceof Node && event.currentTarget.contains(next)) {
+      return;
+    }
+
+    void autosave.flush();
   };
 
   const announce = (message: string): void => {
@@ -582,15 +624,46 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                     </div>
                   </section>
                 ) : chapterStatus === 'ready' && chapterSnapshot !== null ? (
-                  <WritingEditor
-                    document={chapterSnapshot.draft}
-                    chapterTitle={activeChapter.title}
-                    candidates={candidates.candidates}
-                    candidatesState={candidates.state}
-                    onRetryCandidates={candidates.retry}
-                    onChange={handleChapterChange}
-                    onOpenEntity={onOpenEntity}
-                  />
+                  <>
+                    <div
+                      className="wc-writing-editor__status"
+                      role="group"
+                      aria-label={writing.autosave.groupLabel}
+                    >
+                      <p
+                        className={
+                          autosave.state === 'error'
+                            ? 'wc-form__error'
+                            : 'wc-page__note'
+                        }
+                        role={autosave.state === 'error' ? 'alert' : 'status'}
+                      >
+                        {writing.autosave[autosave.state]}
+                      </p>
+                      {autosave.state === 'error' ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            void autosave.retry();
+                          }}
+                        >
+                          {writing.autosave.retry}
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div onBlur={handleEditorBlur}>
+                      <WritingEditor
+                        document={chapterSnapshot.draft}
+                        chapterTitle={activeChapter.title}
+                        candidates={candidates.candidates}
+                        candidatesState={candidates.state}
+                        onRetryCandidates={candidates.retry}
+                        onChange={handleChapterChange}
+                        onOpenEntity={onOpenEntity}
+                      />
+                    </div>
+                  </>
                 ) : null}
               </>
             )}

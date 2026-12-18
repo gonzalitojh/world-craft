@@ -20,6 +20,7 @@ import type {
   WritingChapterListInput,
   WritingChapterRenameInput,
   WritingChapterRemoveInput,
+  WritingChapterSaveInput,
   WritingChapterSummary,
 } from '@/shared/contracts/writing';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
@@ -142,6 +143,7 @@ type WritingViewApi = Pick<
   | 'renameChapter'
   | 'reorderChapter'
   | 'removeChapter'
+  | 'saveChapter'
 >;
 
 function installWritingApi(
@@ -159,6 +161,8 @@ function installWritingApi(
     renameChapter: async () => ipcOk(null),
     reorderChapter: async () => ipcOk<readonly WritingChapterSummary[]>([]),
     removeChapter: async () => ipcOk({ deleted: true }),
+    saveChapter: async ({ chapterId, document }) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
     ...overrides,
   };
 
@@ -177,6 +181,13 @@ function deferred<T>() {
   });
 
   return { promise, resolve };
+}
+
+/** Deja correr las microtareas y temporizadores pendientes dentro de `act`. */
+async function drain(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 function renderWriting(world: WorldDetail | null) {
@@ -1116,6 +1127,123 @@ describe('vista de Escritura con capítulos', () => {
       expect(getChapter).toHaveBeenCalledTimes(2);
       expect(editorContent()).toHaveTextContent('Contenido recuperado');
     });
+  });
+
+  it('escribir marca cambios y guarda automáticamente tras la pausa', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      saveChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+    const dialogue = await screen.findByRole('button', {
+      name: messages.writing.editor.dialogue,
+    });
+
+    await user.click(dialogue);
+
+    expect(
+      screen.getByText(messages.writing.autosave.dirty),
+    ).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(saveChapter).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 3_000 },
+    );
+    expect(saveChapter).toHaveBeenCalledWith(
+      expect.objectContaining({ worldId: WORLD_A, chapterId: chapter.id }),
+    );
+    expect(
+      await screen.findByText(messages.writing.autosave.saved),
+    ).toBeInTheDocument();
+  });
+
+  it('cambiar de capítulo fuerza el guardado pendiente del anterior', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([first, second])),
+      saveChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: first.title });
+
+    const user = userEvent.setup();
+    const dialogue = await screen.findByRole('button', {
+      name: messages.writing.editor.dialogue,
+    });
+
+    await user.click(dialogue);
+    await user.click(chapterButton(second.title));
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalledWith(
+        expect.objectContaining({ chapterId: first.id }),
+      );
+    });
+    await drain();
+  });
+
+  it('si falla el guardado conserva el texto y permite reintentar', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi
+      .fn()
+      .mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'))
+      .mockImplementation(
+        async ({ chapterId, document }: WritingChapterSaveInput) =>
+          ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+      );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      saveChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+    const dialogue = await screen.findByRole('button', {
+      name: messages.writing.editor.dialogue,
+    });
+
+    await user.click(dialogue);
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3_000 });
+
+    expect(alert).toHaveTextContent(messages.writing.autosave.error);
+    expect(editorContent()).toHaveTextContent('—');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.autosave.retry }),
+    );
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByText(messages.writing.autosave.saved),
+    ).toBeInTheDocument();
   });
 
   it('no tiene violaciones críticas de axe con capítulos', async () => {
