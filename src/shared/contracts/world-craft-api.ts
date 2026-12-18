@@ -167,6 +167,9 @@ import {
   type WorldCraftVersionsApi,
 } from './versions';
 import {
+  isWritingBookDeleteResult,
+  isWritingBookDetail,
+  isWritingBookList,
   isWritingChapterDeleteResult,
   isWritingChapterDetail,
   isWritingChapterList,
@@ -176,6 +179,12 @@ import {
   isWritingIdeaRemoveResult,
   isWritingVersionCreateResult,
   isWritingVersionRestoreResult,
+  type WritingBookCreateInput,
+  type WritingBookDetail,
+  type WritingBookListInput,
+  type WritingBookRemoveInput,
+  type WritingBookRenameInput,
+  type WritingBookReorderInput,
   type WritingChapterCreateInput,
   type WritingChapterDetail,
   type WritingChapterGetInput,
@@ -425,6 +434,12 @@ function isNullableRelationType(value: unknown): value is RelationType | null {
 
 function isNullableRelationEdge(value: unknown): value is RelationEdge | null {
   return value === null || isRelationEdge(value);
+}
+
+function isNullableWritingBookDetail(
+  value: unknown,
+): value is WritingBookDetail | null {
+  return value === null || isWritingBookDetail(value);
 }
 
 function isNullableWritingChapterDetail(
@@ -808,6 +823,36 @@ export function createWorldCraftApi(
   });
 
   const writing: WorldCraftWritingApi = Object.freeze({
+    listBooks: (input: WritingBookListInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingBooksList,
+        input,
+        isWritingBookList,
+      ),
+    createBook: (input: WritingBookCreateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingBooksCreate,
+        input,
+        isWritingBookDetail,
+      ),
+    renameBook: (input: WritingBookRenameInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingBooksRename,
+        input,
+        isNullableWritingBookDetail,
+      ),
+    reorderBook: (input: WritingBookReorderInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingBooksReorder,
+        input,
+        isWritingBookList,
+      ),
+    removeBook: (input: WritingBookRemoveInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingBooksRemove,
+        input,
+        isWritingBookDeleteResult,
+      ),
     listChapters: (input: WritingChapterListInput) =>
       invokeWorldCommand(
         IPC_CHANNELS.writingChaptersList,

@@ -14,6 +14,7 @@ import {
 import type { EntityTypeSummary } from '@/shared/contracts/entity-types';
 import type { EntityDetail } from '@/shared/contracts/entities';
 import type { UiPreferences } from '@/shared/contracts/preferences';
+import type { WritingBookSummary } from '@/shared/contracts/writing';
 import type {
   WorldActivityEntry,
   WorldDetail,
@@ -91,6 +92,18 @@ const duplicatedEntity: EntityDetail = {
   description: null,
   attributes: {},
   gallery: [],
+};
+
+const writingBook: WritingBookSummary = {
+  id: '01900000-0000-7000-8000-000000000021',
+  worldId: world.id,
+  title: 'Trilogía del umbral',
+  description: 'La guerra del norte contada desde dentro.',
+  orderIndex: 0,
+  chapterCount: 12,
+  wordCount: 48_000,
+  createdAt: 1_760_000_000_000,
+  updatedAt: 1_760_000_100_000,
 };
 
 function createPreferences(theme: 'light' | 'dark'): UiPreferences {
@@ -1116,6 +1129,11 @@ describe('world-craft-api', () => {
     const api = createWorldCraftApi({ invoke });
 
     expect(Object.keys(api.writing)).toEqual([
+      'listBooks',
+      'createBook',
+      'renameBook',
+      'reorderBook',
+      'removeBook',
       'listChapters',
       'getChapter',
       'createChapter',
@@ -1199,6 +1217,159 @@ describe('world-craft-api', () => {
       IPC_CHANNELS.writingVersionsCreate,
       versionInput,
     );
+  });
+
+  it('envía los canales y payloads de libros y valida la forma', async () => {
+    const invoke = vi.fn(async (): Promise<unknown> => ({
+      ok: true,
+      data: [writingBook],
+    }));
+    const api = createWorldCraftApi({ invoke });
+
+    const listInput = { worldId: world.id };
+
+    await expect(api.writing.listBooks(listInput)).resolves.toEqual({
+      ok: true,
+      data: [writingBook],
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingBooksList,
+      listInput,
+    );
+
+    const createInput = { worldId: world.id, title: writingBook.title };
+
+    invoke.mockResolvedValueOnce({ ok: true, data: writingBook });
+    await expect(api.writing.createBook(createInput)).resolves.toEqual({
+      ok: true,
+      data: writingBook,
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingBooksCreate,
+      createInput,
+    );
+
+    const renameInput = {
+      worldId: world.id,
+      bookId: writingBook.id,
+      title: 'Trilogía revisada',
+    };
+
+    invoke.mockResolvedValueOnce({ ok: true, data: writingBook });
+    await expect(api.writing.renameBook(renameInput)).resolves.toEqual({
+      ok: true,
+      data: writingBook,
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingBooksRename,
+      renameInput,
+    );
+
+    invoke.mockResolvedValueOnce({ ok: true, data: null });
+    await expect(api.writing.renameBook(renameInput)).resolves.toEqual({
+      ok: true,
+      data: null,
+    });
+
+    const reorderInput = {
+      worldId: world.id,
+      bookId: writingBook.id,
+      direction: 'down' as const,
+    };
+
+    invoke.mockResolvedValueOnce({ ok: true, data: [writingBook] });
+    await expect(api.writing.reorderBook(reorderInput)).resolves.toEqual({
+      ok: true,
+      data: [writingBook],
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingBooksReorder,
+      reorderInput,
+    );
+
+    const removeInput = { worldId: world.id, bookId: writingBook.id };
+
+    invoke.mockResolvedValueOnce({ ok: true, data: { deleted: true } });
+    await expect(api.writing.removeBook(removeInput)).resolves.toEqual({
+      ok: true,
+      data: { deleted: true },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.writingBooksRemove,
+      removeInput,
+    );
+  });
+
+  it('degrada a INTERNAL_ERROR las respuestas de libros incoherentes', async () => {
+    const malformed = createWorldCraftApi({
+      invoke: async () => ({
+        ok: true,
+        data: [{ ...writingBook, wordCount: 'muchas' }],
+      }),
+    });
+
+    await expect(
+      malformed.writing.listBooks({ worldId: world.id }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+
+    const brokenRename = createWorldCraftApi({
+      invoke: async () => ({ ok: true, data: { ...writingBook, title: 7 } }),
+    });
+
+    await expect(
+      brokenRename.writing.renameBook({
+        worldId: world.id,
+        bookId: writingBook.id,
+        title: 'Trilogía revisada',
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+
+    const rejected = createWorldCraftApi({
+      invoke: async () => {
+        throw new Error('transporte roto');
+      },
+    });
+
+    await expect(
+      rejected.writing.removeBook({
+        worldId: world.id,
+        bookId: writingBook.id,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+
+    const brokenCreate = createWorldCraftApi({
+      invoke: async () => ({
+        ok: true,
+        data: { ...writingBook, chapterCount: 'muchos' },
+      }),
+    });
+
+    await expect(
+      brokenCreate.writing.createBook({ worldId: world.id }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+
+    const brokenReorder = createWorldCraftApi({
+      invoke: async () => ({ ok: true, data: [null] }),
+    });
+
+    await expect(
+      brokenReorder.writing.reorderBook({
+        worldId: world.id,
+        bookId: writingBook.id,
+        direction: 'up',
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+
+    const brokenRemove = createWorldCraftApi({
+      invoke: async () => ({ ok: true, data: { deleted: 'sí' } }),
+    });
+
+    await expect(
+      brokenRemove.writing.removeBook({
+        worldId: world.id,
+        bookId: writingBook.id,
+      }),
+    ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
   });
 
   it('acepta null y degrada una idea malformada en las guardas de ideas', async () => {

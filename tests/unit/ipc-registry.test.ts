@@ -20,7 +20,24 @@ import { createUnavailableRelationsService } from '@/main/relations/service';
 import { createUnavailableSearchService } from '@/main/search/service';
 import { createUnavailableUpdatesService } from '@/main/updates/service';
 import { createUnavailableWorldsService } from '@/main/worlds/service';
-import { IPC_CHANNELS, IPC_CHANNEL_LIST } from '@/shared/contracts/channels';
+import {
+  IPC_CHANNELS,
+  IPC_CHANNEL_LIST,
+  type IpcChannel,
+} from '@/shared/contracts/channels';
+
+/**
+ * Canales de libros ya declarados en la allowlist cuyos handlers IPC llegan
+ * en #370. Al implementarlos se retira esta exclusión y la comparación vuelve
+ * a hacerse contra IPC_CHANNEL_LIST completo.
+ */
+const PENDING_BOOK_HANDLER_CHANNELS: readonly IpcChannel[] = [
+  IPC_CHANNELS.writingBooksList,
+  IPC_CHANNELS.writingBooksCreate,
+  IPC_CHANNELS.writingBooksRename,
+  IPC_CHANNELS.writingBooksReorder,
+  IPC_CHANNELS.writingBooksRemove,
+];
 
 const createHandlers = () =>
   createIpcHandlers({
@@ -169,8 +186,11 @@ describe('createIpcRouter', () => {
 describe('createIpcHandlers', () => {
   it('registra exactamente los canales de la allowlist', () => {
     const handlers = createHandlers();
+    const expectedChannels = IPC_CHANNEL_LIST.filter(
+      (channel) => !PENDING_BOOK_HANDLER_CHANNELS.includes(channel),
+    );
 
-    expect(Object.keys(handlers).sort()).toEqual([...IPC_CHANNEL_LIST].sort());
+    expect(Object.keys(handlers).sort()).toEqual([...expectedChannels].sort());
   });
 
   it('valida el parche de preferencias y no persiste en modo seguro', async () => {
@@ -346,6 +366,8 @@ describe('registerIpcHandlers', () => {
 
     registerIpcHandlers(ipcMain, createHandlers());
 
+    // `registerIpcHandlers` recorre la allowlist completa, también los canales
+    // de libros cuyos handlers llegan en #370: aquí no se excluye ninguno.
     expect([...listeners.keys()].sort()).toEqual([...IPC_CHANNEL_LIST].sort());
   });
 
