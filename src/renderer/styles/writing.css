@@ -1,8 +1,9 @@
 /* ==========================================================================
- * Escritura: gestor de capítulos.
+ * Escritura: libros, capítulos y página del capítulo.
  * --------------------------------------------------------------------------
- * Dos columnas: el panel de capítulos y el capítulo activo. Usa solo roles
- * semánticos del sistema; no hay colores literales ni overrides por tema.
+ * Dos columnas para el manuscrito (libros y portada del libro) y una columna
+ * centrada de lectura para la pestaña del capítulo. Usa solo roles semánticos
+ * del sistema; no hay colores literales ni overrides por tema.
  * ========================================================================== */
 
 .wc-writing {
@@ -201,6 +202,32 @@
 
 .wc-writing-book-view__header > * {
   margin: 0;
+}
+
+/* --- Página del capítulo -------------------------------------------------- */
+
+/*
+ * La pestaña del capítulo es una sola columna de lectura centrada: el editor
+ * manda y crece con el texto en vez de desplazarse dentro de una caja pequeña.
+ */
+.wc-writing-chapter-page {
+  max-inline-size: 52rem;
+}
+
+.wc-writing-chapter-page__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__header > * {
+  margin: 0;
+}
+
+.wc-writing-chapter-page__editor .wc-editor__content {
+  min-block-size: 60vh;
+  max-block-size: none;
 }
 
 /* --- Historial del capítulo ---------------------------------------------- */

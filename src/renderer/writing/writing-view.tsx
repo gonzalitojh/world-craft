@@ -4,24 +4,15 @@
  * Es una sección del mundo, no una pestaña propia: no llama a la API de
  * pestañas. La vista es dueña de las listas de libros y de capítulos: las carga
  * por IPC, bloquea mutaciones concurrentes y recarga tras cada cambio
- * conservando el libro y el capítulo activos. También carga el documento del
- * capítulo activo, mantiene su borrador en memoria y lo autoguarda por IPC con
- * estado visible.
+ * conservando el libro activo. No edita capítulos: la columna lateral lista los
+ * libros y la principal muestra la portada del libro activo, y elegir un
+ * capítulo pide al shell que abra su pestaña con `onOpenChapter`.
  *
- * La columna lateral lista los libros y la principal decide según la selección:
- * la portada del libro (`WritingBookView`) mientras no hay capítulo activo o la
- * vista del capítulo con su editor e historial cuando se elige uno. Volver al
- * libro cierra el capítulo tras forzar su autoguardado.
+ * El editor del capítulo vive en su propia página (`WritingChapterPage`), que
+ * ocupa la pestaña del capítulo con una columna centrada de lectura.
  */
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FocusEvent,
-} from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type { WorldDetail } from '../../shared/contracts/worlds';
 import type {
   WritingBookSummary,
@@ -31,35 +22,13 @@ import type {
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
 import { Tabs } from '../components/tabs';
-import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { WritingBooksPanel } from './writing-books-panel';
 import { WritingBookView } from './writing-book-view';
 import { WritingBrainstormPanel } from './writing-brainstorm-panel';
-import { WritingEditor } from './writing-editor';
-import { WritingHistoryPanel } from './writing-history-panel';
-import { useWritingAutosave } from './use-writing-autosave';
 
 /** Estado de la lista de capítulos o de libros. */
 type ChaptersStatus = 'idle' | 'loading' | 'ready' | 'error';
-
-/** Estado del documento del capítulo activo. */
-type ChapterStatus = 'idle' | 'loading' | 'ready' | 'error';
-
-/**
- * Última lectura del capítulo activo.
- *
- * `revision` distingue un reintento de la misma lectura: mientras no coincide,
- * la vista se pinta como cargando y una respuesta vieja no escribe estado.
- */
-interface ChapterSnapshot {
-  readonly worldId: string;
-  readonly bookId: string;
-  readonly chapterId: string;
-  readonly revision: number;
-  readonly status: 'ready' | 'error';
-  readonly draft: EntityRichTextDocument | null;
-}
 
 /** Resultado interno de una lectura de capítulos. */
 type ChaptersRequest =
@@ -81,19 +50,12 @@ export interface WritingPageProps {
   /** Mundo de la sección; `null` cuando todavía no hay ninguno abierto. */
   readonly world: WorldDetail | null;
   /**
-   * Abre la pestaña de una ficha existente desde una mención del editor.
+   * Abre un capítulo en su pestaña del shell.
    *
-   * Contrato para las rebanadas siguientes: el editor ya lo usa, pero la
-   * navegación todavía no está conectada en la aplicación.
+   * La sección no edita capítulos: la portada del libro solo pide su apertura.
+   * Sin callback (p. ej. en pruebas aisladas) la selección no navega.
    */
-  readonly onOpenEntity?: (entityId: string) => void;
-  /**
-   * Abre un capítulo en el editor.
-   *
-   * Contrato para las rebanadas siguientes: el editor del capítulo activo ya
-   * vive en esta vista, así que de momento no se usa.
-   */
-  readonly onOpenChapter?: (chapterId: string) => void;
+  readonly onOpenChapter?: ((chapterId: string) => void) | undefined;
 }
 
 /**
@@ -102,14 +64,12 @@ export interface WritingPageProps {
  * Carga los libros del mundo activo al montarse y al cambiar de mundo (la
  * vista no se remonta entre mundos, así que un token descarta respuestas
  * obsoletas). Con el libro activo carga sus capítulos; al cambiar de libro
- * cierra el capítulo anterior tras forzar su autoguardado y recarga la lista
- * del nuevo. Las mutaciones se serializan con un bloqueo síncrono y, al
- * terminar, recargan la lista; el manuscrito nunca se queda sin capítulos. Al
- * cambiar de capítulo se carga su documento por IPC y se descarta el borrador
- * anterior: el efecto limpia la lectura en vuelo antes de la siguiente.
+ * recarga la lista del nuevo. Las mutaciones se serializan con un bloqueo
+ * síncrono y, al terminar, recargan la lista; el manuscrito nunca se queda sin
+ * capítulos.
  */
-export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
-  const { messages, formats } = useI18n();
+export function WritingPage({ world, onOpenChapter }: WritingPageProps) {
+  const { messages } = useI18n();
   const writing = messages.writing;
   const api = window.worldCraft.writing;
 
@@ -118,7 +78,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   );
   const [books, setBooks] = useState<readonly WritingBookSummary[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
-  const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   // Resultado de la última carga y mundo al que pertenece. El estado «cargando»
   // se deriva en render cuando aún no hay resultado para el mundo abierto, para
   // no fijar estado de forma síncrona dentro del efecto.
@@ -133,39 +92,8 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   const [pending, setPending] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState('');
-  // Documento del capítulo activo y borrador en memoria. Se guarda junto al
-  // capítulo y la revisión a los que pertenece para no aplicar respuestas
-  // tardías ni ediciones del capítulo anterior.
-  const [chapterSnapshot, setChapterSnapshot] =
-    useState<ChapterSnapshot | null>(null);
-  const [chapterRevision, setChapterRevision] = useState(0);
 
   const worldId = world?.id ?? null;
-  const candidates = useEntityCandidates(worldId);
-  // Autoguardado del capítulo activo: la vista le entrega cada borrador y pinta
-  // su estado; al cambiar de capítulo, libro o mundo se fuerza lo pendiente.
-  const autosave = useWritingAutosave({
-    worldId,
-    bookId: activeBookId,
-    chapterId: activeChapterId,
-    save: api.saveChapter,
-    onSaved: (saved) => {
-      // Refresca solo los metadatos derivados del texto; el título puede haber
-      // cambiado por otra operación y no se pisa con la respuesta del guardado.
-      setChapters((current) =>
-        current.map((chapter) =>
-          chapter.id === saved.id
-            ? {
-                ...chapter,
-                wordCount: saved.wordCount,
-                textPreview: saved.textPreview,
-                updatedAt: saved.updatedAt,
-              }
-            : chapter,
-        ),
-      );
-    },
-  });
   // Sin resultado para el mundo abierto se pinta «cargando»: el efecto no
   // fija estado de forma síncrona.
   const booksStatus: ChaptersStatus =
@@ -183,16 +111,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
       : loadState.worldId === worldId
         ? loadState.status
         : 'loading';
-  const chapterStatus: ChapterStatus =
-    activeChapterId === null
-      ? 'idle'
-      : chapterSnapshot !== null &&
-          chapterSnapshot.worldId === worldId &&
-          chapterSnapshot.bookId === activeBookId &&
-          chapterSnapshot.chapterId === activeChapterId &&
-          chapterSnapshot.revision === chapterRevision
-        ? chapterSnapshot.status
-        : 'loading';
   // Token de la última lectura: solo la respuesta más reciente escribe estado.
   const loadTokenRef = useRef(0);
   // Token de la última lectura de libros: dos cargas del mismo mundo no pueden
@@ -206,16 +124,13 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   const pendingRef = useRef(false);
 
   /**
-   * Fija el libro activo y cierra el capítulo y la lista anteriores.
+   * Fija el libro activo y cierra la lista anterior.
    *
-   * El autoguardado pendiente ya quedó asociado a su libro en la cola del
-   * hook, que fuerza el guardado al cambiar de clave; por eso aquí solo se
-   * reinicia el estado de lectura.
+   * Los capítulos se recargan desde el efecto al cambiar de libro.
    */
   const resetToBook = useCallback((nextBookId: string | null): void => {
     bookIdRef.current = nextBookId;
     setActiveBookId(nextBookId);
-    setActiveChapterId(null);
     setChapters([]);
 
     if (worldIdRef.current !== null && nextBookId !== null) {
@@ -250,13 +165,12 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     [resetToBook],
   );
 
-  /** Cambia de libro cerrando el capítulo anterior tras forzar su guardado. */
+  /** Cambia de libro y recarga su portada. */
   const switchBook = (nextBookId: string): void => {
     if (bookIdRef.current === nextBookId) {
       return;
     }
 
-    void autosave.flush();
     resetToBook(nextBookId);
   };
 
@@ -379,40 +293,11 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
         return;
       }
 
-      setActiveChapterId((current) =>
-        current !== null &&
-        request.chapters.some((chapter) => chapter.id === current)
-          ? current
-          : null,
-      );
       setLoadState({ worldId: targetWorldId, status: 'ready' });
       setOperationError(null);
     },
     [requestChapters],
   );
-
-  /**
-   * Recarga el capítulo activo tras restaurar una versión.
-   *
-   * La restauración cambia texto, recuento y fecha en el proceso principal sin
-   * pasar por el autoguardado, así que se relee el capítulo y también la lista
-   * de capítulos para que la vista no muestre metadatos viejos. La lista se
-   * refresca sin tocar el estado de carga: un fallo ahí no debe sustituir el
-   * editor recién restaurado por la pantalla de error del manuscrito.
-   */
-  const handleChapterRestored = (): void => {
-    setChapterRevision((current) => current + 1);
-
-    if (worldId === null || activeBookId === null) {
-      return;
-    }
-
-    void requestChapters(worldId, activeBookId).then((request) => {
-      if (request.status === 'error') {
-        setOperationError(writing.chapters.operationError);
-      }
-    });
-  };
 
   useEffect(() => {
     worldIdRef.current = worldId;
@@ -452,102 +337,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     };
   }, [booksReady, worldId, activeBookId, loadChapters]);
 
-  // Carga el documento del capítulo activo. La limpieza del efecto cancela la
-  // lectura anterior: cambiar de capítulo, libro o mundo nunca aplica su
-  // respuesta.
-  useEffect(() => {
-    if (
-      !booksReady ||
-      worldId === null ||
-      activeBookId === null ||
-      activeChapterId === null
-    ) {
-      return;
-    }
-
-    const targetWorldId = worldId;
-    const targetBookId = activeBookId;
-    const targetChapterId = activeChapterId;
-    const revision = chapterRevision;
-    let cancelled = false;
-
-    void api
-      .getChapter({
-        worldId: targetWorldId,
-        bookId: targetBookId,
-        chapterId: targetChapterId,
-      })
-      .then((result) => {
-        if (cancelled) {
-          return;
-        }
-
-        if (!result.ok || result.data === null) {
-          setChapterSnapshot({
-            worldId: targetWorldId,
-            bookId: targetBookId,
-            chapterId: targetChapterId,
-            revision,
-            status: 'error',
-            draft: null,
-          });
-          return;
-        }
-
-        setChapterSnapshot({
-          worldId: targetWorldId,
-          bookId: targetBookId,
-          chapterId: targetChapterId,
-          revision,
-          status: 'ready',
-          draft: result.data.document,
-        });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    api,
-    booksReady,
-    worldId,
-    activeBookId,
-    activeChapterId,
-    chapterRevision,
-  ]);
-
-  // Solo se aceptan ediciones del capítulo que sigue activo: el editor se
-  // desmonta al cambiar, así que una transición tardía no puede pisar el nuevo.
-  // El borrador aceptado se encola para el autoguardado.
-  const handleChapterChange = (
-    document: EntityRichTextDocument | null,
-  ): void => {
-    const current = chapterSnapshot;
-
-    if (
-      current === null ||
-      current.status !== 'ready' ||
-      current.worldId !== worldId ||
-      current.bookId !== activeBookId ||
-      current.chapterId !== activeChapterId
-    ) {
-      return;
-    }
-
-    setChapterSnapshot({ ...current, draft: document });
-    autosave.schedule(document);
-  };
-
-  const handleEditorBlur = (event: FocusEvent<HTMLDivElement>): void => {
-    const next = event.relatedTarget;
-
-    if (next instanceof Node && event.currentTarget.contains(next)) {
-      return;
-    }
-
-    void autosave.flush();
-  };
-
   const announce = (message: string): void => {
     setLiveMessage(message);
   };
@@ -568,35 +357,9 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     setPending(false);
   };
 
-  /**
-   * Decide el capítulo activo tras una recarga.
-   *
-   * Conserva el actual (o `preferredId`) si sigue existiendo. Si no hay nada
-   * seleccionado, la portada del libro sigue visible: solo un capítulo pedido
-   * que ya no existe cae en el primero de la lista.
-   */
-  const reconcileActive = (
-    list: readonly WritingChapterSummary[],
-    preferredId: string | null = null,
-  ): void => {
-    setActiveChapterId((current) => {
-      // Se prefiere el id pedido y, si ya no existe, el activo anterior: una
-      // recarga no debe perder la selección si el capítulo sigue ahí.
-      for (const candidate of [preferredId, current]) {
-        if (
-          candidate !== null &&
-          list.some((chapter) => chapter.id === candidate)
-        ) {
-          return candidate;
-        }
-      }
-
-      if (preferredId === null) {
-        return null;
-      }
-
-      return list[0]?.id ?? null;
-    });
+  /** Pide al shell abrir el capítulo elegido en su pestaña. */
+  const handleSelectChapter = (chapterId: string): void => {
+    onOpenChapter?.(chapterId);
   };
 
   const handleCreate = async (): Promise<void> => {
@@ -624,8 +387,10 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     }
 
     if (request.status === 'ok') {
-      reconcileActive(request.chapters, created.data.id);
       announce(writing.chapters.created(created.data.title));
+      // Crear y abrir en un solo flujo: el capítulo nuevo no tiene editor en
+      // esta vista, así que se pide su pestaña tras persistirlo.
+      onOpenChapter?.(created.data.id);
     }
   };
 
@@ -659,7 +424,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     }
 
     if (request.status === 'ok') {
-      reconcileActive(request.chapters);
       announce(writing.chapters.renamed(result.data.title));
     }
   };
@@ -758,10 +522,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
       endPending();
     }
 
-    // La portada del libro sigue siendo el destino tras eliminar: el capítulo
-    // cerrado no se reabre en otro vecino.
-    setActiveChapterId(null);
-
     if (removedTitle !== undefined && worldIdRef.current === worldId) {
       announce(writing.chapters.removed(removedTitle));
     }
@@ -828,23 +588,7 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     }
   };
 
-  const activeIndex = chapters.findIndex(
-    (chapter) => chapter.id === activeChapterId,
-  );
-  const activeChapter =
-    activeIndex === -1 ? null : (chapters[activeIndex] ?? null);
   const activeBook = books.find((book) => book.id === activeBookId) ?? null;
-
-  /**
-   * Vuelve a la portada del libro cerrando el capítulo activo.
-   *
-   * Fuerza el autoguardado pendiente antes de descartar el borrador: el
-   * capítulo se cierra igual que al cambiar de capítulo o libro.
-   */
-  const handleBackToBook = (): void => {
-    void autosave.flush();
-    setActiveChapterId(null);
-  };
 
   const retryLoad = (): void => {
     if (worldId === null) {
@@ -945,12 +689,12 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                           description={writing.emptyDescription(world.name)}
                           headingLevel={3}
                         />
-                      ) : activeChapter === null ? (
+                      ) : (
                         <WritingBookView
                           book={activeBook}
                           chapters={chapters}
                           busy={pending}
-                          onSelectChapter={setActiveChapterId}
+                          onSelectChapter={handleSelectChapter}
                           onCreateChapter={() => {
                             void handleCreate();
                           }}
@@ -964,111 +708,6 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                             void handleDelete(chapterId);
                           }}
                         />
-                      ) : (
-                        <>
-                          <div>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={handleBackToBook}
-                            >
-                              {writing.chapters.backToBook}
-                            </Button>
-                          </div>
-                          <h3 className="wc-page__section-title">
-                            {activeChapter.title}
-                          </h3>
-                          <p className="wc-page__note">
-                            {writing.chapters.position(
-                              formats.formatNumber(activeIndex + 1),
-                            )}
-                            {' · '}
-                            {formats.plural(
-                              activeChapter.wordCount,
-                              writing.chapters.wordCount,
-                            )}
-                          </p>
-
-                          {chapterStatus === 'loading' ? (
-                            <p className="wc-page__status" role="status">
-                              {writing.editor.loading}
-                            </p>
-                          ) : chapterStatus === 'error' ? (
-                            <section className="wc-alert" role="alert">
-                              <h4 className="wc-alert__title">
-                                {writing.editor.errorTitle}
-                              </h4>
-                              <p>{writing.editor.errorDescription}</p>
-                              <div className="wc-alert__actions">
-                                <Button
-                                  variant="secondary"
-                                  onClick={() => {
-                                    setChapterRevision(
-                                      (current) => current + 1,
-                                    );
-                                  }}
-                                >
-                                  {writing.retry}
-                                </Button>
-                              </div>
-                            </section>
-                          ) : chapterStatus === 'ready' &&
-                            chapterSnapshot !== null ? (
-                            <>
-                              <div
-                                className="wc-writing-editor__status"
-                                role="group"
-                                aria-label={writing.autosave.groupLabel}
-                              >
-                                <p
-                                  className={
-                                    autosave.state === 'error'
-                                      ? 'wc-form__error'
-                                      : 'wc-page__note'
-                                  }
-                                  role={
-                                    autosave.state === 'error'
-                                      ? 'alert'
-                                      : 'status'
-                                  }
-                                >
-                                  {writing.autosave[autosave.state]}
-                                </p>
-                                {autosave.state === 'error' ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => {
-                                      void autosave.retry();
-                                    }}
-                                  >
-                                    {writing.autosave.retry}
-                                  </Button>
-                                ) : null}
-                              </div>
-                              <div onBlur={handleEditorBlur}>
-                                <WritingEditor
-                                  document={chapterSnapshot.draft}
-                                  chapterTitle={activeChapter.title}
-                                  candidates={candidates.candidates}
-                                  candidatesState={candidates.state}
-                                  onRetryCandidates={candidates.retry}
-                                  onChange={handleChapterChange}
-                                  onOpenEntity={onOpenEntity}
-                                />
-                              </div>
-                            </>
-                          ) : null}
-
-                          <WritingHistoryPanel
-                            worldId={worldId}
-                            chapterId={activeChapter.id}
-                            disabled={pending || autosave.state === 'error'}
-                            onBeforeAction={autosave.flush}
-                            onRestored={handleChapterRestored}
-                            onNotify={announce}
-                          />
-                        </>
                       )}
                     </div>
                   </div>

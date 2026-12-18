@@ -1,0 +1,572 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axeCore from 'axe-core';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { I18nProvider } from '@/renderer/i18n/provider';
+import { es as messages } from '@/renderer/messages/es';
+import { WritingChapterPage } from '@/renderer/writing/writing-chapter-page';
+import {
+  ENTITY_LIST_LIMIT_DEFAULT,
+  type EntityRichTextDocument,
+  type EntitySummary,
+} from '@/shared/contracts/entities';
+import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
+import type { WorldDetail } from '@/shared/contracts/worlds';
+import type {
+  WorldCraftWritingApi,
+  WritingChapterDetail,
+  WritingChapterGetInput,
+  WritingChapterSaveInput,
+  WritingChapterSummary,
+} from '@/shared/contracts/writing';
+import { plainTextToRichTextDocument } from '@/shared/entities/description';
+
+const BASE_TIME = 1_760_000_000_000;
+const WORLD_A = '01900000-0000-7000-8000-00000000000a';
+const BOOK_A = '01900000-0000-7000-8000-0000000000ba';
+
+beforeAll(() => {
+  // jsdom no implementa los métodos modales del `<dialog>` nativo.
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = true;
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+
+  // ProseMirror consulta la geometría de `Range` al enfocar o desplazar la
+  // selección; jsdom no la implementa. Un rectángulo estable evita el fallo sin
+  // convertir estas pruebas en una simulación de layout.
+  const rect = {
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 2,
+    bottom: 18,
+    width: 2,
+    height: 18,
+    toJSON: () => rect,
+  };
+  const rectList = {
+    length: 1,
+    0: rect,
+    item: () => rect,
+    [Symbol.iterator]: function* iterate() {
+      yield rect;
+    },
+  };
+
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true,
+    value: () => rectList,
+  });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => rect,
+  });
+  Object.defineProperty(Document.prototype, 'elementFromPoint', {
+    configurable: true,
+    value: () => null,
+  });
+});
+
+function makeWorld(id: string, name: string): WorldDetail {
+  return {
+    id,
+    name,
+    slug: name.toLocaleLowerCase('es').replaceAll(' ', '-'),
+    summary: null,
+    genres: [],
+    language: 'es',
+    status: 'active',
+    coverAssetId: null,
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    archivedAt: null,
+    description: null,
+  };
+}
+
+const worldA = makeWorld(WORLD_A, 'Las Mareas Grises');
+
+function makeChapter(
+  overrides: Partial<WritingChapterSummary> = {},
+): WritingChapterSummary {
+  return {
+    id: 'cap-1',
+    worldId: WORLD_A,
+    bookId: BOOK_A,
+    title: 'Capítulo uno',
+    orderIndex: 0,
+    wordCount: 0,
+    textPreview: '',
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    ...overrides,
+  };
+}
+
+function makeDetail(
+  chapter: WritingChapterSummary,
+  document: EntityRichTextDocument | null = null,
+): WritingChapterDetail {
+  return { ...chapter, document, text: '' };
+}
+
+function richDocument(text: string): EntityRichTextDocument {
+  const document = plainTextToRichTextDocument(text);
+
+  if (document === null) {
+    throw new Error('El texto de la prueba debería producir un documento.');
+  }
+
+  return document;
+}
+
+/** Subconjunto de la API de escritura que consume la página. */
+type ChapterPageApi = Pick<WorldCraftWritingApi, 'getChapter' | 'saveChapter'>;
+
+function installWritingApi(
+  overrides: Partial<ChapterPageApi> = {},
+  listEntities: () => Promise<IpcResult<readonly EntitySummary[]>> = async () =>
+    ipcOk<readonly EntitySummary[]>([]),
+): ChapterPageApi {
+  const writing: ChapterPageApi = {
+    getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }))),
+    saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    ...overrides,
+  };
+
+  Object.defineProperty(window, 'worldCraft', {
+    configurable: true,
+    value: { writing, entities: { list: listEntities } },
+  });
+
+  return writing;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((next) => {
+    resolve = next;
+  });
+
+  return { promise, resolve };
+}
+
+function editorContent(): HTMLElement {
+  const content = document.querySelector<HTMLElement>('.wc-editor__content');
+
+  if (content === null) {
+    throw new Error('No se montó el editor del capítulo.');
+  }
+
+  return content;
+}
+
+function renderPage(chapterId = 'cap-1') {
+  return render(
+    <I18nProvider locale="es">
+      <WritingChapterPage
+        world={worldA}
+        bookId={BOOK_A}
+        chapterId={chapterId}
+      />
+    </I18nProvider>,
+  );
+}
+
+function rerenderPage(
+  view: ReturnType<typeof renderPage>,
+  chapterId: string,
+): void {
+  view.rerender(
+    <I18nProvider locale="es">
+      <WritingChapterPage
+        world={worldA}
+        bookId={BOOK_A}
+        chapterId={chapterId}
+      />
+    </I18nProvider>,
+  );
+}
+
+describe('página del capítulo', () => {
+  it('carga el documento del capítulo y pinta el editor centrado', async () => {
+    const chapter = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const getChapter = vi.fn(async () =>
+      ipcOk(makeDetail(chapter, richDocument('La marea bajó al amanecer.'))),
+    );
+
+    installWritingApi({ getChapter });
+
+    const view = renderPage(chapter.id);
+
+    expect(
+      screen.getByText(messages.writing.editor.loading),
+    ).toBeInTheDocument();
+    expect(view.container.firstElementChild).toHaveClass(
+      'wc-writing-chapter-page',
+    );
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('La marea bajó al amanecer.');
+    });
+    expect(getChapter).toHaveBeenCalledWith({
+      worldId: WORLD_A,
+      bookId: BOOK_A,
+      chapterId: chapter.id,
+    });
+    expect(
+      screen.getByRole('heading', { level: 2, name: chapter.title }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('group', {
+        name: messages.writing.autosave.groupLabel,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('autoguarda los cambios con la cola existente', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage(chapter.id);
+
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(
+      screen.getByText(messages.writing.autosave.dirty),
+    ).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(saveChapter).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 3_000 },
+    );
+    expect(saveChapter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+        chapterId: chapter.id,
+      }),
+    );
+    // Se guarda el documento editado, no el original: la raya insertada sigue
+    // en el borrador que llega a la cola.
+    expect(JSON.stringify(saveChapter.mock.calls[0]?.[0]?.document)).toContain(
+      '—',
+    );
+    expect(
+      await screen.findByText(messages.writing.autosave.saved),
+    ).toBeInTheDocument();
+  });
+
+  it('un fallo de carga muestra la alerta y reintenta', async () => {
+    const chapter = makeChapter();
+    let failing = true;
+    const getChapter = vi.fn(async () =>
+      failing
+        ? ipcErr('INTERNAL_ERROR')
+        : ipcOk(makeDetail(chapter, richDocument('Contenido recuperado'))),
+    );
+
+    installWritingApi({ getChapter });
+
+    renderPage(chapter.id);
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(messages.writing.editor.errorTitle);
+
+    failing = false;
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.retry }),
+    );
+
+    await waitFor(() => {
+      expect(getChapter).toHaveBeenCalledTimes(2);
+      expect(editorContent()).toHaveTextContent('Contenido recuperado');
+    });
+  });
+
+  it('un fallo de guardado conserva el texto y permite reintentar', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi
+      .fn()
+      .mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'))
+      .mockImplementation(
+        async ({ chapterId, document }: WritingChapterSaveInput) =>
+          ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+      );
+
+    installWritingApi({ saveChapter });
+
+    renderPage(chapter.id);
+
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3_000 });
+
+    expect(alert).toHaveTextContent(messages.writing.autosave.error);
+    expect(editorContent()).toHaveTextContent('—');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.autosave.retry }),
+    );
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      await screen.findByText(messages.writing.autosave.saved),
+    ).toBeInTheDocument();
+  });
+
+  it('cambiar de capítulo guarda el pendiente del anterior con sus ids', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({ id: 'cap-2', title: 'Capítulo dos' });
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            chapterId === second.id ? second : first,
+            richDocument(chapterId === second.id ? 'Texto dos' : 'Texto uno'),
+          ),
+        ),
+      saveChapter,
+    });
+
+    const view = renderPage(first.id);
+
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto uno');
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    rerenderPage(view, second.id);
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          worldId: WORLD_A,
+          bookId: BOOK_A,
+          chapterId: first.id,
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto dos');
+    });
+    expect(editorContent()).not.toHaveTextContent('Texto uno');
+  });
+
+  it('una respuesta tardía del capítulo anterior no pisa el nuevo', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({ id: 'cap-2', title: 'Capítulo dos' });
+    const slowFirst = deferred<IpcResult<WritingChapterDetail | null>>();
+
+    installWritingApi({
+      getChapter: vi.fn(({ chapterId }: WritingChapterGetInput) =>
+        chapterId === first.id
+          ? slowFirst.promise
+          : Promise.resolve(
+              ipcOk(makeDetail(second, richDocument('Texto dos'))),
+            ),
+      ),
+    });
+
+    const view = renderPage(first.id);
+
+    rerenderPage(view, second.id);
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto dos');
+    });
+
+    await act(async () => {
+      slowFirst.resolve(
+        ipcOk(makeDetail(first, richDocument('Texto tardío del primero'))),
+      );
+    });
+
+    expect(editorContent()).toHaveTextContent('Texto dos');
+    expect(editorContent()).not.toHaveTextContent('Texto tardío del primero');
+  });
+
+  it('volver a un capítulo espera el guardado pendiente antes de releer', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({ id: 'cap-2', title: 'Capítulo dos' });
+    let firstText = 'Texto uno';
+    const pendingSave = deferred<IpcResult<WritingChapterDetail | null>>();
+    const saveChapter = vi.fn(() => pendingSave.promise);
+    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(
+        makeDetail(
+          chapterId === first.id ? first : second,
+          richDocument(chapterId === first.id ? firstText : 'Texto dos'),
+        ),
+      ),
+    );
+
+    installWritingApi({ getChapter, saveChapter });
+
+    const view = renderPage(first.id);
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto uno');
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    // La escritura del capítulo uno queda en vuelo.
+    await waitFor(
+      () => {
+        expect(saveChapter).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 3_000 },
+    );
+
+    rerenderPage(view, second.id);
+
+    // La relectura del capítulo dos espera a la cola: no se pide hasta que la
+    // escritura anterior termina.
+    const callsBefore = getChapter.mock.calls.length;
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(getChapter).toHaveBeenCalledTimes(callsBefore);
+
+    firstText = 'Texto uno guardado';
+    await act(async () => {
+      pendingSave.resolve(ipcOk(makeDetail(first, richDocument(firstText))));
+    });
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto dos');
+    });
+
+    rerenderPage(view, first.id);
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto uno guardado');
+    });
+  });
+
+  it('al desmontar fuerza el guardado pendiente', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({ saveChapter });
+
+    const view = renderPage(chapter.id);
+
+    const user = userEvent.setup();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    view.unmount();
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalledWith(
+        expect.objectContaining({
+          worldId: WORLD_A,
+          bookId: BOOK_A,
+          chapterId: chapter.id,
+        }),
+      );
+    });
+  });
+
+  it('carga las fichas del mundo como menciones del editor', async () => {
+    const chapter = makeChapter();
+    const listEntities = vi.fn(async () => ipcOk<readonly EntitySummary[]>([]));
+
+    installWritingApi({}, listEntities);
+
+    renderPage(chapter.id);
+
+    await waitFor(() => {
+      expect(listEntities).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        filter: { limit: ENTITY_LIST_LIMIT_DEFAULT },
+      });
+    });
+  });
+
+  it('no tiene violaciones críticas de axe', async () => {
+    installWritingApi();
+
+    const { container } = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const results = await axeCore.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    const blocking = results.violations.filter(
+      (violation) =>
+        violation.impact === 'critical' || violation.impact === 'serious',
+    );
+
+    expect(blocking, JSON.stringify(blocking)).toEqual([]);
+  });
+});

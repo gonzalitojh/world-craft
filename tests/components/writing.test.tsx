@@ -1,11 +1,4 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,10 +6,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingPage } from '@/renderer/writing/writing-view';
-import {
-  ENTITY_LIST_LIMIT_DEFAULT,
-  type EntityRichTextDocument,
-  type EntitySummary,
+import type {
+  EntityRichTextDocument,
+  EntitySummary,
 } from '@/shared/contracts/entities';
 import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
 import type { WorldDetail } from '@/shared/contracts/worlds';
@@ -25,24 +17,16 @@ import type {
   WritingBookRenameInput,
   WritingBookSummary,
   WritingChapterDetail,
-  WritingChapterGetInput,
   WritingChapterListInput,
   WritingChapterRenameInput,
   WritingChapterRemoveInput,
-  WritingChapterSaveInput,
   WritingChapterSummary,
-  WritingChapterVersionSummary,
   WritingIdea,
   WritingIdeaCreateInput,
   WritingIdeaRemoveResult,
   WritingIdeaSetStatusInput,
   WritingIdeaUpdateInput,
-  WritingVersionCreateInput,
-  WritingVersionCreateResult,
-  WritingVersionListInput,
-  WritingVersionRestoreResult,
 } from '@/shared/contracts/writing';
-import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
 const BASE_TIME = 1_760_000_000_000;
 const WORLD_A = '01900000-0000-7000-8000-00000000000a';
@@ -163,20 +147,6 @@ function makeDetail(
   return { ...chapter, document, text: '' };
 }
 
-function makeVersion(
-  overrides: Partial<WritingChapterVersionSummary> = {},
-): WritingChapterVersionSummary {
-  return {
-    id: 'version-1',
-    chapterId: 'cap-1',
-    origin: 'manual',
-    label: 'Hito del faro',
-    textPreview: 'La marea baja dejó al descubierto el muelle.',
-    createdAt: BASE_TIME,
-    ...overrides,
-  };
-}
-
 function makeIdea(overrides: Partial<WritingIdea> = {}): WritingIdea {
   return {
     id: 'idea-1',
@@ -189,16 +159,6 @@ function makeIdea(overrides: Partial<WritingIdea> = {}): WritingIdea {
   };
 }
 
-function richDocument(text: string): EntityRichTextDocument {
-  const document = plainTextToRichTextDocument(text);
-
-  if (document === null) {
-    throw new Error('El texto de la prueba debería producir un documento.');
-  }
-
-  return document;
-}
-
 /** Subconjunto de la API de escritura que consume la vista. */
 type WritingViewApi = Pick<
   WorldCraftWritingApi,
@@ -206,15 +166,10 @@ type WritingViewApi = Pick<
   | 'createBook'
   | 'renameBook'
   | 'listChapters'
-  | 'getChapter'
   | 'createChapter'
   | 'renameChapter'
   | 'reorderChapter'
   | 'removeChapter'
-  | 'saveChapter'
-  | 'listVersions'
-  | 'createVersion'
-  | 'restoreVersion'
   | 'listIdeas'
   | 'createIdea'
   | 'updateIdea'
@@ -233,25 +188,10 @@ function installWritingApi(
     renameBook: async ({ bookId, title }: WritingBookRenameInput) =>
       ipcOk(makeBook({ id: bookId, title })),
     listChapters: async () => ipcOk<readonly WritingChapterSummary[]>([]),
-    // El capítulo pedido siempre existe y llega vacío salvo que la prueba lo
-    // sobrescriba: así el editor monta sin ruido en el resto de casos.
-    getChapter: async ({ chapterId }: WritingChapterGetInput) =>
-      ipcOk(makeDetail(makeChapter({ id: chapterId }))),
     createChapter: async () => ipcOk(makeDetail(makeChapter())),
     renameChapter: async () => ipcOk(null),
     reorderChapter: async () => ipcOk<readonly WritingChapterSummary[]>([]),
     removeChapter: async () => ipcOk({ deleted: true }),
-    saveChapter: async ({ chapterId, document }) =>
-      ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
-    listVersions: async () =>
-      ipcOk<readonly WritingChapterVersionSummary[]>([]),
-    createVersion: async ({ chapterId, label }: WritingVersionCreateInput) =>
-      ipcOk<WritingVersionCreateResult>({
-        created: true,
-        version: makeVersion({ chapterId, label }),
-      }),
-    restoreVersion: async () =>
-      ipcOk<WritingVersionRestoreResult>({ restored: true }),
     // El panel de ideas se monta con la vista: sus lecturas y mutaciones
     // necesitan valores por defecto silenciosos para no ensuciar el resto.
     listIdeas: async () => ipcOk<readonly WritingIdea[]>([]),
@@ -282,17 +222,13 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-/** Deja correr las microtareas y temporizadores pendientes dentro de `act`. */
-async function drain(): Promise<void> {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-}
-
-function renderWriting(world: WorldDetail | null) {
+function renderWriting(
+  world: WorldDetail | null,
+  onOpenChapter?: (chapterId: string) => void,
+) {
   return render(
     <I18nProvider locale="es">
-      <WritingPage world={world} />
+      <WritingPage world={world} onOpenChapter={onOpenChapter} />
     </I18nProvider>,
   );
 }
@@ -336,16 +272,6 @@ async function openRenameBookDialog(
   });
 }
 
-function editorContent(): HTMLElement {
-  const content = document.querySelector<HTMLElement>('.wc-editor__content');
-
-  if (content === null) {
-    throw new Error('No se montó el editor del capítulo.');
-  }
-
-  return content;
-}
-
 async function openRemoveDialog(
   user: ReturnType<typeof userEvent.setup>,
   title: string,
@@ -366,27 +292,6 @@ async function bookView(): Promise<HTMLElement> {
   return screen.findByRole('list', {
     name: messages.writing.chapters.listLabel,
   });
-}
-
-/** Abre un capítulo desde la portada del libro. */
-async function openChapter(
-  user: ReturnType<typeof userEvent.setup>,
-  title: string,
-): Promise<void> {
-  const list = await bookView();
-
-  await user.click(
-    within(list).getByRole('button', { name: new RegExp(`^${title}`) }),
-  );
-}
-
-/** Vuelve de la vista de capítulo a la portada del libro. */
-async function backToBook(
-  user: ReturnType<typeof userEvent.setup>,
-): Promise<void> {
-  await user.click(
-    screen.getByRole('button', { name: messages.writing.chapters.backToBook }),
-  );
 }
 
 describe('vista de Escritura con capítulos', () => {
@@ -412,10 +317,8 @@ describe('vista de Escritura con capítulos', () => {
     });
     expect(chapterButton(first.title)).toBeInTheDocument();
     expect(chapterButton(second.title)).toBeInTheDocument();
-    // Ningún capítulo se abre solo: la portada del libro manda hasta elegir uno.
-    expect(
-      screen.queryByRole('heading', { level: 3, name: first.title }),
-    ).toBeNull();
+    // La sección no edita capítulos: el editor vive en la página de la pestaña.
+    expect(document.querySelector('.wc-editor__content')).toBeNull();
   });
 
   it('pinta los libros con sus recuentos y marca el activo', async () => {
@@ -567,17 +470,14 @@ describe('vista de Escritura con capítulos', () => {
         bookId === BOOK_B ? [chapterB] : [chapterA],
       ),
     );
-    const getChapter = vi.fn(async ({ bookId }: WritingChapterGetInput) =>
-      ipcOk(makeDetail(bookId === BOOK_B ? chapterB : chapterA)),
-    );
+    const onOpenChapter = vi.fn();
 
     installWritingApi({
       listBooks: vi.fn(async () => ipcOk([makeBook(), bookB])),
       listChapters,
-      getChapter,
     });
 
-    renderWriting(worldA);
+    renderWriting(worldA, onOpenChapter);
     await bookView();
 
     const user = userEvent.setup();
@@ -592,80 +492,12 @@ describe('vista de Escritura con capítulos', () => {
     });
     expect(await screen.findByText(chapterB.title)).toBeInTheDocument();
     expect(screen.queryByText(chapterA.title)).toBeNull();
-    // La portada no abre capítulos por sí sola; el documento llega al elegirlo.
-    expect(getChapter).not.toHaveBeenCalled();
+    // La portada no abre capítulos por sí sola: solo pide abrirlos al elegirlos.
+    expect(onOpenChapter).not.toHaveBeenCalled();
 
     await user.click(chapterButton(chapterB.title));
 
-    await waitFor(() => {
-      expect(getChapter).toHaveBeenLastCalledWith({
-        worldId: WORLD_A,
-        bookId: BOOK_B,
-        chapterId: chapterB.id,
-      });
-    });
-    expect(
-      await screen.findByRole('heading', { level: 3, name: chapterB.title }),
-    ).toBeInTheDocument();
-  });
-
-  it('cambiar de libro guarda el borrador pendiente del anterior con su bookId', async () => {
-    const bookB = makeBook({
-      id: BOOK_B,
-      title: 'Libro segundo',
-      orderIndex: 1,
-    });
-    const chapterA = makeChapter({
-      id: 'cap-a',
-      bookId: BOOK_A,
-      title: 'Capítulo del libro A',
-    });
-    const chapterB = makeChapter({
-      id: 'cap-b',
-      bookId: BOOK_B,
-      title: 'Capítulo del libro B',
-    });
-    const saveChapter = vi.fn(
-      async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
-    );
-
-    installWritingApi({
-      listBooks: vi.fn(async () => ipcOk([makeBook(), bookB])),
-      listChapters: vi.fn(async ({ bookId }: WritingChapterListInput) =>
-        ipcOk<readonly WritingChapterSummary[]>(
-          bookId === BOOK_B ? [chapterB] : [chapterA],
-        ),
-      ),
-      saveChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapterA.title);
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.writing.editor.dialogue,
-      }),
-    );
-    expect(
-      screen.getByText(messages.writing.autosave.dirty),
-    ).toBeInTheDocument();
-
-    await user.click(bookButton(bookB.title));
-
-    await waitFor(() => {
-      expect(saveChapter).toHaveBeenCalledWith(
-        expect.objectContaining({
-          worldId: WORLD_A,
-          bookId: BOOK_A,
-          chapterId: chapterA.id,
-        }),
-      );
-    });
-    await drain();
+    expect(onOpenChapter).toHaveBeenCalledWith(chapterB.id);
   });
 
   it('sin libros crea uno inicial y lo activa', async () => {
@@ -695,10 +527,9 @@ describe('vista de Escritura con capítulos', () => {
     });
 
     renderWriting(worldA);
+    await bookView();
 
     const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
 
     const manuscriptTab = screen.getByRole('tab', {
       name: messages.writing.subviews.manuscript,
@@ -719,11 +550,6 @@ describe('vista de Escritura con capítulos', () => {
         name: messages.writing.ideas.title,
       }),
     ).toBeInTheDocument();
-    // En Ideas no se monta el editor del manuscrito: cada subsección ocupa el
-    // ancho completo.
-    expect(
-      screen.queryByRole('heading', { level: 3, name: chapter.title }),
-    ).toBeNull();
     await waitFor(() => {
       expect(listIdeas).toHaveBeenCalledWith({ worldId: WORLD_A });
     });
@@ -731,9 +557,7 @@ describe('vista de Escritura con capítulos', () => {
     await user.click(manuscriptTab);
 
     expect(manuscriptTab).toHaveAttribute('aria-selected', 'true');
-    expect(
-      screen.getByRole('heading', { level: 3, name: chapter.title }),
-    ).toBeInTheDocument();
+    expect(chapterButton(chapter.title)).toBeInTheDocument();
   });
 
   it('un fallo del manuscrito no oculta la subsección Ideas', async () => {
@@ -758,39 +582,7 @@ describe('vista de Escritura con capítulos', () => {
     ).toBeInTheDocument();
   });
 
-  it('cambiar de subsección conserva el capítulo activo y el borrador', async () => {
-    const chapter = makeChapter();
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.writing.editor.dialogue,
-      }),
-    );
-    expect(editorContent()).toHaveTextContent('—');
-
-    await user.click(
-      screen.getByRole('tab', { name: messages.writing.subviews.ideas }),
-    );
-    await user.click(
-      screen.getByRole('tab', { name: messages.writing.subviews.manuscript }),
-    );
-
-    expect(editorContent()).toHaveTextContent('—');
-    expect(
-      screen.getByRole('heading', { level: 3, name: chapter.title }),
-    ).toBeInTheDocument();
-  });
-
-  it('cambia el capítulo activo al elegir otro sin recargar', async () => {
+  it('elegir un capítulo pide abrirlo sin recargar la lista', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -800,23 +592,18 @@ describe('vista de Escritura con capítulos', () => {
     const writing = installWritingApi({
       listChapters: vi.fn(async () => ipcOk([first, second])),
     });
+    const onOpenChapter = vi.fn();
 
-    renderWriting(worldA);
+    renderWriting(worldA, onOpenChapter);
     await bookView();
 
     const user = userEvent.setup();
 
     await user.click(chapterButton(first.title));
-    expect(
-      await screen.findByRole('heading', { level: 3, name: first.title }),
-    ).toBeInTheDocument();
-
-    await backToBook(user);
     await user.click(chapterButton(second.title));
 
-    expect(
-      await screen.findByRole('heading', { level: 3, name: second.title }),
-    ).toBeInTheDocument();
+    expect(onOpenChapter).toHaveBeenNthCalledWith(1, first.id);
+    expect(onOpenChapter).toHaveBeenNthCalledWith(2, second.id);
     expect(writing.listChapters).toHaveBeenCalledTimes(1);
   });
 
@@ -832,8 +619,9 @@ describe('vista de Escritura con capítulos', () => {
         return ipcOk(makeDetail(created));
       }),
     });
+    const onOpenChapter = vi.fn();
 
-    renderWriting(worldA);
+    renderWriting(worldA, onOpenChapter);
 
     expect(
       await screen.findByText(messages.writing.chapters.empty),
@@ -851,10 +639,10 @@ describe('vista de Escritura con capítulos', () => {
         bookId: BOOK_A,
       });
     });
-    // Crear desde la portada abre el capítulo nuevo en el editor.
-    expect(
-      await screen.findByRole('heading', { level: 3, name: created.title }),
-    ).toBeInTheDocument();
+    // Crear desde la portada abre el capítulo nuevo en su pestaña.
+    await waitFor(() => {
+      expect(onOpenChapter).toHaveBeenCalledWith(created.id);
+    });
     expect(writing.listChapters).toHaveBeenCalledTimes(2);
   });
 
@@ -911,7 +699,7 @@ describe('vista de Escritura con capítulos', () => {
     expect(chapterButton(chapter.title)).toBeInTheDocument();
   });
 
-  it('al eliminar el activo elige el vecino de la misma posición', async () => {
+  it('al eliminar un capítulo conserva el resto de la lista', async () => {
     const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
     const second = makeChapter({
       id: 'cap-2',
@@ -1499,531 +1287,6 @@ describe('vista de Escritura con capítulos', () => {
     expect(
       screen.getByRole('button', { name: messages.writing.chapters.create }),
     ).toBeEnabled();
-  });
-
-  it('al cambiar de capítulo carga su documento y descarta el borrador anterior', async () => {
-    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
-    const second = makeChapter({
-      id: 'cap-2',
-      title: 'Capítulo dos',
-      orderIndex: 1,
-    });
-    const documents: Record<string, EntityRichTextDocument> = {
-      'cap-1': richDocument('Texto del primer capítulo'),
-      'cap-2': richDocument('Texto del segundo capítulo'),
-    };
-    const byId = new Map(
-      [first, second].map((chapter) => [chapter.id, chapter]),
-    );
-    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) => {
-      const chapter = byId.get(chapterId);
-
-      return ipcOk(
-        chapter === undefined
-          ? null
-          : makeDetail(chapter, documents[chapterId] ?? null),
-      );
-    });
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([first, second])),
-      getChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, first.title);
-    await waitFor(() => {
-      expect(editorContent()).toHaveTextContent('Texto del primer capítulo');
-    });
-
-    await backToBook(user);
-    await user.click(chapterButton(second.title));
-
-    await waitFor(() => {
-      expect(editorContent()).toHaveTextContent('Texto del segundo capítulo');
-    });
-    expect(editorContent()).not.toHaveTextContent('Texto del primer capítulo');
-    expect(getChapter).toHaveBeenLastCalledWith({
-      worldId: WORLD_A,
-      bookId: BOOK_A,
-      chapterId: 'cap-2',
-    });
-  });
-
-  it('carga las fichas del mundo como menciones del editor', async () => {
-    const chapter = makeChapter();
-    const listEntities = vi.fn(async () => ipcOk<readonly EntitySummary[]>([]));
-
-    installWritingApi(
-      { listChapters: vi.fn(async () => ipcOk([chapter])) },
-      listEntities,
-    );
-
-    renderWriting(worldA);
-
-    await waitFor(() => {
-      expect(listEntities).toHaveBeenCalledWith({
-        worldId: WORLD_A,
-        filter: { limit: ENTITY_LIST_LIMIT_DEFAULT },
-      });
-    });
-  });
-
-  it('una respuesta tardía del capítulo anterior no pisa el capítulo nuevo', async () => {
-    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
-    const second = makeChapter({
-      id: 'cap-2',
-      title: 'Capítulo dos',
-      orderIndex: 1,
-    });
-    const slowFirst = deferred<IpcResult<WritingChapterDetail | null>>();
-    const getChapter = vi.fn(({ chapterId }: WritingChapterGetInput) =>
-      chapterId === first.id
-        ? slowFirst.promise
-        : Promise.resolve(
-            ipcOk(makeDetail(second, richDocument('Texto del segundo'))),
-          ),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([first, second])),
-      getChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, first.title);
-    await backToBook(user);
-    await user.click(chapterButton(second.title));
-    await waitFor(() => {
-      expect(editorContent()).toHaveTextContent('Texto del segundo');
-    });
-
-    await act(async () => {
-      slowFirst.resolve(
-        ipcOk(makeDetail(first, richDocument('Texto tardío del primero'))),
-      );
-    });
-
-    expect(editorContent()).toHaveTextContent('Texto del segundo');
-    expect(editorContent()).not.toHaveTextContent('Texto tardío del primero');
-  });
-
-  it('si falla la carga del capítulo muestra la alerta y reintenta', async () => {
-    const chapter = makeChapter();
-    let failing = true;
-    const getChapter = vi.fn(async () =>
-      failing
-        ? ipcErr('INTERNAL_ERROR')
-        : ipcOk(makeDetail(chapter, richDocument('Contenido recuperado'))),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-      getChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-
-    const alert = await screen.findByRole('alert');
-
-    expect(alert).toHaveTextContent(messages.writing.editor.errorTitle);
-
-    failing = false;
-
-    await user.click(
-      within(alert).getByRole('button', { name: messages.writing.retry }),
-    );
-
-    await waitFor(() => {
-      expect(getChapter).toHaveBeenCalledTimes(2);
-      expect(editorContent()).toHaveTextContent('Contenido recuperado');
-    });
-  });
-
-  it('escribir marca cambios y guarda automáticamente tras la pausa', async () => {
-    const chapter = makeChapter();
-    const saveChapter = vi.fn(
-      async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-      saveChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-    const dialogue = await screen.findByRole('button', {
-      name: messages.writing.editor.dialogue,
-    });
-
-    await user.click(dialogue);
-
-    expect(
-      screen.getByText(messages.writing.autosave.dirty),
-    ).toBeInTheDocument();
-    await waitFor(
-      () => {
-        expect(saveChapter).toHaveBeenCalledTimes(1);
-      },
-      { timeout: 3_000 },
-    );
-    expect(saveChapter).toHaveBeenCalledWith(
-      expect.objectContaining({
-        worldId: WORLD_A,
-        bookId: BOOK_A,
-        chapterId: chapter.id,
-      }),
-    );
-    expect(
-      await screen.findByText(messages.writing.autosave.saved),
-    ).toBeInTheDocument();
-  });
-
-  it('volver al libro fuerza el guardado pendiente del capítulo', async () => {
-    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
-    const second = makeChapter({
-      id: 'cap-2',
-      title: 'Capítulo dos',
-      orderIndex: 1,
-    });
-    const saveChapter = vi.fn(
-      async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([first, second])),
-      saveChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, first.title);
-    const dialogue = await screen.findByRole('button', {
-      name: messages.writing.editor.dialogue,
-    });
-
-    await user.click(dialogue);
-    await backToBook(user);
-
-    await waitFor(() => {
-      expect(saveChapter).toHaveBeenCalledWith(
-        expect.objectContaining({ bookId: BOOK_A, chapterId: first.id }),
-      );
-    });
-    await drain();
-  });
-
-  it('si falla el guardado conserva el texto y permite reintentar', async () => {
-    const chapter = makeChapter();
-    const saveChapter = vi
-      .fn()
-      .mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'))
-      .mockImplementation(
-        async ({ chapterId, document }: WritingChapterSaveInput) =>
-          ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
-      );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-      saveChapter,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-    const dialogue = await screen.findByRole('button', {
-      name: messages.writing.editor.dialogue,
-    });
-
-    await user.click(dialogue);
-
-    const alert = await screen.findByRole('alert', {}, { timeout: 3_000 });
-
-    expect(alert).toHaveTextContent(messages.writing.autosave.error);
-    expect(editorContent()).toHaveTextContent('—');
-
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.autosave.retry }),
-    );
-
-    await waitFor(() => {
-      expect(saveChapter).toHaveBeenCalledTimes(2);
-    });
-    expect(
-      await screen.findByText(messages.writing.autosave.saved),
-    ).toBeInTheDocument();
-  });
-
-  it('guardar una versión del historial fuerza antes el autoguardado pendiente', async () => {
-    const chapter = makeChapter();
-    const saveChapter = vi.fn(
-      async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
-    );
-    const createVersion = vi.fn(
-      async ({ chapterId, label }: WritingVersionCreateInput) =>
-        ipcOk<WritingVersionCreateResult>({
-          created: true,
-          version: makeVersion({ chapterId, label }),
-        }),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-      saveChapter,
-      createVersion,
-      listVersions: vi.fn(async () =>
-        ipcOk<readonly WritingChapterVersionSummary[]>([]),
-      ),
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.writing.editor.dialogue,
-      }),
-    );
-    expect(
-      screen.getByText(messages.writing.autosave.dirty),
-    ).toBeInTheDocument();
-
-    // Un clic sintético no mueve el foco: el autoguardado sigue pendiente y
-    // solo se vacía cuando el panel lo fuerza al guardar la versión.
-    fireEvent.click(screen.getByRole('button', { name: /^Historial/ }));
-    await screen.findByText(messages.writing.history.empty);
-
-    fireEvent.click(
-      screen.getByRole('button', { name: messages.writing.history.save }),
-    );
-
-    const dialog = await screen.findByRole('dialog', {
-      name: messages.writing.history.saveDialog.title,
-    });
-
-    expect(saveChapter).toHaveBeenCalledWith(
-      expect.objectContaining({
-        worldId: WORLD_A,
-        bookId: BOOK_A,
-        chapterId: chapter.id,
-      }),
-    );
-
-    await user.type(
-      within(dialog).getByLabelText(
-        new RegExp(messages.writing.history.saveDialog.label),
-      ),
-      'Hito del manuscrito',
-    );
-    await user.click(
-      within(dialog).getByRole('button', {
-        name: messages.writing.history.saveDialog.submit,
-      }),
-    );
-
-    await waitFor(() => {
-      expect(createVersion).toHaveBeenCalledWith({
-        worldId: WORLD_A,
-        chapterId: chapter.id,
-        label: 'Hito del manuscrito',
-      });
-    });
-
-    const [saveOrder = Number.POSITIVE_INFINITY] =
-      saveChapter.mock.invocationCallOrder;
-    const [createOrder = Number.POSITIVE_INFINITY] =
-      createVersion.mock.invocationCallOrder;
-
-    expect(saveOrder).toBeLessThan(createOrder);
-  });
-
-  it('restaurar una versión recarga el capítulo y conserva el foco', async () => {
-    const chapter = makeChapter();
-    let documentText = 'Texto original del capítulo';
-    const getChapter = vi.fn(async () =>
-      ipcOk(makeDetail(chapter, richDocument(documentText))),
-    );
-    const restoreVersion = vi.fn(async () => {
-      documentText = 'Texto restaurado desde el historial';
-      return ipcOk<WritingVersionRestoreResult>({ restored: true });
-    });
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-      getChapter,
-      listVersions: vi.fn(async () =>
-        ipcOk<readonly WritingChapterVersionSummary[]>([makeVersion()]),
-      ),
-      restoreVersion,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-    await waitFor(() => {
-      expect(editorContent()).toHaveTextContent('Texto original del capítulo');
-    });
-
-    await user.click(screen.getByRole('button', { name: /^Historial/ }));
-
-    const restoreButton = await screen.findByRole('button', {
-      name: /^Restaurar la versión/,
-    });
-
-    await user.click(restoreButton);
-
-    const dialog = await screen.findByRole('dialog');
-
-    await user.click(
-      within(dialog).getByRole('button', {
-        name: messages.writing.history.restoreDialog.submit,
-      }),
-    );
-
-    await waitFor(() => {
-      expect(editorContent()).toHaveTextContent(
-        'Texto restaurado desde el historial',
-      );
-    });
-    expect(getChapter).toHaveBeenCalledTimes(2);
-    // El refresco silencioso del historial reutiliza la misma fila (misma
-    // clave), así que el disparador sigue montado y recupera el foco.
-    await waitFor(() => {
-      expect(restoreButton).toHaveFocus();
-    });
-  });
-
-  it('restaurar con el autoguardado fallido no restaura y conserva el texto', async () => {
-    const chapter = makeChapter();
-    const pendingSave = deferred<IpcResult<WritingChapterDetail | null>>();
-    const saveChapter = vi.fn(() => pendingSave.promise);
-    const restoreVersion = vi.fn(async () =>
-      ipcOk<WritingVersionRestoreResult>({ restored: true }),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([chapter])),
-      saveChapter,
-      listVersions: vi.fn(async () =>
-        ipcOk<readonly WritingChapterVersionSummary[]>([makeVersion()]),
-      ),
-      restoreVersion,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, chapter.title);
-
-    await user.click(
-      await screen.findByRole('button', {
-        name: messages.writing.editor.dialogue,
-      }),
-    );
-    expect(
-      screen.getByText(messages.writing.autosave.dirty),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /^Historial/ }));
-
-    const restoreButton = await screen.findByRole('button', {
-      name: /^Restaurar la versión/,
-    });
-
-    await waitFor(() => {
-      expect(saveChapter).toHaveBeenCalled();
-    });
-    expect(restoreButton).toBeEnabled();
-
-    await user.click(restoreButton);
-
-    // El guardado en vuelo falla: el panel no abre el diálogo ni restaura.
-    await act(async () => {
-      pendingSave.resolve(ipcErr('INTERNAL_ERROR'));
-    });
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(messages.writing.history.unsavedError),
-      ).toBeInTheDocument();
-    });
-    expect(restoreVersion).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(editorContent()).toHaveTextContent('—');
-  });
-
-  it('cambiar de capítulo recarga el historial del capítulo nuevo', async () => {
-    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
-    const second = makeChapter({
-      id: 'cap-2',
-      title: 'Capítulo dos',
-      orderIndex: 1,
-    });
-    const listVersions = vi.fn(({ chapterId }: WritingVersionListInput) =>
-      Promise.resolve(
-        ipcOk<readonly WritingChapterVersionSummary[]>([
-          makeVersion({
-            id: `version-${chapterId}`,
-            chapterId,
-            label:
-              chapterId === first.id
-                ? 'Versión del capítulo uno'
-                : 'Versión del capítulo dos',
-          }),
-        ]),
-      ),
-    );
-
-    installWritingApi({
-      listChapters: vi.fn(async () => ipcOk([first, second])),
-      listVersions,
-    });
-
-    renderWriting(worldA);
-
-    const user = userEvent.setup();
-
-    await openChapter(user, first.title);
-    await user.click(screen.getByRole('button', { name: /^Historial/ }));
-    await screen.findByText('Versión del capítulo uno');
-
-    await backToBook(user);
-    await openChapter(user, second.title);
-    await user.click(screen.getByRole('button', { name: /^Historial/ }));
-
-    await screen.findByText('Versión del capítulo dos');
-    expect(listVersions).toHaveBeenLastCalledWith({
-      worldId: WORLD_A,
-      chapterId: second.id,
-      limit: 200,
-    });
   });
 
   it('no tiene violaciones críticas de axe con capítulos', async () => {

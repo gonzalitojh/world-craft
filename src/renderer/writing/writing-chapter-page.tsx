@@ -1,0 +1,244 @@
+/**
+ * Página de un capítulo del manuscrito.
+ *
+ * Ocupa la pestaña del capítulo: carga su documento por IPC a partir del mundo,
+ * el libro y el capítulo, mantiene el borrador en memoria y lo autoguarda con la
+ * cola existente. Es una vista limpia de escritura: solo el editor en una
+ * columna centrada con ancho de lectura y el estado del guardado. La lista de
+ * capítulos y el historial viven fuera de esta página.
+ */
+import { useEffect, useState, type FocusEvent } from 'react';
+
+import type { EntityRichTextDocument } from '../../shared/contracts/entities';
+import type { WorldDetail } from '../../shared/contracts/worlds';
+import { Button } from '../components/button';
+import { useEntityCandidates } from '../hooks/use-entity-candidates';
+import { useI18n } from '../i18n/provider';
+import { WritingEditor } from './writing-editor';
+import { useWritingAutosave } from './use-writing-autosave';
+
+/** Identidad de una lectura del capítulo. */
+interface ChapterSnapshotIds {
+  readonly worldId: string;
+  readonly bookId: string;
+  readonly chapterId: string;
+  /**
+   * Distingue un reintento de la misma lectura.
+   *
+   * Mientras no coincide, la página se pinta como cargando y una respuesta
+   * vieja no escribe estado.
+   */
+  readonly revision: number;
+}
+
+/**
+ * Última lectura del capítulo.
+ *
+ * Se guarda junto a sus identificadores y la revisión para no aplicar
+ * respuestas tardías de otro capítulo ni ediciones del anterior.
+ */
+type ChapterSnapshot =
+  | (ChapterSnapshotIds & {
+      readonly status: 'ready';
+      readonly title: string;
+      readonly draft: EntityRichTextDocument | null;
+    })
+  | (ChapterSnapshotIds & { readonly status: 'error' });
+
+export interface WritingChapterPageProps {
+  /** Mundo al que pertenece el capítulo. */
+  readonly world: WorldDetail;
+  /** Libro del capítulo abierto en la pestaña. */
+  readonly bookId: string;
+  /** Capítulo abierto en la pestaña. */
+  readonly chapterId: string;
+  /** Abre la pestaña de una ficha desde una mención del editor. */
+  readonly onOpenEntity?: ((entityId: string) => void) | undefined;
+}
+
+/**
+ * Página de escritura de un capítulo.
+ *
+ * Al cambiar de capítulo (la pestaña reutiliza el componente) la limpieza del
+ * efecto descarta la lectura en vuelo y la cola de autoguardado fuerza el
+ * borrador pendiente del anterior con sus propios identificadores: los
+ * borradores de dos capítulos nunca se mezclan.
+ */
+export function WritingChapterPage({
+  world,
+  bookId,
+  chapterId,
+  onOpenEntity,
+}: WritingChapterPageProps) {
+  const { messages } = useI18n();
+  const writing = messages.writing;
+  const api = window.worldCraft.writing;
+  const worldId = world.id;
+  const candidates = useEntityCandidates(worldId);
+  const [revision, setRevision] = useState(0);
+  const [snapshot, setSnapshot] = useState<ChapterSnapshot | null>(null);
+
+  // Autoguardado del capítulo abierto: la página le entrega cada borrador y
+  // pinta su estado; al cambiar de capítulo o desmontar se fuerza lo pendiente.
+  const autosave = useWritingAutosave({
+    worldId,
+    bookId,
+    chapterId,
+    save: api.saveChapter,
+  });
+  const { flush } = autosave;
+
+  // Sin resultado para esta lectura se pinta «cargando»: el efecto no fija
+  // estado de forma síncrona.
+  const current =
+    snapshot !== null &&
+    snapshot.worldId === worldId &&
+    snapshot.bookId === bookId &&
+    snapshot.chapterId === chapterId &&
+    snapshot.revision === revision
+      ? snapshot
+      : null;
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async (): Promise<void> => {
+      // Antes de releer del disco se vacía la cola: volver a un capítulo con
+      // un guardado pendiente no debe mostrar su borrador antiguo ni dejar
+      // que una edición lo pise.
+      await flush();
+
+      const result = await api.getChapter({ worldId, bookId, chapterId });
+
+      if (cancelled) {
+        return;
+      }
+
+      if (!result.ok || result.data === null) {
+        setSnapshot({
+          worldId,
+          bookId,
+          chapterId,
+          revision,
+          status: 'error',
+        });
+        return;
+      }
+
+      setSnapshot({
+        worldId,
+        bookId,
+        chapterId,
+        revision,
+        status: 'ready',
+        title: result.data.title,
+        draft: result.data.document,
+      });
+    };
+
+    void load().catch(() => {
+      if (cancelled) {
+        return;
+      }
+
+      // Un rechazo inesperado del canal no deja la página en «cargando»: se
+      // trata como un error de lectura y se ofrece reintentar.
+      setSnapshot({ worldId, bookId, chapterId, revision, status: 'error' });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, flush, worldId, bookId, chapterId, revision]);
+
+  // Solo se aceptan ediciones de la lectura vigente: una transición tardía de
+  // otro capítulo no puede pisar el borrador del nuevo.
+  const handleChange = (document: EntityRichTextDocument | null): void => {
+    if (current === null || current.status !== 'ready') {
+      return;
+    }
+
+    setSnapshot({ ...current, draft: document });
+    autosave.schedule(document);
+  };
+
+  const handleEditorBlur = (event: FocusEvent<HTMLDivElement>): void => {
+    const next = event.relatedTarget;
+
+    if (next instanceof Node && event.currentTarget.contains(next)) {
+      return;
+    }
+
+    void flush();
+  };
+
+  const retry = (): void => {
+    setRevision((currentRevision) => currentRevision + 1);
+  };
+
+  return (
+    <div className="wc-page wc-writing-chapter-page">
+      {current === null ? (
+        <p className="wc-page__status" role="status">
+          {writing.editor.loading}
+        </p>
+      ) : current.status === 'error' ? (
+        <section className="wc-alert" role="alert">
+          <h2 className="wc-alert__title">{writing.editor.errorTitle}</h2>
+          <p>{writing.editor.errorDescription}</p>
+          <div className="wc-alert__actions">
+            <Button variant="secondary" onClick={retry}>
+              {writing.retry}
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <>
+          <header className="wc-writing-chapter-page__header">
+            <h2 className="wc-page__section-title">{current.title}</h2>
+            <div
+              className="wc-writing-editor__status"
+              role="group"
+              aria-label={writing.autosave.groupLabel}
+            >
+              <p
+                className={
+                  autosave.state === 'error'
+                    ? 'wc-form__error'
+                    : 'wc-page__note'
+                }
+                role={autosave.state === 'error' ? 'alert' : 'status'}
+              >
+                {writing.autosave[autosave.state]}
+              </p>
+              {autosave.state === 'error' ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    void autosave.retry();
+                  }}
+                >
+                  {writing.autosave.retry}
+                </Button>
+              ) : null}
+            </div>
+          </header>
+          <div
+            className="wc-writing-chapter-page__editor"
+            onBlur={handleEditorBlur}
+          >
+            <WritingEditor
+              document={current.draft}
+              chapterTitle={current.title}
+              candidates={candidates.candidates}
+              candidatesState={candidates.state}
+              onRetryCandidates={candidates.retry}
+              onChange={handleChange}
+              onOpenEntity={onOpenEntity}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
