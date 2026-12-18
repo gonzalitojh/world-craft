@@ -2,12 +2,13 @@
  * Editor enriquecido reutilizable.
  *
  * Compone la barra mínima, el contenteditable de Tiptap, el selector de
- * menciones `@` / `[[` y el diálogo de enlace. No conoce la página de fichas ni
- * el autoguardado: recibe el documento, las candidatas y notifica los cambios y
- * las aperturas de enlaces internos. El manuscrito de M3 podrá usarlo con la
- * misma API.
+ * menciones `@` / `[[`, el diálogo de enlace y el menú contextual de enlace.
+ * No conoce la página de fichas ni el autoguardado: recibe el documento, las
+ * candidatas y notifica los cambios y las aperturas de enlaces internos. El
+ * manuscrito de M3 podrá usarlo con la misma API.
  */
 import Link from '@tiptap/extension-link';
+import type { MarkType, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
   EditorContent,
   useEditor,
@@ -19,9 +20,11 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
   type Ref,
 } from 'react';
@@ -32,6 +35,7 @@ import {
   type EntitySummary,
 } from '../../../shared/contracts/entities';
 import { UUID_V7_PATTERN } from '../../../shared/entities/uuid';
+import { useMessages } from '../../i18n/provider';
 import type { FloatingAnchor } from '../../lib/floating-panel';
 import { EditorToolbar } from './editor-toolbar';
 import {
@@ -87,6 +91,117 @@ const EMPTY_DOCUMENT: EntityRichTextDocument = {
   content: [{ type: 'paragraph' }],
 };
 
+/** Rango de un enlace resuelto sobre el documento. */
+interface LinkRange {
+  readonly href: string;
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Enlace bajo el puntero y coordenadas donde se abrió el menú. */
+interface OpenLinkMenu extends LinkRange {
+  readonly x: number;
+  readonly y: number;
+  /** Documento sobre el que se resolvió el rango: si cambia, el menú caduca. */
+  readonly doc: ProseMirrorNode;
+}
+
+/** Posición del menú de enlace ya recortada al viewport. */
+interface LinkMenuPosition {
+  readonly top: number;
+  readonly left: number;
+}
+
+/** Id de la ficha de un href interno válido; `null` si no lo es. */
+function entityIdFromHref(href: string): string | null {
+  if (!href.startsWith(ENTITY_LINK_PREFIX)) {
+    return null;
+  }
+
+  const entityId = href.slice(ENTITY_LINK_PREFIX.length);
+
+  // El href puede venir de un documento importado: solo se navega si el
+  // identificador cumple el UUID v7 del contrato de enlaces internos.
+  return UUID_V7_PATTERN.test(entityId) ? entityId : null;
+}
+
+/**
+ * Rango contiguo de texto enlazado que contiene `pos`, o `null`.
+ *
+ * Un enlace puede partirse en varios nodos de texto por otras marcas, así que
+ * se siembra con el nodo enlazado que contiene la posición (bordes incluidos) y
+ * se expande mientras los vecinos compartan el mismo href.
+ */
+function linkRangeAt(
+  doc: ProseMirrorNode,
+  pos: number,
+  linkType: MarkType,
+): LinkRange | null {
+  const $pos = doc.resolve(pos);
+
+  if (!$pos.parent.inlineContent) {
+    return null;
+  }
+
+  const segments: Array<{ href: string; from: number; to: number }> = [];
+  let offset = 0;
+
+  $pos.parent.forEach((node) => {
+    const mark = node.marks.find((candidate) => candidate.type === linkType);
+    const href = mark?.attrs.href;
+    const from = $pos.start() + offset;
+
+    if (typeof href === 'string') {
+      segments.push({ href, from, to: from + node.nodeSize });
+    }
+
+    offset += node.nodeSize;
+  });
+
+  const seedIndex = segments.findIndex(
+    (segment) => pos >= segment.from && pos <= segment.to,
+  );
+  const seed = seedIndex === -1 ? undefined : segments[seedIndex];
+
+  if (seed === undefined) {
+    return null;
+  }
+
+  let first = seed;
+  let last = seed;
+
+  for (let index = seedIndex - 1; index >= 0; index -= 1) {
+    const previous = segments[index];
+
+    // Un hueco sin marca u otro destino cortan el enlace.
+    if (
+      previous === undefined ||
+      previous.href !== seed.href ||
+      previous.to !== first.from
+    ) {
+      break;
+    }
+
+    first = previous;
+  }
+
+  for (let index = seedIndex + 1; index < segments.length; index += 1) {
+    const next = segments[index];
+
+    if (
+      next === undefined ||
+      next.href !== seed.href ||
+      next.from !== last.to
+    ) {
+      break;
+    }
+
+    last = next;
+  }
+
+  return { href: seed.href, from: first.from, to: last.to };
+}
+
 /**
  * Editor Tiptap con la lista cerrada de nodos de la descripción y un único
  * enlace interno `wc-entity://<id>`. El JSON resultante se valida otra vez en
@@ -111,9 +226,14 @@ export function RichTextEditor({
   onOpenEntity,
   editorRef,
 }: RichTextEditorProps) {
+  const messages = useMessages();
   const [linkOpen, setLinkOpen] = useState(false);
+  const [linkMenu, setLinkMenu] = useState<OpenLinkMenu | null>(null);
+  const [linkMenuPosition, setLinkMenuPosition] =
+    useState<LinkMenuPosition | null>(null);
   const onChangeRef = useRef(onChange);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const linkMenuRef = useRef<HTMLDivElement | null>(null);
   const rawId = useId();
   const listboxId = `wc-mention-${rawId.replaceAll(':', '')}`;
 
@@ -398,6 +518,130 @@ export function RichTextEditor({
     };
   }, [editor, readOnly, mentionState.open]);
 
+  // El rango guardado solo vale para el documento y el modo con los que se
+  // resolvió: si el contenido o las props cambian por fuera (otro capítulo,
+  // recarga, deshabilitado), el menú caduca sin esperar a un efecto.
+  const activeLinkMenu =
+    linkMenu !== null &&
+    editor !== null &&
+    !readOnly &&
+    !disabled &&
+    entityLinks === 'enabled' &&
+    editor.state.doc === linkMenu.doc
+      ? linkMenu
+      : null;
+
+  // El menú de enlace se posiciona respecto al viewport y se recorta para no
+  // salirse por ningún borde. En el primer render se mide oculto.
+  useLayoutEffect(() => {
+    if (activeLinkMenu === null) {
+      return;
+    }
+
+    const list = linkMenuRef.current;
+
+    if (list === null) {
+      return;
+    }
+
+    const margin = 8;
+    const rect = list.getBoundingClientRect();
+    // `document` es la prop del documento rico: el DOM global se pide a
+    // `globalThis` para no depender del ensombrecimiento.
+    const viewportWidth = globalThis.document.documentElement.clientWidth;
+    const viewportHeight = globalThis.document.documentElement.clientHeight;
+    const left = Math.min(
+      Math.max(activeLinkMenu.x, margin),
+      Math.max(margin, viewportWidth - margin - rect.width),
+    );
+    const top = Math.min(
+      Math.max(activeLinkMenu.y, margin),
+      Math.max(margin, viewportHeight - margin - rect.height),
+    );
+
+    setLinkMenuPosition((current) =>
+      current?.top === top && current.left === left ? current : { top, left },
+    );
+  }, [activeLinkMenu]);
+
+  // Al abrirse y estar posicionado, el foco entra en el primer ítem para poder
+  // usar el teclado.
+  useEffect(() => {
+    if (activeLinkMenu === null || linkMenuPosition === null) {
+      return;
+    }
+
+    linkMenuRef.current
+      ?.querySelector<HTMLButtonElement>('[role="menuitem"]')
+      ?.focus();
+  }, [activeLinkMenu, linkMenuPosition]);
+
+  // Cierre global del menú de enlace: clic fuera, Escape, pérdida de foco,
+  // scroll o resize. El scroll interno del propio menú no cuenta.
+  useEffect(() => {
+    if (activeLinkMenu === null) {
+      return;
+    }
+
+    const close = (): void => {
+      setLinkMenu(null);
+      setLinkMenuPosition(null);
+    };
+    const handlePointerDown = (event: globalThis.MouseEvent): void => {
+      const target = event.target;
+
+      if (
+        target instanceof Node &&
+        linkMenuRef.current?.contains(target) !== true
+      ) {
+        close();
+      }
+    };
+    const handleKeyDown = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+
+      event.preventDefault();
+      close();
+      editor?.commands.focus();
+    };
+    const handleFocusIn = (event: FocusEvent): void => {
+      const target = event.target;
+
+      if (target instanceof Node && linkMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      close();
+    };
+    const handleScroll = (event: Event): void => {
+      const target = event.target;
+
+      if (target instanceof Node && linkMenuRef.current?.contains(target)) {
+        return;
+      }
+
+      close();
+    };
+
+    globalThis.document.addEventListener('mousedown', handlePointerDown);
+    globalThis.document.addEventListener('keydown', handleKeyDown);
+    globalThis.document.addEventListener('focusin', handleFocusIn);
+    window.addEventListener('blur', close);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', close);
+
+    return () => {
+      globalThis.document.removeEventListener('mousedown', handlePointerDown);
+      globalThis.document.removeEventListener('keydown', handleKeyDown);
+      globalThis.document.removeEventListener('focusin', handleFocusIn);
+      window.removeEventListener('blur', close);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [editor, activeLinkMenu]);
+
   const openLinkFromEvent = (event: MouseEvent<HTMLDivElement>): void => {
     if (readOnly) {
       // En lectura basta un clic o Enter: los enlaces son la única parada.
@@ -416,20 +660,102 @@ export function RichTextEditor({
     event.preventDefault();
 
     const href = anchorElement.getAttribute('href');
+    const entityId = href === null ? null : entityIdFromHref(href);
 
-    if (href === null) {
-      return;
-    }
-
-    const entityId = href.slice(ENTITY_LINK_PREFIX.length);
-
-    // El href puede venir de un documento importado: solo se navega si el
-    // identificador cumple el UUID v7 del contrato de enlaces internos.
-    if (!UUID_V7_PATTERN.test(entityId)) {
+    if (entityId === null) {
       return;
     }
 
     onOpenEntity?.(entityId);
+  };
+
+  /**
+   * Menú contextual sobre un enlace del área editable.
+   *
+   * Sin enlace bajo el puntero no se hace nada: el menú nativo del navegador
+   * sigue intacto. Con enlace se abre el menú ligero de abrir o quitar.
+   */
+  const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+    const target = event.target;
+
+    if (
+      editor === null ||
+      readOnly ||
+      disabled ||
+      entityLinks !== 'enabled' ||
+      !(target instanceof Node) ||
+      !editor.view.dom.contains(target)
+    ) {
+      return;
+    }
+
+    const linkType = editor.schema.marks.link;
+
+    if (linkType === undefined) {
+      return;
+    }
+
+    let position: number | null;
+
+    try {
+      position =
+        editor.view.posAtCoords({
+          left: event.clientX,
+          top: event.clientY,
+        })?.pos ?? null;
+    } catch {
+      position = null;
+    }
+
+    let range =
+      position === null
+        ? null
+        : linkRangeAt(editor.state.doc, position, linkType);
+
+    // En los bordes del enlace (o sin layout para resolver coordenadas) se
+    // usa el ancla del DOM, que da una posición interior fiable.
+    if (range === null) {
+      const anchorElement =
+        target instanceof Element
+          ? target.closest<HTMLAnchorElement>('a[href]')
+          : null;
+
+      if (anchorElement !== null && editor.view.dom.contains(anchorElement)) {
+        try {
+          range = linkRangeAt(
+            editor.state.doc,
+            editor.view.posAtDOM(anchorElement, 0),
+            linkType,
+          );
+        } catch {
+          range = null;
+        }
+      }
+    }
+
+    // Un contextmenu de teclado (Shift+F10) llega con el botón primario y sin
+    // coordenadas fiables: se resuelve el enlace desde la selección.
+    if (range === null && event.button === 0) {
+      range = linkRangeAt(
+        editor.state.doc,
+        editor.state.selection.from,
+        linkType,
+      );
+    }
+
+    if (range === null) {
+      return;
+    }
+
+    event.preventDefault();
+    closeMention(editor);
+    setLinkMenuPosition(null);
+    setLinkMenu({
+      ...range,
+      x: event.clientX,
+      y: event.clientY,
+      doc: editor.state.doc,
+    });
   };
 
   const handleOpenLink = (): void => {
@@ -472,6 +798,92 @@ export function RichTextEditor({
     insertMentionTrigger(editor);
   };
 
+  const linkEntityId =
+    activeLinkMenu !== null && navigateLinks && onOpenEntity !== undefined
+      ? entityIdFromHref(activeLinkMenu.href)
+      : null;
+
+  const closeLinkMenu = (): void => {
+    setLinkMenu(null);
+    setLinkMenuPosition(null);
+  };
+
+  const handleLinkMenuOpen = (): void => {
+    if (activeLinkMenu === null || linkEntityId === null) {
+      return;
+    }
+
+    const { from, to } = activeLinkMenu;
+
+    closeLinkMenu();
+    editor?.chain().focus().setTextSelection({ from, to }).run();
+    onOpenEntity?.(linkEntityId);
+  };
+
+  const handleLinkMenuRemove = (): void => {
+    if (activeLinkMenu === null) {
+      return;
+    }
+
+    const { from, to } = activeLinkMenu;
+
+    closeLinkMenu();
+    editor
+      ?.chain()
+      .focus()
+      .setTextSelection({ from, to })
+      .extendMarkRange('link')
+      .unsetLink()
+      .run();
+  };
+
+  const handleLinkMenuKeyDown = (
+    event: KeyboardEvent<HTMLDivElement>,
+  ): void => {
+    if (event.key === 'Tab') {
+      // Un menú contextual no atrapa el foco: Tab lo cierra y vuelve al texto.
+      event.preventDefault();
+      closeLinkMenu();
+      editor?.commands.focus();
+      return;
+    }
+
+    const items = Array.from(
+      linkMenuRef.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]',
+      ) ?? [],
+    );
+
+    if (items.length === 0) {
+      return;
+    }
+
+    const active = globalThis.document.activeElement;
+    const current =
+      active instanceof HTMLButtonElement ? items.indexOf(active) : -1;
+    let nextIndex: number;
+
+    switch (event.key) {
+      case 'ArrowDown':
+        nextIndex = current < 0 ? 0 : (current + 1) % items.length;
+        break;
+      case 'ArrowUp':
+        nextIndex = current <= 0 ? items.length - 1 : current - 1;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = items.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    items[nextIndex]?.focus();
+  };
+
   return (
     <div
       className="wc-editor"
@@ -484,7 +896,6 @@ export function RichTextEditor({
           editor={editor}
           disabled={disabled}
           entityLinks={entityLinks}
-          navigateLinks={navigateLinks}
           onOpenLink={handleOpenLink}
           onInsertMention={handleInsertMention}
           onFormatOpen={() => {
@@ -492,13 +903,14 @@ export function RichTextEditor({
               closeMention(editor);
             }
           }}
-          onOpenEntity={(entityId) => {
-            onOpenEntity?.(entityId);
-          }}
         />
       )}
 
-      <div className="wc-editor__surface" onClickCapture={openLinkFromEvent}>
+      <div
+        className="wc-editor__surface"
+        onClickCapture={openLinkFromEvent}
+        onContextMenu={handleContextMenu}
+      >
         <EditorContent editor={editor} />
 
         {readOnly || entityLinks !== 'enabled' ? null : (
@@ -522,6 +934,54 @@ export function RichTextEditor({
             }}
             elementRef={popoverRef}
           />
+        )}
+
+        {activeLinkMenu === null ? null : (
+          <div
+            ref={linkMenuRef}
+            role="menu"
+            aria-label={messages.entities.editor.link}
+            className="wc-menu__list"
+            style={{
+              position: 'fixed',
+              top: linkMenuPosition?.top,
+              left: linkMenuPosition?.left,
+              visibility: linkMenuPosition === null ? 'hidden' : 'visible',
+            }}
+            onKeyDown={handleLinkMenuKeyDown}
+            onBlur={(event) => {
+              const next = event.relatedTarget;
+
+              if (next instanceof Node && event.currentTarget.contains(next)) {
+                return;
+              }
+
+              closeLinkMenu();
+            }}
+          >
+            {linkEntityId === null ? null : (
+              <button
+                type="button"
+                role="menuitem"
+                className="wc-menu__item"
+                onClick={handleLinkMenuOpen}
+              >
+                <span className="wc-menu__item-label">
+                  {messages.entities.editor.linkOpen}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              className="wc-menu__item"
+              onClick={handleLinkMenuRemove}
+            >
+              <span className="wc-menu__item-label">
+                {messages.entities.editor.linkRemove}
+              </span>
+            </button>
+          </div>
         )}
       </div>
 

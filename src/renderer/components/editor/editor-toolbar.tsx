@@ -1,14 +1,13 @@
 /**
  * Barra mínima del editor: negrita, cursiva, menú «Formato», enlace y mención.
  *
- * Las acciones avanzadas (párrafos, títulos, listas, cita y enlaces
- * contextuales) viven solo en el menú «Formato», que reutiliza el primitivo
- * `Menu` con disparador etiquetado e ítems marcables.
+ * Las acciones avanzadas (párrafos, títulos, listas y cita) viven solo en el
+ * menú «Formato», que reutiliza el primitivo `Menu` con disparador etiquetado e
+ * ítems marcables. Los enlaces internos no se gestionan aquí: el menú
+ * contextual del editor los abre o los quita sobre el texto enlazado.
  */
 import type { Editor } from '@tiptap/core';
 
-import { ENTITY_LINK_PREFIX } from '../../../shared/contracts/entities';
-import { UUID_V7_PATTERN } from '../../../shared/entities/uuid';
 import { useMessages } from '../../i18n/provider';
 import { IconButton } from '../icon-button';
 import { Menu, type MenuItem } from '../menu';
@@ -19,12 +18,10 @@ export interface EditorToolbarProps {
   readonly editor: Editor | null;
   readonly disabled: boolean;
   readonly entityLinks: EntityLinkMode;
-  readonly navigateLinks: boolean;
   readonly onOpenLink: () => void;
   readonly onInsertMention: () => void;
   /** Se llama al abrir «Formato» para cerrar el selector de menciones. */
   readonly onFormatOpen: () => void;
-  readonly onOpenEntity: (entityId: string) => void;
 }
 
 function ChevronIcon() {
@@ -68,11 +65,9 @@ export function EditorToolbar({
   editor,
   disabled,
   entityLinks,
-  navigateLinks,
   onOpenLink,
   onInsertMention,
   onFormatOpen,
-  onOpenEntity,
 }: EditorToolbarProps) {
   const messages = useMessages();
   const controlsDisabled = disabled || editor === null;
@@ -143,42 +138,7 @@ export function EditorToolbar({
         editor?.chain().focus().toggleBlockquote().run();
       },
     },
-    {
-      id: 'link-open',
-      label: messages.entities.editor.linkOpen,
-      separatorBefore: true,
-      disabled: editor?.isActive('link') !== true,
-      onSelect: () => {
-        const href = editor?.getAttributes('link').href;
-
-        if (typeof href !== 'string' || !href.startsWith(ENTITY_LINK_PREFIX)) {
-          return;
-        }
-
-        const entityId = href.slice(ENTITY_LINK_PREFIX.length);
-
-        // El href puede venir de un documento importado: solo se navega si el
-        // identificador cumple el UUID v7 del contrato de enlaces internos.
-        if (!UUID_V7_PATTERN.test(entityId)) {
-          return;
-        }
-
-        onOpenEntity(entityId);
-      },
-    },
-    {
-      id: 'link-remove',
-      label: messages.entities.editor.linkRemove,
-      disabled: editor?.isActive('link') !== true,
-      onSelect: () => {
-        editor?.chain().focus().extendMarkRange('link').unsetLink().run();
-      },
-    },
   ];
-
-  const visibleFormatItems = navigateLinks
-    ? formatItems
-    : formatItems.filter((item) => item.id !== 'link-open');
 
   return (
     <div
@@ -234,7 +194,7 @@ export function EditorToolbar({
             onFormatOpen();
           }
         }}
-        items={visibleFormatItems}
+        items={formatItems}
       />
       {entityLinks === 'off' ? null : (
         <>

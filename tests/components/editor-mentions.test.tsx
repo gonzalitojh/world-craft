@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, type RefObject } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -122,6 +129,7 @@ interface HarnessOptions {
   readonly candidates?: readonly EntitySummary[];
   readonly spellCheck?: boolean;
   readonly language?: string;
+  readonly navigateLinks?: boolean;
   readonly onChange?: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity?: (entityId: string) => void;
 }
@@ -143,6 +151,7 @@ function editorTree(
         disabled={options.disabled ?? false}
         spellCheck={options.spellCheck}
         language={options.language}
+        navigateLinks={options.navigateLinks}
         onChange={onChange}
         onOpenEntity={onOpenEntity}
         editorRef={editorRef}
@@ -265,7 +274,7 @@ describe('barra mínima del editor', () => {
     ).toBeNull();
   });
 
-  it('el menú Formato expone los tres bloques con roles y checks', async () => {
+  it('el menú Formato expone los bloques de texto sin acciones de enlace', async () => {
     const user = userEvent.setup();
     const { editorRef } = renderEditor();
     await ready(editorRef);
@@ -293,16 +302,16 @@ describe('barra mínima del editor', () => {
       }),
     ).toHaveAttribute('aria-checked', 'false');
     expect(
-      screen.getByRole('menuitem', {
+      screen.queryByRole('menuitem', {
         name: messages.entities.editor.linkOpen,
       }),
-    ).toBeDisabled();
+    ).toBeNull();
     expect(
-      screen.getByRole('menuitem', {
+      screen.queryByRole('menuitem', {
         name: messages.entities.editor.linkRemove,
       }),
-    ).toBeDisabled();
-    expect(screen.getAllByRole('separator')).toHaveLength(2);
+    ).toBeNull();
+    expect(screen.getAllByRole('separator')).toHaveLength(1);
   });
 
   it('aplica un título con teclado y devuelve el foco al editor', async () => {
@@ -346,55 +355,9 @@ describe('barra mínima del editor', () => {
     expect(trigger).toHaveFocus();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
-
-  it('habilita abrir y quitar enlace solo con el cursor dentro de un enlace', async () => {
-    const user = userEvent.setup();
-    const documentWithLink: EntityRichTextDocument = {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', text: 'Puerto' },
-            {
-              type: 'text',
-              text: ' Sal',
-              marks: [
-                {
-                  type: 'link',
-                  attrs: { href: `wc-entity://${PUERTO_ID}` },
-                },
-              ],
-            },
-          ],
-        },
-      ],
-    };
-    const { editorRef } = renderEditor({ document: documentWithLink });
-    const editor = await ready(editorRef);
-
-    await act(async () => {
-      editor.commands.setTextSelection(8);
-    });
-
-    await user.click(
-      screen.getByRole('button', { name: messages.entities.editor.format }),
-    );
-
-    expect(
-      screen.getByRole('menuitem', {
-        name: messages.entities.editor.linkOpen,
-      }),
-    ).toBeEnabled();
-    expect(
-      screen.getByRole('menuitem', {
-        name: messages.entities.editor.linkRemove,
-      }),
-    ).toBeEnabled();
-  });
 });
 
-describe('abrir enlace desde el menú Formato', () => {
+describe('menú contextual de enlace', () => {
   function linkedDocument(href: string): EntityRichTextDocument {
     return {
       type: 'doc',
@@ -413,21 +376,48 @@ describe('abrir enlace desde el menú Formato', () => {
     };
   }
 
-  it('abre la ficha con un UUID v7 válido', async () => {
+  it('abre el menú solo sobre un enlace', async () => {
+    const { editorRef } = renderEditor({
+      document: linkedDocument(`wc-entity://${PUERTO_ID}`),
+    });
+    await ready(editorRef);
+
+    const normalEvent = fireEvent.contextMenu(editorElement(), {
+      button: 2,
+      clientX: 500,
+      clientY: 500,
+    });
+
+    expect(normalEvent).toBe(true);
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
+
+    expect(
+      screen.getByRole('menu', { name: messages.entities.editor.link }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkOpen,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkRemove,
+      }),
+    ).toBeVisible();
+  });
+
+  it('abre la ficha apuntada con un UUID v7 válido', async () => {
     const user = userEvent.setup();
     const onOpenEntity = vi.fn();
     const { editorRef } = renderEditor({
       document: linkedDocument(`wc-entity://${PUERTO_ID}`),
       onOpenEntity,
     });
-    const editor = await ready(editorRef);
+    await ready(editorRef);
 
-    await act(async () => {
-      editor.commands.setTextSelection(5);
-    });
-    await user.click(
-      screen.getByRole('button', { name: messages.entities.editor.format }),
-    );
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
     await user.click(
       screen.getByRole('menuitem', {
         name: messages.entities.editor.linkOpen,
@@ -435,34 +425,296 @@ describe('abrir enlace desde el menú Formato', () => {
     );
 
     expect(onOpenEntity).toHaveBeenCalledWith(PUERTO_ID);
+    // El comando de foco de Tiptap puede resolverse en el siguiente frame.
+    await waitFor(() => {
+      expect(editorElement()).toHaveFocus();
+    });
   });
 
-  it('no abre nada si el enlace interno no lleva un UUID v7 válido', async () => {
-    const user = userEvent.setup();
-    const onOpenEntity = vi.fn();
+  it('no ofrece abrir si el destino no es un UUID v7 válido', async () => {
     const { editorRef } = renderEditor({
       // UUID v4: cumple la forma general pero no la versión 7 que exige el
       // contrato de enlaces internos.
       document: linkedDocument(
         'wc-entity://01900000-0000-4000-8000-000000000001',
       ),
-      onOpenEntity,
     });
+    await ready(editorRef);
+
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
+
+    expect(
+      screen.queryByRole('menuitem', {
+        name: messages.entities.editor.linkOpen,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkRemove,
+      }),
+    ).toBeVisible();
+  });
+
+  it('no ofrece abrir para un enlace externo', async () => {
+    const externalDocument: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Externo',
+              marks: [{ type: 'link', attrs: { href: 'https://example.com' } }],
+            },
+          ],
+        },
+      ],
+    };
+    const { editorRef } = renderEditor({ document: externalDocument });
+    await ready(editorRef);
+
+    const anchor = editorElement().querySelector<HTMLAnchorElement>('a[href]');
+
+    expect(anchor).not.toBeNull();
+
+    if (anchor === null) {
+      throw new Error('No se encontró el enlace externo.');
+    }
+
+    fireEvent.contextMenu(anchor, { clientX: 0, clientY: 0 });
+
+    expect(
+      screen.queryByRole('menuitem', {
+        name: messages.entities.editor.linkOpen,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkRemove,
+      }),
+    ).toBeVisible();
+  });
+
+  it('quita el enlace apuntado y no el de la selección', async () => {
+    const user = userEvent.setup();
+    const documentWithTwoLinks: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Altar',
+              marks: [
+                { type: 'link', attrs: { href: `wc-entity://${ALTAR_ID}` } },
+              ],
+            },
+            { type: 'text', text: ' y ' },
+            {
+              type: 'text',
+              text: 'Mara',
+              marks: [
+                { type: 'link', attrs: { href: `wc-entity://${MARA_ID}` } },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { editorRef } = renderEditor({ document: documentWithTwoLinks });
     const editor = await ready(editorRef);
 
     await act(async () => {
-      editor.commands.setTextSelection(5);
+      editor.commands.setTextSelection(2);
     });
-    await user.click(
-      screen.getByRole('button', { name: messages.entities.editor.format }),
+
+    const anchors = editorElement().querySelectorAll<HTMLAnchorElement>(
+      'a[href^="wc-entity://"]',
     );
+    const second = anchors[1];
+
+    expect(anchors).toHaveLength(2);
+
+    if (second === undefined) {
+      throw new Error('No se encontró el segundo enlace.');
+    }
+
+    fireEvent.contextMenu(second, { clientX: 500, clientY: 500 });
     await user.click(
       screen.getByRole('menuitem', {
-        name: messages.entities.editor.linkOpen,
+        name: messages.entities.editor.linkRemove,
       }),
     );
 
-    expect(onOpenEntity).not.toHaveBeenCalled();
+    const json = JSON.stringify(editor.getJSON());
+
+    expect(json).not.toContain(MARA_ID);
+    expect(json).toContain(ALTAR_ID);
+    expect(editorElement()).toHaveFocus();
+  });
+
+  it('Escape cierra el menú y devuelve el foco al editor', async () => {
+    const { editorRef } = renderEditor({
+      document: linkedDocument(`wc-entity://${PUERTO_ID}`),
+    });
+    await ready(editorRef);
+
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
+
+    await press('{Escape}');
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    // El comando de foco de Tiptap puede resolverse en el siguiente frame.
+    await waitFor(() => {
+      expect(editorElement()).toHaveFocus();
+    });
+  });
+
+  it('un clic fuera cierra el menú', async () => {
+    const user = userEvent.setup();
+    const { editorRef } = renderEditor({
+      document: linkedDocument(`wc-entity://${PUERTO_ID}`),
+    });
+    await ready(editorRef);
+
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
+    await user.click(document.body);
+
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('en lectura o sin navegación no abre el menú o no ofrece abrir', async () => {
+    const readOnlyView = renderEditor({
+      document: linkedDocument(`wc-entity://${PUERTO_ID}`),
+      readOnly: true,
+    });
+    await ready(readOnlyView.editorRef);
+
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    readOnlyView.unmount();
+
+    const { editorRef } = renderEditor({
+      document: linkedDocument(`wc-entity://${PUERTO_ID}`),
+      navigateLinks: false,
+    });
+    await ready(editorRef);
+
+    fireEvent.contextMenu(linkAnchor(), { clientX: 0, clientY: 0 });
+
+    expect(
+      screen.queryByRole('menuitem', {
+        name: messages.entities.editor.linkOpen,
+      }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkRemove,
+      }),
+    ).toBeVisible();
+  });
+
+  it('quita el enlace completo aunque la marca esté partida en nodos', async () => {
+    const user = userEvent.setup();
+    const splitDocument: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Puerto ',
+              marks: [
+                { type: 'link', attrs: { href: `wc-entity://${PUERTO_ID}` } },
+              ],
+            },
+            {
+              type: 'text',
+              text: 'Sal',
+              marks: [
+                { type: 'link', attrs: { href: `wc-entity://${PUERTO_ID}` } },
+                { type: 'bold' },
+              ],
+            },
+            { type: 'text', text: ' del sur' },
+          ],
+        },
+      ],
+    };
+    const { editorRef } = renderEditor({ document: splitDocument });
+    const editor = await ready(editorRef);
+
+    const anchors = editorElement().querySelectorAll<HTMLAnchorElement>(
+      'a[href^="wc-entity://"]',
+    );
+    const anchor = anchors[0];
+
+    // ProseMirror anida la marca común en un solo ancla con el tramo en
+    // negrita dentro; el documento sí tiene dos nodos enlazados.
+    expect(anchors).toHaveLength(1);
+
+    if (anchor === undefined) {
+      throw new Error('No se encontró el enlace partido.');
+    }
+
+    fireEvent.contextMenu(anchor, { clientX: 500, clientY: 500 });
+    await user.click(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkRemove,
+      }),
+    );
+
+    const json = JSON.stringify(editor.getJSON());
+
+    expect(json).not.toContain(PUERTO_ID);
+    expect(json).not.toContain('"link"');
+    expect(json).toContain('"bold"');
+  });
+
+  it('abre desde la selección con un contextmenu de teclado', async () => {
+    const documentWithLink: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Nació en ' },
+            {
+              type: 'text',
+              text: 'Puerto Sal',
+              marks: [
+                { type: 'link', attrs: { href: `wc-entity://${PUERTO_ID}` } },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const { editorRef } = renderEditor({ document: documentWithLink });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(12);
+    });
+
+    // Sin coordenadas fiables: el enlace se resuelve desde la selección.
+    fireEvent.contextMenu(editorElement(), {
+      button: 0,
+      clientX: 500,
+      clientY: 500,
+    });
+
+    expect(
+      screen.getByRole('menu', { name: messages.entities.editor.link }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('menuitem', {
+        name: messages.entities.editor.linkOpen,
+      }),
+    ).toBeVisible();
   });
 });
 
