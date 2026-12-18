@@ -31,6 +31,7 @@ export const es = {
       map: 'Mapa',
       graph: 'Grafo',
       writing: 'Escritura',
+      'writing-chapter': 'Capítulo',
       trash: 'Papelera',
       settings: 'Ajustes',
       samples: 'Muestras',

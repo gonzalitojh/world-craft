@@ -25,9 +25,17 @@ import {
 import { createIdleUpdateSnapshot } from '@/shared/contracts/updates';
 import type { WorldCraftApi } from '@/shared/contracts/world-craft-api';
 import type { WorldDetail, WorldUpdateInput } from '@/shared/contracts/worlds';
+import type {
+  WritingChapterDetail,
+  WritingChapterGetInput,
+  WritingChapterSummary,
+} from '@/shared/contracts/writing';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
 const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
+// El stub de `listBooks` devuelve `book-1`: el capítulo de prueba vive ahí.
+const BOOK_ID = 'book-1';
+const CHAPTER_ID = '01900000-0000-7000-8000-0000000000c2';
 
 // El shell reinicia el scroll al cambiar de vista: jsdom no implementa
 // `scrollTo` en los elementos y el de la ventana es un stub sin efecto.
@@ -95,6 +103,29 @@ function makeMapSummary(overrides: Partial<MapSummary> = {}): MapSummary {
   };
 }
 
+function makeChapter(
+  overrides: Partial<WritingChapterSummary> = {},
+): WritingChapterSummary {
+  return {
+    id: CHAPTER_ID,
+    worldId: '01900000-0000-7000-8000-000000000001',
+    bookId: BOOK_ID,
+    title: 'Capítulo de prueba',
+    orderIndex: 0,
+    wordCount: 0,
+    textPreview: '',
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_000_000,
+    ...overrides,
+  };
+}
+
+function makeChapterDetail(
+  chapter: WritingChapterSummary,
+): WritingChapterDetail {
+  return { ...chapter, document: null, text: '' };
+}
+
 function idlePreferences(): UiPreferences {
   return createDefaultUiPreferences();
 }
@@ -124,6 +155,42 @@ beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
     configurable: true,
     value: elementScrollTo,
+  });
+  // La página del capítulo monta TipTap: ProseMirror consulta la geometría de
+  // `Range` al enfocar o desplazar la selección y jsdom no la implementa. Un
+  // rectángulo estable evita el fallo sin convertir estas pruebas en una
+  // simulación de layout.
+  const rect = {
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 2,
+    bottom: 18,
+    width: 2,
+    height: 18,
+    toJSON: () => rect,
+  };
+  const rectList = {
+    length: 1,
+    0: rect,
+    item: () => rect,
+    [Symbol.iterator]: function* iterate() {
+      yield rect;
+    },
+  };
+
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true,
+    value: () => rectList,
+  });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => rect,
+  });
+  Object.defineProperty(Document.prototype, 'elementFromPoint', {
+    configurable: true,
+    value: () => null,
   });
 });
 
@@ -242,6 +309,8 @@ function installApi(
     // su vacío existente sin tocar las aserciones de navegación.
     writing: {
       listChapters: vi.fn(async () => ({ ok: true, data: [] })),
+      getChapter: vi.fn(async () => ({ ok: true, data: null })),
+      saveChapter: vi.fn(async () => ({ ok: true, data: null })),
       listBooks: vi.fn(async ({ worldId }: { readonly worldId: string }) => ({
         ok: true,
         data: [
@@ -1018,6 +1087,230 @@ describe('conexión de la tira de pestañas con App', () => {
   });
 });
 
+describe('pestaña de capítulo', () => {
+  /**
+   * Abre el mundo y entra en Escritura hasta pulsar el capítulo de prueba.
+   *
+   * Deja la pestaña del capítulo activa, con `getChapter` devolviendo su
+   * detalle para que la página monte el editor.
+   */
+  async function openChapterApp(): Promise<{
+    readonly world: WorldDetail;
+    readonly chapter: WritingChapterSummary;
+    readonly user: ReturnType<typeof userEvent.setup>;
+  }> {
+    const world = makeWorld();
+    const chapter = makeChapter({ worldId: world.id });
+
+    installApi([world]);
+    window.worldCraft.writing.listChapters = vi.fn(async () => ({
+      ok: true,
+      data: [chapter],
+    }));
+    window.worldCraft.writing.getChapter = vi.fn(async () => ({
+      ok: true,
+      data: makeChapterDetail(chapter),
+    }));
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    );
+    await screen.findByRole('heading', {
+      level: 2,
+      name: messages.writing.title,
+    });
+    await user.click(
+      await screen.findByRole('button', {
+        name: new RegExp(`^${chapter.title}`),
+      }),
+    );
+
+    return { world, chapter, user };
+  }
+
+  it('abrir un capítulo crea su pestaña y muestra la página', async () => {
+    const { world, chapter } = await openChapterApp();
+
+    const tab = await within(strip()).findByRole('tab', {
+      name: chapter.title,
+    });
+
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: chapter.title,
+    });
+
+    expect(heading.closest('.wc-writing-chapter-page')).not.toBeNull();
+    // La página del capítulo es una pestaña de elemento: el h1 sigue siendo
+    // el nombre del mundo.
+    expect(
+      screen.getByRole('heading', { level: 1, name: world.name }),
+    ).toBeInTheDocument();
+  });
+
+  it('cambiar de sección conserva la pestaña', async () => {
+    const { chapter, user } = await openChapterApp();
+
+    await within(strip()).findByRole('tab', { name: chapter.title });
+
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    );
+
+    const tab = within(strip()).getByRole('tab', { name: chapter.title });
+
+    expect(tab).toHaveAttribute('aria-selected', 'false');
+    expect(
+      screen.queryByRole('heading', { level: 2, name: chapter.title }),
+    ).toBeNull();
+
+    await user.click(tab);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: chapter.title,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('cerrar la pestaña vuelve a una vista coherente', async () => {
+    const { chapter, user } = await openChapterApp();
+
+    await within(strip()).findByRole('tab', { name: chapter.title });
+
+    await user.click(
+      within(strip()).getByRole('button', {
+        name: messages.shell.tabs.close(chapter.title),
+      }),
+    );
+
+    expectNoTabStrip();
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.writing.title,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('reabrir el mismo capítulo activa su pestaña sin duplicarla', async () => {
+    const { chapter, user } = await openChapterApp();
+
+    await within(strip()).findByRole('tab', { name: chapter.title });
+
+    // Vuelve a la sección Escritura y pulsa otra vez el mismo capítulo.
+    await user.click(
+      within(worldNavGroup()).getByRole('button', {
+        name: messages.shell.worldNav.writing,
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: new RegExp(`^${chapter.title}`),
+      }),
+    );
+
+    const tabs = within(strip()).getAllByRole('tab');
+
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]).toHaveAccessibleName(chapter.title);
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('cambiar entre dos capítulos conserva ambas pestañas y activa la pulsada', async () => {
+    const world = makeWorld();
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+
+    installApi([world]);
+    window.worldCraft.writing.listChapters = vi.fn(async () => ({
+      ok: true,
+      data: [first, second],
+    }));
+    window.worldCraft.writing.getChapter = vi.fn(
+      async ({ chapterId }: WritingChapterGetInput) => ({
+        ok: true,
+        data: makeChapterDetail(chapterId === second.id ? second : first),
+      }),
+    );
+
+    renderApp();
+    await openWorldCard(world.name);
+    await screen.findByRole('heading', { level: 1, name: world.name });
+
+    const user = userEvent.setup();
+    const openWriting = async (): Promise<void> => {
+      await user.click(
+        within(worldNavGroup()).getByRole('button', {
+          name: messages.shell.worldNav.writing,
+        }),
+      );
+      await screen.findByRole('heading', {
+        level: 2,
+        name: messages.writing.title,
+      });
+    };
+
+    await openWriting();
+    await user.click(
+      await screen.findByRole('button', {
+        name: new RegExp(`^${first.title}`),
+      }),
+    );
+    await within(strip()).findByRole('tab', { name: first.title });
+
+    // El segundo capítulo se abre volviendo a la portada del libro.
+    await openWriting();
+    await user.click(
+      await screen.findByRole('button', {
+        name: new RegExp(`^${second.title}`),
+      }),
+    );
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(
+      within(strip()).getByRole('tab', { name: second.title }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(strip()).getByRole('tab', { name: first.title }),
+    ).toHaveAttribute('aria-selected', 'false');
+    expect(
+      await screen.findByRole('heading', { level: 2, name: second.title }),
+    ).toBeInTheDocument();
+
+    // Pulsar la otra pestaña cambia el activo sin cerrar ninguna.
+    await user.click(within(strip()).getByRole('tab', { name: first.title }));
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(
+      within(strip()).getByRole('tab', { name: first.title }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(strip()).getByRole('tab', { name: second.title }),
+    ).toHaveAttribute('aria-selected', 'false');
+    expect(
+      await screen.findByRole('heading', { level: 2, name: first.title }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('cierre masivo desde el menú contextual de la tira', () => {
   const WORLD = makeWorld();
   const FIRST = makeEntity({
@@ -1606,6 +1899,48 @@ describe('pestañas persistidas entre arranques', () => {
     expect(
       await screen.findByText(messages.writing.chapters.empty),
     ).toBeInTheDocument();
+  });
+
+  it('restaura la pestaña de capítulo activa y monta su página', async () => {
+    const world = makeWorld();
+    const chapter = makeChapter({ worldId: world.id });
+    const chapterTab = {
+      kind: 'chapter' as const,
+      worldId: world.id,
+      bookId: BOOK_ID,
+      chapterId: chapter.id,
+    };
+
+    installApi([world]);
+    window.worldCraft.writing.getChapter = vi.fn(async () => ({
+      ok: true,
+      data: makeChapterDetail(chapter),
+    }));
+
+    renderApp(
+      preferencesWith({
+        currentWorldId: world.id,
+        entries: {
+          [world.id]: {
+            tabs: [
+              { kind: 'world', worldId: world.id, section: 'writing' },
+              chapterTab,
+            ],
+            activeKey: tabKey(chapterTab),
+          },
+        },
+      }),
+    );
+    await openWorldCard(world.name);
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: chapter.title }),
+    ).toBeInTheDocument();
+    expect(
+      within(strip()).getByRole('tab', {
+        name: messages.shell.views['writing-chapter'],
+      }),
+    ).toHaveAttribute('aria-selected', 'true');
   });
 
   it('nombra la ficha abierta desde la lista con su nombre e icono', async () => {

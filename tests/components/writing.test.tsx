@@ -224,7 +224,7 @@ function deferred<T>() {
 
 function renderWriting(
   world: WorldDetail | null,
-  onOpenChapter?: (chapterId: string) => void,
+  onOpenChapter?: (chapter: WritingChapterSummary) => void,
 ) {
   return render(
     <I18nProvider locale="es">
@@ -497,7 +497,7 @@ describe('vista de Escritura con capítulos', () => {
 
     await user.click(chapterButton(chapterB.title));
 
-    expect(onOpenChapter).toHaveBeenCalledWith(chapterB.id);
+    expect(onOpenChapter).toHaveBeenCalledWith(chapterB);
   });
 
   it('sin libros crea uno inicial y lo activa', async () => {
@@ -602,8 +602,8 @@ describe('vista de Escritura con capítulos', () => {
     await user.click(chapterButton(first.title));
     await user.click(chapterButton(second.title));
 
-    expect(onOpenChapter).toHaveBeenNthCalledWith(1, first.id);
-    expect(onOpenChapter).toHaveBeenNthCalledWith(2, second.id);
+    expect(onOpenChapter).toHaveBeenNthCalledWith(1, first);
+    expect(onOpenChapter).toHaveBeenNthCalledWith(2, second);
     expect(writing.listChapters).toHaveBeenCalledTimes(1);
   });
 
@@ -641,7 +641,9 @@ describe('vista de Escritura con capítulos', () => {
     });
     // Crear desde la portada abre el capítulo nuevo en su pestaña.
     await waitFor(() => {
-      expect(onOpenChapter).toHaveBeenCalledWith(created.id);
+      expect(onOpenChapter).toHaveBeenCalledWith(
+        expect.objectContaining({ id: created.id, bookId: BOOK_A }),
+      );
     });
     expect(writing.listChapters).toHaveBeenCalledTimes(2);
   });

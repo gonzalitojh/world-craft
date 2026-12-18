@@ -80,6 +80,7 @@ describe('catálogo de mensajes', () => {
           map: 'Map',
           graph: 'Graph',
           writing: 'Writing',
+          'writing-chapter': 'Chapter',
           trash: 'Trash',
           samples: 'Samples',
           settings: 'Settings',

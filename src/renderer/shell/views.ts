@@ -15,6 +15,7 @@ export type AppView =
   | 'map'
   | 'graph'
   | 'writing'
+  | 'writing-chapter'
   | 'trash'
   | 'settings'
   | 'samples';

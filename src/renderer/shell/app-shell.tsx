@@ -370,6 +370,7 @@ const WORLDS_VIEWS: readonly AppView[] = [
   'map',
   'graph',
   'writing',
+  'writing-chapter',
 ];
 
 /**
@@ -463,7 +464,7 @@ export function AppShell({
         ? 'entities'
         : view === 'maps' || view === 'map'
           ? 'maps'
-          : view === 'writing'
+          : view === 'writing' || view === 'writing-chapter'
             ? 'writing'
             : view === 'graph'
               ? 'graph'

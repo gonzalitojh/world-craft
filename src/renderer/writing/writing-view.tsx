@@ -52,10 +52,14 @@ export interface WritingPageProps {
   /**
    * Abre un capítulo en su pestaña del shell.
    *
-   * La sección no edita capítulos: la portada del libro solo pide su apertura.
-   * Sin callback (p. ej. en pruebas aisladas) la selección no navega.
+   * Entrega el capítulo completo (id, libro y título) para que el shell abra la
+   * pestaña sin otra consulta. La sección no edita capítulos: la portada del
+   * libro solo pide su apertura. Sin callback (p. ej. en pruebas aisladas) la
+   * selección no navega.
    */
-  readonly onOpenChapter?: ((chapterId: string) => void) | undefined;
+  readonly onOpenChapter?:
+    | ((chapter: WritingChapterSummary) => void)
+    | undefined;
 }
 
 /**
@@ -359,7 +363,11 @@ export function WritingPage({ world, onOpenChapter }: WritingPageProps) {
 
   /** Pide al shell abrir el capítulo elegido en su pestaña. */
   const handleSelectChapter = (chapterId: string): void => {
-    onOpenChapter?.(chapterId);
+    const chapter = chapters.find((candidate) => candidate.id === chapterId);
+
+    if (chapter !== undefined) {
+      onOpenChapter?.(chapter);
+    }
   };
 
   const handleCreate = async (): Promise<void> => {
@@ -390,7 +398,7 @@ export function WritingPage({ world, onOpenChapter }: WritingPageProps) {
       announce(writing.chapters.created(created.data.title));
       // Crear y abrir en un solo flujo: el capítulo nuevo no tiene editor en
       // esta vista, así que se pide su pestaña tras persistirlo.
-      onOpenChapter?.(created.data.id);
+      onOpenChapter?.(created.data);
     }
   };
 

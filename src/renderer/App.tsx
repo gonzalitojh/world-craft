@@ -30,6 +30,7 @@ import type {
   WorldTabsPreference,
 } from '../shared/contracts/preferences';
 import type { SearchHit } from '../shared/contracts/search';
+import type { WritingChapterSummary } from '../shared/contracts/writing';
 import { ToastRegion, Button, type Toast, type ToastTone } from './components';
 import { CommandPalette } from './components/command-palette';
 import { EntityQuickCreateDialog } from './components/entities/entity-quick-create-dialog';
@@ -71,6 +72,7 @@ import {
 } from './shell/tabs';
 import { useShellTabs } from './shell/use-shell-tabs';
 import { useWorldTransfer } from './transfer/use-world-transfer';
+import { WritingChapterPage } from './writing/writing-chapter-page';
 import { WritingPage } from './writing/writing-view';
 
 /**
@@ -128,9 +130,7 @@ function viewOfTab(tab: WorldTab): AppView {
     case 'map':
       return 'map';
     case 'chapter':
-      // La página propia de capítulo se enruta en una issue posterior; hasta
-      // entonces la pestaña cae en la vista de escritura del mundo.
-      return 'writing';
+      return 'writing-chapter';
   }
 }
 
@@ -398,6 +398,7 @@ export function App({ initialPreferences }: AppProps) {
   const selectedWorldId = currentWorldId;
   const entityId = activeTab?.kind === 'entity' ? activeTab.entityId : null;
   const selectedMapId = activeTab?.kind === 'map' ? activeTab.mapId : null;
+  const chapterTab = activeTab?.kind === 'chapter' ? activeTab : null;
   // Recuento de fichas del mundo activo para el grupo contextual del rail.
   const entityCountRefreshKey = `${activeKey ?? ''}:${view}`;
   const worldEntityCount = useEntityCount(
@@ -1056,6 +1057,30 @@ export function App({ initialPreferences }: AppProps) {
       if (descriptor !== undefined) {
         updateTabMeta(tabKey(tab), { title: descriptor.name, icon: 'map' });
       }
+    },
+    [openTab, showGlobalView, updatePreferences, updateTabMeta],
+  );
+
+  const openChapter = useCallback(
+    (chapter: WritingChapterSummary) => {
+      const worldId = selectedWorldIdRef.current;
+
+      if (worldId === null) {
+        return;
+      }
+
+      // El destino recordado baja a mundo: el contrato no guarda capítulos,
+      // pero abrir uno no debe dejar «Continuar» apuntando a otra pantalla.
+      updatePreferences({ recentLocation: { kind: 'world', worldId } });
+      showGlobalView(null);
+      const tab: WorldTab = {
+        kind: 'chapter',
+        worldId,
+        bookId: chapter.bookId,
+        chapterId: chapter.id,
+      };
+      openTab(tab);
+      updateTabMeta(tabKey(tab), { title: chapter.title, icon: 'chapter' });
     },
     [openTab, showGlobalView, updatePreferences, updateTabMeta],
   );
@@ -1912,7 +1937,8 @@ export function App({ initialPreferences }: AppProps) {
       view === 'maps' ||
       view === 'map' ||
       view === 'graph' ||
-      view === 'writing') &&
+      view === 'writing' ||
+      view === 'writing-chapter') &&
     activeWorld !== null
       ? activeWorld.name
       : messages.shell.views[view];
@@ -2148,7 +2174,16 @@ export function App({ initialPreferences }: AppProps) {
             onNotify={notify}
           />
         ) : view === 'writing' && activeWorld !== null ? (
-          <WritingPage world={activeWorld} />
+          <WritingPage world={activeWorld} onOpenChapter={openChapter} />
+        ) : view === 'writing-chapter' &&
+          activeWorld !== null &&
+          chapterTab !== null ? (
+          <WritingChapterPage
+            world={activeWorld}
+            bookId={chapterTab.bookId}
+            chapterId={chapterTab.chapterId}
+            onOpenEntity={openEntity}
+          />
         ) : view === 'graph' && activeWorld !== null ? (
           <GraphPage
             world={activeWorld}
