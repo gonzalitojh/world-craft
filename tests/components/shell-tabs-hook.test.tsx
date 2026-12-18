@@ -16,6 +16,8 @@ const WORLD_A = '01900000-0000-7000-8000-00000000000a';
 const WORLD_B = '01900000-0000-7000-8000-00000000000b';
 const ENTITY_ID = '01900000-0000-7000-8000-0000000000a1';
 const MAP_ID = '01900000-0000-7000-8000-0000000000c1';
+const BOOK_ID = '01900000-0000-7000-8000-0000000000d1';
+const CHAPTER_ID = '01900000-0000-7000-8000-0000000000e1';
 
 const worldTab: WorldTab = {
   kind: 'world',
@@ -28,9 +30,16 @@ const entityTab: WorldTab = {
   entityId: ENTITY_ID,
 };
 const mapTab: WorldTab = { kind: 'map', worldId: WORLD_A, mapId: MAP_ID };
+const chapterTab: WorldTab = {
+  kind: 'chapter',
+  worldId: WORLD_A,
+  bookId: BOOK_ID,
+  chapterId: CHAPTER_ID,
+};
 const WORLD_KEY = tabKey(worldTab);
 const ENTITY_KEY = tabKey(entityTab);
 const MAP_KEY = tabKey(mapTab);
+const CHAPTER_KEY = tabKey(chapterTab);
 
 describe('hook de pestañas', () => {
   it('arranca sin mundo ni pestañas', () => {
@@ -704,6 +713,83 @@ describe('hidratación y persistencia de pestañas', () => {
       tabKey(overflow.at(-1) as WorldTab),
     );
   });
+
+  it('hidrata el capítulo persistido con su título e icono y lo deja activo', () => {
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry(
+            [
+              worldTab,
+              {
+                kind: 'chapter',
+                worldId: WORLD_A,
+                bookId: BOOK_ID,
+                chapterId: CHAPTER_ID,
+                meta: { title: 'El umbral', icon: 'chapter' },
+              },
+            ],
+            CHAPTER_KEY,
+          ),
+        }),
+      }),
+    );
+
+    expect(result.current.tabs).toEqual([worldTab, chapterTab]);
+    expect(result.current.activeKey).toBe(CHAPTER_KEY);
+    expect(result.current.activeTab).toEqual(chapterTab);
+    expect(result.current.meta[CHAPTER_KEY]).toEqual({
+      title: 'El umbral',
+      icon: 'chapter',
+    });
+  });
+
+  it('reconcilia la clave activa si el capítulo persistido ya no existe', () => {
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, {
+          [WORLD_A]: entry([worldTab], CHAPTER_KEY),
+        }),
+      }),
+    );
+
+    expect(result.current.currentWorldId).toBe(WORLD_A);
+    expect(result.current.tabs).toEqual([worldTab]);
+    expect(result.current.activeKey).toBe(WORLD_KEY);
+    expect(result.current.activeTab).toEqual(worldTab);
+  });
+
+  it('cuenta los capítulos para el límite sin perder la pestaña activa', () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() =>
+      useShellTabs({
+        initial: snapshot(WORLD_A, { [WORLD_A]: entry([worldTab], WORLD_KEY) }),
+        onChange,
+      }),
+    );
+
+    act(() => {
+      for (let index = 0; index < WORLD_TABS_MAX_TABS_PER_WORLD; index += 1) {
+        result.current.openTab(entityTabOf(index));
+      }
+    });
+    act(() => {
+      result.current.openTab(chapterTab);
+    });
+
+    const persisted = onChange.mock.lastCall?.[0] as
+      WorldTabsPreference | undefined;
+    const tabs = persisted?.entries[WORLD_A]?.tabs ?? [];
+
+    expect(tabs).toHaveLength(WORLD_TABS_MAX_TABS_PER_WORLD);
+    expect(tabs.at(-1)).toEqual({
+      kind: 'chapter',
+      worldId: WORLD_A,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+    });
+    expect(persisted?.entries[WORLD_A]?.activeKey).toBe(CHAPTER_KEY);
+  });
 });
 
 describe('metadatos de pestañas', () => {
@@ -845,6 +931,55 @@ describe('metadatos de pestañas', () => {
       icon: 'map',
     });
     expect(restored.current.meta[WORLD_KEY]).toBeUndefined();
+  });
+
+  it('persiste la identidad y los metadatos de una pestaña de capítulo', () => {
+    const onChange = vi.fn();
+    const { result } = renderHook(() =>
+      useShellTabs({ initial: null, onChange }),
+    );
+
+    act(() => {
+      result.current.selectWorld(WORLD_A);
+    });
+    act(() => {
+      result.current.openTab(chapterTab);
+    });
+    act(() => {
+      result.current.updateTabMeta(CHAPTER_KEY, {
+        title: 'El umbral',
+        icon: 'chapter',
+      });
+    });
+
+    const persisted = onChange.mock.lastCall?.[0] as
+      WorldTabsPreference | undefined;
+
+    expect(persisted?.entries[WORLD_A]?.tabs).toEqual([
+      worldTab,
+      {
+        kind: 'chapter',
+        worldId: WORLD_A,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        meta: { title: 'El umbral', icon: 'chapter' },
+      },
+    ]);
+    expect(persisted?.entries[WORLD_A]?.activeKey).toBe(CHAPTER_KEY);
+
+    const { result: restored } = renderHook(() =>
+      useShellTabs({ initial: persisted ?? null }),
+    );
+
+    // Reaparece activa, con nombre e icono desde el primer render, sin esperar
+    // a que la página cargue el capítulo.
+    expect(restored.current.tabs).toEqual([worldTab, chapterTab]);
+    expect(restored.current.activeKey).toBe(CHAPTER_KEY);
+    expect(restored.current.activeTab).toEqual(chapterTab);
+    expect(restored.current.meta[CHAPTER_KEY]).toEqual({
+      title: 'El umbral',
+      icon: 'chapter',
+    });
   });
 
   it('hidrata un snapshot antiguo sin metadatos con meta vacía', () => {
