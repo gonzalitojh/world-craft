@@ -6,6 +6,11 @@ import {
   type WritingIpcHandlers,
 } from '@/main/ipc/handlers/writing';
 import {
+  bookCreatePayloadSchema,
+  bookListPayloadSchema,
+  bookRemovePayloadSchema,
+  bookRenamePayloadSchema,
+  bookReorderPayloadSchema,
   chapterCreatePayloadSchema,
   chapterGetPayloadSchema,
   chapterListPayloadSchema,
@@ -28,6 +33,8 @@ import { WritingInputError, type WritingService } from '@/main/writing/service';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
 import type { EntityRichTextDocument } from '@/shared/contracts/entities';
 import type {
+  WritingBookDetail,
+  WritingBookSummary,
   WritingChapterDetail,
   WritingChapterSummary,
   WritingChapterVersionSummary,
@@ -37,13 +44,29 @@ import type {
 } from '@/shared/contracts/writing';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
+const BOOK_ID = '01900000-0000-7000-8000-000000000005';
 const CHAPTER_ID = '01900000-0000-7000-8000-000000000002';
 const VERSION_ID = '01900000-0000-7000-8000-000000000003';
 const IDEA_ID = '01900000-0000-7000-8000-000000000004';
 
+const bookSummary: WritingBookSummary = {
+  id: BOOK_ID,
+  worldId: WORLD_ID,
+  title: 'Trilogía del umbral',
+  description: 'La guerra del norte contada desde dentro.',
+  orderIndex: 0,
+  chapterCount: 1,
+  wordCount: 1_204,
+  createdAt: 1_760_000_000_000,
+  updatedAt: 1_760_000_100_000,
+};
+
+const bookDetail: WritingBookDetail = bookSummary;
+
 const chapterSummary: WritingChapterSummary = {
   id: CHAPTER_ID,
   worldId: WORLD_ID,
+  bookId: BOOK_ID,
   title: 'El umbral del norte',
   orderIndex: 0,
   wordCount: 1_204,
@@ -98,6 +121,11 @@ function createService(
   overrides: Partial<WritingService> = {},
 ): WritingService {
   return {
+    listBooks: vi.fn(() => [bookSummary]),
+    createBook: vi.fn(() => bookDetail),
+    renameBook: vi.fn(() => bookDetail),
+    reorderBook: vi.fn(() => [bookSummary]),
+    removeBook: vi.fn(() => ({ deleted: true })),
     listChapters: vi.fn(() => [chapterSummary]),
     getChapter: vi.fn(() => chapterDetail),
     createChapter: vi.fn(() => chapterDetail),
@@ -138,45 +166,95 @@ interface DelegationCase {
  */
 const delegationCases: readonly DelegationCase[] = [
   {
+    channel: IPC_CHANNELS.writingBooksList,
+    method: 'listBooks',
+    payload: { worldId: WORLD_ID },
+    result: [bookSummary],
+  },
+  {
+    channel: IPC_CHANNELS.writingBooksCreate,
+    method: 'createBook',
+    payload: { worldId: WORLD_ID, title: '  Trilogía del umbral  ' },
+    result: bookDetail,
+  },
+  {
+    channel: IPC_CHANNELS.writingBooksRename,
+    method: 'renameBook',
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      title: 'Nuevo',
+      description: '  Otra descripción  ',
+    },
+    result: bookDetail,
+  },
+  {
+    channel: IPC_CHANNELS.writingBooksReorder,
+    method: 'reorderBook',
+    payload: { worldId: WORLD_ID, bookId: BOOK_ID, direction: 'down' },
+    result: [bookSummary],
+  },
+  {
+    channel: IPC_CHANNELS.writingBooksRemove,
+    method: 'removeBook',
+    payload: { worldId: WORLD_ID, bookId: BOOK_ID },
+    result: { deleted: true },
+  },
+  {
     channel: IPC_CHANNELS.writingChaptersList,
     method: 'listChapters',
-    payload: { worldId: WORLD_ID },
+    payload: { worldId: WORLD_ID, bookId: BOOK_ID },
     result: [chapterSummary],
   },
   {
     channel: IPC_CHANNELS.writingChaptersGet,
     method: 'getChapter',
-    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID },
+    payload: { worldId: WORLD_ID, bookId: BOOK_ID, chapterId: CHAPTER_ID },
     result: chapterDetail,
   },
   {
     channel: IPC_CHANNELS.writingChaptersCreate,
     method: 'createChapter',
-    payload: { worldId: WORLD_ID, title: '  El umbral  ' },
+    payload: { worldId: WORLD_ID, bookId: BOOK_ID, title: '  El umbral  ' },
     result: chapterDetail,
   },
   {
     channel: IPC_CHANNELS.writingChaptersRename,
     method: 'renameChapter',
-    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID, title: 'Nuevo' },
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      title: 'Nuevo',
+    },
     result: chapterDetail,
   },
   {
     channel: IPC_CHANNELS.writingChaptersReorder,
     method: 'reorderChapter',
-    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID, direction: 'down' },
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      direction: 'down',
+    },
     result: [chapterSummary],
   },
   {
     channel: IPC_CHANNELS.writingChaptersRemove,
     method: 'removeChapter',
-    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID },
+    payload: { worldId: WORLD_ID, bookId: BOOK_ID, chapterId: CHAPTER_ID },
     result: { deleted: true },
   },
   {
     channel: IPC_CHANNELS.writingChaptersSave,
     method: 'saveChapter',
-    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID, document: null },
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      document: null,
+    },
     result: chapterDetail,
   },
   {
@@ -241,21 +319,59 @@ const validPayloads: readonly (readonly [
   AnySchema,
   Record<string, unknown>,
 ])[] = [
-  [chapterListPayloadSchema, { worldId: WORLD_ID }],
-  [chapterGetPayloadSchema, { worldId: WORLD_ID, chapterId: CHAPTER_ID }],
-  [chapterCreatePayloadSchema, { worldId: WORLD_ID, title: 'El umbral' }],
+  [bookListPayloadSchema, { worldId: WORLD_ID }],
+  [
+    bookCreatePayloadSchema,
+    { worldId: WORLD_ID, title: 'Trilogía', description: 'Tres libros' },
+  ],
+  [
+    bookRenamePayloadSchema,
+    { worldId: WORLD_ID, bookId: BOOK_ID, title: 'Trilogía revisada' },
+  ],
+  [
+    bookReorderPayloadSchema,
+    { worldId: WORLD_ID, bookId: BOOK_ID, direction: 'up' },
+  ],
+  [bookRemovePayloadSchema, { worldId: WORLD_ID, bookId: BOOK_ID }],
+  [chapterListPayloadSchema, { worldId: WORLD_ID, bookId: BOOK_ID }],
+  [
+    chapterGetPayloadSchema,
+    { worldId: WORLD_ID, bookId: BOOK_ID, chapterId: CHAPTER_ID },
+  ],
+  [
+    chapterCreatePayloadSchema,
+    { worldId: WORLD_ID, bookId: BOOK_ID, title: 'El umbral' },
+  ],
   [
     chapterRenamePayloadSchema,
-    { worldId: WORLD_ID, chapterId: CHAPTER_ID, title: 'Nuevo título' },
+    {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      title: 'Nuevo título',
+    },
   ],
   [
     chapterReorderPayloadSchema,
-    { worldId: WORLD_ID, chapterId: CHAPTER_ID, direction: 'up' },
+    {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      direction: 'up',
+    },
   ],
-  [chapterRemovePayloadSchema, { worldId: WORLD_ID, chapterId: CHAPTER_ID }],
+  [
+    chapterRemovePayloadSchema,
+    { worldId: WORLD_ID, bookId: BOOK_ID, chapterId: CHAPTER_ID },
+  ],
   [
     chapterSavePayloadSchema,
-    { worldId: WORLD_ID, chapterId: CHAPTER_ID, document: null },
+    {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      document: null,
+    },
   ],
   [
     versionListPayloadSchema,
@@ -284,7 +400,7 @@ const validPayloads: readonly (readonly [
 
 describe('esquemas IPC de escritura', () => {
   it('acepta un payload válido por canal', () => {
-    expect(validPayloads).toHaveLength(15);
+    expect(validPayloads).toHaveLength(20);
 
     for (const [schema, payload] of validPayloads) {
       expect(schema.safeParse(payload).success).toBe(true);
@@ -301,14 +417,27 @@ describe('esquemas IPC de escritura', () => {
     expect(
       chapterGetPayloadSchema.safeParse({
         worldId: 'no-es-un-id',
+        bookId: BOOK_ID,
         chapterId: CHAPTER_ID,
       }).success,
     ).toBe(false);
     expect(
       chapterGetPayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         chapterId: 'nope',
       }).success,
+    ).toBe(false);
+    expect(
+      chapterGetPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: 'nope',
+        chapterId: CHAPTER_ID,
+      }).success,
+    ).toBe(false);
+    expect(
+      bookRemovePayloadSchema.safeParse({ worldId: WORLD_ID, bookId: 'nope' })
+        .success,
     ).toBe(false);
     expect(
       versionRestorePayloadSchema.safeParse({
@@ -323,10 +452,27 @@ describe('esquemas IPC de escritura', () => {
     ).toBe(false);
   });
 
+  it('exige el libro en los payloads de capítulos', () => {
+    expect(
+      chapterListPayloadSchema.safeParse({ worldId: WORLD_ID }).success,
+    ).toBe(false);
+    expect(
+      chapterCreatePayloadSchema.safeParse({ worldId: WORLD_ID }).success,
+    ).toBe(false);
+    expect(
+      chapterSavePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        document: null,
+      }).success,
+    ).toBe(false);
+  });
+
   it('rechaza direcciones y estados fuera del contrato', () => {
     const reorder = (direction: string): boolean =>
       chapterReorderPayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         chapterId: CHAPTER_ID,
         direction,
       }).success;
@@ -334,6 +480,17 @@ describe('esquemas IPC de escritura', () => {
     expect(reorder('up')).toBe(true);
     expect(reorder('down')).toBe(true);
     expect(reorder('top')).toBe(false);
+
+    const reorderBook = (direction: string): boolean =>
+      bookReorderPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        direction,
+      }).success;
+
+    expect(reorderBook('up')).toBe(true);
+    expect(reorderBook('down')).toBe(true);
+    expect(reorderBook('top')).toBe(false);
 
     expect(
       ideaListPayloadSchema.safeParse({ worldId: WORLD_ID, status: 'deleted' })
@@ -355,28 +512,66 @@ describe('esquemas IPC de escritura', () => {
     ).toBe(true);
   });
 
-  it('rechaza títulos, textos y etiquetas fuera de límite', () => {
+  it('rechaza títulos, descripciones, textos y etiquetas fuera de límite', () => {
     expect(
       chapterCreatePayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         title: 'a'.repeat(160),
       }).success,
     ).toBe(true);
     expect(
       chapterCreatePayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         title: 'a'.repeat(161),
       }).success,
     ).toBe(false);
     expect(
-      chapterCreatePayloadSchema.safeParse({ worldId: WORLD_ID, title: '   ' })
-        .success,
+      chapterCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        title: '   ',
+      }).success,
     ).toBe(false);
     expect(
       chapterRenamePayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         chapterId: CHAPTER_ID,
         title: 'a'.repeat(161),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      bookCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        title: 'a'.repeat(160),
+        description: 'a'.repeat(280),
+      }).success,
+    ).toBe(true);
+    expect(
+      bookCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        title: 'a'.repeat(161),
+      }).success,
+    ).toBe(false);
+    expect(
+      bookCreatePayloadSchema.safeParse({ worldId: WORLD_ID, title: '   ' })
+        .success,
+    ).toBe(false);
+    expect(
+      bookCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        description: 'a'.repeat(281),
+      }).success,
+    ).toBe(false);
+    expect(
+      bookRenamePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        title: 'Trilogía',
+        description: 'a'.repeat(281),
       }).success,
     ).toBe(false);
 
@@ -431,6 +626,7 @@ describe('esquemas IPC de escritura', () => {
     const save = (document: unknown): boolean =>
       chapterSavePayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         chapterId: CHAPTER_ID,
         document,
       }).success;
@@ -444,9 +640,25 @@ describe('esquemas IPC de escritura', () => {
     expect(
       chapterSavePayloadSchema.safeParse({
         worldId: WORLD_ID,
+        bookId: BOOK_ID,
         chapterId: CHAPTER_ID,
       }).success,
     ).toBe(false);
+  });
+
+  it('acota el resumen del capítulo al guardar', () => {
+    const summary = (value: string): boolean =>
+      chapterSavePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        document: null,
+        summary: value,
+      }).success;
+
+    expect(summary('')).toBe(true);
+    expect(summary('a'.repeat(280))).toBe(true);
+    expect(summary('a'.repeat(281))).toBe(false);
   });
 
   it('acota el límite de la lista de versiones entre 1 y el máximo', () => {
@@ -470,7 +682,7 @@ describe('handlers IPC de escritura', () => {
     const service = createService();
     const handlers = createWritingIpcHandlers(service);
 
-    expect(delegationCases).toHaveLength(15);
+    expect(delegationCases).toHaveLength(20);
 
     for (const { channel, method, payload, result } of delegationCases) {
       const handler = handlers[channel];
@@ -490,10 +702,44 @@ describe('handlers IPC de escritura', () => {
         }),
       }),
     );
-    const payload: ChapterCreatePayload = { worldId: WORLD_ID };
+    const payload: ChapterCreatePayload = {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+    };
 
     expect(() =>
       handlers[IPC_CHANNELS.writingChaptersCreate].handle(payload),
+    ).toThrow(IpcInputError);
+  });
+
+  it('traduce un bookId ajeno al mundo a IpcInputError', () => {
+    const handlers = createWritingIpcHandlers(
+      createService({
+        createChapter: vi.fn(() => {
+          throw new WritingInputError('WRITING_BOOK_NOT_FOUND');
+        }),
+      }),
+    );
+
+    expect(() =>
+      handlers[IPC_CHANNELS.writingChaptersCreate].handle({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+      }),
+    ).toThrow(IpcInputError);
+  });
+
+  it('traduce un rechazo de dominio de libros a IpcInputError', () => {
+    const handlers = createWritingIpcHandlers(
+      createService({
+        createBook: vi.fn(() => {
+          throw new WritingInputError('WRITING_BOOK_LIMIT_REACHED');
+        }),
+      }),
+    );
+
+    expect(() =>
+      handlers[IPC_CHANNELS.writingBooksCreate].handle({ worldId: WORLD_ID }),
     ).toThrow(IpcInputError);
   });
 
@@ -505,7 +751,10 @@ describe('handlers IPC de escritura', () => {
         }),
       }),
     );
-    const payload: ChapterListPayload = { worldId: WORLD_ID };
+    const payload: ChapterListPayload = {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+    };
 
     expect(() =>
       handlers[IPC_CHANNELS.writingChaptersList].handle(payload),

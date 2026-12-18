@@ -1,10 +1,12 @@
 /**
- * Handlers IPC de la sección de escritura: capítulos, versiones e ideas.
+ * Handlers IPC de la sección de escritura: libros, capítulos, versiones e ideas.
  *
  * El router valida la forma con Zod; aquí se traduce `WritingInputError` a
- * `INVALID_INPUT` y se delega en el servicio. Los resultados de dominio
- * (capítulo inexistente, límite manual alcanzado, versión sin cambios) viajan
- * como resultado tipado. Ningún mensaje, ruta ni valor de la base sale al
+ * `INVALID_INPUT` y se delega en el servicio. Un `bookId` que no pertenece al
+ * mundo llega al servicio y este lo rechaza con `WRITING_BOOK_NOT_FOUND`, que se
+ * traduce igual que el resto de entradas inválidas. Los resultados de dominio
+ * (libro o capítulo inexistente, límite manual alcanzado, versión sin cambios)
+ * viajan como resultado tipado. Ningún mensaje, ruta ni valor de la base sale al
  * renderer (ADR 0004).
  */
 import { IPC_CHANNELS } from '../../../shared/contracts/channels';
@@ -12,6 +14,11 @@ import { WritingInputError, type WritingService } from '../../writing/service';
 import { IpcInputError } from '../errors';
 import { defineIpcHandler, type IpcHandlers } from '../registry';
 import {
+  bookCreatePayloadSchema,
+  bookListPayloadSchema,
+  bookRemovePayloadSchema,
+  bookRenamePayloadSchema,
+  bookReorderPayloadSchema,
   chapterCreatePayloadSchema,
   chapterGetPayloadSchema,
   chapterListPayloadSchema,
@@ -27,6 +34,11 @@ import {
   versionCreatePayloadSchema,
   versionListPayloadSchema,
   versionRestorePayloadSchema,
+  type BookCreatePayload,
+  type BookListPayload,
+  type BookRemovePayload,
+  type BookRenamePayload,
+  type BookReorderPayload,
   type ChapterCreatePayload,
   type ChapterGetPayload,
   type ChapterListPayload,
@@ -47,6 +59,11 @@ import {
 /** Canales que atiende este módulo. */
 export type WritingIpcHandlers = Pick<
   IpcHandlers,
+  | typeof IPC_CHANNELS.writingBooksList
+  | typeof IPC_CHANNELS.writingBooksCreate
+  | typeof IPC_CHANNELS.writingBooksRename
+  | typeof IPC_CHANNELS.writingBooksReorder
+  | typeof IPC_CHANNELS.writingBooksRemove
   | typeof IPC_CHANNELS.writingChaptersList
   | typeof IPC_CHANNELS.writingChaptersGet
   | typeof IPC_CHANNELS.writingChaptersCreate
@@ -81,6 +98,36 @@ export function createWritingIpcHandlers(
   service: WritingService,
 ): WritingIpcHandlers {
   return {
+    [IPC_CHANNELS.writingBooksList]: defineIpcHandler<BookListPayload>({
+      schema: bookListPayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.listBooks(payload)),
+    }),
+
+    [IPC_CHANNELS.writingBooksCreate]: defineIpcHandler<BookCreatePayload>({
+      schema: bookCreatePayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.createBook(payload)),
+    }),
+
+    [IPC_CHANNELS.writingBooksRename]: defineIpcHandler<BookRenamePayload>({
+      schema: bookRenamePayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.renameBook(payload)),
+    }),
+
+    [IPC_CHANNELS.writingBooksReorder]: defineIpcHandler<BookReorderPayload>({
+      schema: bookReorderPayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.reorderBook(payload)),
+    }),
+
+    [IPC_CHANNELS.writingBooksRemove]: defineIpcHandler<BookRemovePayload>({
+      schema: bookRemovePayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.removeBook(payload)),
+    }),
+
     [IPC_CHANNELS.writingChaptersList]: defineIpcHandler<ChapterListPayload>({
       schema: chapterListPayloadSchema,
       handle: (payload) =>
