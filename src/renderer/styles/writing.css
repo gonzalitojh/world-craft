@@ -1,0 +1,139 @@
+/* ==========================================================================
+ * Escritura: gestor de capítulos.
+ * --------------------------------------------------------------------------
+ * Dos columnas: el panel de capítulos y el capítulo activo. Usa solo roles
+ * semánticos del sistema; no hay colores literales ni overrides por tema.
+ * ========================================================================== */
+
+.wc-writing {
+  display: grid;
+  grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+  min-width: 0;
+}
+
+/* En ventanas estrechas el panel pasa encima del contenido. */
+@media (max-width: 72rem) {
+  .wc-writing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wc-writing__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* Vista previa del texto plano del capítulo; el documento enriquecido llega
+ * con el editor. */
+.wc-writing__preview {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  color: var(--fg);
+  font-family: var(--font-content);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* --- Lista de capítulos --------------------------------------------------- */
+
+.wc-writing-chapter-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.wc-writing-chapter-list__item + .wc-writing-chapter-list__item {
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-writing-chapter {
+  display: flex;
+  align-items: start;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: var(--space-1);
+}
+
+/*
+ * El botón de selección ocupa la fila: el título largo parte en varias líneas
+ * y nunca empuja las acciones fuera del panel.
+ */
+.wc-writing-chapter__select {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+
+.wc-writing-chapter__select:hover:not(:disabled) {
+  background-color: var(--surface-sunken);
+}
+
+.wc-writing-chapter__select[aria-current='true'] {
+  border-color: var(--accent);
+  background-color: var(--accent-surface);
+}
+
+/* Sobre la superficie de acento el metadato hereda el texto principal, que
+ * mantiene el contraste; `--muted` no está verificado en esa pareja. */
+.wc-writing-chapter__select[aria-current='true'] .wc-writing-chapter__meta {
+  color: var(--fg);
+}
+
+.wc-writing-chapter__select:disabled {
+  color: var(--disabled-text);
+  cursor: not-allowed;
+}
+
+.wc-writing-chapter__title {
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.wc-writing-chapter__meta {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.wc-writing-chapter__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding-block-start: var(--space-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wc-writing-chapter__select {
+    transition: none;
+  }
+}

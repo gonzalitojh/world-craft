@@ -2251,6 +2251,44 @@ export const es = {
     emptyTitle: 'El manuscrito está vacío',
     emptyDescription: (worldName: string): string =>
       `Todavía no hay capítulos en «${worldName}».`,
+    chapters: {
+      panelTitle: 'Capítulos',
+      panelDescription:
+        'Organiza el manuscrito: crea, renombra, reordena o elimina capítulos.',
+      listLabel: 'Capítulos del manuscrito',
+      empty: 'Todavía no hay capítulos. Crea el primero para empezar.',
+      create: 'Crear capítulo',
+      renameNamed: (title: string): string => `Renombrar «${title}»`,
+      moveUpNamed: (title: string): string => `Subir «${title}»`,
+      moveDownNamed: (title: string): string => `Bajar «${title}»`,
+      removeNamed: (title: string): string => `Eliminar «${title}»`,
+      wordCount: {
+        one: '{count} palabra',
+        other: '{count} palabras',
+      },
+      position: (index: string): string => `Posición ${index}`,
+      renameTitle: 'Renombrar capítulo',
+      renameLabel: 'Título del capítulo',
+      renameHint: (max: string): string =>
+        `Escribe entre 1 y ${max} caracteres.`,
+      renameRequired: 'Escribe un título para el capítulo.',
+      renameTooLong: (max: string): string =>
+        `El título no puede superar los ${max} caracteres.`,
+      renameSubmit: 'Guardar',
+      removeTitle: 'Eliminar capítulo',
+      removeDescription: (title: string): string =>
+        `Se eliminará el capítulo «${title}» y todo su historial de versiones. Esta acción no se puede deshacer.`,
+      removeSubmit: 'Eliminar',
+      cancel: 'Cancelar',
+      operationError:
+        'No se pudo completar la operación con los capítulos. Vuelve a intentarlo.',
+      created: (title: string): string => `Capítulo «${title}» creado.`,
+      renamed: (title: string): string => `Capítulo renombrado a «${title}».`,
+      moved: (title: string): string => `Capítulo «${title}» reordenado.`,
+      removed: (title: string): string => `Capítulo «${title}» eliminado.`,
+      editorPendingDescription:
+        'El editor de contenido del capítulo se integrará en una próxima actualización.',
+    },
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',

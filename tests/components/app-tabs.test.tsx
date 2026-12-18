@@ -238,6 +238,18 @@ function installApi(
         data: { items: [], nextCursor: null, available: true },
       })),
     },
+    // La vista de Escritura llama a IPC al visitarse; el stub vacío mantiene
+    // su vacío existente sin tocar las aserciones de navegación.
+    writing: {
+      listChapters: vi.fn(async () => ({ ok: true, data: [] })),
+      createChapter: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      })),
+      renameChapter: vi.fn(async () => ({ ok: true, data: null })),
+      reorderChapter: vi.fn(async () => ({ ok: true, data: [] })),
+      removeChapter: vi.fn(async () => ({ ok: true, data: { deleted: false } })),
+    },
     trash: {
       list: vi.fn(async () => ({
         ok: true,
