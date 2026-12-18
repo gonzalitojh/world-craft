@@ -225,9 +225,67 @@
   margin: 0;
 }
 
+/* Controles de sesión: alternan la lectura sin tocar el documento. */
+.wc-writing-chapter-page__reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__reading-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.wc-writing-chapter-page__reading-field input[type='range'] {
+  inline-size: 8rem;
+  accent-color: var(--accent);
+}
+
+.wc-writing-chapter-page__reading-value {
+  min-inline-size: 4ch;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/*
+ * Preferencias de lectura: la página las publica como custom properties en su
+ * contenedor y aquí se consumen en el área editable (ancho e interlineado) y
+ * en los párrafos (sangría).
+ */
 .wc-writing-chapter-page__editor .wc-editor__content {
   min-block-size: 60vh;
   max-block-size: none;
+  max-inline-size: var(--wc-writing-measure, 70ch);
+  margin-inline: auto;
+  line-height: var(--wc-writing-line-height, var(--leading-normal));
+}
+
+.wc-writing-chapter-page__editor .wc-editor__content > p {
+  text-indent: var(--wc-writing-indent, 0);
+}
+
+/*
+ * Sin distracciones: solo el editor. Se retiran cabecera, estado, acciones
+ * rápidas y barra de formato; Escape lo desactiva desde la página.
+ */
+.wc-writing-chapter-page--focus .wc-writing-chapter-page__header,
+.wc-writing-chapter-page--focus .wc-writing-editor__actions,
+.wc-writing-chapter-page--focus .wc-editor__toolbar {
+  display: none;
+}
+
+.wc-writing-chapter-page--focus .wc-editor .wc-editor__content {
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background-color: transparent;
 }
 
 /* --- Historial del capítulo ---------------------------------------------- */

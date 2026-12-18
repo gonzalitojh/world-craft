@@ -2344,6 +2344,17 @@ export const es = {
       mentionsError: 'No se pudieron cargar las menciones del mundo.',
       mentionsRetry: 'Reintentar',
     },
+    reading: {
+      groupLabel: 'Opciones de lectura',
+      distractionFree: 'Sin distracciones',
+      distractionFreeHint:
+        'Oculta la cabecera y los adornos. Pulsa Escape para salir.',
+      indent: 'Sangría',
+      lineHeight: 'Interlineado',
+      measure: 'Ancho de lectura',
+      measureValue: (value: string): string => `${value} caracteres por línea`,
+      measureUnit: (value: string): string => `${value} ch`,
+    },
     autosave: {
       groupLabel: 'Estado del guardado del capítulo',
       idle: 'Sin cambios',

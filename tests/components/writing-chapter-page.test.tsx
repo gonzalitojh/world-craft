@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -172,6 +178,18 @@ function editorContent(): HTMLElement {
   }
 
   return content;
+}
+
+function editorContainer(): HTMLElement {
+  const container = document.querySelector<HTMLElement>(
+    '.wc-writing-chapter-page__editor',
+  );
+
+  if (container === null) {
+    throw new Error('No se montó el contenedor del editor.');
+  }
+
+  return container;
 }
 
 function renderPage(chapterId = 'cap-1') {
@@ -548,6 +566,141 @@ describe('página del capítulo', () => {
         filter: { limit: ENTITY_LIST_LIMIT_DEFAULT },
       });
     });
+  });
+
+  it('ajusta el ancho, el interlineado y la sangría de lectura', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const container = editorContainer();
+
+    expect(container.style.getPropertyValue('--wc-writing-measure')).toBe(
+      '70ch',
+    );
+    expect(container.style.getPropertyValue('--wc-writing-line-height')).toBe(
+      '1.6',
+    );
+    expect(container.style.getPropertyValue('--wc-writing-indent')).toBe('0');
+
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.indent }),
+    );
+
+    expect(container.style.getPropertyValue('--wc-writing-indent')).toBe(
+      '1.5em',
+    );
+
+    const measure = screen.getByRole('slider', {
+      name: messages.writing.reading.measure,
+    });
+
+    expect(measure).toHaveAttribute('min', '65');
+    expect(measure).toHaveAttribute('max', '75');
+
+    fireEvent.change(measure, { target: { value: '75' } });
+
+    const lineHeight = screen.getByRole('slider', {
+      name: messages.writing.reading.lineHeight,
+    });
+
+    expect(lineHeight).toHaveAttribute('min', '1.4');
+    expect(lineHeight).toHaveAttribute('max', '2');
+
+    fireEvent.change(lineHeight, { target: { value: '2' } });
+
+    expect(container.style.getPropertyValue('--wc-writing-measure')).toBe(
+      '75ch',
+    );
+    expect(container.style.getPropertyValue('--wc-writing-line-height')).toBe(
+      '2',
+    );
+  });
+
+  it('sin distracciones deja solo el editor y Escape lo desactiva', async () => {
+    installWritingApi();
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const page = view.container.firstElementChild as HTMLElement;
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: messages.writing.reading.distractionFree,
+      }),
+    );
+
+    expect(page).toHaveClass('wc-writing-chapter-page--focus');
+    // El control que se oculta no puede quedarse con el foco; el comando de
+    // Tiptap enfoca en el siguiente frame.
+    await waitFor(() => {
+      expect(editorContent()).toHaveFocus();
+    });
+
+    await user.keyboard('{Escape}');
+
+    expect(page).not.toHaveClass('wc-writing-chapter-page--focus');
+  });
+
+  it('los controles de lectura no alteran el documento', async () => {
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    // El montaje del editor encola un guardado del documento cargado; se espera
+    // a que la cola quede en reposo para medir solo el efecto de los controles.
+    expect(
+      await screen.findByText(
+        messages.writing.autosave.saved,
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const savesAfterLoad = saveChapter.mock.calls.length;
+    const before = editorContent().innerHTML;
+
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.indent }),
+    );
+    fireEvent.change(
+      screen.getByRole('slider', {
+        name: messages.writing.reading.measure,
+      }),
+      { target: { value: '65' } },
+    );
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: messages.writing.reading.distractionFree,
+      }),
+    );
+    await user.keyboard('{Escape}');
+
+    expect(editorContent().innerHTML).toBe(before);
+    expect(
+      screen.getByText(messages.writing.autosave.saved),
+    ).toBeInTheDocument();
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
   it('no tiene violaciones críticas de axe', async () => {
