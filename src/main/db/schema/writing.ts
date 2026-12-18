@@ -1,10 +1,14 @@
 /**
- * Esquema Drizzle de la sección de escritura: capítulos, versiones e ideas.
+ * Esquema Drizzle de la sección de escritura: libros, capítulos, versiones e
+ * ideas.
  *
- * Un capítulo pertenece a un mundo y guarda su documento enriquecido opcional
- * (JSON de ProseMirror) junto al texto plano derivado, el recuento de palabras
- * y una posición de orden contigua que empieza en cero. El borrado es físico en
- * esta fase: al eliminar un capítulo sus versiones caen por cascada.
+ * Un libro pertenece a un mundo y agrupa sus capítulos con una posición de
+ * orden contigua que empieza en cero. Un capítulo pertenece a un libro y al
+ * mismo mundo que él: la clave foránea compuesta lo garantiza. Guarda su
+ * documento enriquecido opcional (JSON de ProseMirror) junto al texto plano
+ * derivado, el recuento de palabras, un resumen breve opcional y su posición
+ * de orden contigua dentro del libro. El borrado es físico en esta fase: al
+ * eliminar un libro sus capítulos caen por cascada y con ellos sus versiones.
  *
  * `writing_chapter_versions` conserva el estado **saliente** del capítulo antes
  * de reemplazarlo: el origen distingue las versiones automáticas, las manuales
@@ -18,6 +22,7 @@
 import { desc, sql } from 'drizzle-orm';
 import {
   check,
+  foreignKey,
   index,
   integer,
   sqliteTable,
@@ -27,7 +32,47 @@ import {
 
 import { worlds } from './worlds';
 
-/** Capítulos de escritura por mundo, ordenados de forma contigua. */
+/** Libros de escritura por mundo, ordenados de forma contigua. */
+export const writingBooks = sqliteTable(
+  'writing_books',
+  {
+    id: text('id').primaryKey().notNull(),
+    worldId: text('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    /** Descripción corta del libro; puede estar vacía. */
+    description: text('description').notNull().default(''),
+    /** Posición contigua dentro del mundo; empieza en cero. */
+    orderIndex: integer('order_index').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('writing_books_world_order_uq').on(
+      table.worldId,
+      table.orderIndex,
+    ),
+    // Clave padre de la FK compuesta de capítulos: un capítulo solo puede
+    // apuntar a un libro de su mismo mundo.
+    uniqueIndex('writing_books_id_world_uq').on(table.id, table.worldId),
+    check(
+      'writing_books_title_check',
+      sql`length(${table.title}) between 1 and 160`,
+    ),
+    check(
+      'writing_books_description_check',
+      sql`length(${table.description}) <= 280`,
+    ),
+    check('writing_books_order_check', sql`${table.orderIndex} >= 0`),
+    check(
+      'writing_books_timestamp_check',
+      sql`${table.createdAt} >= 0 AND ${table.updatedAt} >= 0`,
+    ),
+  ],
+);
+
+/** Capítulos de escritura por libro, ordenados de forma contigua. */
 export const writingChapters = sqliteTable(
   'writing_chapters',
   {
@@ -35,8 +80,11 @@ export const writingChapters = sqliteTable(
     worldId: text('world_id')
       .notNull()
       .references(() => worlds.id, { onDelete: 'cascade' }),
+    bookId: text('book_id').notNull(),
     title: text('title').notNull(),
-    /** Posición contigua dentro del mundo; empieza en cero. */
+    /** Resumen breve opcional; `NULL` = sin resumen. */
+    summary: text('summary'),
+    /** Posición contigua dentro del libro; empieza en cero. */
     orderIndex: integer('order_index').notNull(),
     /** Documento enriquecido validado; `NULL` = capítulo vacío. */
     document: text('document'),
@@ -48,13 +96,25 @@ export const writingChapters = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => [
-    uniqueIndex('writing_chapters_world_order_uq').on(
-      table.worldId,
+    // El capítulo y su libro comparten mundo; eliminar el libro arrastra el
+    // capítulo y sus versiones.
+    foreignKey({
+      columns: [table.bookId, table.worldId],
+      foreignColumns: [writingBooks.id, writingBooks.worldId],
+      name: 'writing_chapters_book_world_fk',
+    }).onDelete('cascade'),
+    uniqueIndex('writing_chapters_book_order_uq').on(
+      table.bookId,
       table.orderIndex,
     ),
+    index('writing_chapters_world_idx').on(table.worldId),
     check(
       'writing_chapters_title_check',
       sql`length(${table.title}) between 1 and 160`,
+    ),
+    check(
+      'writing_chapters_summary_check',
+      sql`${table.summary} is null or length(${table.summary}) <= 280`,
     ),
     check('writing_chapters_order_check', sql`${table.orderIndex} >= 0`),
     check(

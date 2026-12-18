@@ -383,7 +383,7 @@ describe('exportación de un mundo', () => {
     expect(JSON.stringify(world)).not.toContain('activity_log');
     expect(JSON.stringify(world)).not.toContain('"world.updated"');
 
-    expect(readUserVersion(fixture.sqlite)).toBe(13);
+    expect(readUserVersion(fixture.sqlite)).toBe(14);
   });
 
   it('exporta un mundo v4 con el documento compacto y checksums coherentes', async () => {

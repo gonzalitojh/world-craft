@@ -18,6 +18,7 @@ import { searchDocuments } from './search';
 import { entityVersions } from './versions';
 import { activityLog, worlds } from './worlds';
 import {
+  writingBooks,
   writingChapterVersions,
   writingChapters,
   writingIdeas,
@@ -39,6 +40,7 @@ export {
   searchDocuments,
   tags,
   worlds,
+  writingBooks,
   writingChapterVersions,
   writingChapters,
   writingIdeas,
@@ -77,6 +79,7 @@ export const schema = {
   searchDocuments,
   entityVersions,
   maps,
+  writingBooks,
   writingChapters,
   writingChapterVersions,
   writingIdeas,
