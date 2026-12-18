@@ -1,10 +1,13 @@
 /**
  * Servicio de dominio de la sección de escritura.
  *
- * Orquesta capítulos, versiones e ideas sobre el repositorio: normaliza
- * títulos, textos y etiquetas, aplica los límites del contrato, mantiene el
- * orden contiguo desde cero y serializa el documento enriquecido con su texto
- * plano y recuento de palabras.
+ * Orquesta libros, capítulos, versiones e ideas sobre el repositorio: normaliza
+ * títulos, descripciones, resúmenes, textos y etiquetas, aplica los límites del
+ * contrato, mantiene el orden contiguo desde cero dentro de cada mundo o libro
+ * y serializa el documento enriquecido con su texto plano y recuento de
+ * palabras. Cada mundo conserva al menos un libro: abrir su lista crea el
+ * inicial si no existe, y ningún capítulo se escribe fuera de un libro del
+ * mismo mundo.
  * No conoce Electron ni IPC: recibe la base compartida, la carpeta opcional de
  * respaldos, el reloj y el generador de IDs, y agrupa cada mutación en una
  * transacción de SQLite. Tras confirmar el guardado escribe la copia espejo en
@@ -12,11 +15,11 @@
  * copia no deshace el contenido ya guardado.
  *
  * Política de errores:
- * - Entrada inválida (título, documento, texto, estado de idea o etiqueta de
- *   versión, y mundo ausente o borrado en las escrituras): `WritingInputError`,
- *   que el handler traduce a `INVALID_INPUT`.
- * - Resultados de dominio (capítulo o idea inexistente): `null`, lista vacía o
- *   `{ deleted: false }` / `{ removed: false }`, sin lanzar.
+ * - Entrada inválida (título, descripción, resumen, documento, texto, estado de
+ *   idea o etiqueta de versión, y mundo ausente o borrado en las escrituras):
+ *   `WritingInputError`, que el handler traduce a `INVALID_INPUT`.
+ * - Resultados de dominio (libro, capítulo o idea inexistente): `null`, lista
+ *   vacía o `{ deleted: false }` / `{ removed: false }`, sin lanzar.
  * - Las lecturas de un mundo inexistente o borrado devuelven lista vacía o
  *   `null`, y un documento heredado corrupto se lee como `document: null`
  *   conservando el texto plano y el recuento guardados.
@@ -24,14 +27,26 @@
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import {
   isWritingIdeaStatus,
+  WRITING_BOOKS_MAX_PER_WORLD,
+  WRITING_BOOK_DESCRIPTION_MAX_LENGTH,
+  WRITING_BOOK_TITLE_MAX_LENGTH,
   WRITING_CHAPTERS_MAX_PER_WORLD,
   WRITING_CHAPTER_JSON_MAX_LENGTH,
   WRITING_CHAPTER_PREVIEW_MAX_LENGTH,
+  WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
   WRITING_CHAPTER_TEXT_MAX_LENGTH,
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
   WRITING_IDEAS_MAX_PER_WORLD,
   WRITING_IDEA_TEXT_MAX_LENGTH,
   type WritingBackupState,
+  type WritingBookCreateInput,
+  type WritingBookDeleteResult,
+  type WritingBookDetail,
+  type WritingBookListInput,
+  type WritingBookRemoveInput,
+  type WritingBookRenameInput,
+  type WritingBookReorderInput,
+  type WritingBookSummary,
   type WritingChapterCreateInput,
   type WritingChapterDeleteResult,
   type WritingChapterDetail,
@@ -71,6 +86,8 @@ import {
 } from './backup';
 import {
   createWritingRepository,
+  type BookRecord,
+  type BookSummaryRecord,
   type ChapterRecord,
   type IdeaRecord,
 } from './repository';
@@ -80,7 +97,12 @@ import { createWritingVersions, normalizeVersionLabel } from './versions';
 /** Códigos estables de entrada rechazada. */
 export type WritingInputErrorCode =
   | 'WRITING_WORLD_NOT_FOUND'
+  | 'WRITING_BOOK_NOT_FOUND'
+  | 'WRITING_BOOK_TITLE_INVALID'
+  | 'WRITING_BOOK_DESCRIPTION_INVALID'
+  | 'WRITING_BOOK_LIMIT_REACHED'
   | 'WRITING_CHAPTER_TITLE_INVALID'
+  | 'WRITING_CHAPTER_SUMMARY_INVALID'
   | 'WRITING_CHAPTER_LIMIT_REACHED'
   | 'WRITING_DOCUMENT_INVALID'
   | 'WRITING_IDEA_TEXT_INVALID'
@@ -107,6 +129,11 @@ export class WritingInputError extends Error {
 
 /** Servicio público de escritura. */
 export interface WritingService {
+  listBooks(input: WritingBookListInput): readonly WritingBookSummary[];
+  createBook(input: WritingBookCreateInput): WritingBookDetail;
+  renameBook(input: WritingBookRenameInput): WritingBookDetail | null;
+  reorderBook(input: WritingBookReorderInput): readonly WritingBookSummary[];
+  removeBook(input: WritingBookRemoveInput): WritingBookDeleteResult;
   listChapters(
     input: WritingChapterListInput,
   ): readonly WritingChapterSummary[];
@@ -234,13 +261,182 @@ export function createWritingService(
     }
   };
 
+  /**
+   * Garantiza el libro inicial al abrir la lista de un mundo.
+   *
+   * Un mundo recién creado no tiene libros: la primera lectura de la lista
+   * crea «Manuscrito», el mismo título que usa la migración, para que la vista
+   * siempre tenga dónde crear capítulos.
+   */
+  const ensureInitialBook = (worldId: string): void => {
+    if (repository.countBooks(worldId) > 0) {
+      return;
+    }
+
+    const at = now();
+
+    repository.insertBook({
+      id: generateId(),
+      worldId,
+      title: INITIAL_BOOK_TITLE,
+      description: '',
+      orderIndex: 0,
+      createdAt: at,
+      updatedAt: at,
+    });
+  };
+
   return {
+    listBooks(input) {
+      return write(() => {
+        if (!worldAlive(input.worldId)) {
+          return [];
+        }
+
+        ensureInitialBook(input.worldId);
+
+        return repository.listBooks(input.worldId).map(toBookSummary);
+      });
+    },
+
+    createBook(input) {
+      const at = now();
+
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        if (
+          repository.countBooks(input.worldId) >= WRITING_BOOKS_MAX_PER_WORLD
+        ) {
+          throw new WritingInputError('WRITING_BOOK_LIMIT_REACHED');
+        }
+
+        const orderIndex = (repository.maxBookOrder(input.worldId) ?? -1) + 1;
+        const title =
+          input.title === undefined
+            ? `Libro ${orderIndex + 1}`
+            : normalizeBookTitle(input.title);
+        const description =
+          input.description === undefined
+            ? ''
+            : normalizeBookDescription(input.description);
+        const record: BookRecord = {
+          id: generateId(),
+          worldId: input.worldId,
+          title,
+          description,
+          orderIndex,
+          createdAt: at,
+          updatedAt: at,
+        };
+
+        repository.insertBook(record);
+
+        return toBookDetail(record);
+      });
+    },
+
+    renameBook(input) {
+      const at = now();
+
+      return write((): WritingBookDetail | null => {
+        requireWorldAlive(input.worldId);
+
+        const existing = repository.findBook(input.worldId, input.bookId);
+
+        if (existing === null) {
+          return null;
+        }
+
+        const title = normalizeBookTitle(input.title);
+        const description =
+          input.description === undefined
+            ? existing.description
+            : normalizeBookDescription(input.description);
+
+        repository.updateBook({
+          ...existing,
+          title,
+          description,
+          updatedAt: at,
+        });
+
+        const updated = repository.findBook(input.worldId, input.bookId);
+
+        return updated === null ? null : toBookSummary(updated);
+      });
+    },
+
+    reorderBook(input) {
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        const books = repository.listBooks(input.worldId);
+
+        // Una dirección desconocida o un libro ausente no rompen la lista:
+        // se devuelve el orden actual sin tocar la base.
+        if (input.direction !== 'up' && input.direction !== 'down') {
+          return books.map(toBookSummary);
+        }
+
+        const index = books.findIndex((book) => book.id === input.bookId);
+        const targetIndex = input.direction === 'up' ? index - 1 : index + 1;
+        const book = books[index];
+        const neighbor = books[targetIndex];
+
+        if (book === undefined || neighbor === undefined) {
+          return books.map(toBookSummary);
+        }
+
+        // Igual que en los capítulos: el índice único (world_id, order_index)
+        // obliga a pasar por una posición temporal libre antes de intercambiar.
+        const temporary = (repository.maxBookOrder(input.worldId) ?? -1) + 1;
+
+        repository.updateBookOrder(input.worldId, book.id, temporary);
+        repository.updateBookOrder(input.worldId, neighbor.id, book.orderIndex);
+        repository.updateBookOrder(input.worldId, book.id, neighbor.orderIndex);
+
+        return repository.listBooks(input.worldId).map(toBookSummary);
+      });
+    },
+
+    removeBook(input) {
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        const existing = repository.findBook(input.worldId, input.bookId);
+
+        // El último libro no se elimina: el mundo siempre conserva uno.
+        if (existing === null || repository.countBooks(input.worldId) <= 1) {
+          return { deleted: false };
+        }
+
+        if (!repository.deleteBook(input.worldId, input.bookId)) {
+          return { deleted: false };
+        }
+
+        // Renumera en ascendente por posición, como al borrar un capítulo:
+        // corrige el hueco y cualquier hueco heredado sin chocar con el único.
+        repository.listBooks(input.worldId).forEach((book, index) => {
+          if (book.orderIndex !== index) {
+            repository.updateBookOrder(input.worldId, book.id, index);
+          }
+        });
+
+        return { deleted: true };
+      });
+    },
+
     listChapters(input) {
       if (!worldAlive(input.worldId)) {
         return [];
       }
 
-      return repository.listChapters(input.worldId).map(toChapterSummary);
+      if (repository.findBook(input.worldId, input.bookId) === null) {
+        return [];
+      }
+
+      return repository.listChapters(input.bookId).map(toChapterSummary);
     },
 
     getChapter(input) {
@@ -248,7 +444,11 @@ export function createWritingService(
         return null;
       }
 
-      const record = repository.findChapter(input.worldId, input.chapterId);
+      const record = repository.findBookChapter(
+        input.worldId,
+        input.bookId,
+        input.chapterId,
+      );
 
       return record === null ? null : toChapterDetail(record);
     },
@@ -259,6 +459,10 @@ export function createWritingService(
       return write(() => {
         requireWorldAlive(input.worldId);
 
+        if (repository.findBook(input.worldId, input.bookId) === null) {
+          throw new WritingInputError('WRITING_BOOK_NOT_FOUND');
+        }
+
         if (
           repository.countChapters(input.worldId) >=
           WRITING_CHAPTERS_MAX_PER_WORLD
@@ -266,9 +470,8 @@ export function createWritingService(
           throw new WritingInputError('WRITING_CHAPTER_LIMIT_REACHED');
         }
 
-        // El capítulo nace al final: el orden siempre es contiguo desde cero.
-        const orderIndex =
-          (repository.maxChapterOrder(input.worldId) ?? -1) + 1;
+        // El capítulo nace al final de su libro: orden contiguo desde cero.
+        const orderIndex = (repository.maxChapterOrder(input.bookId) ?? -1) + 1;
         const title =
           input.title === undefined
             ? `Capítulo ${orderIndex + 1}`
@@ -276,7 +479,9 @@ export function createWritingService(
         const record: ChapterRecord = {
           id: generateId(),
           worldId: input.worldId,
+          bookId: input.bookId,
           title,
+          summary: null,
           orderIndex,
           document: null,
           text: '',
@@ -297,7 +502,11 @@ export function createWritingService(
       const renamed = write((): WritingChapterDetail | null => {
         requireWorldAlive(input.worldId);
 
-        const existing = repository.findChapter(input.worldId, input.chapterId);
+        const existing = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
 
         if (existing === null) {
           return null;
@@ -326,7 +535,11 @@ export function createWritingService(
       return write(() => {
         requireWorldAlive(input.worldId);
 
-        const chapters = repository.listChapters(input.worldId);
+        if (repository.findBook(input.worldId, input.bookId) === null) {
+          return [];
+        }
+
+        const chapters = repository.listChapters(input.bookId);
 
         // Una dirección desconocida o un capítulo ausente no rompen la lista:
         // se devuelve el orden actual sin tocar la base.
@@ -345,24 +558,24 @@ export function createWritingService(
           return chapters.map(toChapterSummary);
         }
 
-        // El índice único (world_id, order_index) no permite dos filas en la
+        // El índice único (book_id, order_index) no permite dos filas en la
         // misma posición: el capítulo pasa por una posición temporal libre
         // (máximo + 1) antes de intercambiarse con su vecino.
-        const temporary = (repository.maxChapterOrder(input.worldId) ?? -1) + 1;
+        const temporary = (repository.maxChapterOrder(input.bookId) ?? -1) + 1;
 
-        repository.updateChapterOrder(input.worldId, chapter.id, temporary);
+        repository.updateChapterOrder(input.bookId, chapter.id, temporary);
         repository.updateChapterOrder(
-          input.worldId,
+          input.bookId,
           neighbor.id,
           chapter.orderIndex,
         );
         repository.updateChapterOrder(
-          input.worldId,
+          input.bookId,
           chapter.id,
           neighbor.orderIndex,
         );
 
-        return repository.listChapters(input.worldId).map(toChapterSummary);
+        return repository.listChapters(input.bookId).map(toChapterSummary);
       });
     },
 
@@ -370,11 +583,19 @@ export function createWritingService(
       return write(() => {
         requireWorldAlive(input.worldId);
 
-        const existing = repository.findChapter(input.worldId, input.chapterId);
+        const existing = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
 
         if (
           existing === null ||
-          !repository.deleteChapter(input.worldId, input.chapterId)
+          !repository.deleteChapter(
+            input.worldId,
+            input.bookId,
+            input.chapterId,
+          )
         ) {
           return { deleted: false };
         }
@@ -382,10 +603,10 @@ export function createWritingService(
         // Renumera en ASCENDENTE por posición (0..n-1): además del hueco del
         // capítulo borrado, corrige cualquier hueco heredado. Como cada destino
         // es menor o igual que la posición actual y el hueco previo ya está
-        // libre, nunca choca con el índice único (world_id, order_index).
-        repository.listChapters(input.worldId).forEach((chapter, index) => {
+        // libre, nunca choca con el índice único (book_id, order_index).
+        repository.listChapters(input.bookId).forEach((chapter, index) => {
           if (chapter.orderIndex !== index) {
-            repository.updateChapterOrder(input.worldId, chapter.id, index);
+            repository.updateChapterOrder(input.bookId, chapter.id, index);
           }
         });
 
@@ -399,13 +620,21 @@ export function createWritingService(
       const saved = write((): WritingChapterDetail | null => {
         requireWorldAlive(input.worldId);
 
-        const existing = repository.findChapter(input.worldId, input.chapterId);
+        const existing = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
 
         if (existing === null) {
           return null;
         }
 
         const content = normalizeChapterContent(input.document);
+        const summary = normalizeChapterSummary(
+          input.summary,
+          existing.summary,
+        );
 
         if (
           !repository.updateChapterContent(
@@ -415,6 +644,7 @@ export function createWritingService(
             content.text,
             content.wordCount,
             at,
+            summary,
           )
         ) {
           return null;
@@ -430,7 +660,11 @@ export function createWritingService(
           versions.recordAuto(existing, at);
         }
 
-        const updated = repository.findChapter(input.worldId, input.chapterId);
+        const updated = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
 
         return updated === null ? null : toChapterDetail(updated);
       });
@@ -659,6 +893,11 @@ export function createUnavailableWritingService(): WritingService {
   };
 
   return {
+    listBooks: unavailable,
+    createBook: unavailable,
+    renameBook: unavailable,
+    reorderBook: unavailable,
+    removeBook: unavailable,
     listChapters: unavailable,
     getChapter: unavailable,
     createChapter: unavailable,
@@ -682,6 +921,72 @@ interface NormalizedChapterContent {
   readonly document: string | null;
   readonly text: string;
   readonly wordCount: number;
+}
+
+/** Título del libro inicial de un mundo sin libros; coincide con la migración. */
+const INITIAL_BOOK_TITLE = 'Manuscrito';
+
+/**
+ * Normaliza el título de un libro: recorta, colapsa espacios y exige 1..máximo.
+ */
+function normalizeBookTitle(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    throw new WritingInputError('WRITING_BOOK_TITLE_INVALID');
+  }
+
+  const title = raw.trim().replace(/\s+/g, ' ');
+
+  if (title.length === 0 || title.length > WRITING_BOOK_TITLE_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_BOOK_TITLE_INVALID');
+  }
+
+  return title;
+}
+
+/** Normaliza la descripción del libro: recorta, colapsa y admite vacío. */
+function normalizeBookDescription(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    throw new WritingInputError('WRITING_BOOK_DESCRIPTION_INVALID');
+  }
+
+  const description = raw.trim().replace(/\s+/g, ' ');
+
+  if (description.length > WRITING_BOOK_DESCRIPTION_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_BOOK_DESCRIPTION_INVALID');
+  }
+
+  return description;
+}
+
+/**
+ * Normaliza el resumen breve de un capítulo.
+ *
+ * `undefined` conserva el resumen guardado (un autoguardado del documento no
+ * debe borrarlo); una cadena vacía lo elimina y el resto se recorta y colapsa.
+ */
+function normalizeChapterSummary(
+  raw: unknown,
+  current: string | null,
+): string | null {
+  if (raw === undefined) {
+    return current;
+  }
+
+  if (typeof raw !== 'string') {
+    throw new WritingInputError('WRITING_CHAPTER_SUMMARY_INVALID');
+  }
+
+  const summary = raw.trim().replace(/\s+/g, ' ');
+
+  if (summary.length === 0) {
+    return null;
+  }
+
+  if (summary.length > WRITING_CHAPTER_SUMMARY_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_CHAPTER_SUMMARY_INVALID');
+  }
+
+  return summary;
 }
 
 /**
@@ -802,11 +1107,32 @@ function readChapterDocument(
   return result.success ? result.data : null;
 }
 
-function toChapterSummary(record: ChapterRecord): WritingChapterSummary {
+function toBookSummary(record: BookSummaryRecord): WritingBookSummary {
   return {
     id: record.id,
     worldId: record.worldId,
     title: record.title,
+    description: record.description,
+    orderIndex: record.orderIndex,
+    chapterCount: record.chapterCount,
+    wordCount: record.wordCount,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+/** Un libro recién creado aún no tiene capítulos ni palabras. */
+function toBookDetail(record: BookRecord): WritingBookDetail {
+  return { ...record, chapterCount: 0, wordCount: 0 };
+}
+
+function toChapterSummary(record: ChapterRecord): WritingChapterSummary {
+  return {
+    id: record.id,
+    worldId: record.worldId,
+    bookId: record.bookId,
+    title: record.title,
+    summary: record.summary ?? undefined,
     orderIndex: record.orderIndex,
     wordCount: record.wordCount,
     textPreview: truncateText(record.text, WRITING_CHAPTER_PREVIEW_MAX_LENGTH),

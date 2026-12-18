@@ -15,6 +15,7 @@ import {
 } from '@/shared/contracts/versions';
 
 const WORLD_ID = 'world-1';
+const BOOK_ID = 'book-1';
 const CHAPTER_ID = 'chapter-1';
 const BASE_TIME = 1_760_000_000_000;
 const DOCUMENT = '{"type":"doc","content":[]}';
@@ -98,7 +99,9 @@ function chapter(overrides: Partial<ChapterRecord> = {}): ChapterRecord {
   return {
     id: CHAPTER_ID,
     worldId: WORLD_ID,
+    bookId: BOOK_ID,
     title: 'Capítulo',
+    summary: null,
     orderIndex: 0,
     document: null,
     text: '',
