@@ -52,21 +52,31 @@ type BeforeRequestHandler = (
   callback: (response: { cancel?: boolean }) => void,
 ) => void;
 
-function createFakeSession(): {
+function createFakeSession(options?: {
+  availableSpellCheckerLanguages?: string[];
+}): {
   session: Session;
   getPermissionRequest: () => PermissionRequestHandler | undefined;
   getPermissionCheck: () => PermissionCheckHandler | undefined;
   getRequestFilter: () => { urls: string[] } | undefined;
   getBeforeRequest: () => BeforeRequestHandler | undefined;
   getWillDownload: () => Listener | undefined;
+  getSpellCheckerLanguages: () => string[] | undefined;
 } {
   let permissionRequest: PermissionRequestHandler | undefined;
   let permissionCheck: PermissionCheckHandler | undefined;
   let requestFilter: { urls: string[] } | undefined;
   let beforeRequest: BeforeRequestHandler | undefined;
   let willDownload: Listener | undefined;
+  let spellCheckerLanguages: string[] | undefined;
 
   const session = {
+    availableSpellCheckerLanguages: options?.availableSpellCheckerLanguages ?? [
+      'es',
+    ],
+    setSpellCheckerLanguages: (languages: string[]) => {
+      spellCheckerLanguages = languages;
+    },
     on: (event: string, listener: Listener) => {
       if (event === 'will-download') {
         willDownload = listener;
@@ -96,6 +106,7 @@ function createFakeSession(): {
     getRequestFilter: () => requestFilter,
     getBeforeRequest: () => beforeRequest,
     getWillDownload: () => willDownload,
+    getSpellCheckerLanguages: () => spellCheckerLanguages,
   };
 }
 
@@ -354,5 +365,26 @@ describe('session guards', () => {
     });
 
     expect(prevented).toBe(true);
+  });
+
+  it('configura el corrector solo con el español cuando está disponible', () => {
+    const { session, getSpellCheckerLanguages } = createFakeSession({
+      availableSpellCheckerLanguages: ['es', 'en-US', 'fr'],
+    });
+
+    registerSessionGuards(session, { development: true });
+
+    expect(getSpellCheckerLanguages()).toEqual(['es']);
+  });
+
+  it('no rompe el arranque si el idioma del corrector no está disponible', () => {
+    const { session, getSpellCheckerLanguages } = createFakeSession({
+      availableSpellCheckerLanguages: ['en-US'],
+    });
+
+    expect(() =>
+      registerSessionGuards(session, { development: true }),
+    ).not.toThrow();
+    expect(getSpellCheckerLanguages()).toBeUndefined();
   });
 });

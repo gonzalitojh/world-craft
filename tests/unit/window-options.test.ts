@@ -32,7 +32,7 @@ describe('window-options', () => {
       webSecurity: true,
       webviewTag: false,
       allowRunningInsecureContent: false,
-      spellcheck: false,
+      spellcheck: true,
     });
   });
 

@@ -47,8 +47,9 @@ export function createWindowOptions(
       webviewTag: false,
       allowRunningInsecureContent: false,
       devTools: !input.isPackaged,
-      // Evita que Chromium descargue diccionarios y genere tráfico de red.
-      spellcheck: false,
+      // Habilita el corrector nativo con los diccionarios que trae Electron;
+      // los idiomas se acotan en la sesión (security/session.ts).
+      spellcheck: true,
     },
   };
 }
