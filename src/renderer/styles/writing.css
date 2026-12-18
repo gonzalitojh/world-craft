@@ -149,3 +149,14 @@
     transition: none;
   }
 }
+
+/* --- Historial del capítulo ---------------------------------------------- */
+
+/*
+ * El encabezado del historial suma el recuento de versiones y el botón de
+ * guardar: en ventanas estrechas se permite el salto de línea en vez de
+ * empujar la acción fuera del panel.
+ */
+#wc-writing-section-history .wc-disclosure__header {
+  flex-wrap: wrap;
+}

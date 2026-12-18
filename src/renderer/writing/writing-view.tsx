@@ -27,6 +27,7 @@ import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
+import { WritingHistoryPanel } from './writing-history-panel';
 import { useWritingAutosave } from './use-writing-autosave';
 
 /** Estado de la lista de capítulos. */
@@ -216,6 +217,29 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
     },
     [requestChapters],
   );
+
+  /**
+   * Recarga el capítulo activo tras restaurar una versión.
+   *
+   * La restauración cambia texto, recuento y fecha en el proceso principal sin
+   * pasar por el autoguardado, así que se relee el capítulo y también la lista
+   * de capítulos para que la vista no muestre metadatos viejos. La lista se
+   * refresca sin tocar el estado de carga: un fallo ahí no debe sustituir el
+   * editor recién restaurado por la pantalla de error del manuscrito.
+   */
+  const handleChapterRestored = (): void => {
+    setChapterRevision((current) => current + 1);
+
+    if (worldId === null) {
+      return;
+    }
+
+    void requestChapters(worldId).then((request) => {
+      if (request.status === 'error') {
+        setOperationError(true);
+      }
+    });
+  };
 
   useEffect(() => {
     worldIdRef.current = worldId;
@@ -665,6 +689,15 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                     </div>
                   </>
                 ) : null}
+
+                <WritingHistoryPanel
+                  worldId={worldId}
+                  chapterId={activeChapter.id}
+                  disabled={pending || autosave.state === 'error'}
+                  onBeforeAction={autosave.flush}
+                  onRestored={handleChapterRestored}
+                  onNotify={announce}
+                />
               </>
             )}
           </div>

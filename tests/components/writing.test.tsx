@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -22,6 +29,11 @@ import type {
   WritingChapterRemoveInput,
   WritingChapterSaveInput,
   WritingChapterSummary,
+  WritingChapterVersionSummary,
+  WritingVersionCreateInput,
+  WritingVersionCreateResult,
+  WritingVersionListInput,
+  WritingVersionRestoreResult,
 } from '@/shared/contracts/writing';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
@@ -124,6 +136,20 @@ function makeDetail(
   return { ...chapter, document, text: '' };
 }
 
+function makeVersion(
+  overrides: Partial<WritingChapterVersionSummary> = {},
+): WritingChapterVersionSummary {
+  return {
+    id: 'version-1',
+    chapterId: 'cap-1',
+    origin: 'manual',
+    label: 'Hito del faro',
+    textPreview: 'La marea baja dejó al descubierto el muelle.',
+    createdAt: BASE_TIME,
+    ...overrides,
+  };
+}
+
 function richDocument(text: string): EntityRichTextDocument {
   const document = plainTextToRichTextDocument(text);
 
@@ -144,6 +170,9 @@ type WritingViewApi = Pick<
   | 'reorderChapter'
   | 'removeChapter'
   | 'saveChapter'
+  | 'listVersions'
+  | 'createVersion'
+  | 'restoreVersion'
 >;
 
 function installWritingApi(
@@ -163,6 +192,15 @@ function installWritingApi(
     removeChapter: async () => ipcOk({ deleted: true }),
     saveChapter: async ({ chapterId, document }) =>
       ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    listVersions: async () =>
+      ipcOk<readonly WritingChapterVersionSummary[]>([]),
+    createVersion: async ({ chapterId, label }: WritingVersionCreateInput) =>
+      ipcOk<WritingVersionCreateResult>({
+        created: true,
+        version: makeVersion({ chapterId, label }),
+      }),
+    restoreVersion: async () =>
+      ipcOk<WritingVersionRestoreResult>({ restored: true }),
     ...overrides,
   };
 
@@ -1244,6 +1282,248 @@ describe('vista de Escritura con capítulos', () => {
     expect(
       await screen.findByText(messages.writing.autosave.saved),
     ).toBeInTheDocument();
+  });
+
+  it('guardar una versión del historial fuerza antes el autoguardado pendiente', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+    const createVersion = vi.fn(
+      async ({ chapterId, label }: WritingVersionCreateInput) =>
+        ipcOk<WritingVersionCreateResult>({
+          created: true,
+          version: makeVersion({ chapterId, label }),
+        }),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      saveChapter,
+      createVersion,
+      listVersions: vi.fn(async () =>
+        ipcOk<readonly WritingChapterVersionSummary[]>([]),
+      ),
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.writing.editor.dialogue,
+      }),
+    );
+    expect(
+      screen.getByText(messages.writing.autosave.dirty),
+    ).toBeInTheDocument();
+
+    // Un clic sintético no mueve el foco: el autoguardado sigue pendiente y
+    // solo se vacía cuando el panel lo fuerza al guardar la versión.
+    fireEvent.click(screen.getByRole('button', { name: /^Historial/ }));
+    await screen.findByText(messages.writing.history.empty);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: messages.writing.history.save }),
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: messages.writing.history.saveDialog.title,
+    });
+
+    expect(saveChapter).toHaveBeenCalledWith(
+      expect.objectContaining({ worldId: WORLD_A, chapterId: chapter.id }),
+    );
+
+    await user.type(
+      within(dialog).getByLabelText(
+        new RegExp(messages.writing.history.saveDialog.label),
+      ),
+      'Hito del manuscrito',
+    );
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.writing.history.saveDialog.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(createVersion).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        chapterId: chapter.id,
+        label: 'Hito del manuscrito',
+      });
+    });
+
+    const [saveOrder = Number.POSITIVE_INFINITY] =
+      saveChapter.mock.invocationCallOrder;
+    const [createOrder = Number.POSITIVE_INFINITY] =
+      createVersion.mock.invocationCallOrder;
+
+    expect(saveOrder).toBeLessThan(createOrder);
+  });
+
+  it('restaurar una versión recarga el capítulo y conserva el foco', async () => {
+    const chapter = makeChapter();
+    let documentText = 'Texto original del capítulo';
+    const getChapter = vi.fn(async () =>
+      ipcOk(makeDetail(chapter, richDocument(documentText))),
+    );
+    const restoreVersion = vi.fn(async () => {
+      documentText = 'Texto restaurado desde el historial';
+      return ipcOk<WritingVersionRestoreResult>({ restored: true });
+    });
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      getChapter,
+      listVersions: vi.fn(async () =>
+        ipcOk<readonly WritingChapterVersionSummary[]>([makeVersion()]),
+      ),
+      restoreVersion,
+    });
+
+    renderWriting(worldA);
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto original del capítulo');
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /^Historial/ }));
+
+    const restoreButton = await screen.findByRole('button', {
+      name: /^Restaurar la versión/,
+    });
+
+    await user.click(restoreButton);
+
+    const dialog = await screen.findByRole('dialog');
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.writing.history.restoreDialog.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent(
+        'Texto restaurado desde el historial',
+      );
+    });
+    expect(getChapter).toHaveBeenCalledTimes(2);
+    // El refresco silencioso del historial reutiliza la misma fila (misma
+    // clave), así que el disparador sigue montado y recupera el foco.
+    await waitFor(() => {
+      expect(restoreButton).toHaveFocus();
+    });
+  });
+
+  it('restaurar con el autoguardado fallido no restaura y conserva el texto', async () => {
+    const chapter = makeChapter();
+    const pendingSave = deferred<IpcResult<WritingChapterDetail | null>>();
+    const saveChapter = vi.fn(() => pendingSave.promise);
+    const restoreVersion = vi.fn(async () =>
+      ipcOk<WritingVersionRestoreResult>({ restored: true }),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      saveChapter,
+      listVersions: vi.fn(async () =>
+        ipcOk<readonly WritingChapterVersionSummary[]>([makeVersion()]),
+      ),
+      restoreVersion,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: messages.writing.editor.dialogue,
+      }),
+    );
+    expect(
+      screen.getByText(messages.writing.autosave.dirty),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Historial/ }));
+
+    const restoreButton = await screen.findByRole('button', {
+      name: /^Restaurar la versión/,
+    });
+
+    await waitFor(() => {
+      expect(saveChapter).toHaveBeenCalled();
+    });
+    expect(restoreButton).toBeEnabled();
+
+    await user.click(restoreButton);
+
+    // El guardado en vuelo falla: el panel no abre el diálogo ni restaura.
+    await act(async () => {
+      pendingSave.resolve(ipcErr('INTERNAL_ERROR'));
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(messages.writing.history.unsavedError),
+      ).toBeInTheDocument();
+    });
+    expect(restoreVersion).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(editorContent()).toHaveTextContent('—');
+  });
+
+  it('cambiar de capítulo recarga el historial del capítulo nuevo', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+    const listVersions = vi.fn(({ chapterId }: WritingVersionListInput) =>
+      Promise.resolve(
+        ipcOk<readonly WritingChapterVersionSummary[]>([
+          makeVersion({
+            id: `version-${chapterId}`,
+            chapterId,
+            label:
+              chapterId === first.id
+                ? 'Versión del capítulo uno'
+                : 'Versión del capítulo dos',
+          }),
+        ]),
+      ),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([first, second])),
+      listVersions,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: first.title });
+
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /^Historial/ }));
+    await screen.findByText('Versión del capítulo uno');
+
+    await user.click(chapterButton(second.title));
+
+    await screen.findByText('Versión del capítulo dos');
+    expect(listVersions).toHaveBeenLastCalledWith({
+      worldId: WORLD_A,
+      chapterId: second.id,
+      limit: 200,
+    });
   });
 
   it('no tiene violaciones críticas de axe con capítulos', async () => {

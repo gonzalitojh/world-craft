@@ -2312,6 +2312,65 @@ export const es = {
       error: 'No se pudo guardar el capítulo. El texto sigue en el editor.',
       retry: 'Reintentar',
     },
+    history: {
+      title: 'Historial',
+      listLabel: 'Versiones del capítulo',
+      count: {
+        one: '{count} versión',
+        other: '{count} versiones',
+      },
+      save: 'Guardar versión',
+      unsavedError:
+        'No se pudo guardar el capítulo pendiente. Resuelve el error del autoguardado antes de usar el historial.',
+      loading: 'Cargando el historial del capítulo…',
+      loadError: 'No se pudo cargar el historial del capítulo.',
+      retry: 'Volver a intentar',
+      empty: 'Todavía no hay versiones guardadas.',
+      emptyDescription:
+        'Las versiones automáticas se crean al escribir; guarda una manual para marcar un hito.',
+      retention:
+        'Las versiones automáticas se conservan 90 días y hasta 20 por capítulo. Las manuales y las de «Antes de restaurar» no caducan; puedes guardar hasta 50 manuales.',
+      origins: {
+        auto: 'Automática',
+        manual: 'Manual',
+        restore: 'Antes de restaurar',
+      },
+      previewEmpty: 'Capítulo vacío.',
+      restore: 'Restaurar',
+      restoreNamed: (label: string | null, date: string): string =>
+        label === null
+          ? `Restaurar la versión del ${date}`
+          : `Restaurar la versión «${label}» del ${date}`,
+      saveDialog: {
+        title: 'Guardar versión',
+        lead: 'Ponle un nombre a este punto del historial para reconocerlo después.',
+        label: 'Etiqueta de la versión',
+        hint: (max: string): string => `Escribe entre 1 y ${max} caracteres.`,
+        required: 'Escribe una etiqueta para la versión.',
+        tooLong: (max: string): string =>
+          `La etiqueta no puede superar los ${max} caracteres.`,
+        submit: 'Guardar versión',
+        cancel: 'Cancelar',
+        error: 'No se pudo guardar la versión. Inténtalo de nuevo.',
+        limit:
+          'Has alcanzado el límite de 50 versiones manuales. No se ha guardado ninguna versión nueva.',
+        missing:
+          'El capítulo ya no existe. Cierra el diálogo y vuelve a abrir el manuscrito.',
+        success: 'Versión del capítulo guardada.',
+      },
+      restoreDialog: {
+        title: (date: string): string => `Restaurar la versión del ${date}`,
+        lead: 'El estado actual del capítulo se guardará como una versión «Antes de restaurar», de modo que la restauración no destruya nada.',
+        previewLabel: 'Vista previa de la versión',
+        submit: 'Restaurar versión',
+        cancel: 'Cancelar',
+        success: 'Se ha restaurado la versión del capítulo.',
+        unchanged: 'El capítulo ya coincide con esta versión.',
+        missing:
+          'La versión o el capítulo ya no están disponibles. Cierra el diálogo y reinténtalo.',
+        error: 'No se pudo restaurar la versión. Inténtalo de nuevo.',
+      },
+    },
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',

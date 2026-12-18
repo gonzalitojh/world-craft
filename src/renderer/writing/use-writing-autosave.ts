@@ -59,8 +59,14 @@ export interface UseWritingAutosaveResult {
   readonly state: WritingAutosaveState;
   /** Encola el borrador más reciente del capítulo activo. */
   readonly schedule: (document: EntityRichTextDocument | null) => void;
-  /** Fuerza ahora todos los guardados pendientes. */
-  readonly flush: () => Promise<void>;
+  /**
+   * Fuerza ahora todos los guardados pendientes.
+   *
+   * Resuelve `true` solo si el capítulo activo queda sin borrador pendiente ni
+   * error: quien encadene una operación destructiva (restaurar una versión)
+   * puede decidir con ese valor en vez de suponer que todo se guardó.
+   */
+  readonly flush: () => Promise<boolean>;
   /** Reintenta el guardado del capítulo activo tras un error. */
   readonly retry: () => Promise<void>;
 }
@@ -198,7 +204,7 @@ export function useWritingAutosave({
     [performSave],
   );
 
-  const flush = useCallback(async (): Promise<void> => {
+  const flush = useCallback(async (): Promise<boolean> => {
     clearTimer();
 
     for (const key of [...pendingRef.current.keys()]) {
@@ -206,6 +212,19 @@ export function useWritingAutosave({
     }
 
     await chainRef.current;
+
+    // Un guardado fallido vuelve a la cola con estado `error`; una edición
+    // llegada durante la escritura deja el borrador más reciente en `dirty`.
+    // En ambos casos el capítulo activo no está a salvo en disco.
+    const key = activeKeyRef.current;
+
+    if (key === null) {
+      return true;
+    }
+
+    return (
+      !pendingRef.current.has(key) && statusesRef.current.get(key) !== 'error'
+    );
   }, [clearTimer, enqueue]);
 
   const schedule = useCallback(
