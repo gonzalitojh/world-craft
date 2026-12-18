@@ -6,16 +6,23 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingPage } from '@/renderer/writing/writing-view';
+import {
+  ENTITY_LIST_LIMIT_DEFAULT,
+  type EntityRichTextDocument,
+  type EntitySummary,
+} from '@/shared/contracts/entities';
 import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import type {
   WorldCraftWritingApi,
   WritingChapterDetail,
+  WritingChapterGetInput,
   WritingChapterListInput,
   WritingChapterRenameInput,
   WritingChapterRemoveInput,
   WritingChapterSummary,
 } from '@/shared/contracts/writing';
+import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
 const BASE_TIME = 1_760_000_000_000;
 const WORLD_A = '01900000-0000-7000-8000-00000000000a';
@@ -34,6 +41,42 @@ beforeAll(() => {
     value(this: HTMLDialogElement) {
       this.open = false;
     },
+  });
+
+  // ProseMirror consulta la geometría de `Range` al enfocar o desplazar la
+  // selección; jsdom no la implementa. Un rectángulo estable evita el fallo sin
+  // convertir estas pruebas en una simulación de layout.
+  const rect = {
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: 2,
+    bottom: 18,
+    width: 2,
+    height: 18,
+    toJSON: () => rect,
+  };
+  const rectList = {
+    length: 1,
+    0: rect,
+    item: () => rect,
+    [Symbol.iterator]: function* iterate() {
+      yield rect;
+    },
+  };
+
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true,
+    value: () => rectList,
+  });
+  Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => rect,
+  });
+  Object.defineProperty(Document.prototype, 'elementFromPoint', {
+    configurable: true,
+    value: () => null,
   });
 });
 
@@ -73,14 +116,28 @@ function makeChapter(
   };
 }
 
-function makeDetail(chapter: WritingChapterSummary): WritingChapterDetail {
-  return { ...chapter, document: null, text: '' };
+function makeDetail(
+  chapter: WritingChapterSummary,
+  document: EntityRichTextDocument | null = null,
+): WritingChapterDetail {
+  return { ...chapter, document, text: '' };
 }
 
-/** Subconjunto de la API de escritura que consume la vista de capítulos. */
+function richDocument(text: string): EntityRichTextDocument {
+  const document = plainTextToRichTextDocument(text);
+
+  if (document === null) {
+    throw new Error('El texto de la prueba debería producir un documento.');
+  }
+
+  return document;
+}
+
+/** Subconjunto de la API de escritura que consume la vista. */
 type WritingViewApi = Pick<
   WorldCraftWritingApi,
   | 'listChapters'
+  | 'getChapter'
   | 'createChapter'
   | 'renameChapter'
   | 'reorderChapter'
@@ -89,9 +146,15 @@ type WritingViewApi = Pick<
 
 function installWritingApi(
   overrides: Partial<WritingViewApi> = {},
+  listEntities: () => Promise<IpcResult<readonly EntitySummary[]>> = async () =>
+    ipcOk<readonly EntitySummary[]>([]),
 ): WritingViewApi {
   const writing: WritingViewApi = {
     listChapters: async () => ipcOk<readonly WritingChapterSummary[]>([]),
+    // El capítulo pedido siempre existe y llega vacío salvo que la prueba lo
+    // sobrescriba: así el editor monta sin ruido en el resto de casos.
+    getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }))),
     createChapter: async () => ipcOk(makeDetail(makeChapter())),
     renameChapter: async () => ipcOk(null),
     reorderChapter: async () => ipcOk<readonly WritingChapterSummary[]>([]),
@@ -101,7 +164,7 @@ function installWritingApi(
 
   Object.defineProperty(window, 'worldCraft', {
     configurable: true,
-    value: { writing },
+    value: { writing, entities: { list: listEntities } },
   });
 
   return writing;
@@ -134,6 +197,16 @@ function chapterButton(title: string): HTMLElement {
   return within(chapterList()).getByRole('button', {
     name: new RegExp(`^${title}`),
   });
+}
+
+function editorContent(): HTMLElement {
+  const content = document.querySelector<HTMLElement>('.wc-editor__content');
+
+  if (content === null) {
+    throw new Error('No se montó el editor del capítulo.');
+  }
+
+  return content;
 }
 
 async function openRemoveDialog(
@@ -899,6 +972,150 @@ describe('vista de Escritura con capítulos', () => {
     expect(
       screen.getByRole('button', { name: messages.writing.chapters.create }),
     ).toBeEnabled();
+  });
+
+  it('al cambiar de capítulo carga su documento y descarta el borrador anterior', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+    const documents: Record<string, EntityRichTextDocument> = {
+      'cap-1': richDocument('Texto del primer capítulo'),
+      'cap-2': richDocument('Texto del segundo capítulo'),
+    };
+    const byId = new Map(
+      [first, second].map((chapter) => [chapter.id, chapter]),
+    );
+    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) => {
+      const chapter = byId.get(chapterId);
+
+      return ipcOk(
+        chapter === undefined
+          ? null
+          : makeDetail(chapter, documents[chapterId] ?? null),
+      );
+    });
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([first, second])),
+      getChapter,
+    });
+
+    renderWriting(worldA);
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto del primer capítulo');
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(chapterButton(second.title));
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto del segundo capítulo');
+    });
+    expect(editorContent()).not.toHaveTextContent('Texto del primer capítulo');
+    expect(getChapter).toHaveBeenLastCalledWith({
+      worldId: WORLD_A,
+      chapterId: 'cap-2',
+    });
+  });
+
+  it('carga las fichas del mundo como menciones del editor', async () => {
+    const chapter = makeChapter();
+    const listEntities = vi.fn(async () => ipcOk<readonly EntitySummary[]>([]));
+
+    installWritingApi(
+      { listChapters: vi.fn(async () => ipcOk([chapter])) },
+      listEntities,
+    );
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    await waitFor(() => {
+      expect(listEntities).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        filter: { limit: ENTITY_LIST_LIMIT_DEFAULT },
+      });
+    });
+  });
+
+  it('una respuesta tardía del capítulo anterior no pisa el capítulo nuevo', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+    const slowFirst = deferred<IpcResult<WritingChapterDetail | null>>();
+    const getChapter = vi.fn(({ chapterId }: WritingChapterGetInput) =>
+      chapterId === first.id
+        ? slowFirst.promise
+        : Promise.resolve(
+            ipcOk(makeDetail(second, richDocument('Texto del segundo'))),
+          ),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([first, second])),
+      getChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: first.title });
+
+    const user = userEvent.setup();
+
+    await user.click(chapterButton(second.title));
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto del segundo');
+    });
+
+    await act(async () => {
+      slowFirst.resolve(
+        ipcOk(makeDetail(first, richDocument('Texto tardío del primero'))),
+      );
+    });
+
+    expect(editorContent()).toHaveTextContent('Texto del segundo');
+    expect(editorContent()).not.toHaveTextContent('Texto tardío del primero');
+  });
+
+  it('si falla la carga del capítulo muestra la alerta y reintenta', async () => {
+    const chapter = makeChapter();
+    let failing = true;
+    const getChapter = vi.fn(async () =>
+      failing
+        ? ipcErr('INTERNAL_ERROR')
+        : ipcOk(makeDetail(chapter, richDocument('Contenido recuperado'))),
+    );
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      getChapter,
+    });
+
+    renderWriting(worldA);
+    await screen.findByRole('heading', { level: 3, name: chapter.title });
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(messages.writing.editor.errorTitle);
+
+    failing = false;
+
+    const user = userEvent.setup();
+
+    await user.click(
+      within(alert).getByRole('button', { name: messages.writing.retry }),
+    );
+
+    await waitFor(() => {
+      expect(getChapter).toHaveBeenCalledTimes(2);
+      expect(editorContent()).toHaveTextContent('Contenido recuperado');
+    });
   });
 
   it('no tiene violaciones críticas de axe con capítulos', async () => {

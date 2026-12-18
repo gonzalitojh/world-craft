@@ -27,19 +27,31 @@
   min-width: 0;
 }
 
-/* Vista previa del texto plano del capítulo; el documento enriquecido llega
- * con el editor. */
-.wc-writing__preview {
+/* --- Editor del capítulo -------------------------------------------------- */
+
+.wc-writing-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface-raised);
-  color: var(--fg);
-  font-family: var(--font-content);
-  line-height: var(--leading-relaxed);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+}
+
+.wc-writing-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.wc-writing-editor__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* El manuscrito necesita más aire de escritura que una descripción breve. */
+.wc-writing-editor .wc-editor__content {
+  min-block-size: 20rem;
 }
 
 /* --- Lista de capítulos --------------------------------------------------- */

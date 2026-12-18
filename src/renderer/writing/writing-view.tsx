@@ -4,11 +4,12 @@
  * Es una sección del mundo, no una pestaña propia: no llama a la API de
  * pestañas. La vista es dueña de la lista de capítulos: los carga por IPC,
  * bloquea mutaciones concurrentes y recarga tras cada cambio conservando el
- * capítulo activo. El editor de contenido llega en una issue posterior; aquí
- * solo se muestra su vista previa.
+ * capítulo activo. También carga el documento del capítulo activo y mantiene su
+ * borrador en memoria; el guardado llega en la issue siguiente.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type { WorldDetail } from '../../shared/contracts/worlds';
 import type {
   WritingChapterMoveDirection,
@@ -16,11 +17,30 @@ import type {
 } from '../../shared/contracts/writing';
 import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
+import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { WritingChaptersPanel } from './writing-chapters-panel';
+import { WritingEditor } from './writing-editor';
 
 /** Estado de la lista de capítulos. */
 type ChaptersStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/** Estado del documento del capítulo activo. */
+type ChapterStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/**
+ * Última lectura del capítulo activo.
+ *
+ * `revision` distingue un reintento de la misma lectura: mientras no coincide,
+ * la vista se pinta como cargando y una respuesta vieja no escribe estado.
+ */
+interface ChapterSnapshot {
+  readonly worldId: string;
+  readonly chapterId: string;
+  readonly revision: number;
+  readonly status: 'ready' | 'error';
+  readonly draft: EntityRichTextDocument | null;
+}
 
 /** Resultado interno de una lectura de capítulos. */
 type ChaptersRequest =
@@ -36,16 +56,17 @@ export interface WritingPageProps {
   /** Mundo de la sección; `null` cuando todavía no hay ninguno abierto. */
   readonly world: WorldDetail | null;
   /**
-   * Abre la pestaña de una ficha existente (menciones, ideas o referencias).
+   * Abre la pestaña de una ficha existente desde una mención del editor.
    *
-   * Contrato para las rebanadas siguientes: esta vista aún no tiene contenido
-   * interactivo, así que no se desestructura.
+   * Contrato para las rebanadas siguientes: el editor ya lo usa, pero la
+   * navegación todavía no está conectada en la aplicación.
    */
   readonly onOpenEntity?: (entityId: string) => void;
   /**
    * Abre un capítulo en el editor.
    *
-   * Contrato para las rebanadas siguientes: el editor todavía no existe.
+   * Contrato para las rebanadas siguientes: el editor del capítulo activo ya
+   * vive en esta vista, así que de momento no se usa.
    */
   readonly onOpenChapter?: (chapterId: string) => void;
 }
@@ -56,9 +77,11 @@ export interface WritingPageProps {
  * Carga los capítulos del mundo activo al montarse y al cambiar de mundo
  * (la vista no se remonta entre mundos, así que un token descarta respuestas
  * obsoletas). Las mutaciones se serializan con un bloqueo síncrono y, al
- * terminar, recargan la lista; el manuscrito nunca se queda sin capítulos.
+ * terminar, recargan la lista; el manuscrito nunca se queda sin capítulos. Al
+ * cambiar de capítulo se carga su documento por IPC y se descarta el borrador
+ * anterior: el efecto limpia la lectura en vuelo antes de la siguiente.
  */
-export function WritingPage({ world }: WritingPageProps) {
+export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
   const { messages, formats } = useI18n();
   const writing = messages.writing;
   const api = window.worldCraft.writing;
@@ -77,8 +100,15 @@ export function WritingPage({ world }: WritingPageProps) {
   const [pending, setPending] = useState(false);
   const [operationError, setOperationError] = useState(false);
   const [liveMessage, setLiveMessage] = useState('');
+  // Documento del capítulo activo y borrador en memoria. Se guarda junto al
+  // capítulo y la revisión a los que pertenece para no aplicar respuestas
+  // tardías ni ediciones del capítulo anterior.
+  const [chapterSnapshot, setChapterSnapshot] =
+    useState<ChapterSnapshot | null>(null);
+  const [chapterRevision, setChapterRevision] = useState(0);
 
   const worldId = world?.id ?? null;
+  const candidates = useEntityCandidates(worldId);
   // Sin resultado para el mundo abierto se pinta «cargando»: el efecto no
   // fija estado de forma síncrona.
   const status: ChaptersStatus =
@@ -86,6 +116,15 @@ export function WritingPage({ world }: WritingPageProps) {
       ? 'idle'
       : loadState.worldId === worldId
         ? loadState.status
+        : 'loading';
+  const chapterStatus: ChapterStatus =
+    activeChapterId === null
+      ? 'idle'
+      : chapterSnapshot !== null &&
+          chapterSnapshot.worldId === worldId &&
+          chapterSnapshot.chapterId === activeChapterId &&
+          chapterSnapshot.revision === chapterRevision
+        ? chapterSnapshot.status
         : 'loading';
   // Token de la última lectura: solo la respuesta más reciente escribe estado.
   const loadTokenRef = useRef(0);
@@ -168,6 +207,69 @@ export function WritingPage({ world }: WritingPageProps) {
       window.clearTimeout(timer);
     };
   }, [worldId, loadChapters]);
+
+  // Carga el documento del capítulo activo. La limpieza del efecto cancela la
+  // lectura anterior: cambiar de capítulo o de mundo nunca aplica su respuesta.
+  useEffect(() => {
+    if (worldId === null || activeChapterId === null) {
+      return;
+    }
+
+    const targetWorldId = worldId;
+    const targetChapterId = activeChapterId;
+    const revision = chapterRevision;
+    let cancelled = false;
+
+    void api
+      .getChapter({ worldId: targetWorldId, chapterId: targetChapterId })
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+
+        if (!result.ok || result.data === null) {
+          setChapterSnapshot({
+            worldId: targetWorldId,
+            chapterId: targetChapterId,
+            revision,
+            status: 'error',
+            draft: null,
+          });
+          return;
+        }
+
+        setChapterSnapshot({
+          worldId: targetWorldId,
+          chapterId: targetChapterId,
+          revision,
+          status: 'ready',
+          draft: result.data.document,
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, worldId, activeChapterId, chapterRevision]);
+
+  // Solo se aceptan ediciones del capítulo que sigue activo: el editor se
+  // desmonta al cambiar, así que una transición tardía no puede pisar el nuevo.
+  const handleChapterChange = (
+    document: EntityRichTextDocument | null,
+  ): void => {
+    setChapterSnapshot((current) => {
+      if (
+        current === null ||
+        current.status !== 'ready' ||
+        current.worldId !== worldId ||
+        current.chapterId !== activeChapterId
+      ) {
+        return current;
+      }
+
+      return { ...current, draft: document };
+    });
+  };
 
   const announce = (message: string): void => {
     setLiveMessage(message);
@@ -457,14 +559,39 @@ export function WritingPage({ world }: WritingPageProps) {
                     writing.chapters.wordCount,
                   )}
                 </p>
-                {activeChapter.textPreview.length === 0 ? null : (
-                  <p className="wc-writing__preview">
-                    {activeChapter.textPreview}
+
+                {chapterStatus === 'loading' ? (
+                  <p className="wc-page__status" role="status">
+                    {writing.editor.loading}
                   </p>
-                )}
-                <p className="wc-page__note">
-                  {writing.chapters.editorPendingDescription}
-                </p>
+                ) : chapterStatus === 'error' ? (
+                  <section className="wc-alert" role="alert">
+                    <h4 className="wc-alert__title">
+                      {writing.editor.errorTitle}
+                    </h4>
+                    <p>{writing.editor.errorDescription}</p>
+                    <div className="wc-alert__actions">
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setChapterRevision((current) => current + 1);
+                        }}
+                      >
+                        {writing.retry}
+                      </Button>
+                    </div>
+                  </section>
+                ) : chapterStatus === 'ready' && chapterSnapshot !== null ? (
+                  <WritingEditor
+                    document={chapterSnapshot.draft}
+                    chapterTitle={activeChapter.title}
+                    candidates={candidates.candidates}
+                    candidatesState={candidates.state}
+                    onRetryCandidates={candidates.retry}
+                    onChange={handleChapterChange}
+                    onOpenEntity={onOpenEntity}
+                  />
+                ) : null}
               </>
             )}
           </div>

@@ -2286,8 +2286,22 @@ export const es = {
       renamed: (title: string): string => `Capítulo renombrado a «${title}».`,
       moved: (title: string): string => `Capítulo «${title}» reordenado.`,
       removed: (title: string): string => `Capítulo «${title}» eliminado.`,
-      editorPendingDescription:
-        'El editor de contenido del capítulo se integrará en una próxima actualización.',
+    },
+    editor: {
+      labelNamed: (title: string): string => `Texto del capítulo «${title}»`,
+      actionsLabel: 'Acciones rápidas de escritura',
+      dialogue: 'Diálogo',
+      dialogueHint:
+        'Inserta una raya al inicio del párrafo y entrecomilla la selección con comillas angulares.',
+      verse: 'Poema o canción',
+      verseHint: 'Activa la cita y añade un salto de verso.',
+      loading: 'Cargando el capítulo…',
+      errorTitle: 'No se pudo cargar el capítulo',
+      errorDescription:
+        'El contenido del capítulo no está disponible. Vuelve a intentarlo.',
+      mentionsLoading: 'Cargando las menciones del mundo…',
+      mentionsError: 'No se pudieron cargar las menciones del mundo.',
+      mentionsRetry: 'Reintentar',
     },
   },
   samples: {
