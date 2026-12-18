@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  WRITING_BOOK_DESCRIPTION_MAX_LENGTH,
+  WRITING_BOOK_TITLE_MAX_LENGTH,
   WRITING_CHAPTER_PREVIEW_MAX_LENGTH,
+  WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
   WRITING_CHAPTER_TEXT_MAX_LENGTH,
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
   WRITING_IDEA_TEXT_MAX_LENGTH,
   WRITING_VERSION_LABEL_MAX_LENGTH,
   WRITING_VERSION_PREVIEW_MAX_LENGTH,
   isWritingBackupState,
+  isWritingBookDeleteResult,
+  isWritingBookDetail,
+  isWritingBookList,
+  isWritingBookMoveDirection,
+  isWritingBookSummary,
   isWritingChapterDeleteResult,
   isWritingChapterDetail,
   isWritingChapterList,
@@ -22,6 +30,7 @@ import {
   isWritingVersionCreateResult,
   isWritingVersionOrigin,
   isWritingVersionRestoreResult,
+  type WritingBookSummary,
   type WritingChapterDetail,
   type WritingChapterSummary,
   type WritingChapterVersionSummary,
@@ -29,13 +38,27 @@ import {
 } from '@/shared/contracts/writing';
 
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
+const BOOK_ID = '01900000-0000-7000-8000-000000000005';
 const CHAPTER_ID = '01900000-0000-7000-8000-000000000002';
 const VERSION_ID = '01900000-0000-7000-8000-000000000003';
 const IDEA_ID = '01900000-0000-7000-8000-000000000004';
 
+const bookSummary: WritingBookSummary = {
+  id: BOOK_ID,
+  worldId: WORLD_ID,
+  title: 'Trilogía del umbral',
+  description: 'La guerra del norte contada desde dentro.',
+  orderIndex: 0,
+  chapterCount: 12,
+  wordCount: 48_000,
+  createdAt: 1_760_000_000_000,
+  updatedAt: 1_760_000_100_000,
+};
+
 const chapterSummary: WritingChapterSummary = {
   id: CHAPTER_ID,
   worldId: WORLD_ID,
+  bookId: BOOK_ID,
   title: 'El umbral del norte',
   orderIndex: 0,
   wordCount: 1_204,
@@ -76,6 +99,77 @@ const idea: WritingIdea = {
   updatedAt: 1_760_000_000_000,
 };
 
+describe('contrato de libros', () => {
+  it('acepta un resumen, un detalle y una lista válidos', () => {
+    expect(isWritingBookSummary(bookSummary)).toBe(true);
+    expect(isWritingBookDetail(bookSummary)).toBe(true);
+    expect(isWritingBookList([])).toBe(true);
+    expect(isWritingBookList([bookSummary, bookSummary])).toBe(true);
+    expect(isWritingBookDeleteResult({ deleted: true })).toBe(true);
+  });
+
+  it('acepta un libro sin capítulos ni descripción', () => {
+    expect(
+      isWritingBookSummary({
+        ...bookSummary,
+        description: '',
+        chapterCount: 0,
+        wordCount: 0,
+      }),
+    ).toBe(true);
+  });
+
+  it('valida las direcciones de reordenación', () => {
+    expect(isWritingBookMoveDirection('up')).toBe(true);
+    expect(isWritingBookMoveDirection('down')).toBe(true);
+    expect(isWritingBookMoveDirection('top')).toBe(false);
+  });
+
+  it('rechaza libros manipulados', () => {
+    expect(isWritingBookSummary(null)).toBe(false);
+    expect(isWritingBookSummary({})).toBe(false);
+    expect(isWritingBookSummary([bookSummary])).toBe(false);
+    expect(isWritingBookSummary({ ...bookSummary, id: '' })).toBe(false);
+    expect(isWritingBookSummary({ ...bookSummary, orderIndex: -1 })).toBe(
+      false,
+    );
+    expect(isWritingBookSummary({ ...bookSummary, orderIndex: 1.5 })).toBe(
+      false,
+    );
+    expect(isWritingBookSummary({ ...bookSummary, chapterCount: -2 })).toBe(
+      false,
+    );
+    expect(isWritingBookSummary({ ...bookSummary, wordCount: 'muchas' })).toBe(
+      false,
+    );
+    expect(
+      isWritingBookSummary({
+        ...bookSummary,
+        title: 'x'.repeat(WRITING_BOOK_TITLE_MAX_LENGTH + 1),
+      }),
+    ).toBe(false);
+    expect(
+      isWritingBookSummary({
+        ...bookSummary,
+        description: 'x'.repeat(WRITING_BOOK_DESCRIPTION_MAX_LENGTH + 1),
+      }),
+    ).toBe(false);
+    expect(isWritingBookSummary({ ...bookSummary, createdAt: -1 })).toBe(false);
+    expect(isWritingBookSummary({ ...bookSummary, updatedAt: 'ayer' })).toBe(
+      false,
+    );
+    expect(isWritingBookList([{ ...bookSummary, id: 7 }])).toBe(false);
+    expect(isWritingBookList(bookSummary)).toBe(false);
+    expect(isWritingBookDeleteResult({ deleted: 'sí' })).toBe(false);
+    expect(isWritingBookDeleteResult({})).toBe(false);
+  });
+
+  it('tolera campos extra de una respuesta más reciente', () => {
+    expect(isWritingBookSummary({ ...bookSummary, revision: 3 })).toBe(true);
+    expect(isWritingBookDetail({ ...bookSummary, extra: true })).toBe(true);
+  });
+});
+
 describe('contrato de capítulos', () => {
   it('acepta un resumen y un detalle válidos', () => {
     expect(isWritingChapterSummary(chapterSummary)).toBe(true);
@@ -107,11 +201,38 @@ describe('contrato de capítulos', () => {
     ).toBe(true);
   });
 
+  it('acepta un resumen breve dentro del límite', () => {
+    expect(isWritingChapterSummary({ ...chapterSummary, summary: '' })).toBe(
+      true,
+    );
+    expect(
+      isWritingChapterSummary({
+        ...chapterSummary,
+        summary: 'x'.repeat(WRITING_CHAPTER_SUMMARY_MAX_LENGTH),
+      }),
+    ).toBe(true);
+  });
+
   it('rechaza resúmenes manipulados', () => {
     expect(isWritingChapterSummary(null)).toBe(false);
     expect(isWritingChapterSummary({})).toBe(false);
     expect(isWritingChapterSummary([chapterSummary])).toBe(false);
     expect(isWritingChapterSummary({ ...chapterSummary, id: '' })).toBe(false);
+    expect(isWritingChapterSummary({ ...chapterSummary, bookId: '' })).toBe(
+      false,
+    );
+    expect(
+      isWritingChapterSummary({ ...chapterSummary, bookId: undefined }),
+    ).toBe(false);
+    expect(isWritingChapterSummary({ ...chapterSummary, summary: 7 })).toBe(
+      false,
+    );
+    expect(
+      isWritingChapterSummary({
+        ...chapterSummary,
+        summary: 'x'.repeat(WRITING_CHAPTER_SUMMARY_MAX_LENGTH + 1),
+      }),
+    ).toBe(false);
     expect(isWritingChapterSummary({ ...chapterSummary, orderIndex: -1 })).toBe(
       false,
     );

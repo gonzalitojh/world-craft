@@ -1,5 +1,6 @@
 /**
- * Contrato compartido de la sección de escritura: capítulos, versiones e ideas.
+ * Contrato compartido de la sección de escritura: libros, capítulos, versiones
+ * e ideas.
  *
  * Es un módulo puro: no importa Electron, Node, Zod ni React. El proceso
  * principal valida la entrada con Zod, calcula el texto plano y el recuento de
@@ -28,6 +29,9 @@ export const WRITING_CHAPTER_JSON_MAX_LENGTH = 4_000_000;
 /** Longitud máxima de la vista previa de un capítulo en listas. */
 export const WRITING_CHAPTER_PREVIEW_MAX_LENGTH = 280;
 
+/** Longitud máxima del resumen breve de un capítulo. */
+export const WRITING_CHAPTER_SUMMARY_MAX_LENGTH = 280;
+
 /** Máximo de capítulos por mundo. */
 export const WRITING_CHAPTERS_MAX_PER_WORLD = 1_000;
 
@@ -36,6 +40,21 @@ export const WRITING_CHAPTER_MOVE_DIRECTIONS = ['up', 'down'] as const;
 
 export type WritingChapterMoveDirection =
   (typeof WRITING_CHAPTER_MOVE_DIRECTIONS)[number];
+
+/** Longitud máxima del título de un libro. */
+export const WRITING_BOOK_TITLE_MAX_LENGTH = 160;
+
+/** Longitud máxima de la descripción corta de un libro. */
+export const WRITING_BOOK_DESCRIPTION_MAX_LENGTH = 280;
+
+/** Máximo de libros por mundo. */
+export const WRITING_BOOKS_MAX_PER_WORLD = 100;
+
+/** Direcciones admitidas al reordenar un libro. */
+export const WRITING_BOOK_MOVE_DIRECTIONS = ['up', 'down'] as const;
+
+export type WritingBookMoveDirection =
+  (typeof WRITING_BOOK_MOVE_DIRECTIONS)[number];
 
 /** Orígenes de una versión de capítulo. El texto visible se traduce en la UI. */
 export const WRITING_VERSION_ORIGINS = ['auto', 'manual', 'restore'] as const;
@@ -79,12 +98,87 @@ export const WRITING_BACKUP_STATES = ['saved', 'failed'] as const;
 
 export type WritingBackupState = (typeof WRITING_BACKUP_STATES)[number];
 
+/**
+ * Resumen de un libro para listas y paneles.
+ *
+ * Los recuentos de capítulos y palabras se derivan de los capítulos del libro:
+ * nunca los envía el cliente.
+ */
+export interface WritingBookSummary {
+  readonly id: string;
+  readonly worldId: string;
+  readonly title: string;
+  /** Descripción corta del libro; puede estar vacía. */
+  readonly description: string;
+  /** Posición contigua dentro del mundo; empieza en cero. */
+  readonly orderIndex: number;
+  readonly chapterCount: number;
+  readonly wordCount: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/**
+ * Libro completo para la cabecera de la vista de libro.
+ *
+ * Hoy comparte forma con el resumen: los capítulos se piden aparte con
+ * `listChapters` para no duplicarlos en cada respuesta del libro.
+ */
+export type WritingBookDetail = WritingBookSummary;
+
+/** Datos para listar los libros de un mundo. */
+export interface WritingBookListInput {
+  readonly worldId: string;
+}
+
+/**
+ * Datos para crear un libro.
+ *
+ * Sin título, el servicio asigna uno por defecto; el libro nace vacío y al
+ * final de la lista.
+ */
+export interface WritingBookCreateInput {
+  readonly worldId: string;
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+}
+
+/** Datos para renombrar un libro y, si se envía, cambiar su descripción. */
+export interface WritingBookRenameInput {
+  readonly worldId: string;
+  readonly bookId: string;
+  readonly title: string;
+  readonly description?: string | undefined;
+}
+
+/** Datos para subir o bajar un libro una posición. */
+export interface WritingBookReorderInput {
+  readonly worldId: string;
+  readonly bookId: string;
+  readonly direction: WritingBookMoveDirection;
+}
+
+/** Datos para eliminar un libro; sus capítulos y versiones caen con él. */
+export interface WritingBookRemoveInput {
+  readonly worldId: string;
+  readonly bookId: string;
+}
+
+/** Resultado de eliminar un libro. */
+export interface WritingBookDeleteResult {
+  readonly deleted: boolean;
+}
+
 /** Resumen de un capítulo para listas y paneles. */
 export interface WritingChapterSummary {
   readonly id: string;
   readonly worldId: string;
+  /** Libro al que pertenece el capítulo. */
+  readonly bookId: string;
   readonly title: string;
-  /** Posición contigua dentro del mundo; empieza en cero. */
+  /** Resumen breve opcional; se normaliza en el proceso principal. */
+  readonly summary?: string | undefined;
+  /** Posición contigua dentro del libro; empieza en cero. */
   readonly orderIndex: number;
   readonly wordCount: number;
   /** Texto plano recortado; nunca el documento completo. */
@@ -105,14 +199,16 @@ export interface WritingChapterDetail extends WritingChapterSummary {
   readonly backup?: WritingBackupState | undefined;
 }
 
-/** Datos para listar los capítulos de un mundo. */
+/** Datos para listar los capítulos de un libro. */
 export interface WritingChapterListInput {
   readonly worldId: string;
+  readonly bookId: string;
 }
 
 /** Datos para leer un capítulo. */
 export interface WritingChapterGetInput {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
 }
 
@@ -120,23 +216,26 @@ export interface WritingChapterGetInput {
  * Datos para crear un capítulo.
  *
  * Sin título, el servicio asigna uno por defecto; el capítulo nace vacío y al
- * final de la lista.
+ * final de la lista del libro.
  */
 export interface WritingChapterCreateInput {
   readonly worldId: string;
+  readonly bookId: string;
   readonly title?: string | undefined;
 }
 
 /** Datos para renombrar un capítulo. */
 export interface WritingChapterRenameInput {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
   readonly title: string;
 }
 
-/** Datos para subir o bajar un capítulo una posición. */
+/** Datos para subir o bajar un capítulo una posición dentro de su libro. */
 export interface WritingChapterReorderInput {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
   readonly direction: WritingChapterMoveDirection;
 }
@@ -144,6 +243,7 @@ export interface WritingChapterReorderInput {
 /** Datos para eliminar un capítulo; sus versiones caen con él. */
 export interface WritingChapterRemoveInput {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
 }
 
@@ -155,8 +255,11 @@ export interface WritingChapterRemoveInput {
  */
 export interface WritingChapterSaveInput {
   readonly worldId: string;
+  readonly bookId: string;
   readonly chapterId: string;
   readonly document: EntityRichTextDocument | null;
+  /** Resumen breve opcional; se normaliza en el proceso principal. */
+  readonly summary?: string | undefined;
 }
 
 /** Resultado de eliminar un capítulo. */
@@ -266,6 +369,21 @@ export interface WritingIdeaRemoveResult {
  * mismas firmas: nunca se abre un `invoke` genérico (ADR 0004).
  */
 export interface WorldCraftWritingApi {
+  readonly listBooks: (
+    input: WritingBookListInput,
+  ) => Promise<IpcResult<readonly WritingBookSummary[]>>;
+  readonly createBook: (
+    input: WritingBookCreateInput,
+  ) => Promise<IpcResult<WritingBookDetail>>;
+  readonly renameBook: (
+    input: WritingBookRenameInput,
+  ) => Promise<IpcResult<WritingBookDetail | null>>;
+  readonly reorderBook: (
+    input: WritingBookReorderInput,
+  ) => Promise<IpcResult<readonly WritingBookSummary[]>>;
+  readonly removeBook: (
+    input: WritingBookRemoveInput,
+  ) => Promise<IpcResult<WritingBookDeleteResult>>;
   readonly listChapters: (
     input: WritingChapterListInput,
   ) => Promise<IpcResult<readonly WritingChapterSummary[]>>;
@@ -339,6 +457,16 @@ export function isWritingChapterMoveDirection(
   );
 }
 
+/** Indica si un valor es una dirección de reordenación de libro admitida. */
+export function isWritingBookMoveDirection(
+  value: unknown,
+): value is WritingBookMoveDirection {
+  return (
+    typeof value === 'string' &&
+    (WRITING_BOOK_MOVE_DIRECTIONS as readonly string[]).includes(value)
+  );
+}
+
 /** Indica si un valor es un estado de la copia espejo admitido. */
 export function isWritingBackupState(
   value: unknown,
@@ -349,6 +477,47 @@ export function isWritingBackupState(
   );
 }
 
+/** Comprueba la forma de un resumen de libro. */
+export function isWritingBookSummary(
+  value: unknown,
+): value is WritingBookSummary {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.worldId) &&
+    typeof value.title === 'string' &&
+    value.title.length <= WRITING_BOOK_TITLE_MAX_LENGTH &&
+    typeof value.description === 'string' &&
+    value.description.length <= WRITING_BOOK_DESCRIPTION_MAX_LENGTH &&
+    isNonNegativeInteger(value.orderIndex) &&
+    isNonNegativeInteger(value.chapterCount) &&
+    isNonNegativeInteger(value.wordCount) &&
+    isTimestamp(value.createdAt) &&
+    isTimestamp(value.updatedAt)
+  );
+}
+
+/** Comprueba la forma de un libro completo. */
+export function isWritingBookDetail(
+  value: unknown,
+): value is WritingBookDetail {
+  return isWritingBookSummary(value);
+}
+
+/** Comprueba la forma de una lista de libros. */
+export function isWritingBookList(
+  value: unknown,
+): value is readonly WritingBookSummary[] {
+  return Array.isArray(value) && value.every(isWritingBookSummary);
+}
+
+/** Comprueba la forma del resultado de eliminar un libro. */
+export function isWritingBookDeleteResult(
+  value: unknown,
+): value is WritingBookDeleteResult {
+  return isRecord(value) && typeof value.deleted === 'boolean';
+}
+
 /** Comprueba la forma de un resumen de capítulo. */
 export function isWritingChapterSummary(
   value: unknown,
@@ -357,8 +526,12 @@ export function isWritingChapterSummary(
     isRecord(value) &&
     isNonEmptyString(value.id) &&
     isNonEmptyString(value.worldId) &&
+    isNonEmptyString(value.bookId) &&
     typeof value.title === 'string' &&
     value.title.length <= WRITING_CHAPTER_TITLE_MAX_LENGTH &&
+    (value.summary === undefined ||
+      (typeof value.summary === 'string' &&
+        value.summary.length <= WRITING_CHAPTER_SUMMARY_MAX_LENGTH)) &&
     isNonNegativeInteger(value.orderIndex) &&
     isNonNegativeInteger(value.wordCount) &&
     typeof value.textPreview === 'string' &&

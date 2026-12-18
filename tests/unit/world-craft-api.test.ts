@@ -1069,9 +1069,11 @@ describe('world-craft-api', () => {
   });
 
   it('expone escritura con guardas y objetos congelados', async () => {
+    const bookId = '01900000-0000-7000-8000-000000000021';
     const chapter = {
       id: '01900000-0000-7000-8000-000000000020',
       worldId: world.id,
+      bookId,
       title: 'El umbral',
       orderIndex: 0,
       wordCount: 3,
@@ -1133,21 +1135,31 @@ describe('world-craft-api', () => {
     expect(Object.isFrozen(api.writing)).toBe(true);
 
     await expect(
-      api.writing.listChapters({ worldId: world.id }),
+      api.writing.listChapters({ worldId: world.id, bookId }),
     ).resolves.toEqual({ ok: true, data: [chapter] });
     expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.writingChaptersList, {
       worldId: world.id,
+      bookId,
     });
 
     await expect(
-      api.writing.getChapter({ worldId: world.id, chapterId: chapter.id }),
+      api.writing.getChapter({
+        worldId: world.id,
+        bookId,
+        chapterId: chapter.id,
+      }),
     ).resolves.toEqual({ ok: true, data: null });
     expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.writingChaptersGet, {
       worldId: world.id,
+      bookId,
       chapterId: chapter.id,
     });
 
-    const createInput = { worldId: world.id, title: chapter.title };
+    const createInput = {
+      worldId: world.id,
+      bookId,
+      title: chapter.title,
+    };
 
     await expect(api.writing.createChapter(createInput)).resolves.toEqual({
       ok: true,
@@ -1161,12 +1173,14 @@ describe('world-craft-api', () => {
     await expect(
       api.writing.saveChapter({
         worldId: world.id,
+        bookId,
         chapterId: chapter.id,
         document: null,
       }),
     ).resolves.toEqual({ ok: false, error: { code: 'INTERNAL_ERROR' } });
     expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.writingChaptersSave, {
       worldId: world.id,
+      bookId,
       chapterId: chapter.id,
       document: null,
     });
