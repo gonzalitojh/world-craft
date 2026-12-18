@@ -8,7 +8,8 @@
  * No conoce Electron ni IPC: recibe la base compartida, la carpeta opcional de
  * respaldos, el reloj y el generador de IDs, y agrupa cada mutación en una
  * transacción de SQLite. Tras confirmar el guardado escribe la copia espejo en
- * archivo; un fallo de esa copia no deshace el contenido ya guardado.
+ * archivo (la del hito manual se encola fuera de la respuesta); un fallo de esa
+ * copia no deshace el contenido ya guardado.
  *
  * Política de errores:
  * - Entrada inválida (título, documento, texto, estado de idea o etiqueta de
@@ -142,6 +143,16 @@ export interface WritingServiceOptions {
   readonly backupRetentionMax?: number | undefined;
   readonly now?: () => number;
   readonly generateId?: () => string;
+  /**
+   * Encola trabajo detrás de la respuesta IPC; por defecto, un macrotask que
+   * no mantiene vivo el proceso. Las pruebas pueden inyectar una cola.
+   */
+  readonly defer?: ((task: () => void) => void) | undefined;
+  /**
+   * Recibe el estado de las copias espejo diferidas al terminar, sin bloquear
+   * la respuesta ni invalidar la versión ya guardada.
+   */
+  readonly onBackupState?: ((state: WritingBackupState) => void) | undefined;
 }
 
 /** Crea el servicio sobre la base compartida del proceso principal. */
@@ -151,6 +162,15 @@ export function createWritingService(
   const repository = createWritingRepository(options.database);
   const now = options.now ?? Date.now;
   const generateId = options.generateId ?? generateUuidv7;
+  // Trabajo pesado fuera del camino crítico: la respuesta IPC ya viajó cuando
+  // corre el macrotask, y `unref` evita retener el cierre de la aplicación.
+  const defer =
+    options.defer ??
+    ((task: () => void): void => {
+      const timer = setTimeout(task, 0);
+
+      timer.unref?.();
+    });
   const versions = createWritingVersions({ repository, generateId });
   // Drizzle usa la misma conexión de better-sqlite3: una transacción nativa
   // agrupa las lecturas de recuento y las escrituras de orden sin otra capa.
@@ -443,32 +463,58 @@ export function createWritingService(
     createVersion(input) {
       const at = now();
 
-      const result = write((): WritingVersionCreateResult => {
-        requireWorldAlive(input.worldId);
+      const { result, mirror } = write(
+        (): {
+          readonly result: WritingVersionCreateResult;
+          readonly mirror: ChapterRecord | null;
+        } => {
+          requireWorldAlive(input.worldId);
 
-        const chapter = repository.findChapter(input.worldId, input.chapterId);
+          const chapter = repository.findChapter(
+            input.worldId,
+            input.chapterId,
+          );
 
-        if (chapter === null) {
-          return { created: false, reason: 'not-found' };
-        }
+          if (chapter === null) {
+            return {
+              result: { created: false, reason: 'not-found' },
+              mirror: null,
+            };
+          }
 
-        const label = normalizeVersionLabel(input.label);
+          const label = normalizeVersionLabel(input.label);
 
-        if (label === null) {
-          throw new WritingInputError('WRITING_VERSION_LABEL_INVALID');
-        }
+          if (label === null) {
+            throw new WritingInputError('WRITING_VERSION_LABEL_INVALID');
+          }
 
-        return versions.createManual(chapter, label, at);
-      });
+          const created = versions.createManual(chapter, label, at);
 
-      if (result.created && backups !== null) {
-        // Hito manual: además del último espejo se conserva una copia fechada
-        // con retención. Un fallo no invalida la versión ya guardada.
-        const chapter = repository.findChapter(input.worldId, input.chapterId);
+          // Hito manual: además del último espejo se conserva una copia fechada
+          // con retención. La copia serializa el documento completo, así que se
+          // hace fuera de la transacción y después de responder al IPC; solo se
+          // captura el estado ya versionado.
+          return {
+            result: created,
+            mirror: created.created && backups !== null ? chapter : null,
+          };
+        },
+      );
 
-        if (chapter !== null) {
-          mirrorChapter(toChapterDetail(chapter), true, at);
-        }
+      if (mirror !== null) {
+        defer(() => {
+          const state = mirrorChapter(toChapterDetail(mirror), true, at);
+
+          if (state === undefined) {
+            return;
+          }
+
+          try {
+            options.onBackupState?.(state);
+          } catch {
+            // Informar del estado nunca puede romper el proceso principal.
+          }
+        });
       }
 
       return result;

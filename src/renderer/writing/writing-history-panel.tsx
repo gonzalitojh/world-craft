@@ -105,6 +105,9 @@ export function WritingHistoryPanel({
   // Guardia síncrona de las acciones que esperan al autoguardado: el estado de
   // React llega tarde a un doble clic.
   const openingRef = useRef(false);
+  // Guardia síncrona del envío de la versión: un doble Enter o doble clic no
+  // debe crear dos versiones antes de que React repinte el botón ocupado.
+  const savingRef = useRef(false);
 
   const currentKey =
     worldId === null || chapterId === null
@@ -208,7 +211,7 @@ export function WritingHistoryPanel({
   };
 
   const submitSave = async (): Promise<void> => {
-    if (saving || worldId === null || chapterId === null) {
+    if (savingRef.current || worldId === null || chapterId === null) {
       return;
     }
 
@@ -228,33 +231,40 @@ export function WritingHistoryPanel({
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     setSaveError(null);
-    const result = await api.createVersion({ worldId, chapterId, label });
-    setSaving(false);
 
-    if (!result.ok) {
-      setSaveError(history.saveDialog.error);
-      return;
+    try {
+      const result = await api.createVersion({ worldId, chapterId, label });
+
+      if (!result.ok) {
+        setSaveError(history.saveDialog.error);
+        return;
+      }
+
+      if (!result.data.created) {
+        setSaveError(
+          result.data.reason === 'manual-limit'
+            ? history.saveDialog.limit
+            : history.saveDialog.missing,
+        );
+        return;
+      }
+
+      // La versión devuelta ya es un resumen válido: se antepone sin pedir la
+      // lista otra vez. Una segunda lectura competiría con el autoguardado que
+      // aún vacía su cola y era el bucle que bloqueaba el panel.
+      const createdVersion = result.data.version;
+
+      setVersions((current) => [createdVersion, ...current]);
+      setSaveOpen(false);
+      setSaveLabel('');
+      onNotify(history.saveDialog.success);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-
-    if (!result.data.created) {
-      setSaveError(
-        result.data.reason === 'manual-limit'
-          ? history.saveDialog.limit
-          : history.saveDialog.missing,
-      );
-      return;
-    }
-
-    // La versión devuelta ya es un resumen: se antepone sin recargar y el
-    // refresco silencioso posterior reconcilia con el servidor.
-    const createdVersion = result.data.version;
-    setVersions((current) => [createdVersion, ...current]);
-    setSaveOpen(false);
-    setSaveLabel('');
-    onNotify(history.saveDialog.success);
-    setLoadToken((current) => current + 1);
   };
 
   const submitRestore = async (): Promise<void> => {

@@ -304,18 +304,9 @@ describe('historial del capítulo', () => {
     const onBeforeAction = vi.fn(() => gate.promise);
     const existing = version('auto', { id: 'v-auto' });
     const created = version('manual', { id: 'v-created', label: 'Hito nuevo' });
-    const reload =
-      deferred<IpcResult<readonly WritingChapterVersionSummary[]>>();
-    let listCalls = 0;
-    const listVersions = vi.fn(() => {
-      listCalls += 1;
-
-      return listCalls === 1
-        ? Promise.resolve(
-            ipcOk<readonly WritingChapterVersionSummary[]>([existing]),
-          )
-        : reload.promise;
-    });
+    const listVersions = vi.fn(async () =>
+      ipcOk<readonly WritingChapterVersionSummary[]>([existing]),
+    );
     const createVersion = vi.fn(async () =>
       ipcOk<WritingVersionCreateResult>({ created: true, version: created }),
     );
@@ -367,16 +358,61 @@ describe('historial del capítulo', () => {
     expect(onNotify).toHaveBeenCalledWith(history.saveDialog.success);
     expect(screen.getByText('Hito nuevo')).toBeInTheDocument();
 
-    // La recarga silenciosa sigue pendiente: la versión nueva ya está en la
-    // lista porque se antepuso con la respuesta de `createVersion`.
-    await waitFor(() => {
-      expect(listVersions).toHaveBeenCalledTimes(2);
+    // La respuesta ya trae el resumen: no se pide la lista otra vez mientras
+    // el autoguardado sigue vaciando su cola.
+    await act(async () => {
+      await Promise.resolve();
     });
+    expect(listVersions).toHaveBeenCalledTimes(1);
     expect(screen.getByText('Hito nuevo')).toBeInTheDocument();
+  });
+
+  it('un doble envío de la versión no crea dos versiones', async () => {
+    const user = userEvent.setup();
+    const pending = deferred<IpcResult<WritingVersionCreateResult>>();
+    const created = version('manual', { id: 'v-created', label: 'Hito único' });
+    const createVersion = vi.fn(() => pending.promise);
+
+    installWritingApi({
+      listVersions: vi.fn(async () => ipcOk([version('auto')])),
+      createVersion,
+    });
+    renderPanel();
+
+    await openHistory(user);
+    await screen.findByText(history.origins.auto);
+    await user.click(screen.getByRole('button', { name: history.save }));
+
+    const dialog = await screen.findByRole('dialog', {
+      name: history.saveDialog.title,
+    });
+
+    await user.type(
+      within(dialog).getByLabelText(new RegExp(history.saveDialog.label)),
+      'Hito único',
+    );
+
+    const submit = within(dialog).getByRole('button', {
+      name: history.saveDialog.submit,
+    });
+
+    // Dos clics en el mismo turno: React todavía no repintó el botón ocupado y
+    // solo la guardia síncrona con ref evita la segunda petición.
+    act(() => {
+      submit.click();
+      submit.click();
+    });
+
+    expect(createVersion).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      reload.resolve(ipcOk([created, existing]));
+      pending.resolve(ipcOk({ created: true, version: created }));
     });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.getByText('Hito único')).toBeInTheDocument();
   });
 
   it('si se alcanza el límite manual muestra el aviso y no cierra el diálogo', async () => {

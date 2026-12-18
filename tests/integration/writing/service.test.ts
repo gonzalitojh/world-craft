@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -20,7 +21,10 @@ import type {
   EntityRichTextDocument,
   EntityRichTextNode,
 } from '@/shared/contracts/entities';
-import type { WritingIdeaStatus } from '@/shared/contracts/writing';
+import type {
+  WritingBackupState,
+  WritingIdeaStatus,
+} from '@/shared/contracts/writing';
 import {
   AUTO_VERSION_MAX,
   AUTO_VERSION_RETENTION_MS,
@@ -41,8 +45,12 @@ interface WritingFixture {
   readonly worlds: WorldsService;
   readonly service: WritingService;
   readonly backupsDir: string;
+  /** Estados que la copia espejo diferida ha ido informando. */
+  readonly backupStates: WritingBackupState[];
   /** Avanza el reloj inyectado para cruzar ventanas de agrupación. */
   readonly advance: (milliseconds: number) => void;
+  /** Deja correr las copias espejo encoladas antes de mirar el disco. */
+  flush(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -74,12 +82,20 @@ async function createWritingFixture(): Promise<WritingFixture> {
   const sqlite = startup.client.sqlite;
   const database = startup.client.orm;
   const backupsDir = join(test.userDataDir, 'writing-backups');
+  const backupStates: WritingBackupState[] = [];
+  // La copia diferida por defecto corre en un macrotask: esperar otro deja que
+  // las tareas encoladas antes se ejecuten en orden.
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
 
   return {
     test,
     sqlite,
     database,
     backupsDir,
+    backupStates,
     worlds: createWorldsService({ database, sqlite, now, generateId }),
     service: createWritingService({
       database,
@@ -87,11 +103,17 @@ async function createWritingFixture(): Promise<WritingFixture> {
       now,
       generateId,
       backupsDir,
+      onBackupState: (state) => {
+        backupStates.push(state);
+      },
     }),
     advance(milliseconds) {
       offset += milliseconds;
     },
+    flush,
     async close() {
+      // Ninguna copia pendiente debe escribir en la carpeta ya limpiada.
+      await flush();
       closeDatabase(sqlite);
       await test.cleanup();
     },
@@ -1344,11 +1366,81 @@ describe('servicio de escritura: copia espejo en archivo', () => {
       ).toBe(true);
     }
 
+    await fixture.flush();
+
     const files = await readdir(fixture.backupsDir);
     const milestones = files.filter((name) => name !== `${chapter.id}.json`);
 
     expect(milestones).toHaveLength(WRITING_BACKUP_RETENTION_MAX);
     expect(files).toContain(`${chapter.id}.json`);
+  });
+
+  it('responde antes de escribir el hito del espejo e informa su estado después', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido del hito'),
+    });
+
+    const created = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: 'Hito diferido',
+    });
+
+    expect(created.created).toBe(true);
+    // La respuesta ya salió: solo existe el último espejo del guardado. La
+    // lectura es síncrona para no ceder el turno a la tarea encolada.
+    expect(readdirSync(fixture.backupsDir)).toEqual([`${chapter.id}.json`]);
+    expect(fixture.backupStates).toEqual([]);
+
+    await fixture.flush();
+
+    const files = await readdir(fixture.backupsDir);
+
+    expect(files).toHaveLength(2);
+    expect(files).toContain(`${chapter.id}.json`);
+    expect(fixture.backupStates).toEqual(['saved']);
+  });
+
+  it('un fallo del hito diferido se informa sin perder la versión', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const chapter = fixture.service.createChapter({ worldId });
+
+    fixture.service.saveChapter({
+      worldId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido a salvo'),
+    });
+
+    // La carpeta de respaldos está ocupada por un archivo: el hito falla.
+    await rm(fixture.backupsDir, { recursive: true, force: true });
+    await writeFile(fixture.backupsDir, 'no soy una carpeta');
+
+    const created = fixture.service.createVersion({
+      worldId,
+      chapterId: chapter.id,
+      label: 'Hito con espejo roto',
+    });
+
+    expect(created.created).toBe(true);
+    await fixture.flush();
+    expect(fixture.backupStates).toEqual(['failed']);
+
+    if (!created.created) {
+      throw new Error('Se esperaba una versión creada.');
+    }
+
+    expect(
+      fixture.service
+        .listVersions({ worldId, chapterId: chapter.id })
+        .map((version) => version.id),
+    ).toContain(created.version.id);
   });
 
   it('refresca el espejo al restaurar una versión', async () => {
