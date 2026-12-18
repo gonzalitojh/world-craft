@@ -140,7 +140,14 @@ function toPersistedTab(
           worldId: tab.worldId,
           entityId: tab.entityId,
         }
-      : { kind: 'map' as const, worldId: tab.worldId, mapId: tab.mapId };
+      : tab.kind === 'map'
+        ? { kind: 'map' as const, worldId: tab.worldId, mapId: tab.mapId }
+        : {
+            kind: 'chapter' as const,
+            worldId: tab.worldId,
+            bookId: tab.bookId,
+            chapterId: tab.chapterId,
+          };
 
   return persistedMeta === undefined ? base : { ...base, meta: persistedMeta };
 }
@@ -176,6 +183,13 @@ function fromPersistedTab(tab: PersistedWorldTab): WorldTab {
       return { kind: 'entity', worldId: tab.worldId, entityId: tab.entityId };
     case 'map':
       return { kind: 'map', worldId: tab.worldId, mapId: tab.mapId };
+    case 'chapter':
+      return {
+        kind: 'chapter',
+        worldId: tab.worldId,
+        bookId: tab.bookId,
+        chapterId: tab.chapterId,
+      };
   }
 }
 

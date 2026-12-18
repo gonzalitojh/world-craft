@@ -27,7 +27,8 @@ export type { WorldSection };
  * Pestaña abierta dentro de un mundo.
  *
  * La pestaña base (`world`) siempre existe y no se cierra: su sección cambia
- * sin abrir pestañas. Las fichas y los mapas concretos sí abren pestaña propia.
+ * sin abrir pestañas. Las fichas, los mapas y los capítulos concretos sí abren
+ * pestaña propia.
  */
 export type WorldTab =
   | {
@@ -40,15 +41,21 @@ export type WorldTab =
       readonly worldId: string;
       readonly entityId: string;
     }
-  | { readonly kind: 'map'; readonly worldId: string; readonly mapId: string };
+  | { readonly kind: 'map'; readonly worldId: string; readonly mapId: string }
+  | {
+      readonly kind: 'chapter';
+      readonly worldId: string;
+      readonly bookId: string;
+      readonly chapterId: string;
+    };
 
 /**
  * Icono de presentación de una pestaña.
  *
- * La pestaña base del mundo y los mapas tienen icono propio; las fichas usan
- * el icono de su tipo.
+ * La pestaña base del mundo, los mapas y los capítulos tienen icono propio; las
+ * fichas usan el icono de su tipo.
  */
-export type TabIcon = 'world' | 'map' | EntityTypeIcon;
+export type TabIcon = 'world' | 'map' | 'chapter' | EntityTypeIcon;
 
 /**
  * Tono de presentación de una pestaña.
@@ -114,7 +121,9 @@ export const INITIAL_SHELL_TABS_STATE: ShellTabsState = {
  * La pestaña base del mundo usa solo su id: cambiar de sección no cambia la
  * clave ni abre otra pestaña. Los documentos añaden el id propio
  * (`kind:worldId:id`), de modo que abrir el mismo elemento dos veces lo activa
- * en lugar de duplicarlo. Los ids son UUID, así que `:` no genera colisiones.
+ * en lugar de duplicarlo. Los capítulos añaden además su libro, porque el id de
+ * capítulo solo es único dentro de él. Los ids son UUID, así que `:` no genera
+ * colisiones.
  */
 export function tabKey(tab: WorldTab): string {
   switch (tab.kind) {
@@ -124,6 +133,8 @@ export function tabKey(tab: WorldTab): string {
       return `entity:${tab.worldId}:${tab.entityId}`;
     case 'map':
       return `map:${tab.worldId}:${tab.mapId}`;
+    case 'chapter':
+      return `chapter:${tab.worldId}:${tab.bookId}:${tab.chapterId}`;
   }
 }
 

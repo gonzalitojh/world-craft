@@ -105,6 +105,13 @@ const worldTabInputSchema = z.discriminatedUnion('kind', [
     mapId: entityIdSchema,
     meta: worldTabMetaInputSchema.optional(),
   }),
+  z.strictObject({
+    kind: z.literal('chapter'),
+    worldId: entityIdSchema,
+    bookId: entityIdSchema,
+    chapterId: entityIdSchema,
+    meta: worldTabMetaInputSchema.optional(),
+  }),
 ]);
 
 const worldTabsEntryInputSchema = z.strictObject({
@@ -223,6 +230,13 @@ const worldTabReadSchema = z.discriminatedUnion('kind', [
     mapId: entityIdSchema,
     meta: z.unknown().optional(),
   }),
+  z.object({
+    kind: z.literal('chapter'),
+    worldId: entityIdSchema,
+    bookId: entityIdSchema,
+    chapterId: entityIdSchema,
+    meta: z.unknown().optional(),
+  }),
 ]);
 
 type WorldTabReadValue = z.infer<typeof worldTabReadSchema>;
@@ -272,7 +286,14 @@ function normalizeWorldTab(tab: WorldTabReadValue): PersistedWorldTab {
           worldId: tab.worldId,
           entityId: tab.entityId,
         }
-      : { kind: 'map' as const, worldId: tab.worldId, mapId: tab.mapId };
+      : tab.kind === 'map'
+        ? { kind: 'map' as const, worldId: tab.worldId, mapId: tab.mapId }
+        : {
+            kind: 'chapter' as const,
+            worldId: tab.worldId,
+            bookId: tab.bookId,
+            chapterId: tab.chapterId,
+          };
 
   return meta === undefined ? base : { ...base, meta };
 }

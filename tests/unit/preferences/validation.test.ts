@@ -17,6 +17,8 @@ const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const ENTITY_ID = '01900000-0000-7000-8000-000000000002';
 const MAP_ID = '01900000-0000-7000-8000-000000000003';
 const OTHER_WORLD_ID = '01900000-0000-7000-8000-000000000004';
+const BOOK_ID = '01900000-0000-7000-8000-000000000005';
+const CHAPTER_ID = '01900000-0000-7000-8000-000000000006';
 
 const EMPTY_WORLD_TABS: WorldTabsPreference = {
   currentWorldId: null,
@@ -49,6 +51,13 @@ function createWorldTabs(): WorldTabsPreference {
             worldId: WORLD_ID,
             mapId: MAP_ID,
             meta: { title: 'Costa Norte', icon: 'map', color: 2 },
+          },
+          {
+            kind: 'chapter',
+            worldId: WORLD_ID,
+            bookId: BOOK_ID,
+            chapterId: CHAPTER_ID,
+            meta: { title: 'Capítulo I', icon: 'chapter' },
           },
         ],
         activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
@@ -561,6 +570,17 @@ describe('lectura tolerante', () => {
                   },
                 },
                 {
+                  kind: 'chapter',
+                  worldId: WORLD_ID,
+                  bookId: BOOK_ID,
+                  chapterId: CHAPTER_ID,
+                  meta: {
+                    title: 'Capítulo I',
+                    icon: 'chapter',
+                    color: 9,
+                  },
+                },
+                {
                   kind: 'entity',
                   worldId: WORLD_ID,
                   entityId: OTHER_WORLD_ID,
@@ -588,6 +608,13 @@ describe('lectura tolerante', () => {
         worldId: WORLD_ID,
         mapId: MAP_ID,
         meta: { icon: 'map' },
+      },
+      {
+        kind: 'chapter',
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        meta: { title: 'Capítulo I', icon: 'chapter' },
       },
       {
         kind: 'entity',

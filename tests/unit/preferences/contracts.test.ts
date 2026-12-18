@@ -24,6 +24,8 @@ const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const ENTITY_ID = '01900000-0000-7000-8000-000000000002';
 const MAP_ID = '01900000-0000-7000-8000-000000000003';
 const OTHER_WORLD_ID = '01900000-0000-7000-8000-000000000004';
+const BOOK_ID = '01900000-0000-7000-8000-000000000005';
+const CHAPTER_ID = '01900000-0000-7000-8000-000000000006';
 
 const EMPTY_WORLD_TABS: WorldTabsPreference = {
   currentWorldId: null,
@@ -56,6 +58,13 @@ function createWorldTabs(): WorldTabsPreference {
             worldId: WORLD_ID,
             mapId: MAP_ID,
             meta: { title: 'Costa Norte', icon: 'map', color: 2 },
+          },
+          {
+            kind: 'chapter',
+            worldId: WORLD_ID,
+            bookId: BOOK_ID,
+            chapterId: CHAPTER_ID,
+            meta: { title: 'Capítulo I', icon: 'chapter', color: 'moss' },
           },
         ],
         activeKey: `entity:${WORLD_ID}:${ENTITY_ID}`,
@@ -291,6 +300,84 @@ describe('contrato de preferencias', () => {
       expect(isUiPreferences(roundTrip)).toBe(true);
       expect(roundTrip.worldTabs).toEqual(worldTabs);
     }
+  });
+
+  it('acepta una pestaña de capítulo con su libro y metadatos', () => {
+    const worldTabs: WorldTabsPreference = {
+      currentWorldId: WORLD_ID,
+      entries: {
+        [WORLD_ID]: {
+          tabs: [
+            { kind: 'world', worldId: WORLD_ID, section: 'writing' },
+            {
+              kind: 'chapter',
+              worldId: WORLD_ID,
+              bookId: BOOK_ID,
+              chapterId: CHAPTER_ID,
+              meta: { title: 'Capítulo I', icon: 'chapter' },
+            },
+          ],
+          activeKey: `chapter:${WORLD_ID}:${BOOK_ID}:${CHAPTER_ID}`,
+        },
+      },
+    };
+
+    expect(isWorldTabsPreference(worldTabs)).toBe(true);
+    expect(isUiPreferences(createPreferences({ worldTabs }))).toBe(true);
+  });
+
+  it('sigue hidratando snapshots antiguos de ficha y mapa', () => {
+    const legacy: WorldTabsPreference = {
+      currentWorldId: WORLD_ID,
+      entries: {
+        [WORLD_ID]: {
+          tabs: [
+            { kind: 'world', worldId: WORLD_ID, section: 'entities' },
+            { kind: 'entity', worldId: WORLD_ID, entityId: ENTITY_ID },
+            { kind: 'map', worldId: WORLD_ID, mapId: MAP_ID },
+          ],
+          activeKey: `map:${WORLD_ID}:${MAP_ID}`,
+        },
+      },
+    };
+
+    expect(isWorldTabsPreference(legacy)).toBe(true);
+    expect(isUiPreferences(createPreferences({ worldTabs: legacy }))).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    {
+      kind: 'chapter',
+      worldId: WORLD_ID,
+      chapterId: CHAPTER_ID,
+    },
+    {
+      kind: 'chapter',
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: 'no-es-un-uuid',
+    },
+    {
+      kind: 'chapter',
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      meta: { icon: 'desconocido' },
+    },
+  ])('rechaza un capítulo inválido %#', (chapter) => {
+    const worldTabs = {
+      currentWorldId: null,
+      entries: {
+        [WORLD_ID]: {
+          tabs: [chapter],
+          activeKey: `chapter:${WORLD_ID}:${BOOK_ID}:${CHAPTER_ID}`,
+        },
+      },
+    };
+
+    expect(isWorldTabsPreference(worldTabs)).toBe(false);
   });
 
   it.each(['graph', 'writing'] as const)(

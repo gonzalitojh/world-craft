@@ -22,6 +22,8 @@ const WORLD_B = '01900000-0000-7000-8000-00000000000b';
 const ENTITY_A1 = '01900000-0000-7000-8000-0000000000a1';
 const ENTITY_A2 = '01900000-0000-7000-8000-0000000000a2';
 const MAP_A1 = '01900000-0000-7000-8000-0000000000c1';
+const BOOK_A1 = '01900000-0000-7000-8000-0000000000d1';
+const CHAPTER_A1 = '01900000-0000-7000-8000-0000000000e1';
 
 const worldA: WorldTab = {
   kind: 'world',
@@ -39,6 +41,12 @@ const entityA2: WorldTab = {
   entityId: ENTITY_A2,
 };
 const mapA1: WorldTab = { kind: 'map', worldId: WORLD_A, mapId: MAP_A1 };
+const chapterA1: WorldTab = {
+  kind: 'chapter',
+  worldId: WORLD_A,
+  bookId: BOOK_A1,
+  chapterId: CHAPTER_A1,
+};
 
 /** Estado con el mundo A seleccionado y las pestañas indicadas abiertas. */
 function inWorldA(...tabs: WorldTab[]): ShellTabsState {
@@ -66,6 +74,18 @@ describe('tabKey', () => {
   it('compone la clave de los documentos con el mundo y su id', () => {
     expect(tabKey(entityA1)).toBe(`entity:${WORLD_A}:${ENTITY_A1}`);
     expect(tabKey(mapA1)).toBe(`map:${WORLD_A}:${MAP_A1}`);
+  });
+
+  it('compone la clave del capítulo con mundo, libro y capítulo', () => {
+    expect(tabKey(chapterA1)).toBe(
+      `chapter:${WORLD_A}:${BOOK_A1}:${CHAPTER_A1}`,
+    );
+  });
+
+  it('no mezcla el mismo capítulo de libros distintos', () => {
+    expect(
+      tabKey({ ...chapterA1, bookId: '01900000-0000-7000-8000-0000000000d2' }),
+    ).not.toBe(tabKey(chapterA1));
   });
 
   it('distingue pestañas del mismo tipo y mundo por su id', () => {
@@ -172,6 +192,14 @@ describe('openTab', () => {
         (key) => key === tabKey(entityA1),
       ),
     ).toHaveLength(1);
+  });
+
+  it('abrir dos veces el mismo capítulo reutiliza su pestaña', () => {
+    const opened = inWorldA(entityA1, chapterA1);
+    const again = openTab(opened, chapterA1);
+
+    expect(keysOf(again)).toEqual(keysOf(opened));
+    expect(activeKeyOf(again)).toBe(tabKey(chapterA1));
   });
 
   it('la misma ficha en mundos distintos son pestañas distintas', () => {

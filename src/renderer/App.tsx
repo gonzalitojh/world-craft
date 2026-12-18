@@ -127,6 +127,10 @@ function viewOfTab(tab: WorldTab): AppView {
       return 'entity';
     case 'map':
       return 'map';
+    case 'chapter':
+      // La página propia de capítulo se enruta en una issue posterior; hasta
+      // entonces la pestaña cae en la vista de escritura del mundo.
+      return 'writing';
   }
 }
 
@@ -203,12 +207,19 @@ function tabIconOf(tab: ElementTab, meta: TabMeta | undefined): ReactNode {
   switch (tab.kind) {
     case 'map':
       return <MapTabIcon />;
+    case 'chapter':
+      return <TypeIcon name="book-open" />;
     case 'entity': {
       const icon = meta?.icon;
 
-      // 'world' y 'map' no son iconos de tipo de ficha: solo se pintan los
-      // que pertenecen al catálogo de tipos.
-      if (icon !== undefined && icon !== 'world' && icon !== 'map') {
+      // 'world', 'map' y 'chapter' no son iconos de tipo de ficha: solo se
+      // pintan los que pertenecen al catálogo de tipos.
+      if (
+        icon !== undefined &&
+        icon !== 'world' &&
+        icon !== 'map' &&
+        icon !== 'chapter'
+      ) {
         return <TypeIcon name={icon} />;
       }
 

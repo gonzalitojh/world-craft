@@ -132,10 +132,15 @@ export const WORLD_TAB_TITLE_MAX_LENGTH = 120;
 /**
  * Iconos admitidos en los metadatos de una pestaña.
  *
- * Une los iconos propios del shell (mundo y mapa) con el catálogo de tipos de
- * ficha: el contrato valida el mismo conjunto que pinta la interfaz.
+ * Une los iconos propios del shell (mundo, mapa y capítulo) con el catálogo de
+ * tipos de ficha: el contrato valida el mismo conjunto que pinta la interfaz.
  */
-export const WORLD_TAB_ICONS = ['world', 'map', ...ENTITY_TYPE_ICONS] as const;
+export const WORLD_TAB_ICONS = [
+  'world',
+  'map',
+  'chapter',
+  ...ENTITY_TYPE_ICONS,
+] as const;
 
 export type WorldTabIcon = (typeof WORLD_TAB_ICONS)[number];
 
@@ -172,8 +177,9 @@ export interface PersistedTabMeta {
  * Pestaña persistida.
  *
  * Es la réplica serializable del modelo del shell: la pestaña base guarda su
- * sección, la ficha su `entityId` y el mapa su `mapId`. Todas llevan `worldId`
- * para que una entrada no mezcle pestañas de mundos distintos. Las pestañas de
+ * sección, la ficha su `entityId`, el mapa su `mapId` y el capítulo su `bookId`
+ * y `chapterId` (un capítulo no existe sin libro). Todas llevan `worldId` para
+ * que una entrada no mezcle pestañas de mundos distintos. Las pestañas de
  * documento conservan además sus metadatos de presentación, para que al
  * reabrirlas muestren su nombre e icono desde el primer render.
  */
@@ -193,6 +199,13 @@ export type PersistedWorldTab =
       readonly kind: 'map';
       readonly worldId: string;
       readonly mapId: string;
+      readonly meta?: PersistedTabMeta | undefined;
+    }
+  | {
+      readonly kind: 'chapter';
+      readonly worldId: string;
+      readonly bookId: string;
+      readonly chapterId: string;
       readonly meta?: PersistedTabMeta | undefined;
     };
 
@@ -578,6 +591,15 @@ export function isPersistedWorldTab(
         hasTabKeys(value, ['kind', 'worldId', 'mapId']) &&
         typeof value.mapId === 'string' &&
         UUID_V7_PATTERN.test(value.mapId) &&
+        (value.meta === undefined || isPersistedTabMeta(value.meta))
+      );
+    case 'chapter':
+      return (
+        hasTabKeys(value, ['kind', 'worldId', 'bookId', 'chapterId']) &&
+        typeof value.bookId === 'string' &&
+        UUID_V7_PATTERN.test(value.bookId) &&
+        typeof value.chapterId === 'string' &&
+        UUID_V7_PATTERN.test(value.chapterId) &&
         (value.meta === undefined || isPersistedTabMeta(value.meta))
       );
     default:
