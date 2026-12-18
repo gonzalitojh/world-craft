@@ -248,7 +248,18 @@ function installApi(
       })),
       renameChapter: vi.fn(async () => ({ ok: true, data: null })),
       reorderChapter: vi.fn(async () => ({ ok: true, data: [] })),
-      removeChapter: vi.fn(async () => ({ ok: true, data: { deleted: false } })),
+      removeChapter: vi.fn(async () => ({
+        ok: true,
+        data: { deleted: false },
+      })),
+      listIdeas: vi.fn(async () => ({ ok: true, data: [] })),
+      createIdea: vi.fn(async () => ({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      })),
+      updateIdea: vi.fn(async () => ({ ok: true, data: null })),
+      setIdeaStatus: vi.fn(async () => ({ ok: true, data: null })),
+      removeIdea: vi.fn(async () => ({ ok: true, data: { removed: false } })),
     },
     trash: {
       list: vi.fn(async () => ({

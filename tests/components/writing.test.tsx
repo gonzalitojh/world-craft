@@ -30,6 +30,11 @@ import type {
   WritingChapterSaveInput,
   WritingChapterSummary,
   WritingChapterVersionSummary,
+  WritingIdea,
+  WritingIdeaCreateInput,
+  WritingIdeaRemoveResult,
+  WritingIdeaSetStatusInput,
+  WritingIdeaUpdateInput,
   WritingVersionCreateInput,
   WritingVersionCreateResult,
   WritingVersionListInput,
@@ -150,6 +155,18 @@ function makeVersion(
   };
 }
 
+function makeIdea(overrides: Partial<WritingIdea> = {}): WritingIdea {
+  return {
+    id: 'idea-1',
+    worldId: WORLD_A,
+    text: 'Una idea suelta del mundo.',
+    status: 'open',
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    ...overrides,
+  };
+}
+
 function richDocument(text: string): EntityRichTextDocument {
   const document = plainTextToRichTextDocument(text);
 
@@ -173,6 +190,11 @@ type WritingViewApi = Pick<
   | 'listVersions'
   | 'createVersion'
   | 'restoreVersion'
+  | 'listIdeas'
+  | 'createIdea'
+  | 'updateIdea'
+  | 'setIdeaStatus'
+  | 'removeIdea'
 >;
 
 function installWritingApi(
@@ -201,6 +223,16 @@ function installWritingApi(
       }),
     restoreVersion: async () =>
       ipcOk<WritingVersionRestoreResult>({ restored: true }),
+    // El panel de ideas se monta con la vista: sus lecturas y mutaciones
+    // necesitan valores por defecto silenciosos para no ensuciar el resto.
+    listIdeas: async () => ipcOk<readonly WritingIdea[]>([]),
+    createIdea: async ({ worldId, text }: WritingIdeaCreateInput) =>
+      ipcOk(makeIdea({ worldId, text })),
+    updateIdea: async ({ ideaId, text }: WritingIdeaUpdateInput) =>
+      ipcOk(makeIdea({ id: ideaId, text })),
+    setIdeaStatus: async ({ ideaId, status }: WritingIdeaSetStatusInput) =>
+      ipcOk(makeIdea({ id: ideaId, status })),
+    removeIdea: async () => ipcOk<WritingIdeaRemoveResult>({ removed: true }),
     ...overrides,
   };
 
@@ -295,6 +327,29 @@ describe('vista de Escritura con capítulos', () => {
     expect(writing.listChapters).toHaveBeenCalledWith({ worldId: WORLD_A });
     expect(chapterButton(first.title)).toHaveAttribute('aria-current', 'true');
     expect(chapterButton(second.title)).not.toHaveAttribute('aria-current');
+  });
+
+  it('pinta el panel de lluvia de ideas cuando los capítulos están listos', async () => {
+    const chapter = makeChapter();
+    const listIdeas = vi.fn(async () => ipcOk<readonly WritingIdea[]>([]));
+
+    installWritingApi({
+      listChapters: vi.fn(async () => ipcOk([chapter])),
+      listIdeas,
+    });
+
+    renderWriting(worldA);
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 3,
+        name: messages.writing.ideas.title,
+      }),
+    ).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(listIdeas).toHaveBeenCalledWith({ worldId: WORLD_A });
+    });
   });
 
   it('cambia el capítulo activo al elegir otro sin recargar', async () => {

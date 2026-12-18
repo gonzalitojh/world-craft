@@ -2372,6 +2372,73 @@ export const es = {
         error: 'No se pudo restaurar la versión. Inténtalo de nuevo.',
       },
     },
+    ideas: {
+      title: 'Lluvia de ideas',
+      description:
+        'Anota ideas sueltas del mundo: escenas, nombres, giros. Archívalas cuando las uses.',
+      listLabel: 'Ideas del mundo',
+      count: {
+        one: '{count} idea',
+        other: '{count} ideas',
+      },
+      loading: 'Cargando las ideas…',
+      loadError: 'No se pudieron cargar las ideas.',
+      retry: 'Volver a intentar',
+      emptyTitle: 'Todavía no hay ideas',
+      emptyDescription:
+        'Anota la primera para retomarla cuando vuelvas al manuscrito.',
+      compose: {
+        label: 'Nueva idea',
+        placeholder: 'Una escena, un nombre, un giro…',
+        hint: (max: string): string =>
+          `Hasta ${max} caracteres. Enter añade; Mayús + Enter crea una línea nueva.`,
+        submit: 'Añadir',
+        required: 'Escribe una idea antes de añadirla.',
+        tooLong: (max: string): string =>
+          `La idea no puede superar los ${max} caracteres.`,
+        error: 'No se pudo añadir la idea. El texto sigue en el campo.',
+        done: 'Idea añadida.',
+      },
+      status: {
+        open: 'Abierta',
+        resolved: 'Resuelta',
+        archived: 'Archivada',
+      },
+      actionArchive: 'Archivar',
+      actionRestore: 'Restaurar',
+      actionEdit: 'Editar',
+      actionRemove: 'Eliminar',
+      archiveNamed: (excerpt: string): string =>
+        `Archivar la idea «${excerpt}»`,
+      restoreNamed: (excerpt: string): string =>
+        `Restaurar la idea «${excerpt}»`,
+      editNamed: (excerpt: string): string => `Editar la idea «${excerpt}»`,
+      removeNamed: (excerpt: string): string => `Eliminar la idea «${excerpt}»`,
+      archiveError: 'No se pudo archivar la idea. Vuelve a intentarlo.',
+      archiveDone: 'Idea archivada.',
+      restoreError: 'No se pudo restaurar la idea. Vuelve a intentarlo.',
+      restoreDone: 'Idea restaurada.',
+      missing: 'La idea ya no existe. Actualiza la lista.',
+      edit: {
+        label: 'Texto de la idea',
+        save: 'Guardar',
+        cancel: 'Cancelar',
+        required: 'Escribe el texto de la idea.',
+        tooLong: (max: string): string =>
+          `La idea no puede superar los ${max} caracteres.`,
+        error: 'No se pudo guardar la idea. El texto sigue en el campo.',
+        done: 'Idea actualizada.',
+      },
+      remove: {
+        title: 'Eliminar idea',
+        description: (excerpt: string): string =>
+          `Se eliminará la idea «${excerpt}». Esta acción no se puede deshacer.`,
+        submit: 'Eliminar',
+        cancel: 'Cancelar',
+        error: 'No se pudo eliminar la idea. Vuelve a intentarlo.',
+        done: 'Idea eliminada.',
+      },
+    },
   },
   samples: {
     lead: 'Banco interno del sistema de diseño v2. Reúne la paleta y los roles semánticos, la tipografía, las primitivas con sus estados y contenido largo, para comprobar en Claro y Oscuro que nada se sale de su contenedor ni pierde contraste.',

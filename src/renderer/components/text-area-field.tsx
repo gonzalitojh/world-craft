@@ -1,4 +1,4 @@
-import { useId, type ChangeEvent } from 'react';
+import { useId, type ChangeEvent, type KeyboardEvent } from 'react';
 
 import { cx } from '../lib/class-names';
 import { useMessages } from '../i18n/provider';
@@ -16,9 +16,11 @@ export interface TextAreaFieldProps {
   readonly rows?: number;
   readonly maxLength?: number;
   readonly placeholder?: string;
+  readonly autoFocus?: boolean;
   readonly value?: string;
   readonly defaultValue?: string;
   readonly onChange?: (event: ChangeEvent<HTMLTextAreaElement>) => void;
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly className?: string;
 }
 
@@ -41,9 +43,11 @@ export function TextAreaField({
   rows = 4,
   maxLength,
   placeholder,
+  autoFocus = false,
   value,
   defaultValue,
   onChange,
+  onKeyDown,
   className,
 }: TextAreaFieldProps) {
   const messages = useMessages();
@@ -85,6 +89,8 @@ export function TextAreaField({
         disabled={disabled}
         readOnly={readOnly}
         placeholder={placeholder}
+        autoFocus={autoFocus}
+        onKeyDown={onKeyDown}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy.length > 0 ? describedBy : undefined}
       />

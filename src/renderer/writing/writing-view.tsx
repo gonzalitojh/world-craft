@@ -25,6 +25,7 @@ import { Button } from '../components/button';
 import { EmptyState } from '../components/empty-state';
 import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
+import { WritingBrainstormPanel } from './writing-brainstorm-panel';
 import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
 import { WritingHistoryPanel } from './writing-history-panel';
@@ -700,6 +701,8 @@ export function WritingPage({ world, onOpenEntity }: WritingPageProps) {
                 />
               </>
             )}
+
+            <WritingBrainstormPanel worldId={worldId} onNotify={announce} />
           </div>
         </div>
       )}
