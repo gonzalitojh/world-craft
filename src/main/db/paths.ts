@@ -48,6 +48,9 @@ export const ORPHAN_BACKUPS_DIR_NAME = 'orphans';
 /** Subcarpeta de la copia previa al borrado total de datos. */
 export const PRE_DELETE_BACKUPS_DIR_NAME = 'pre-delete';
 
+/** Carpeta de respaldos de máxima seguridad de los capítulos. */
+export const WRITING_BACKUPS_DIR_NAME = 'writing-backups';
+
 /** Rutas derivadas de la carpeta de datos del usuario. */
 export interface DataPaths {
   readonly userDataDir: string;
@@ -63,6 +66,7 @@ export interface DataPaths {
   readonly preRestoreBackupsDir: string;
   readonly prePurgeBackupsDir: string;
   readonly preDeleteBackupsDir: string;
+  readonly writingBackupsDir: string;
   readonly assetsDir: string;
   readonly assetsWorldsDir: string;
   readonly assetsTempDir: string;
@@ -97,6 +101,7 @@ export function resolveDataPaths(userDataDir: string): DataPaths {
   const preRestoreBackupsDir = resolve(backupsDir, 'pre-restore');
   const prePurgeBackupsDir = resolve(backupsDir, 'pre-purge');
   const preDeleteBackupsDir = resolve(backupsDir, PRE_DELETE_BACKUPS_DIR_NAME);
+  const writingBackupsDir = resolve(root, WRITING_BACKUPS_DIR_NAME);
   const assetsDir = resolve(root, ASSETS_DIR_NAME);
   const assetsWorldsDir = resolve(assetsDir, ASSETS_WORLDS_DIR_NAME);
   const assetsTempDir = resolve(assetsDir, ASSETS_TEMP_DIR_NAME);
@@ -121,6 +126,7 @@ export function resolveDataPaths(userDataDir: string): DataPaths {
     preRestoreBackupsDir,
     prePurgeBackupsDir,
     preDeleteBackupsDir,
+    writingBackupsDir,
     assetsDir,
     assetsWorldsDir,
     assetsTempDir,
@@ -151,6 +157,7 @@ export function resolveDataPaths(userDataDir: string): DataPaths {
     preRestoreBackupsDir,
     prePurgeBackupsDir,
     preDeleteBackupsDir,
+    writingBackupsDir,
     assetsDir,
     assetsWorldsDir,
     assetsTempDir,
@@ -168,9 +175,10 @@ export function resolveDataPaths(userDataDir: string): DataPaths {
  * Crea las carpetas necesarias usando rutas ya validadas.
  *
  * Las carpetas esenciales (datos, logs y assets) son estrictas: sin ellas la
- * aplicación no puede trabajar. Las de `backups/` son best-effort: una ruta
- * ocupada por un archivo o sin permisos no debe impedir arrancar con una base
- * sana; cada copia crea su carpeta bajo demanda.
+ * aplicación no puede trabajar. Las de copias (`backups/` y los respaldos de
+ * escritura) son best-effort: una ruta ocupada por un archivo o sin permisos no
+ * debe impedir arrancar con una base sana; cada copia crea su carpeta bajo
+ * demanda.
  */
 export function ensureDataDirectories(paths: DataPaths): void {
   try {
@@ -193,6 +201,7 @@ export function ensureDataDirectories(paths: DataPaths): void {
     paths.prePurgeBackupsDir,
     paths.preDeleteBackupsDir,
     paths.orphanBackupsDir,
+    paths.writingBackupsDir,
     paths.importsDir,
     paths.importsTempDir,
     paths.exportsDir,

@@ -62,6 +62,9 @@ describe('rutas de datos', () => {
     expect(paths.preDeleteBackupsDir).toBe(
       join(resolve(userDataDir), 'backups', 'pre-delete'),
     );
+    expect(paths.writingBackupsDir).toBe(
+      join(resolve(userDataDir), 'writing-backups'),
+    );
   });
 
   it('deriva las rutas de assets y del log de assets dentro de userData', () => {
@@ -113,6 +116,7 @@ describe('rutas de datos', () => {
       paths.preMigrationBackupsDir,
       paths.preRestoreBackupsDir,
       paths.preDeleteBackupsDir,
+      paths.writingBackupsDir,
       paths.databaseFile,
       paths.startupLogFile,
       paths.assetsDir,
@@ -144,6 +148,7 @@ describe('rutas de datos', () => {
       paths.preMigrationBackupsDir,
       paths.preRestoreBackupsDir,
       paths.preDeleteBackupsDir,
+      paths.writingBackupsDir,
       paths.assetsDir,
       paths.assetsWorldsDir,
       paths.assetsTempDir,
@@ -181,6 +186,27 @@ describe('rutas de datos', () => {
     }
 
     expect((await stat(paths.dailyBackupsDir)).isFile()).toBe(true);
+  });
+
+  it('no bloquea el arranque si la carpeta de respaldos de escritura está ocupada', async () => {
+    const directory = await createTemporaryDirectory();
+    const paths = resolveDataPaths(directory);
+
+    await writeFile(paths.writingBackupsDir, 'bloqueado', 'utf8');
+
+    expect(() => ensureDataDirectories(paths)).not.toThrow();
+
+    for (const expected of [
+      paths.dataDir,
+      paths.logsDir,
+      paths.assetsDir,
+      paths.assetsWorldsDir,
+      paths.assetsTempDir,
+    ]) {
+      expect((await stat(expected)).isDirectory()).toBe(true);
+    }
+
+    expect((await stat(paths.writingBackupsDir)).isFile()).toBe(true);
   });
 
   it('sigue fallando si una carpeta esencial no se puede crear', async () => {
