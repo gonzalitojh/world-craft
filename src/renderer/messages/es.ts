@@ -2371,6 +2371,16 @@ export const es = {
       error: 'No se pudo guardar el capítulo. El texto sigue en el editor.',
       retry: 'Reintentar',
     },
+    goal: {
+      groupLabel: 'Objetivo diario de escritura',
+      label: 'Objetivo',
+      placeholder: 'Palabras',
+      apply: 'Fijar',
+      clear: 'Quitar',
+      progressLabel: 'Progreso del objetivo diario',
+      progressValue: (current: string, goal: string, percent: number): string =>
+        `${current} de ${goal} (${percent} %)`,
+    },
     history: {
       title: 'Historial',
       listLabel: 'Versiones del capítulo',

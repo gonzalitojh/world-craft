@@ -152,6 +152,29 @@ function savedIndicator(at: number, wordCount: number): string {
   );
 }
 
+/** Texto accesible del progreso del objetivo diario. */
+function goalProgressText(
+  saved: number,
+  goal: number,
+  percent: number,
+): string {
+  return messages.writing.goal.progressValue(
+    formats.formatNumber(saved),
+    formats.plural(goal, messages.writing.autosave.words),
+    percent,
+  );
+}
+
+function goalInput(): HTMLElement {
+  return screen.getByRole('spinbutton', { name: messages.writing.goal.label });
+}
+
+function goalProgress(): HTMLElement | null {
+  return screen.queryByRole('progressbar', {
+    name: messages.writing.goal.progressLabel,
+  });
+}
+
 /** Subconjunto de la API de escritura que consume la página. */
 type ChapterPageApi = Pick<WorldCraftWritingApi, 'getChapter' | 'saveChapter'>;
 
@@ -777,5 +800,291 @@ describe('página del capítulo', () => {
     );
 
     expect(blocking, JSON.stringify(blocking)).toEqual([]);
+  });
+});
+
+describe('objetivo del capítulo', () => {
+  it('sin objetivo no hay barra y fijarlo, cambiarlo o quitarlo la actualiza', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    expect(goalProgress()).not.toBeInTheDocument();
+
+    const input = goalInput();
+
+    await user.type(input, '5');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    expect(goalProgress()).toHaveAttribute('aria-valuemax', '5');
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '0');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(0, 5, 0),
+    );
+
+    await user.clear(input);
+    await user.type(input, '10');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    expect(goalProgress()).toHaveAttribute('aria-valuemax', '10');
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '0');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(0, 10, 0),
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.clear }),
+    );
+
+    expect(goalProgress()).not.toBeInTheDocument();
+  });
+
+  it('el progreso usa el recuento del último guardado', async () => {
+    const chapter = makeChapter();
+    let wordCount = 3;
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId, wordCount }), document)),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage(chapter.id);
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    // El montaje encola un guardado del documento cargado: con la cola en
+    // reposo el recuento guardado ya está disponible.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 3),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await user.type(goalInput(), '5');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '3');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(3, 5, 60),
+    );
+
+    wordCount = 7;
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 7),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '5');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(7, 5, 100),
+    );
+  });
+
+  it('con objetivo menor que las palabras guardadas el progreso se acota al 100 %', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId, wordCount: 3 }), document),
+        ),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage(chapter.id);
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 3),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await user.type(goalInput(), '2');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    expect(goalProgress()).toHaveAttribute('aria-valuemax', '2');
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '2');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(3, 2, 100),
+    );
+  });
+
+  it('sin palabras guardadas el progreso es 0 %', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await user.type(goalInput(), '5');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '0');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(0, 5, 0),
+    );
+  });
+
+  it('un objetivo vacío o no positivo no fija la barra', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    expect(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    ).toBeDisabled();
+
+    await user.type(goalInput(), '0');
+
+    // Con un valor no positivo el envío sigue deshabilitado.
+    expect(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    ).toBeDisabled();
+
+    // Con el envío deshabilitado, Enter no fija nada.
+    await user.keyboard('{Enter}');
+
+    expect(goalProgress()).not.toBeInTheDocument();
+
+    // Un envío programático del formulario tampoco: el manejador descarta el
+    // borrador no válido en lugar de fijar un objetivo.
+    fireEvent.submit(goalInput().closest('form') as HTMLFormElement);
+
+    expect(goalProgress()).not.toBeInTheDocument();
+    expect((goalInput() as HTMLInputElement).value).toBe('');
+  });
+
+  it('cambiar de capítulo resetea el objetivo', async () => {
+    installWritingApi();
+
+    const view = renderPage('cap-1');
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.type(goalInput(), '5');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    expect(goalProgress()).not.toBeNull();
+
+    rerenderPage(view, 'cap-2');
+
+    await waitFor(() => {
+      expect(goalProgress()).not.toBeInTheDocument();
+    });
+    // El campo también vuelve a estar vacío.
+    expect((goalInput() as HTMLInputElement).value).toBe('');
+  });
+
+  it('fijar, cambiar o quitar el objetivo no altera el documento ni autoguarda', async () => {
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    // Se espera a que la cola quede en reposo para medir solo el efecto del
+    // objetivo, igual que con los controles de lectura.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const savesAfterLoad = saveChapter.mock.calls.length;
+    const before = editorContent().innerHTML;
+    const input = goalInput();
+
+    await user.type(input, '5');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+    await user.clear(input);
+    await user.type(input, '10');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.clear }),
+    );
+
+    expect(editorContent().innerHTML).toBe(before);
+    expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 });

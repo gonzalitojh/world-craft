@@ -17,6 +17,7 @@ import {
   useState,
   type CSSProperties,
   type FocusEvent,
+  type FormEvent,
 } from 'react';
 
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
@@ -258,6 +259,138 @@ const AutosaveStatus = memo(function AutosaveStatus({
   );
 });
 
+interface ChapterGoalProps {
+  /** Objetivo de palabras vigente o `null` si no hay objetivo. */
+  readonly goal: number | null;
+  /** Palabras del último guardado; `null` mientras no hay recuento. */
+  readonly wordCount: number | null;
+  /** Cambia o quita el objetivo del capítulo abierto. */
+  readonly onChangeGoal: (goal: number | null) => void;
+}
+
+/**
+ * Objetivo diario del capítulo y su progreso.
+ *
+ * Memoizado y con el borrador del input en estado local: teclear en el campo
+ * solo repinta este bloque, nunca el editor ni el resto de la cabecera. El
+ * objetivo es de sesión y no toca el autoguardado: cambiarlo no encola nada.
+ */
+const ChapterGoal = memo(function ChapterGoal({
+  goal,
+  wordCount,
+  onChangeGoal,
+}: ChapterGoalProps) {
+  const { messages, formats } = useI18n();
+  const goalText = messages.writing.goal;
+  const words = messages.writing.autosave.words;
+  const [draft, setDraft] = useState(goal === null ? '' : String(goal));
+  const [previousGoal, setPreviousGoal] = useState(goal);
+
+  // Si el objetivo cambia por fuera del input (p. ej. al cambiar de capítulo),
+  // el borrador vuelve a reflejarlo. Se ajusta durante el render (patrón
+  // recomendado por React para derivar estado de un valor anterior) en lugar
+  // de un efecto con setState.
+  if (previousGoal !== goal) {
+    setPreviousGoal(goal);
+    setDraft(goal === null ? '' : String(goal));
+  }
+
+  const parsed = Number(draft);
+  // Un objetivo es un número entero de palabras: los decimales que admite el
+  // input numérico no deben truncarse a 0 y dejar un objetivo vacío con barra.
+  const canApply =
+    draft.trim() !== '' && Number.isInteger(parsed) && parsed >= 1;
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+
+    if (!canApply) {
+      setDraft('');
+      onChangeGoal(null);
+      return;
+    }
+
+    const value = Math.trunc(parsed);
+    setDraft(String(value));
+    onChangeGoal(value);
+  };
+
+  const handleClear = (): void => {
+    setDraft('');
+    onChangeGoal(null);
+  };
+
+  const saved = wordCount ?? 0;
+  const percent =
+    goal !== null && goal > 0
+      ? Math.min(100, Math.round((saved / goal) * 100))
+      : 0;
+  const progressText =
+    goal !== null && goal > 0
+      ? goalText.progressValue(
+          formats.formatNumber(saved),
+          formats.plural(goal, words),
+          percent,
+        )
+      : '';
+
+  return (
+    <div
+      className="wc-writing-chapter-page__goal"
+      role="group"
+      aria-label={goalText.groupLabel}
+    >
+      <form
+        className="wc-writing-chapter-page__goal-form"
+        onSubmit={handleSubmit}
+      >
+        <label className="wc-writing-chapter-page__goal-field">
+          <span>{goalText.label}</span>
+          <input
+            className="wc-writing-chapter-page__goal-input"
+            type="number"
+            min={1}
+            step={1}
+            inputMode="numeric"
+            placeholder={goalText.placeholder}
+            value={draft}
+            onChange={(event) => {
+              setDraft(event.target.value);
+            }}
+          />
+        </label>
+        <Button type="submit" size="sm" disabled={!canApply}>
+          {goalText.apply}
+        </Button>
+        {goal !== null ? (
+          <Button variant="ghost" size="sm" onClick={handleClear}>
+            {goalText.clear}
+          </Button>
+        ) : null}
+      </form>
+      {goal !== null && goal > 0 ? (
+        <div className="wc-writing-chapter-page__goal-progress">
+          <div
+            className="wc-progress"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={goal}
+            aria-valuenow={Math.min(saved, goal)}
+            aria-valuetext={progressText}
+            aria-label={goalText.progressLabel}
+          >
+            <span
+              className="wc-progress__bar"
+              style={{ inlineSize: `${percent}%` }}
+            />
+          </div>
+          <p className="wc-progress__value">{progressText}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
 /**
  * Página de escritura de un capítulo.
  *
@@ -283,6 +416,20 @@ export function WritingChapterPage({
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState<ChapterSnapshot | null>(null);
   const [reading, setReading] = useState<ReadingPreferences>(DEFAULT_READING);
+  // Objetivo diario de la sesión para el capítulo abierto: al cambiar de
+  // mundo, libro o capítulo se descarta. Se ajusta durante el render (patrón
+  // recomendado por React para derivar estado de un valor anterior) en lugar
+  // de un efecto con setState, y nunca toca el autoguardado.
+  const chapterKey = `${worldId}\u0000${bookId}\u0000${chapterId}`;
+  const [wordGoal, setWordGoal] = useState<number | null>(null);
+  const [goalChapterKey, setGoalChapterKey] = useState(chapterKey);
+
+  if (goalChapterKey !== chapterKey) {
+    setGoalChapterKey(chapterKey);
+    setWordGoal(null);
+  }
+
+  const activeGoal = goalChapterKey === chapterKey ? wordGoal : null;
   const editorRef = useRef<Editor | null>(null);
 
   // Autoguardado del capítulo abierto: la página le entrega cada borrador y
@@ -405,6 +552,10 @@ export function WritingChapterPage({
     [],
   );
 
+  const changeGoal = useCallback((goal: number | null): void => {
+    setWordGoal(goal);
+  }, []);
+
   const toggleDistractionFree = useCallback(
     (enabled: boolean): void => {
       updateReading({ distractionFree: enabled });
@@ -497,6 +648,11 @@ export function WritingChapterPage({
               lastSavedAt={lastSavedAt}
               wordCount={wordCount}
               onRetry={retryAutosave}
+            />
+            <ChapterGoal
+              goal={activeGoal}
+              wordCount={wordCount}
+              onChangeGoal={changeGoal}
             />
           </header>
           <div

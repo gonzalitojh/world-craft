@@ -255,6 +255,55 @@
   text-align: end;
 }
 
+/* Objetivo diario: control compacto y barra de progreso de la sesión. */
+.wc-writing-chapter-page__goal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__goal-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__goal-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.wc-writing-chapter-page__goal-input {
+  inline-size: 7rem;
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.wc-writing-chapter-page__goal-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__goal-progress .wc-progress__value {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 /*
  * Preferencias de lectura: la página las publica como custom properties en su
  * contenedor y aquí se consumen en el área editable (ancho e interlineado) y
