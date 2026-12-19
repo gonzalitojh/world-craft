@@ -1,6 +1,6 @@
 /**
- * Contrato compartido de la sección de escritura: libros, capítulos, versiones
- * e ideas.
+ * Contrato compartido de la sección de escritura: libros, capítulos, versiones,
+ * ideas, notas al margen y léxico.
  *
  * Es un módulo puro: no importa Electron, Node, Zod ni React. El proceso
  * principal valida la entrada con Zod, calcula el texto plano y el recuento de
@@ -40,6 +40,23 @@ export const WRITING_CHAPTER_MOVE_DIRECTIONS = ['up', 'down'] as const;
 
 export type WritingChapterMoveDirection =
   (typeof WRITING_CHAPTER_MOVE_DIRECTIONS)[number];
+
+/** Estados de un capítulo. El texto visible se traduce en la interfaz. */
+export const WRITING_CHAPTER_STATUSES = ['draft', 'in-review', 'done'] as const;
+
+export type WritingChapterStatus = (typeof WRITING_CHAPTER_STATUSES)[number];
+
+/** Estado inicial de un capítulo nuevo. */
+export const WRITING_CHAPTER_STATUS_DEFAULT: WritingChapterStatus = 'draft';
+
+/** Máximo de separadores de escena por capítulo. */
+export const WRITING_SEPARATORS_MAX_PER_CHAPTER = 100;
+
+/** Longitud máxima del texto de una nota al margen. */
+export const WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH = 2_000;
+
+/** Máximo de notas al margen por capítulo. */
+export const WRITING_MARGIN_NOTES_MAX_PER_CHAPTER = 200;
 
 /** Longitud máxima del título de un libro. */
 export const WRITING_BOOK_TITLE_MAX_LENGTH = 160;
@@ -97,6 +114,31 @@ export const WRITING_IDEAS_MAX_PER_WORLD = 1_000;
 export const WRITING_BACKUP_STATES = ['saved', 'failed'] as const;
 
 export type WritingBackupState = (typeof WRITING_BACKUP_STATES)[number];
+
+/** Categorías del léxico. El texto visible se traduce en la UI. */
+export const WRITING_LEXICON_CATEGORIES = [
+  'proper-noun',
+  'place',
+  'term',
+  'other',
+] as const;
+
+export type WritingLexiconCategory =
+  (typeof WRITING_LEXICON_CATEGORIES)[number];
+
+/** Categoría por defecto de una entrada de léxico. */
+export const WRITING_LEXICON_CATEGORY_DEFAULT: WritingLexiconCategory = 'other';
+
+/** Longitud máxima del término de una entrada de léxico. */
+export const WRITING_LEXICON_TERM_MAX_LENGTH = 120;
+
+/** Máximo de entradas de léxico por mundo. */
+export const WRITING_LEXICON_TERMS_MAX_PER_WORLD = 5_000;
+
+/** Formatos de exportación reservados. El texto visible se traduce en la UI. */
+export const WRITING_EXPORT_FORMATS = ['markdown', 'text'] as const;
+
+export type WritingExportFormat = (typeof WRITING_EXPORT_FORMATS)[number];
 
 /**
  * Resumen de un libro para listas y paneles.
@@ -197,6 +239,12 @@ export interface WritingChapterDetail extends WritingChapterSummary {
    * cuando no hay carpeta de respaldos configurada.
    */
   readonly backup?: WritingBackupState | undefined;
+  /** Estado del capítulo; ausente equivale a borrador. */
+  readonly status?: WritingChapterStatus | undefined;
+  /** Separadores de escena anclados a bloques del documento. */
+  readonly separators?: readonly WritingSceneSeparator[] | undefined;
+  /** Notas al margen del capítulo. */
+  readonly marginNotes?: readonly WritingMarginNote[] | undefined;
 }
 
 /** Datos para listar los capítulos de un libro. */
@@ -262,9 +310,88 @@ export interface WritingChapterSaveInput {
   readonly summary?: string | undefined;
 }
 
+/**
+ * Separador de escena anclado a un bloque del documento.
+ *
+ * `blockIndex` es el índice del bloque dentro del documento (entero mayor o
+ * igual que cero). Es solo metadato del capítulo: no altera el texto guardado.
+ */
+export interface WritingSceneSeparator {
+  readonly id: string;
+  readonly blockIndex: number;
+}
+
+/** Datos para cambiar el estado de un capítulo. */
+export interface WritingChapterSetStatusInput {
+  readonly worldId: string;
+  readonly bookId: string;
+  readonly chapterId: string;
+  readonly status: WritingChapterStatus;
+}
+
+/** Datos para guardar los separadores de escena de un capítulo. */
+export interface WritingChapterSetSeparatorsInput {
+  readonly worldId: string;
+  readonly bookId: string;
+  readonly chapterId: string;
+  readonly separators: readonly WritingSceneSeparator[];
+}
+
 /** Resultado de eliminar un capítulo. */
 export interface WritingChapterDeleteResult {
   readonly deleted: boolean;
+}
+
+/**
+ * Nota al margen de un capítulo.
+ *
+ * No repite `chapterId`: el capítulo viaja en los inputs de cada operación.
+ */
+export interface WritingMarginNote {
+  readonly id: string;
+  readonly text: string;
+  readonly resolved: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Datos para listar las notas al margen de un capítulo. */
+export interface WritingMarginNoteListInput {
+  readonly worldId: string;
+  readonly chapterId: string;
+}
+
+/** Datos para crear una nota al margen. */
+export interface WritingMarginNoteCreateInput {
+  readonly worldId: string;
+  readonly chapterId: string;
+  readonly text: string;
+}
+
+/**
+ * Datos para editar el texto o resolver una nota al margen.
+ *
+ * Sin `text` ni `resolved` no hay cambios: el servicio rechaza la
+ * actualización vacía.
+ */
+export interface WritingMarginNoteUpdateInput {
+  readonly worldId: string;
+  readonly chapterId: string;
+  readonly noteId: string;
+  readonly text?: string | undefined;
+  readonly resolved?: boolean | undefined;
+}
+
+/** Datos para eliminar una nota al margen. */
+export interface WritingMarginNoteRemoveInput {
+  readonly worldId: string;
+  readonly chapterId: string;
+  readonly noteId: string;
+}
+
+/** Resultado de eliminar una nota al margen. */
+export interface WritingMarginNoteRemoveResult {
+  readonly removed: boolean;
 }
 
 /** Metadatos de una versión de capítulo para el historial. */
@@ -363,6 +490,56 @@ export interface WritingIdeaRemoveResult {
 }
 
 /**
+ * Entrada del léxico del mundo: nombres propios, lugares y términos.
+ *
+ * No repite `worldId`: el mundo viaja en los inputs de cada operación.
+ */
+export interface WritingLexiconEntry {
+  readonly id: string;
+  readonly term: string;
+  readonly category: WritingLexiconCategory;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Datos para listar el léxico; sin categoría se devuelven todas. */
+export interface WritingLexiconListInput {
+  readonly worldId: string;
+  readonly category?: WritingLexiconCategory | undefined;
+}
+
+/** Datos para crear una entrada de léxico. */
+export interface WritingLexiconCreateInput {
+  readonly worldId: string;
+  readonly term: string;
+  readonly category?: WritingLexiconCategory | undefined;
+}
+
+/**
+ * Datos para editar el término o la categoría de una entrada de léxico.
+ *
+ * Sin `term` ni `category` no hay cambios: el servicio rechaza la
+ * actualización vacía.
+ */
+export interface WritingLexiconUpdateInput {
+  readonly worldId: string;
+  readonly entryId: string;
+  readonly term?: string | undefined;
+  readonly category?: WritingLexiconCategory | undefined;
+}
+
+/** Datos para eliminar una entrada de léxico. */
+export interface WritingLexiconRemoveInput {
+  readonly worldId: string;
+  readonly entryId: string;
+}
+
+/** Resultado de eliminar una entrada de léxico. */
+export interface WritingLexiconRemoveResult {
+  readonly removed: boolean;
+}
+
+/**
  * API tipada de escritura expuesta por el preload.
  *
  * Declara todas las operaciones para que preload y renderer compartan las
@@ -429,6 +606,38 @@ export interface WorldCraftWritingApi {
   readonly removeIdea: (
     input: WritingIdeaRemoveInput,
   ) => Promise<IpcResult<WritingIdeaRemoveResult>>;
+  // Estado, separadores, notas al margen y léxico son opcionales hasta que
+  // sus canales se cableen en el preload; entonces pasan a ser obligatorios.
+  readonly setChapterStatus?: (
+    input: WritingChapterSetStatusInput,
+  ) => Promise<IpcResult<WritingChapterDetail | null>>;
+  readonly setChapterSeparators?: (
+    input: WritingChapterSetSeparatorsInput,
+  ) => Promise<IpcResult<WritingChapterDetail | null>>;
+  readonly listMarginNotes?: (
+    input: WritingMarginNoteListInput,
+  ) => Promise<IpcResult<readonly WritingMarginNote[]>>;
+  readonly createMarginNote?: (
+    input: WritingMarginNoteCreateInput,
+  ) => Promise<IpcResult<WritingMarginNote>>;
+  readonly updateMarginNote?: (
+    input: WritingMarginNoteUpdateInput,
+  ) => Promise<IpcResult<WritingMarginNote | null>>;
+  readonly removeMarginNote?: (
+    input: WritingMarginNoteRemoveInput,
+  ) => Promise<IpcResult<WritingMarginNoteRemoveResult>>;
+  readonly listLexicon?: (
+    input: WritingLexiconListInput,
+  ) => Promise<IpcResult<readonly WritingLexiconEntry[]>>;
+  readonly createLexiconEntry?: (
+    input: WritingLexiconCreateInput,
+  ) => Promise<IpcResult<WritingLexiconEntry>>;
+  readonly updateLexiconEntry?: (
+    input: WritingLexiconUpdateInput,
+  ) => Promise<IpcResult<WritingLexiconEntry | null>>;
+  readonly removeLexiconEntry?: (
+    input: WritingLexiconRemoveInput,
+  ) => Promise<IpcResult<WritingLexiconRemoveResult>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -454,6 +663,16 @@ export function isWritingChapterMoveDirection(
   return (
     typeof value === 'string' &&
     (WRITING_CHAPTER_MOVE_DIRECTIONS as readonly string[]).includes(value)
+  );
+}
+
+/** Indica si un valor es un estado de capítulo admitido. */
+export function isWritingChapterStatus(
+  value: unknown,
+): value is WritingChapterStatus {
+  return (
+    typeof value === 'string' &&
+    (WRITING_CHAPTER_STATUSES as readonly string[]).includes(value)
   );
 }
 
@@ -556,7 +775,14 @@ export function isWritingChapterDetail(
       isEntityRichTextDocument(candidate.document)) &&
     typeof candidate.text === 'string' &&
     candidate.text.length <= WRITING_CHAPTER_TEXT_MAX_LENGTH &&
-    (candidate.backup === undefined || isWritingBackupState(candidate.backup))
+    (candidate.backup === undefined ||
+      isWritingBackupState(candidate.backup)) &&
+    (candidate.status === undefined ||
+      isWritingChapterStatus(candidate.status)) &&
+    (candidate.separators === undefined ||
+      isWritingSceneSeparatorList(candidate.separators)) &&
+    (candidate.marginNotes === undefined ||
+      isWritingMarginNoteList(candidate.marginNotes))
   );
 }
 
@@ -572,6 +798,61 @@ export function isWritingChapterDeleteResult(
   value: unknown,
 ): value is WritingChapterDeleteResult {
   return isRecord(value) && typeof value.deleted === 'boolean';
+}
+
+/** Comprueba la forma de un separador de escena. */
+export function isWritingSceneSeparator(
+  value: unknown,
+): value is WritingSceneSeparator {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonNegativeInteger(value.blockIndex)
+  );
+}
+
+/** Comprueba la forma de la lista de separadores de un capítulo. */
+export function isWritingSceneSeparatorList(
+  value: unknown,
+): value is readonly WritingSceneSeparator[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= WRITING_SEPARATORS_MAX_PER_CHAPTER &&
+    value.every(isWritingSceneSeparator)
+  );
+}
+
+/** Comprueba la forma de una nota al margen. */
+export function isWritingMarginNote(
+  value: unknown,
+): value is WritingMarginNote {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.text) &&
+    value.text.length <= WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH &&
+    typeof value.resolved === 'boolean' &&
+    isTimestamp(value.createdAt) &&
+    isTimestamp(value.updatedAt)
+  );
+}
+
+/** Comprueba la forma de la lista de notas al margen de un capítulo. */
+export function isWritingMarginNoteList(
+  value: unknown,
+): value is readonly WritingMarginNote[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= WRITING_MARGIN_NOTES_MAX_PER_CHAPTER &&
+    value.every(isWritingMarginNote)
+  );
+}
+
+/** Comprueba la forma del resultado de eliminar una nota al margen. */
+export function isWritingMarginNoteRemoveResult(
+  value: unknown,
+): value is WritingMarginNoteRemoveResult {
+  return isRecord(value) && typeof value.removed === 'boolean';
 }
 
 /** Indica si un valor es un origen de versión admitido. */
@@ -675,4 +956,57 @@ export function isWritingIdeaRemoveResult(
   value: unknown,
 ): value is WritingIdeaRemoveResult {
   return isRecord(value) && typeof value.removed === 'boolean';
+}
+
+/** Indica si un valor es una categoría de léxico admitida. */
+export function isWritingLexiconCategory(
+  value: unknown,
+): value is WritingLexiconCategory {
+  return (
+    typeof value === 'string' &&
+    (WRITING_LEXICON_CATEGORIES as readonly string[]).includes(value)
+  );
+}
+
+/** Comprueba la forma de una entrada de léxico. */
+export function isWritingLexiconEntry(
+  value: unknown,
+): value is WritingLexiconEntry {
+  return (
+    isRecord(value) &&
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.term) &&
+    value.term.length <= WRITING_LEXICON_TERM_MAX_LENGTH &&
+    isWritingLexiconCategory(value.category) &&
+    isTimestamp(value.createdAt) &&
+    isTimestamp(value.updatedAt)
+  );
+}
+
+/** Comprueba la forma de la lista de léxico. */
+export function isWritingLexiconEntryList(
+  value: unknown,
+): value is readonly WritingLexiconEntry[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= WRITING_LEXICON_TERMS_MAX_PER_WORLD &&
+    value.every(isWritingLexiconEntry)
+  );
+}
+
+/** Comprueba la forma del resultado de eliminar una entrada de léxico. */
+export function isWritingLexiconRemoveResult(
+  value: unknown,
+): value is WritingLexiconRemoveResult {
+  return isRecord(value) && typeof value.removed === 'boolean';
+}
+
+/** Indica si un valor es un formato de exportación admitido. */
+export function isWritingExportFormat(
+  value: unknown,
+): value is WritingExportFormat {
+  return (
+    typeof value === 'string' &&
+    (WRITING_EXPORT_FORMATS as readonly string[]).includes(value)
+  );
 }
