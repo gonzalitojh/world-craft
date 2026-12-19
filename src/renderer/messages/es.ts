@@ -2366,6 +2366,11 @@ export const es = {
       verseHint:
         'Activa la cita y añade un salto de verso. Enter añade otro verso; Shift+Enter sale de la cita.',
       spellCheck: 'Corrector ortográfico',
+      mentions: {
+        total: { one: '{count} mención', other: '{count} menciones' },
+        unique: { one: '{count} ficha', other: '{count} fichas' },
+        invalid: { one: '{count} enlace roto', other: '{count} enlaces rotos' },
+      },
       loading: 'Cargando el capítulo…',
       errorTitle: 'No se pudo cargar el capítulo',
       errorDescription:

@@ -32,6 +32,7 @@ import { Checkbox } from '../components/checkbox';
 import { getMentionState } from '../components/editor/extensions/mention';
 import { RichTextEditor } from '../components/editor/rich-text-editor';
 import { useI18n } from '../i18n/provider';
+import { countMentions } from './mention-count';
 
 /** Estado de carga de las fichas candidatas a mención. */
 export type WritingCandidatesState = 'loading' | 'ready' | 'error';
@@ -159,12 +160,15 @@ export const WritingEditor = memo(function WritingEditor({
   onRetryCandidates,
   editorRef,
 }: WritingEditorProps) {
-  const { messages } = useI18n();
+  const { messages, formats } = useI18n();
   const text = messages.writing.editor;
   const statusId = useId();
   const localRef = useRef<Editor | null>(null);
   const editor = editorRef ?? localRef;
   const [spellCheck, setSpellCheck] = useState(true);
+  // El resumen se deriva del documento que llega en cada cambio: insertar,
+  // borrar o pegar texto con menciones actualiza el indicador sin efectos.
+  const mentions = countMentions(document);
 
   const insertDialogue = (): void => {
     const instance = editor.current;
@@ -371,6 +375,17 @@ export const WritingEditor = memo(function WritingEditor({
               setSpellCheck(event.target.checked);
             }}
           />
+          {mentions.total === 0 ? null : (
+            <p className="wc-page__note wc-writing-editor__mentions">
+              {[
+                formats.plural(mentions.total, text.mentions.total),
+                formats.plural(mentions.unique, text.mentions.unique),
+                ...(mentions.invalid > 0
+                  ? [formats.plural(mentions.invalid, text.mentions.invalid)]
+                  : []),
+              ].join(' · ')}
+            </p>
+          )}
         </div>
       )}
 

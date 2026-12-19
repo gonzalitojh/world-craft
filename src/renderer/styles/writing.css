@@ -51,6 +51,12 @@
   gap: var(--space-2);
 }
 
+/* Recuento de menciones: discreto y al final de la fila de acciones. */
+.wc-writing-editor__mentions {
+  align-self: center;
+  margin-inline-start: auto;
+}
+
 .wc-writing-editor__status {
   display: flex;
   flex-wrap: wrap;

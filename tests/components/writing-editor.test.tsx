@@ -1,22 +1,28 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingEditor } from '@/renderer/writing/writing-editor';
-import type {
-  EntityRichTextDocument,
-  EntitySummary,
+import {
+  ENTITY_LINK_PREFIX,
+  type EntityRichTextDocument,
+  type EntityRichTextNode,
+  type EntitySummary,
 } from '@/shared/contracts/entities';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 import type { Editor } from '@tiptap/react';
+
+const formats = createFormatters('es');
 
 const CHAPTER_TITLE = 'Capítulo uno';
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const TYPE_ID = '018f0000-0000-7000-8000-000000000109';
 const PUERTO_ID = '01900000-0000-7000-8000-000000000003';
+const FARO_ID = '01900000-0000-7000-8000-000000000004';
 
 beforeAll(() => {
   // jsdom no implementa la geometría de `Range`, que ProseMirror consulta al
@@ -64,6 +70,38 @@ function richDocument(text: string): EntityRichTextDocument {
   }
 
   return document;
+}
+
+function textNode(value: string): EntityRichTextNode {
+  return { type: 'text', text: value };
+}
+
+/** Nodo de texto enlazado a una ficha, como el que inserta una mención. */
+function mentionNode(entityId: string, name = 'Ficha'): EntityRichTextNode {
+  return {
+    type: 'text',
+    text: name,
+    marks: [
+      { type: 'link', attrs: { href: `${ENTITY_LINK_PREFIX}${entityId}` } },
+    ],
+  };
+}
+
+function mentionDocument(
+  ...content: EntityRichTextNode[]
+): EntityRichTextDocument {
+  return { type: 'doc', content: [{ type: 'paragraph', content }] };
+}
+
+/** Texto visible del indicador, compuesto con los mensajes reales. */
+function mentionLabel(total: number, unique: number, invalid = 0): string {
+  const mentions = messages.writing.editor.mentions;
+
+  return [
+    formats.plural(total, mentions.total),
+    formats.plural(unique, mentions.unique),
+    ...(invalid > 0 ? [formats.plural(invalid, mentions.invalid)] : []),
+  ].join(' · ');
 }
 
 /** Ficha mínima válida para probar el selector de menciones. */
@@ -120,6 +158,37 @@ function renderWritingEditor(options: HarnessOptions = {}) {
   );
 
   return { ...view, editorRef, onChange, onRetryCandidates };
+}
+
+/**
+ * Monta el editor como la página real: el documento emitido por `onChange`
+ * vuelve como prop, que es lo que recalcula el indicador de menciones.
+ */
+function renderLiveEditor(initial: EntityRichTextDocument | null) {
+  const editorRef = createRef<Editor>();
+
+  function LiveEditor() {
+    const [document, setDocument] = useState<EntityRichTextDocument | null>(
+      initial,
+    );
+
+    return (
+      <I18nProvider locale="es">
+        <WritingEditor
+          document={document}
+          chapterTitle={CHAPTER_TITLE}
+          candidates={[
+            entity(PUERTO_ID, 'Puerto Sal'),
+            entity(FARO_ID, 'Faro'),
+          ]}
+          onChange={setDocument}
+          editorRef={editorRef}
+        />
+      </I18nProvider>
+    );
+  }
+
+  return { ...render(<LiveEditor />), editorRef };
 }
 
 async function ready(
@@ -885,5 +954,113 @@ describe('editor de novela', () => {
     expect(editorRef.current).toBe(editor);
     expect(editor.getJSON()).toEqual(before);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  describe('indicador de menciones', () => {
+    it('muestra las menciones totales y las fichas únicas', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: mentionDocument(
+          textNode('Nació en '),
+          mentionNode(PUERTO_ID, 'Puerto Sal'),
+          textNode(' y volvió a '),
+          mentionNode(PUERTO_ID, 'Puerto Sal'),
+          textNode(' desde '),
+          mentionNode(FARO_ID, 'Faro'),
+        ),
+      });
+
+      await ready(editorRef);
+
+      expect(screen.getByText(mentionLabel(3, 2))).toBeInTheDocument();
+    });
+
+    it('marca aparte los enlaces internos inválidos', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: mentionDocument(mentionNode(PUERTO_ID, 'Puerto Sal'), {
+          type: 'text',
+          text: 'Roto',
+          marks: [
+            { type: 'link', attrs: { href: `${ENTITY_LINK_PREFIX}roto` } },
+          ],
+        }),
+      });
+
+      await ready(editorRef);
+
+      expect(screen.getByText(mentionLabel(2, 1, 1))).toBeInTheDocument();
+    });
+
+    it('sin menciones no pinta el indicador', async () => {
+      const { editorRef, container } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+
+      await ready(editorRef);
+
+      expect(
+        container.querySelector('.wc-writing-editor__mentions'),
+      ).toBeNull();
+    });
+
+    it('se actualiza al insertar, borrar y pegar texto con menciones', async () => {
+      const { editorRef } = renderLiveEditor(
+        mentionDocument(mentionNode(PUERTO_ID, 'Puerto Sal')),
+      );
+      const editor = await ready(editorRef);
+
+      expect(screen.getByText(mentionLabel(1, 1))).toBeInTheDocument();
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await typeInEditor(editor, ' @Puer');
+
+      expect(await screen.findByRole('listbox')).toBeInTheDocument();
+
+      await user.keyboard('{Enter}');
+
+      expect(await screen.findByText(mentionLabel(2, 1))).toBeInTheDocument();
+
+      // Un undo del paso de inserción devuelve el recuento anterior.
+      await act(async () => {
+        editor.commands.undo();
+      });
+
+      expect(screen.getByText(mentionLabel(1, 1))).toBeInTheDocument();
+
+      // Pegar contenido enriquecido con otra mención refresca el indicador.
+      await act(async () => {
+        editor.commands.insertContent([
+          {
+            type: 'text',
+            text: ' Faro',
+            marks: [
+              {
+                type: 'link',
+                attrs: { href: `${ENTITY_LINK_PREFIX}${FARO_ID}` },
+              },
+            ],
+          },
+        ] as never);
+      });
+
+      expect(await screen.findByText(mentionLabel(2, 2))).toBeInTheDocument();
+
+      // Borrar todo el capítulo retira el indicador.
+      await act(async () => {
+        editor.commands.selectAll();
+        editor.commands.deleteSelection();
+      });
+
+      await waitFor(() => {
+        expect(
+          document.querySelector('.wc-writing-editor__mentions'),
+        ).toBeNull();
+      });
+    });
   });
 });
