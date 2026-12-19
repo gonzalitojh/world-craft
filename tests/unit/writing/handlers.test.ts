@@ -20,6 +20,7 @@ import {
   chapterSavePayloadSchema,
   chapterSetSeparatorsPayloadSchema,
   chapterSetStatusPayloadSchema,
+  exportPayloadSchema,
   ideaCreatePayloadSchema,
   ideaListPayloadSchema,
   ideaRemovePayloadSchema,
@@ -44,6 +45,10 @@ import type { WorldLexicon } from '@/main/writing/lexicon';
 import { WritingInputError, type WritingService } from '@/main/writing/service';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
 import type { EntityRichTextDocument } from '@/shared/contracts/entities';
+import {
+  WRITING_EXPORT_FILE_NAME_MAX_LENGTH,
+  WRITING_EXPORT_MAX_BYTES,
+} from '@/shared/contracts/writing';
 import type {
   WritingBookDetail,
   WritingBookSummary,
@@ -565,11 +570,19 @@ const validPayloads: readonly (readonly [
     { worldId: WORLD_ID, entryId: LEXICON_ID, term: 'Mara del norte' },
   ],
   [lexiconRemovePayloadSchema, { worldId: WORLD_ID, entryId: LEXICON_ID }],
+  [
+    exportPayloadSchema,
+    {
+      format: 'markdown',
+      suggestedName: 'El umbral',
+      content: new TextEncoder().encode('# El umbral'),
+    },
+  ],
 ];
 
 describe('esquemas IPC de escritura', () => {
   it('acepta un payload válido por canal', () => {
-    expect(validPayloads).toHaveLength(30);
+    expect(validPayloads).toHaveLength(31);
 
     for (const [schema, payload] of validPayloads) {
       expect(schema.safeParse(payload).success).toBe(true);
@@ -1283,5 +1296,64 @@ describe('handlers IPC de escritura: exportación', () => {
     await expect(
       Promise.resolve(handlers[IPC_CHANNELS.writingExport].handle(payload)),
     ).rejects.toThrow('No se pudo exportar el manuscrito.');
+  });
+
+  it('valida ambos formatos y el límite de bytes', () => {
+    expect(exportPayloadSchema.safeParse(payload).success).toBe(true);
+    expect(
+      exportPayloadSchema.safeParse({ ...payload, format: 'text' }).success,
+    ).toBe(true);
+    expect(
+      exportPayloadSchema.safeParse({
+        ...payload,
+        content: new Uint8Array(WRITING_EXPORT_MAX_BYTES),
+      }).success,
+    ).toBe(true);
+    expect(
+      exportPayloadSchema.safeParse({
+        ...payload,
+        content: new Uint8Array(WRITING_EXPORT_MAX_BYTES + 1),
+      }).success,
+    ).toBe(false);
+    expect(
+      exportPayloadSchema.safeParse({ ...payload, content: '# texto' }).success,
+    ).toBe(false);
+  });
+
+  it('rechaza nombres vacíos, de control o demasiado largos', () => {
+    const invalidNames = [
+      '   ',
+      'con\u0000control',
+      'a'.repeat(WRITING_EXPORT_FILE_NAME_MAX_LENGTH + 1),
+    ];
+
+    for (const suggestedName of invalidNames) {
+      expect(
+        exportPayloadSchema.safeParse({ ...payload, suggestedName }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      exportPayloadSchema.safeParse({
+        ...payload,
+        suggestedName: 'a'.repeat(WRITING_EXPORT_FILE_NAME_MAX_LENGTH),
+      }).success,
+    ).toBe(true);
+  });
+
+  it('devuelve la cancelación del diálogo sin error', async () => {
+    const exportService = {
+      export: vi.fn(async () => ({ status: 'cancelled' as const })),
+    };
+    const handlers = createWritingIpcHandlers(createService(), undefined, {
+      exportService,
+    });
+    const handler = handlers[IPC_CHANNELS.writingExport];
+    const parsed = handler.schema.parse(payload);
+
+    await expect(Promise.resolve(handler.handle(parsed))).resolves.toEqual({
+      status: 'cancelled',
+    });
+    expect(exportService.export).toHaveBeenCalledWith(parsed);
   });
 });
