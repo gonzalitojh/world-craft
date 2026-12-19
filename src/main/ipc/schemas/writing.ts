@@ -13,10 +13,15 @@ import {
   WRITING_BOOK_MOVE_DIRECTIONS,
   WRITING_BOOK_TITLE_MAX_LENGTH,
   WRITING_CHAPTER_MOVE_DIRECTIONS,
+  WRITING_CHAPTER_STATUSES,
   WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
   WRITING_IDEA_STATUSES,
   WRITING_IDEA_TEXT_MAX_LENGTH,
+  WRITING_LEXICON_CATEGORIES,
+  WRITING_LEXICON_TERM_MAX_LENGTH,
+  WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH,
+  WRITING_SEPARATORS_MAX_PER_CHAPTER,
   WRITING_VERSION_LABEL_MAX_LENGTH,
   WRITING_VERSION_LIST_LIMIT_MAX,
 } from '../../../shared/contracts/writing';
@@ -52,6 +57,33 @@ const ideaTextSchema = z
   .trim()
   .min(1)
   .max(WRITING_IDEA_TEXT_MAX_LENGTH);
+
+/**
+ * Separador de escena anclado a un bloque del documento.
+ *
+ * El `id` lo genera el proceso principal y el contrato solo exige que no esté
+ * vacío; `blockIndex` es un entero no negativo.
+ */
+const sceneSeparatorSchema = z.strictObject({
+  id: z.string().trim().min(1),
+  blockIndex: z.number().int().min(0),
+});
+
+const separatorsSchema = z
+  .array(sceneSeparatorSchema)
+  .max(WRITING_SEPARATORS_MAX_PER_CHAPTER);
+
+const marginNoteTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH);
+
+const lexiconTermSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(WRITING_LEXICON_TERM_MAX_LENGTH);
 
 /** Payload de `writingBooks:list`. */
 export const bookListPayloadSchema = z.strictObject({
@@ -138,6 +170,22 @@ export const chapterSavePayloadSchema = z.strictObject({
   summary: chapterSummarySchema.optional(),
 });
 
+/** Payload de `writingChapters:setStatus`. */
+export const chapterSetStatusPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  bookId: idSchema,
+  chapterId: idSchema,
+  status: z.enum(WRITING_CHAPTER_STATUSES),
+});
+
+/** Payload de `writingChapters:setSeparators`. */
+export const chapterSetSeparatorsPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  bookId: idSchema,
+  chapterId: idSchema,
+  separators: separatorsSchema,
+});
+
 /** Payload de `writingVersions:list`. */
 export const versionListPayloadSchema = z.strictObject({
   worldId: idSchema,
@@ -157,6 +205,35 @@ export const versionRestorePayloadSchema = z.strictObject({
   worldId: idSchema,
   chapterId: idSchema,
   versionId: idSchema,
+});
+
+/** Payload de `writingMarginNotes:list`. */
+export const marginNoteListPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  chapterId: idSchema,
+});
+
+/** Payload de `writingMarginNotes:create`. */
+export const marginNoteCreatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  chapterId: idSchema,
+  text: marginNoteTextSchema,
+});
+
+/** Payload de `writingMarginNotes:update`. */
+export const marginNoteUpdatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  chapterId: idSchema,
+  noteId: idSchema,
+  text: marginNoteTextSchema.optional(),
+  resolved: z.boolean().optional(),
+});
+
+/** Payload de `writingMarginNotes:remove`. */
+export const marginNoteRemovePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  chapterId: idSchema,
+  noteId: idSchema,
 });
 
 /** Payload de `writingIdeas:list`. */
@@ -191,6 +268,33 @@ export const ideaRemovePayloadSchema = z.strictObject({
   ideaId: idSchema,
 });
 
+/** Payload de `writingLexicon:list`. */
+export const lexiconListPayloadSchema = z.strictObject({
+  worldId: idSchema,
+  category: z.enum(WRITING_LEXICON_CATEGORIES).optional(),
+});
+
+/** Payload de `writingLexicon:create`. */
+export const lexiconCreatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  term: lexiconTermSchema,
+  category: z.enum(WRITING_LEXICON_CATEGORIES).optional(),
+});
+
+/** Payload de `writingLexicon:update`. */
+export const lexiconUpdatePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  entryId: idSchema,
+  term: lexiconTermSchema.optional(),
+  category: z.enum(WRITING_LEXICON_CATEGORIES).optional(),
+});
+
+/** Payload de `writingLexicon:remove`. */
+export const lexiconRemovePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  entryId: idSchema,
+});
+
 export type BookListPayload = z.infer<typeof bookListPayloadSchema>;
 export type BookCreatePayload = z.infer<typeof bookCreatePayloadSchema>;
 export type BookRenamePayload = z.infer<typeof bookRenamePayloadSchema>;
@@ -203,11 +307,31 @@ export type ChapterRenamePayload = z.infer<typeof chapterRenamePayloadSchema>;
 export type ChapterReorderPayload = z.infer<typeof chapterReorderPayloadSchema>;
 export type ChapterRemovePayload = z.infer<typeof chapterRemovePayloadSchema>;
 export type ChapterSavePayload = z.infer<typeof chapterSavePayloadSchema>;
+export type ChapterSetStatusPayload = z.infer<
+  typeof chapterSetStatusPayloadSchema
+>;
+export type ChapterSetSeparatorsPayload = z.infer<
+  typeof chapterSetSeparatorsPayloadSchema
+>;
 export type VersionListPayload = z.infer<typeof versionListPayloadSchema>;
 export type VersionCreatePayload = z.infer<typeof versionCreatePayloadSchema>;
 export type VersionRestorePayload = z.infer<typeof versionRestorePayloadSchema>;
+export type MarginNoteListPayload = z.infer<typeof marginNoteListPayloadSchema>;
+export type MarginNoteCreatePayload = z.infer<
+  typeof marginNoteCreatePayloadSchema
+>;
+export type MarginNoteUpdatePayload = z.infer<
+  typeof marginNoteUpdatePayloadSchema
+>;
+export type MarginNoteRemovePayload = z.infer<
+  typeof marginNoteRemovePayloadSchema
+>;
 export type IdeaListPayload = z.infer<typeof ideaListPayloadSchema>;
 export type IdeaCreatePayload = z.infer<typeof ideaCreatePayloadSchema>;
 export type IdeaUpdatePayload = z.infer<typeof ideaUpdatePayloadSchema>;
 export type IdeaSetStatusPayload = z.infer<typeof ideaSetStatusPayloadSchema>;
 export type IdeaRemovePayload = z.infer<typeof ideaRemovePayloadSchema>;
+export type LexiconListPayload = z.infer<typeof lexiconListPayloadSchema>;
+export type LexiconCreatePayload = z.infer<typeof lexiconCreatePayloadSchema>;
+export type LexiconUpdatePayload = z.infer<typeof lexiconUpdatePayloadSchema>;
+export type LexiconRemovePayload = z.infer<typeof lexiconRemovePayloadSchema>;

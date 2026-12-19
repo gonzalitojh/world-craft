@@ -18,11 +18,21 @@ import {
   chapterRenamePayloadSchema,
   chapterReorderPayloadSchema,
   chapterSavePayloadSchema,
+  chapterSetSeparatorsPayloadSchema,
+  chapterSetStatusPayloadSchema,
   ideaCreatePayloadSchema,
   ideaListPayloadSchema,
   ideaRemovePayloadSchema,
   ideaSetStatusPayloadSchema,
   ideaUpdatePayloadSchema,
+  lexiconCreatePayloadSchema,
+  lexiconListPayloadSchema,
+  lexiconRemovePayloadSchema,
+  lexiconUpdatePayloadSchema,
+  marginNoteCreatePayloadSchema,
+  marginNoteListPayloadSchema,
+  marginNoteRemovePayloadSchema,
+  marginNoteUpdatePayloadSchema,
   versionCreatePayloadSchema,
   versionListPayloadSchema,
   versionRestorePayloadSchema,
@@ -52,6 +62,7 @@ const VERSION_ID = '01900000-0000-7000-8000-000000000003';
 const IDEA_ID = '01900000-0000-7000-8000-000000000004';
 const NOTE_ID = '01900000-0000-7000-8000-000000000006';
 const LEXICON_ID = '01900000-0000-7000-8000-000000000007';
+const SEPARATOR_ID = '01900000-0000-7000-8000-000000000008';
 
 const bookSummary: WritingBookSummary = {
   id: BOOK_ID,
@@ -288,6 +299,28 @@ const delegationCases: readonly DelegationCase[] = [
     result: chapterDetail,
   },
   {
+    channel: IPC_CHANNELS.writingChaptersSetStatus,
+    method: 'setChapterStatus',
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      status: 'in-review',
+    },
+    result: chapterDetail,
+  },
+  {
+    channel: IPC_CHANNELS.writingChaptersSetSeparators,
+    method: 'setChapterSeparators',
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      separators: [{ id: SEPARATOR_ID, blockIndex: 2 }],
+    },
+    result: chapterDetail,
+  },
+  {
     channel: IPC_CHANNELS.writingVersionsList,
     method: 'listVersions',
     payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID, limit: 20 },
@@ -337,6 +370,63 @@ const delegationCases: readonly DelegationCase[] = [
     channel: IPC_CHANNELS.writingIdeasRemove,
     method: 'removeIdea',
     payload: { worldId: WORLD_ID, ideaId: IDEA_ID },
+    result: { removed: true },
+  },
+  {
+    channel: IPC_CHANNELS.writingMarginNotesList,
+    method: 'listMarginNotes',
+    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID },
+    result: [marginNote],
+  },
+  {
+    channel: IPC_CHANNELS.writingMarginNotesCreate,
+    method: 'createMarginNote',
+    payload: {
+      worldId: WORLD_ID,
+      chapterId: CHAPTER_ID,
+      text: '  ¿Mara duda antes de cruzar?  ',
+    },
+    result: marginNote,
+  },
+  {
+    channel: IPC_CHANNELS.writingMarginNotesUpdate,
+    method: 'updateMarginNote',
+    payload: {
+      worldId: WORLD_ID,
+      chapterId: CHAPTER_ID,
+      noteId: NOTE_ID,
+      resolved: true,
+    },
+    result: marginNote,
+  },
+  {
+    channel: IPC_CHANNELS.writingMarginNotesRemove,
+    method: 'removeMarginNote',
+    payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID, noteId: NOTE_ID },
+    result: { removed: true },
+  },
+  {
+    channel: IPC_CHANNELS.writingLexiconList,
+    method: 'listLexicon',
+    payload: { worldId: WORLD_ID, category: 'proper-noun' },
+    result: [lexiconEntry],
+  },
+  {
+    channel: IPC_CHANNELS.writingLexiconCreate,
+    method: 'createLexiconEntry',
+    payload: { worldId: WORLD_ID, term: '  Mara  ', category: 'place' },
+    result: lexiconEntry,
+  },
+  {
+    channel: IPC_CHANNELS.writingLexiconUpdate,
+    method: 'updateLexiconEntry',
+    payload: { worldId: WORLD_ID, entryId: LEXICON_ID, term: 'Mara del norte' },
+    result: lexiconEntry,
+  },
+  {
+    channel: IPC_CHANNELS.writingLexiconRemove,
+    method: 'removeLexiconEntry',
+    payload: { worldId: WORLD_ID, entryId: LEXICON_ID },
     result: { removed: true },
   },
 ];
@@ -404,6 +494,24 @@ const validPayloads: readonly (readonly [
     },
   ],
   [
+    chapterSetStatusPayloadSchema,
+    {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      status: 'done',
+    },
+  ],
+  [
+    chapterSetSeparatorsPayloadSchema,
+    {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      separators: [{ id: SEPARATOR_ID, blockIndex: 0 }],
+    },
+  ],
+  [
     versionListPayloadSchema,
     { worldId: WORLD_ID, chapterId: CHAPTER_ID, limit: 20 },
   ],
@@ -426,11 +534,40 @@ const validPayloads: readonly (readonly [
     { worldId: WORLD_ID, ideaId: IDEA_ID, status: 'resolved' },
   ],
   [ideaRemovePayloadSchema, { worldId: WORLD_ID, ideaId: IDEA_ID }],
+  [marginNoteListPayloadSchema, { worldId: WORLD_ID, chapterId: CHAPTER_ID }],
+  [
+    marginNoteCreatePayloadSchema,
+    { worldId: WORLD_ID, chapterId: CHAPTER_ID, text: 'Una nota' },
+  ],
+  [
+    marginNoteUpdatePayloadSchema,
+    {
+      worldId: WORLD_ID,
+      chapterId: CHAPTER_ID,
+      noteId: NOTE_ID,
+      text: 'Nota editada',
+      resolved: true,
+    },
+  ],
+  [
+    marginNoteRemovePayloadSchema,
+    { worldId: WORLD_ID, chapterId: CHAPTER_ID, noteId: NOTE_ID },
+  ],
+  [lexiconListPayloadSchema, { worldId: WORLD_ID, category: 'place' }],
+  [
+    lexiconCreatePayloadSchema,
+    { worldId: WORLD_ID, term: 'Mara', category: 'proper-noun' },
+  ],
+  [
+    lexiconUpdatePayloadSchema,
+    { worldId: WORLD_ID, entryId: LEXICON_ID, term: 'Mara del norte' },
+  ],
+  [lexiconRemovePayloadSchema, { worldId: WORLD_ID, entryId: LEXICON_ID }],
 ];
 
 describe('esquemas IPC de escritura', () => {
   it('acepta un payload válido por canal', () => {
-    expect(validPayloads).toHaveLength(20);
+    expect(validPayloads).toHaveLength(30);
 
     for (const [schema, payload] of validPayloads) {
       expect(schema.safeParse(payload).success).toBe(true);
@@ -705,6 +842,124 @@ describe('esquemas IPC de escritura', () => {
     expect(list(201)).toBe(false);
     expect(list(1.5)).toBe(false);
   });
+
+  it('rechaza un estado de capítulo desconocido', () => {
+    const setStatus = (status: string): boolean =>
+      chapterSetStatusPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        status,
+      }).success;
+
+    expect(setStatus('draft')).toBe(true);
+    expect(setStatus('in-review')).toBe(true);
+    expect(setStatus('done')).toBe(true);
+    expect(setStatus('published')).toBe(false);
+  });
+
+  it('acota los separadores al máximo del contrato y valida su forma', () => {
+    const setSeparators = (separators: unknown): boolean =>
+      chapterSetSeparatorsPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        separators,
+      }).success;
+
+    const separator = (blockIndex: number) => ({
+      id: SEPARATOR_ID,
+      blockIndex,
+    });
+
+    expect(setSeparators([])).toBe(true);
+    expect(
+      setSeparators(
+        Array.from({ length: 100 }, (_, index) => separator(index)),
+      ),
+    ).toBe(true);
+    expect(
+      setSeparators(
+        Array.from({ length: 101 }, (_, index) => separator(index)),
+      ),
+    ).toBe(false);
+    expect(setSeparators([{ id: SEPARATOR_ID, blockIndex: -1 }])).toBe(false);
+    expect(setSeparators([{ id: SEPARATOR_ID, blockIndex: 1.5 }])).toBe(false);
+    expect(setSeparators([{ id: '   ', blockIndex: 0 }])).toBe(false);
+    expect(
+      setSeparators([{ id: SEPARATOR_ID, blockIndex: 0, extra: true }]),
+    ).toBe(false);
+  });
+
+  it('acota el texto de una nota al margen', () => {
+    const create = (text: string): boolean =>
+      marginNoteCreatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        text,
+      }).success;
+
+    expect(create('Una nota')).toBe(true);
+    expect(create('a'.repeat(2_000))).toBe(true);
+    expect(create('a'.repeat(2_001))).toBe(false);
+    expect(create('   ')).toBe(false);
+
+    expect(
+      marginNoteUpdatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        noteId: NOTE_ID,
+        text: 'a'.repeat(2_001),
+      }).success,
+    ).toBe(false);
+    expect(
+      marginNoteUpdatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        noteId: NOTE_ID,
+        resolved: 'sí',
+      }).success,
+    ).toBe(false);
+    expect(
+      marginNoteUpdatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        noteId: NOTE_ID,
+        resolved: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rechaza términos de léxico vacíos o fuera de límite', () => {
+    const create = (term: string): boolean =>
+      lexiconCreatePayloadSchema.safeParse({ worldId: WORLD_ID, term }).success;
+
+    expect(create('Mara')).toBe(true);
+    expect(create('a'.repeat(120))).toBe(true);
+    expect(create('a'.repeat(121))).toBe(false);
+    expect(create('   ')).toBe(false);
+
+    expect(
+      lexiconListPayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        category: 'character',
+      }).success,
+    ).toBe(false);
+    expect(
+      lexiconUpdatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        entryId: LEXICON_ID,
+        category: 'character',
+      }).success,
+    ).toBe(false);
+    expect(
+      lexiconUpdatePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        entryId: LEXICON_ID,
+        term: '   ',
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe('handlers IPC de escritura', () => {
@@ -712,7 +967,7 @@ describe('handlers IPC de escritura', () => {
     const service = createService();
     const handlers = createWritingIpcHandlers(service);
 
-    expect(delegationCases).toHaveLength(20);
+    expect(delegationCases).toHaveLength(30);
 
     for (const { channel, method, payload, result } of delegationCases) {
       const handler = handlers[channel];
@@ -755,6 +1010,33 @@ describe('handlers IPC de escritura', () => {
       handlers[IPC_CHANNELS.writingChaptersCreate].handle({
         worldId: WORLD_ID,
         bookId: BOOK_ID,
+      }),
+    ).toThrow(IpcInputError);
+  });
+
+  it('traduce los rechazos de dominio de notas y léxico a IpcInputError', () => {
+    const handlers = createWritingIpcHandlers(
+      createService({
+        updateMarginNote: vi.fn(() => {
+          throw new WritingInputError('WRITING_MARGIN_NOTE_UPDATE_EMPTY');
+        }),
+        createLexiconEntry: vi.fn(() => {
+          throw new WritingInputError('WRITING_LEXICON_TERM_DUPLICATED');
+        }),
+      }),
+    );
+
+    expect(() =>
+      handlers[IPC_CHANNELS.writingMarginNotesUpdate].handle({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        noteId: NOTE_ID,
+      }),
+    ).toThrow(IpcInputError);
+    expect(() =>
+      handlers[IPC_CHANNELS.writingLexiconCreate].handle({
+        worldId: WORLD_ID,
+        term: 'Mara',
       }),
     ).toThrow(IpcInputError);
   });

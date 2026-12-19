@@ -26,11 +26,21 @@ import {
   chapterRenamePayloadSchema,
   chapterReorderPayloadSchema,
   chapterSavePayloadSchema,
+  chapterSetSeparatorsPayloadSchema,
+  chapterSetStatusPayloadSchema,
   ideaCreatePayloadSchema,
   ideaListPayloadSchema,
   ideaRemovePayloadSchema,
   ideaSetStatusPayloadSchema,
   ideaUpdatePayloadSchema,
+  lexiconCreatePayloadSchema,
+  lexiconListPayloadSchema,
+  lexiconRemovePayloadSchema,
+  lexiconUpdatePayloadSchema,
+  marginNoteCreatePayloadSchema,
+  marginNoteListPayloadSchema,
+  marginNoteRemovePayloadSchema,
+  marginNoteUpdatePayloadSchema,
   versionCreatePayloadSchema,
   versionListPayloadSchema,
   versionRestorePayloadSchema,
@@ -46,11 +56,21 @@ import {
   type ChapterRenamePayload,
   type ChapterReorderPayload,
   type ChapterSavePayload,
+  type ChapterSetSeparatorsPayload,
+  type ChapterSetStatusPayload,
   type IdeaCreatePayload,
   type IdeaListPayload,
   type IdeaRemovePayload,
   type IdeaSetStatusPayload,
   type IdeaUpdatePayload,
+  type LexiconCreatePayload,
+  type LexiconListPayload,
+  type LexiconRemovePayload,
+  type LexiconUpdatePayload,
+  type MarginNoteCreatePayload,
+  type MarginNoteListPayload,
+  type MarginNoteRemovePayload,
+  type MarginNoteUpdatePayload,
   type VersionCreatePayload,
   type VersionListPayload,
   type VersionRestorePayload,
@@ -71,6 +91,8 @@ export type WritingIpcHandlers = Pick<
   | typeof IPC_CHANNELS.writingChaptersReorder
   | typeof IPC_CHANNELS.writingChaptersRemove
   | typeof IPC_CHANNELS.writingChaptersSave
+  | typeof IPC_CHANNELS.writingChaptersSetStatus
+  | typeof IPC_CHANNELS.writingChaptersSetSeparators
   | typeof IPC_CHANNELS.writingVersionsList
   | typeof IPC_CHANNELS.writingVersionsCreate
   | typeof IPC_CHANNELS.writingVersionsRestore
@@ -79,6 +101,14 @@ export type WritingIpcHandlers = Pick<
   | typeof IPC_CHANNELS.writingIdeasUpdate
   | typeof IPC_CHANNELS.writingIdeasSetStatus
   | typeof IPC_CHANNELS.writingIdeasRemove
+  | typeof IPC_CHANNELS.writingMarginNotesList
+  | typeof IPC_CHANNELS.writingMarginNotesCreate
+  | typeof IPC_CHANNELS.writingMarginNotesUpdate
+  | typeof IPC_CHANNELS.writingMarginNotesRemove
+  | typeof IPC_CHANNELS.writingLexiconList
+  | typeof IPC_CHANNELS.writingLexiconCreate
+  | typeof IPC_CHANNELS.writingLexiconUpdate
+  | typeof IPC_CHANNELS.writingLexiconRemove
 >;
 
 function runWritingOperation<T>(operation: () => T): T {
@@ -174,6 +204,20 @@ export function createWritingIpcHandlers(
         runWritingOperation(() => service.saveChapter(payload)),
     }),
 
+    [IPC_CHANNELS.writingChaptersSetStatus]:
+      defineIpcHandler<ChapterSetStatusPayload>({
+        schema: chapterSetStatusPayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.setChapterStatus(payload)),
+      }),
+
+    [IPC_CHANNELS.writingChaptersSetSeparators]:
+      defineIpcHandler<ChapterSetSeparatorsPayload>({
+        schema: chapterSetSeparatorsPayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.setChapterSeparators(payload)),
+      }),
+
     [IPC_CHANNELS.writingVersionsList]: defineIpcHandler<VersionListPayload>({
       schema: versionListPayloadSchema,
       handle: (payload) =>
@@ -224,5 +268,63 @@ export function createWritingIpcHandlers(
       handle: (payload) =>
         runWritingOperation(() => service.removeIdea(payload)),
     }),
+
+    [IPC_CHANNELS.writingMarginNotesList]:
+      defineIpcHandler<MarginNoteListPayload>({
+        schema: marginNoteListPayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.listMarginNotes(payload)),
+      }),
+
+    [IPC_CHANNELS.writingMarginNotesCreate]:
+      defineIpcHandler<MarginNoteCreatePayload>({
+        schema: marginNoteCreatePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.createMarginNote(payload)),
+      }),
+
+    [IPC_CHANNELS.writingMarginNotesUpdate]:
+      defineIpcHandler<MarginNoteUpdatePayload>({
+        schema: marginNoteUpdatePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.updateMarginNote(payload)),
+      }),
+
+    [IPC_CHANNELS.writingMarginNotesRemove]:
+      defineIpcHandler<MarginNoteRemovePayload>({
+        schema: marginNoteRemovePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.removeMarginNote(payload)),
+      }),
+
+    [IPC_CHANNELS.writingLexiconList]: defineIpcHandler<LexiconListPayload>({
+      schema: lexiconListPayloadSchema,
+      handle: (payload) =>
+        runWritingOperation(() => service.listLexicon(payload)),
+    }),
+
+    [IPC_CHANNELS.writingLexiconCreate]: defineIpcHandler<LexiconCreatePayload>(
+      {
+        schema: lexiconCreatePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.createLexiconEntry(payload)),
+      },
+    ),
+
+    [IPC_CHANNELS.writingLexiconUpdate]: defineIpcHandler<LexiconUpdatePayload>(
+      {
+        schema: lexiconUpdatePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.updateLexiconEntry(payload)),
+      },
+    ),
+
+    [IPC_CHANNELS.writingLexiconRemove]: defineIpcHandler<LexiconRemovePayload>(
+      {
+        schema: lexiconRemovePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.removeLexiconEntry(payload)),
+      },
+    ),
   };
 }
