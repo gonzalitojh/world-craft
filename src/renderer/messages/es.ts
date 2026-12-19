@@ -2381,6 +2381,26 @@ export const es = {
       progressValue: (current: string, goal: string, percent: number): string =>
         `${current} de ${goal} (${percent} %)`,
     },
+    chapterMeta: {
+      groupLabel: 'Estado y separadores del capítulo',
+      statusLabel: 'Estado del capítulo',
+      statuses: {
+        draft: 'Borrador',
+        'in-review': 'En revisión',
+        done: 'Terminado',
+      },
+      statusError:
+        'No se pudo cambiar el estado del capítulo. Vuelve a intentarlo.',
+      separatorsLabel: 'Separadores de escena',
+      separatorsEmpty: 'Todavía no hay separadores.',
+      separatorPosition: (position: string): string => `Bloque ${position}`,
+      addSeparator: 'Añadir separador',
+      removeSeparator: 'Quitar',
+      removeSeparatorNamed: (position: string): string =>
+        `Quitar el separador del bloque ${position}`,
+      separatorsError:
+        'No se pudieron guardar los separadores del capítulo. Vuelve a intentarlo.',
+    },
     history: {
       title: 'Historial',
       listLabel: 'Versiones del capítulo',

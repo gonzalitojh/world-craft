@@ -7,11 +7,15 @@
  * columna centrada con ancho de lectura y el estado del guardado. La lista de
  * capítulos y el historial viven fuera de esta página.
  */
+import { closeHistory } from '@tiptap/pm/history';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { Editor } from '@tiptap/react';
 import {
   memo,
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,9 +25,14 @@ import {
 } from 'react';
 
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
+import type {
+  WritingChapterStatus,
+  WritingSceneSeparator,
+} from '../../shared/contracts/writing';
 import type { WorldDetail } from '../../shared/contracts/worlds';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
+import { SelectField } from '../components/select-field';
 import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { cx } from '../lib/class-names';
@@ -69,6 +78,33 @@ const READING_LINE_HEIGHT_MAX = 2;
 const READING_LINE_HEIGHT_STEP = 0.1;
 /** Sangría tipográfica de un párrafo, en `em`. */
 const READING_INDENT = '1.5em';
+
+/**
+ * Marcador de un separador de escena dentro del documento.
+ *
+ * El esquema del editor es cerrado (solo párrafos, títulos, listas y citas), así
+ * que el separador es un párrafo con este único glifo; su posición se guarda
+ * aparte como metadato del capítulo.
+ */
+const SCENE_SEPARATOR_TEXT = '⁂';
+
+/** ID opaco de separador; `randomUUID` no existe en entornos antiguos. */
+function createSeparatorId(): string {
+  const random = globalThis.crypto?.randomUUID?.();
+
+  return random ?? `separator-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Posición inicial de un bloque de primer nivel dentro del documento. */
+function blockPosition(doc: ProseMirrorNode, index: number): number {
+  let position = 0;
+
+  for (let i = 0; i < index; i += 1) {
+    position += doc.child(i).nodeSize;
+  }
+
+  return position;
+}
 
 /**
  * Preferencias de lectura del capítulo.
@@ -391,6 +427,127 @@ const ChapterGoal = memo(function ChapterGoal({
   );
 });
 
+interface ChapterMetaProps {
+  /** Estado guardado del capítulo; ausente en el contrato equivale a borrador. */
+  readonly status: WritingChapterStatus;
+  readonly statusPending: boolean;
+  readonly statusError: boolean;
+  /** Separadores anclados a bloques del documento, en cualquier orden. */
+  readonly separators: readonly WritingSceneSeparator[];
+  readonly separatorsPending: boolean;
+  readonly separatorsError: boolean;
+  readonly onChangeStatus: (status: WritingChapterStatus) => void;
+  readonly onAddSeparator: () => void;
+  readonly onRemoveSeparator: (id: string) => void;
+}
+
+/**
+ * Estado y separadores de escena del capítulo.
+ *
+ * Memoizado y con callbacks estables: escribir no repinta estos controles y un
+ * cambio de metadatos no toca el editor. La lista se pinta ordenada por bloque
+ * pero conserva la clave `id` de cada separador.
+ */
+const ChapterMeta = memo(function ChapterMeta({
+  status,
+  statusPending,
+  statusError,
+  separators,
+  separatorsPending,
+  separatorsError,
+  onChangeStatus,
+  onAddSeparator,
+  onRemoveSeparator,
+}: ChapterMetaProps) {
+  const { messages, formats } = useI18n();
+  const meta = messages.writing.chapterMeta;
+  const labelId = useId();
+  // El botón de quitar desaparece con su elemento: el foco se refugia en el
+  // alta para no caer en <body>.
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
+  const sortedSeparators = useMemo(
+    () => [...separators].sort((a, b) => a.blockIndex - b.blockIndex),
+    [separators],
+  );
+
+  return (
+    <div
+      className="wc-writing-chapter-page__meta"
+      role="group"
+      aria-label={meta.groupLabel}
+    >
+      <SelectField
+        className="wc-writing-chapter-page__meta-status"
+        label={meta.statusLabel}
+        value={status}
+        disabled={statusPending}
+        error={statusError ? meta.statusError : undefined}
+        options={[
+          { value: 'draft', label: meta.statuses.draft },
+          { value: 'in-review', label: meta.statuses['in-review'] },
+          { value: 'done', label: meta.statuses.done },
+        ]}
+        onChange={(event) => {
+          onChangeStatus(event.target.value as WritingChapterStatus);
+        }}
+      />
+      <div className="wc-writing-chapter-page__separators">
+        <p className="wc-writing-chapter-page__separators-label" id={labelId}>
+          {meta.separatorsLabel}
+        </p>
+        <ul
+          className="wc-writing-chapter-page__separators-list"
+          aria-labelledby={labelId}
+        >
+          {sortedSeparators.map((separator) => {
+            const position = formats.formatNumber(separator.blockIndex + 1);
+
+            return (
+              <li
+                key={separator.id}
+                className="wc-writing-chapter-page__separator"
+              >
+                <span className="wc-writing-chapter-page__separator-position">
+                  {meta.separatorPosition(position)}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={separatorsPending}
+                  aria-label={meta.removeSeparatorNamed(position)}
+                  onClick={() => {
+                    onRemoveSeparator(separator.id);
+                    addButtonRef.current?.focus();
+                  }}
+                >
+                  {meta.removeSeparator}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+        {sortedSeparators.length === 0 ? (
+          <p className="wc-page__note">{meta.separatorsEmpty}</p>
+        ) : null}
+        <Button
+          ref={addButtonRef}
+          variant="secondary"
+          size="sm"
+          disabled={separatorsPending}
+          onClick={onAddSeparator}
+        >
+          {meta.addSeparator}
+        </Button>
+        {separatorsError ? (
+          <p className="wc-form__error" role="alert">
+            {meta.separatorsError}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+});
+
 /**
  * Página de escritura de un capítulo.
  *
@@ -431,6 +588,47 @@ export function WritingChapterPage({
 
   const activeGoal = goalChapterKey === chapterKey ? wordGoal : null;
   const editorRef = useRef<Editor | null>(null);
+
+  // Estado y separadores viven fuera del snapshot a propósito: escribir solo
+  // cambia el borrador, así que los callbacks de la cabecera pueden ser
+  // estables y no repintan los controles en cada pulsación.
+  const [chapterStatus, setChapterStatus] =
+    useState<WritingChapterStatus>('draft');
+  const [separators, setSeparators] = useState<
+    readonly WritingSceneSeparator[]
+  >([]);
+  const [statusPending, setStatusPending] = useState(false);
+  const [statusError, setStatusError] = useState(false);
+  const [separatorsPending, setSeparatorsPending] = useState(false);
+  const [separatorsError, setSeparatorsError] = useState(false);
+
+  // Reflejos de la clave del capítulo y de los metadatos vigentes: los
+  // callbacks leen el valor actual sin depender del estado por closure y una
+  // respuesta tardía de otro capítulo se descarta al comparar la clave.
+  const chapterKeyRef = useRef(chapterKey);
+  const statusRef = useRef(chapterStatus);
+  const separatorsRef = useRef(separators);
+
+  // En layout effect la ref está al día antes de que una promesa de IPC
+  // resuelta tras el commit pueda comparar la clave y aplicar datos viejos.
+  useLayoutEffect(() => {
+    chapterKeyRef.current = chapterKey;
+  }, [chapterKey]);
+
+  // Al empezar cada carga (capítulo nuevo o reintento) se limpian pendientes y
+  // errores de metadatos. Se deriva durante el render, como el objetivo,
+  // porque `set-state-in-effect` no permite hacerlo de forma síncrona dentro
+  // del efecto.
+  const loadKey = `${chapterKey}\u0000${revision}`;
+  const [metaLoadKey, setMetaLoadKey] = useState(loadKey);
+
+  if (metaLoadKey !== loadKey) {
+    setMetaLoadKey(loadKey);
+    setStatusPending(false);
+    setSeparatorsPending(false);
+    setStatusError(false);
+    setSeparatorsError(false);
+  }
 
   // Autoguardado del capítulo abierto: la página le entrega cada borrador y
   // pinta su estado; al cambiar de capítulo o desmontar se fuerza lo pendiente.
@@ -484,6 +682,15 @@ export function WritingChapterPage({
         });
         return;
       }
+
+      // El detalle trae los metadatos normalizados: el estado y los
+      // separadores se aplican aparte del borrador para no repintar el editor.
+      const loadedStatus = result.data.status ?? 'draft';
+      const loadedSeparators = result.data.separators ?? [];
+      statusRef.current = loadedStatus;
+      separatorsRef.current = loadedSeparators;
+      setChapterStatus(loadedStatus);
+      setSeparators(loadedSeparators);
 
       setSnapshot({
         worldId,
@@ -555,6 +762,209 @@ export function WritingChapterPage({
   const changeGoal = useCallback((goal: number | null): void => {
     setWordGoal(goal);
   }, []);
+
+  /**
+   * Guarda la lista de separadores sin tocar el borrador.
+   *
+   * Recibe la lista ya calculada (no la lee del estado por closure) para que
+   * los callbacks que la usan sean estables. Si falla no se revierte: el
+   * párrafo del separador ya está en el documento y quitar el metadato vuelve
+   * a intentar guardarlo.
+   */
+  const persistSeparators = useCallback(
+    (list: readonly WritingSceneSeparator[]): void => {
+      const key = chapterKeyRef.current;
+
+      setSeparatorsPending(true);
+      setSeparatorsError(false);
+
+      const settle = (ok: boolean): void => {
+        // Respuesta tardía de otro capítulo: se descarta sin tocar controles.
+        if (chapterKeyRef.current !== key) {
+          return;
+        }
+
+        if (!ok) {
+          setSeparatorsError(true);
+        }
+
+        setSeparatorsPending(false);
+      };
+
+      void api
+        .setChapterSeparators({ worldId, bookId, chapterId, separators: list })
+        .then((result) => {
+          settle(result.ok && result.data !== null);
+        })
+        .catch(() => {
+          settle(false);
+        });
+    },
+    [api, worldId, bookId, chapterId],
+  );
+
+  const changeStatus = useCallback(
+    (next: WritingChapterStatus): void => {
+      const key = chapterKeyRef.current;
+      const previous = statusRef.current;
+
+      if (next === previous) {
+        return;
+      }
+
+      statusRef.current = next;
+      setChapterStatus(next);
+      setStatusPending(true);
+      setStatusError(false);
+
+      const settle = (ok: boolean): void => {
+        if (chapterKeyRef.current !== key) {
+          return;
+        }
+
+        if (!ok) {
+          // El estado sí se revierte: es un único valor que el usuario puede
+          // volver a cambiar, a diferencia de la lista optimista.
+          statusRef.current = previous;
+          setChapterStatus(previous);
+          setStatusError(true);
+        }
+
+        setStatusPending(false);
+      };
+
+      void api
+        .setChapterStatus({ worldId, bookId, chapterId, status: next })
+        .then((result) => {
+          settle(result.ok && result.data !== null);
+        })
+        .catch(() => {
+          settle(false);
+        });
+    },
+    [api, worldId, bookId, chapterId],
+  );
+
+  /**
+   * Inserta un separador tras el bloque de primer nivel de la selección.
+   *
+   * No mueve el foco: el botón conserva el suyo y el cursor del editor no se
+   * altera. La lista se actualiza de forma optimista y luego se persiste.
+   */
+  const addSeparator = useCallback((): void => {
+    const editor = editorRef.current;
+
+    if (editor === null) {
+      return;
+    }
+
+    const { state } = editor;
+    const paragraph = state.schema.nodes.paragraph;
+
+    if (paragraph === undefined) {
+      return;
+    }
+
+    const index = Math.min(
+      state.selection.$from.index(0) + 1,
+      state.doc.childCount,
+    );
+    const position = blockPosition(state.doc, index);
+
+    const transaction = state.tr.insert(
+      position,
+      paragraph.create(null, state.schema.text(SCENE_SEPARATOR_TEXT)),
+    );
+
+    // El separador es su propio paso de deshacer: Ctrl+Z no deshace a la vez
+    // texto y separador dejando la lista de metadatos desincronizada.
+    closeHistory(transaction);
+    editor.view.dispatch(transaction);
+
+    const next: readonly WritingSceneSeparator[] = [
+      // Lo insertado desplaza un bloque a los separadores que estaban en esa
+      // posición o después.
+      ...separatorsRef.current.map((separator) =>
+        separator.blockIndex >= index
+          ? { ...separator, blockIndex: separator.blockIndex + 1 }
+          : separator,
+      ),
+      { id: createSeparatorId(), blockIndex: index },
+    ];
+
+    separatorsRef.current = next;
+    setSeparators(next);
+    persistSeparators(next);
+  }, [persistSeparators]);
+
+  /**
+   * Quita un separador: borra su párrafo si sigue siendo el marcador y
+   * actualiza el metadato. Si el bloque ya no coincide, solo se retira de la
+   * lista y se reintenta guardarla.
+   */
+  const removeSeparator = useCallback(
+    (id: string): void => {
+      const target = separatorsRef.current.find(
+        (separator) => separator.id === id,
+      );
+
+      if (target === undefined) {
+        return;
+      }
+
+      const index = target.blockIndex;
+      const editor = editorRef.current;
+      let removedBlock = false;
+
+      if (editor !== null) {
+        const { state } = editor;
+        const paragraph = state.schema.nodes.paragraph;
+
+        if (index < state.doc.childCount && paragraph !== undefined) {
+          const node = state.doc.child(index);
+
+          if (
+            node.type === paragraph &&
+            node.textContent.trim() === SCENE_SEPARATOR_TEXT
+          ) {
+            const position = blockPosition(state.doc, index);
+            const transaction = state.tr;
+
+            if (state.doc.childCount === 1) {
+              // Un documento sin bloques es inválido: se deja uno vacío.
+              transaction.replaceWith(
+                position,
+                position + node.nodeSize,
+                paragraph.create(),
+              );
+            } else {
+              transaction.delete(position, position + node.nodeSize);
+            }
+
+            // Igual que al insertar: el borrado no se funde con la edición
+            // anterior en el historial.
+            closeHistory(transaction);
+            editor.view.dispatch(transaction);
+            removedBlock = true;
+          }
+        }
+      }
+
+      const next: readonly WritingSceneSeparator[] = separatorsRef.current
+        .filter((separator) => separator.id !== id)
+        .map((separator) =>
+          // Solo se reindexa si el bloque se borró de verdad.
+          removedBlock && separator.blockIndex > index
+            ? { ...separator, blockIndex: separator.blockIndex - 1 }
+            : separator,
+        );
+
+      separatorsRef.current = next;
+      setSeparators(next);
+      persistSeparators(next);
+    },
+    [persistSeparators],
+  );
 
   const toggleDistractionFree = useCallback(
     (enabled: boolean): void => {
@@ -653,6 +1063,17 @@ export function WritingChapterPage({
               goal={activeGoal}
               wordCount={wordCount}
               onChangeGoal={changeGoal}
+            />
+            <ChapterMeta
+              status={chapterStatus}
+              statusPending={statusPending}
+              statusError={statusError}
+              separators={separators}
+              separatorsPending={separatorsPending}
+              separatorsError={separatorsError}
+              onChangeStatus={changeStatus}
+              onAddSeparator={addSeparator}
+              onRemoveSeparator={removeSeparator}
             />
           </header>
           <div

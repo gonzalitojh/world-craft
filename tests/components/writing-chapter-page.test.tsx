@@ -25,7 +25,11 @@ import type {
   WritingChapterDetail,
   WritingChapterGetInput,
   WritingChapterSaveInput,
+  WritingChapterSetSeparatorsInput,
+  WritingChapterSetStatusInput,
+  WritingChapterStatus,
   WritingChapterSummary,
+  WritingSceneSeparator,
 } from '@/shared/contracts/writing';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 
@@ -124,8 +128,9 @@ function makeChapter(
 function makeDetail(
   chapter: WritingChapterSummary,
   document: EntityRichTextDocument | null = null,
+  overrides: Partial<WritingChapterDetail> = {},
 ): WritingChapterDetail {
-  return { ...chapter, document, text: '' };
+  return { ...chapter, document, text: '', ...overrides };
 }
 
 function richDocument(text: string): EntityRichTextDocument {
@@ -176,7 +181,10 @@ function goalProgress(): HTMLElement | null {
 }
 
 /** Subconjunto de la API de escritura que consume la página. */
-type ChapterPageApi = Pick<WorldCraftWritingApi, 'getChapter' | 'saveChapter'>;
+type ChapterPageApi = Pick<
+  WorldCraftWritingApi,
+  'getChapter' | 'saveChapter' | 'setChapterStatus' | 'setChapterSeparators'
+>;
 
 function installWritingApi(
   overrides: Partial<ChapterPageApi> = {},
@@ -188,6 +196,16 @@ function installWritingApi(
       ipcOk(makeDetail(makeChapter({ id: chapterId }))),
     saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
       ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    setChapterStatus: async ({
+      chapterId,
+      status,
+    }: WritingChapterSetStatusInput) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { status })),
+    setChapterSeparators: async ({
+      chapterId,
+      separators,
+    }: WritingChapterSetSeparatorsInput) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
     ...overrides,
   };
 
@@ -1086,5 +1104,463 @@ describe('objetivo del capítulo', () => {
     expect(editorContent().innerHTML).toBe(before);
     expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+  });
+});
+
+describe('estado y separadores del capítulo', () => {
+  function statusSelect(): HTMLElement {
+    return screen.getByRole('combobox', {
+      name: messages.writing.chapterMeta.statusLabel,
+    });
+  }
+
+  function addSeparatorButton(): HTMLElement {
+    return screen.getByRole('button', {
+      name: messages.writing.chapterMeta.addSeparator,
+    });
+  }
+
+  /** Cantidad de marcadores de separador visibles en el editor. */
+  function markerCount(): number {
+    return (editorContent().textContent?.match(/⁂/g) ?? []).length;
+  }
+
+  it('cambia el estado y lo conserva al reabrir el capítulo', async () => {
+    let status: WritingChapterStatus = 'draft';
+    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { status })),
+    );
+    const setChapterStatus = vi.fn(
+      async ({ chapterId, status: next }: WritingChapterSetStatusInput) => {
+        status = next;
+
+        return ipcOk(
+          makeDetail(makeChapter({ id: chapterId }), null, { status: next }),
+        );
+      },
+    );
+
+    installWritingApi({ getChapter, setChapterStatus });
+
+    const view = renderPage();
+
+    await screen.findByRole('combobox', {
+      name: messages.writing.chapterMeta.statusLabel,
+    });
+
+    const user = userEvent.setup();
+
+    await user.selectOptions(statusSelect(), 'in-review');
+
+    expect(setChapterStatus).toHaveBeenCalledWith({
+      worldId: WORLD_A,
+      bookId: BOOK_A,
+      chapterId: 'cap-1',
+      status: 'in-review',
+    });
+    expect(statusSelect()).toHaveValue('in-review');
+
+    view.unmount();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(statusSelect()).toHaveValue('in-review');
+    });
+  });
+
+  it('añade y quita separadores sin corromper el documento', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({ saveChapter, setChapterSeparators });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(addSeparatorButton());
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('⁂');
+    });
+
+    const added: readonly WritingSceneSeparator[] =
+      setChapterSeparators.mock.calls[0]?.[0]?.separators ?? [];
+
+    expect(added).toHaveLength(1);
+    expect(added[0]?.id).not.toBe('');
+    expect(added[0]?.blockIndex).toBeGreaterThanOrEqual(0);
+    expect(Number.isInteger(added[0]?.blockIndex)).toBe(true);
+
+    await waitFor(
+      () => {
+        expect(
+          JSON.stringify(saveChapter.mock.calls.at(-1)?.[0]?.document),
+        ).toContain('⁂');
+      },
+      { timeout: 3_000 },
+    );
+
+    const blockIndex = added[0]?.blockIndex ?? 0;
+    const remove = screen.getByRole('button', {
+      name: messages.writing.chapterMeta.removeSeparatorNamed(
+        formats.formatNumber(blockIndex + 1),
+      ),
+    });
+
+    await waitFor(() => {
+      expect(remove).toBeEnabled();
+    });
+
+    await user.click(remove);
+
+    await waitFor(() => {
+      expect(editorContent()).not.toHaveTextContent('⁂');
+      expect(setChapterSeparators.mock.calls.at(-1)?.[0]?.separators).toEqual(
+        [],
+      );
+    });
+
+    // El autoguardado termina de persistir el documento ya sin el marcador.
+    await waitFor(
+      () => {
+        expect(
+          JSON.stringify(saveChapter.mock.calls.at(-1)?.[0]?.document),
+        ).not.toContain('⁂');
+      },
+      { timeout: 3_000 },
+    );
+
+    // El botón de quitar desaparece: el foco pasa al alta de separadores.
+    await waitFor(() => {
+      expect(addSeparatorButton()).toHaveFocus();
+    });
+  });
+
+  it('insertar un separador desplaza los separadores posteriores', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\n⁂\nDos'),
+            { separators: [{ id: 'sep-1', blockIndex: 1 }] },
+          ),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Dos');
+    });
+
+    const user = userEvent.setup();
+
+    // Sin mover el cursor: la selección inicial está en el bloque 0, así que
+    // el alta inserta en el índice 1.
+    await user.click(addSeparatorButton());
+
+    await waitFor(() => {
+      expect(setChapterSeparators).toHaveBeenCalled();
+    });
+
+    const saved = setChapterSeparators.mock.calls.at(-1)?.[0]?.separators ?? [];
+    const added = saved.find((separator) => separator.id !== 'sep-1');
+
+    expect(saved).toHaveLength(2);
+    expect(saved).toContainEqual({ id: 'sep-1', blockIndex: 2 });
+    expect(added?.id).not.toBe('');
+    expect(added?.blockIndex).toBe(1);
+    expect(markerCount()).toBe(2);
+  });
+
+  it('el detalle de las APIs de metadatos no pisa el borrador', async () => {
+    const setChapterStatus = vi.fn(
+      async ({ chapterId }: WritingChapterSetStatusInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Texto pisado'),
+            { status: 'in-review' },
+          ),
+        ),
+    );
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Texto pisado'),
+            { separators },
+          ),
+        ),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Texto original'),
+          ),
+        ),
+      setChapterStatus,
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto original');
+    });
+
+    const user = userEvent.setup();
+
+    await user.selectOptions(statusSelect(), 'in-review');
+
+    await waitFor(() => {
+      expect(setChapterStatus).toHaveBeenCalled();
+      expect(statusSelect()).toBeEnabled();
+    });
+
+    expect(editorContent()).toHaveTextContent('Texto original');
+    expect(editorContent()).not.toHaveTextContent('Texto pisado');
+
+    await user.click(addSeparatorButton());
+
+    await waitFor(() => {
+      expect(setChapterSeparators).toHaveBeenCalled();
+      expect(addSeparatorButton()).toBeEnabled();
+    });
+
+    expect(editorContent()).toHaveTextContent('Texto original');
+    expect(editorContent()).not.toHaveTextContent('Texto pisado');
+  });
+
+  it('quitar el único separador deja un documento válido', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId }), richDocument('⁂'), {
+            separators: [{ id: 'sep-1', blockIndex: 0 }],
+          }),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('⁂');
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.writing.chapterMeta.removeSeparatorNamed(
+          formats.formatNumber(1),
+        ),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(setChapterSeparators.mock.calls.at(-1)?.[0]?.separators).toEqual(
+        [],
+      );
+    });
+
+    // Un documento sin bloques es inválido: queda un único párrafo vacío.
+    expect(editorContent().querySelectorAll('p')).toHaveLength(1);
+    expect(editorContent()).not.toHaveTextContent('⁂');
+  });
+
+  it('quitar un separador intermedio reindexa los posteriores', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\n⁂\nDos\n⁂\nTres'),
+            {
+              separators: [
+                { id: 'sep-1', blockIndex: 1 },
+                { id: 'sep-2', blockIndex: 3 },
+              ],
+            },
+          ),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Tres');
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.writing.chapterMeta.removeSeparatorNamed(
+          formats.formatNumber(2),
+        ),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(setChapterSeparators).toHaveBeenCalledWith(
+        expect.objectContaining({
+          worldId: WORLD_A,
+          bookId: BOOK_A,
+          chapterId: 'cap-1',
+          separators: [{ id: 'sep-2', blockIndex: 2 }],
+        }),
+      );
+    });
+
+    expect(editorContent()).toHaveTextContent('Uno');
+    expect(editorContent()).toHaveTextContent('Dos');
+    expect(editorContent()).toHaveTextContent('Tres');
+    expect(markerCount()).toBe(1);
+  });
+
+  it('un separador cuyo bloque ya no es el marcador solo se retira de la lista', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\nDos\nTres'),
+            { separators: [{ id: 'sep-1', blockIndex: 1 }] },
+          ),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Dos');
+    });
+
+    const before = editorContent().innerHTML;
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.writing.chapterMeta.removeSeparatorNamed(
+          formats.formatNumber(2),
+        ),
+      }),
+    );
+
+    await waitFor(() => {
+      expect(setChapterSeparators.mock.calls.at(-1)?.[0]?.separators).toEqual(
+        [],
+      );
+    });
+
+    expect(editorContent().innerHTML).toBe(before);
+    expect(editorContent()).toHaveTextContent('Dos');
+  });
+
+  it('un error al guardar los separadores avisa y conserva el marcador', async () => {
+    installWritingApi({
+      setChapterSeparators: async () => ipcErr('INTERNAL_ERROR'),
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(addSeparatorButton());
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(
+      messages.writing.chapterMeta.separatorsError,
+    );
+    expect(editorContent()).toHaveTextContent('⁂');
+  });
+
+  it('un error al cambiar el estado revierte el select y avisa', async () => {
+    installWritingApi({
+      setChapterStatus: async () => ipcErr('INTERNAL_ERROR'),
+    });
+
+    renderPage();
+
+    await screen.findByRole('combobox', {
+      name: messages.writing.chapterMeta.statusLabel,
+    });
+
+    const user = userEvent.setup();
+
+    await user.selectOptions(statusSelect(), 'in-review');
+
+    await waitFor(() => {
+      expect(statusSelect()).toHaveValue('draft');
+    });
+    expect(
+      await screen.findByText(messages.writing.chapterMeta.statusError),
+    ).toBeInTheDocument();
+  });
+
+  it('añadir un separador no roba el foco al editor', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(addSeparatorButton());
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('⁂');
+    });
+    expect(editorContent()).not.toHaveFocus();
   });
 });
