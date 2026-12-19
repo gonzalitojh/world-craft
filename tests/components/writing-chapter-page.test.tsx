@@ -1199,6 +1199,71 @@ describe('objetivo del capítulo', () => {
     expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
+
+  it('la franja reúne guardado y progreso, y un error conserva el último recuento', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId, wordCount: 4 }), document),
+        ),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage(chapter.id);
+
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 4),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await user.type(goalInput(), '5');
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.goal.apply }),
+    );
+
+    // Estado del guardado y progreso del objetivo comparten la misma franja.
+    const bar = document.querySelector<HTMLElement>(
+      '.wc-writing-chapter-page__status-bar',
+    );
+
+    expect(bar).not.toBeNull();
+    expect(bar).toContainElement(goalProgress());
+    expect(bar).toContainElement(
+      screen.getByRole('group', { name: messages.writing.autosave.groupLabel }),
+    );
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(4, 5, 80),
+    );
+
+    saveChapter.mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'));
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(
+      await screen.findByRole('alert', {}, { timeout: 3_000 }),
+    ).toHaveTextContent(messages.writing.autosave.error);
+
+    // El error sustituye al indicador, pero el progreso mantiene el último
+    // recuento válido en lugar de vaciarse.
+    expect(
+      screen.queryByText(savedIndicator(BASE_TIME, 4)),
+    ).not.toBeInTheDocument();
+    expect(goalProgress()).toHaveAttribute('aria-valuenow', '4');
+    expect(goalProgress()).toHaveAttribute(
+      'aria-valuetext',
+      goalProgressText(4, 5, 80),
+    );
+  });
 });
 
 describe('estado y separadores del capítulo', () => {

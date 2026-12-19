@@ -302,27 +302,24 @@ const AutosaveStatus = memo(function AutosaveStatus({
 interface ChapterGoalProps {
   /** Objetivo de palabras vigente o `null` si no hay objetivo. */
   readonly goal: number | null;
-  /** Palabras del último guardado; `null` mientras no hay recuento. */
-  readonly wordCount: number | null;
   /** Cambia o quita el objetivo del capítulo abierto. */
   readonly onChangeGoal: (goal: number | null) => void;
 }
 
 /**
- * Objetivo diario del capítulo y su progreso.
+ * Objetivo diario del capítulo: control para fijarlo, cambiarlo o quitarlo.
  *
  * Memoizado y con el borrador del input en estado local: teclear en el campo
  * solo repinta este bloque, nunca el editor ni el resto de la cabecera. El
  * objetivo es de sesión y no toca el autoguardado: cambiarlo no encola nada.
+ * Su progreso se pinta en la franja de estado, junto al guardado.
  */
 const ChapterGoal = memo(function ChapterGoal({
   goal,
-  wordCount,
   onChangeGoal,
 }: ChapterGoalProps) {
-  const { messages, formats } = useI18n();
+  const { messages } = useI18n();
   const goalText = messages.writing.goal;
-  const words = messages.writing.autosave.words;
   const [draft, setDraft] = useState(goal === null ? '' : String(goal));
   const [previousGoal, setPreviousGoal] = useState(goal);
 
@@ -360,20 +357,6 @@ const ChapterGoal = memo(function ChapterGoal({
     onChangeGoal(null);
   };
 
-  const saved = wordCount ?? 0;
-  const percent =
-    goal !== null && goal > 0
-      ? Math.min(100, Math.round((saved / goal) * 100))
-      : 0;
-  const progressText =
-    goal !== null && goal > 0
-      ? goalText.progressValue(
-          formats.formatNumber(saved),
-          formats.plural(goal, words),
-          percent,
-        )
-      : '';
-
   return (
     <div
       className="wc-writing-chapter-page__goal"
@@ -408,25 +391,55 @@ const ChapterGoal = memo(function ChapterGoal({
           </Button>
         ) : null}
       </form>
-      {goal !== null && goal > 0 ? (
-        <div className="wc-writing-chapter-page__goal-progress">
-          <div
-            className="wc-progress"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={goal}
-            aria-valuenow={Math.min(saved, goal)}
-            aria-valuetext={progressText}
-            aria-label={goalText.progressLabel}
-          >
-            <span
-              className="wc-progress__bar"
-              style={{ inlineSize: `${percent}%` }}
-            />
-          </div>
-          <p className="wc-progress__value">{progressText}</p>
-        </div>
-      ) : null}
+    </div>
+  );
+});
+
+interface GoalProgressProps {
+  /** Objetivo vigente; siempre positivo. */
+  readonly goal: number;
+  /** Palabras del último guardado; `null` mientras no hay recuento. */
+  readonly wordCount: number | null;
+}
+
+/**
+ * Progreso del objetivo diario dentro de la franja de estado.
+ *
+ * Reutiliza el recuento confirmado del autoguardado y la barra de progreso
+ * existente: no guarda estado propio ni recalcula las palabras. Memoizado para
+ * que un cambio de estado del guardado solo repinte su texto.
+ */
+const GoalProgress = memo(function GoalProgress({
+  goal,
+  wordCount,
+}: GoalProgressProps) {
+  const { messages, formats } = useI18n();
+  const goalText = messages.writing.goal;
+  const saved = wordCount ?? 0;
+  const percent = Math.min(100, Math.round((saved / goal) * 100));
+  const progressText = goalText.progressValue(
+    formats.formatNumber(saved),
+    formats.plural(goal, messages.writing.autosave.words),
+    percent,
+  );
+
+  return (
+    <div className="wc-writing-chapter-page__status-progress">
+      <div
+        className="wc-progress"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={goal}
+        aria-valuenow={Math.min(saved, goal)}
+        aria-valuetext={progressText}
+        aria-label={goalText.progressLabel}
+      >
+        <span
+          className="wc-progress__bar"
+          style={{ inlineSize: `${percent}%` }}
+        />
+      </div>
+      <p className="wc-progress__value">{progressText}</p>
     </div>
   );
 });
@@ -1141,17 +1154,18 @@ export const WritingChapterPage = memo(function WritingChapterPage({
               onToggleDistractionFree={toggleDistractionFree}
               onUpdateReading={updateReading}
             />
-            <AutosaveStatus
-              state={autosaveState}
-              lastSavedAt={lastSavedAt}
-              wordCount={wordCount}
-              onRetry={retryAutosave}
-            />
-            <ChapterGoal
-              goal={activeGoal}
-              wordCount={wordCount}
-              onChangeGoal={changeGoal}
-            />
+            <div className="wc-writing-chapter-page__status-bar">
+              <AutosaveStatus
+                state={autosaveState}
+                lastSavedAt={lastSavedAt}
+                wordCount={wordCount}
+                onRetry={retryAutosave}
+              />
+              {activeGoal !== null && activeGoal > 0 ? (
+                <GoalProgress goal={activeGoal} wordCount={wordCount} />
+              ) : null}
+            </div>
+            <ChapterGoal goal={activeGoal} onChangeGoal={changeGoal} />
             <ChapterMeta
               status={chapterStatus}
               statusPending={statusPending}
