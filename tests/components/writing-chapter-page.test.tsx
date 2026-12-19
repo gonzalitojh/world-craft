@@ -29,6 +29,11 @@ import type {
   WritingChapterSetStatusInput,
   WritingChapterStatus,
   WritingChapterSummary,
+  WritingMarginNote,
+  WritingMarginNoteCreateInput,
+  WritingMarginNoteListInput,
+  WritingMarginNoteRemoveResult,
+  WritingMarginNoteUpdateInput,
   WritingSceneSeparator,
 } from '@/shared/contracts/writing';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
@@ -143,6 +148,19 @@ function richDocument(text: string): EntityRichTextDocument {
   return document;
 }
 
+function makeNote(
+  overrides: Partial<WritingMarginNote> = {},
+): WritingMarginNote {
+  return {
+    id: 'note-1',
+    text: 'Revisar la escena del faro.',
+    resolved: false,
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    ...overrides,
+  };
+}
+
 const formats = createFormatters('es');
 
 /**
@@ -183,7 +201,14 @@ function goalProgress(): HTMLElement | null {
 /** Subconjunto de la API de escritura que consume la página. */
 type ChapterPageApi = Pick<
   WorldCraftWritingApi,
-  'getChapter' | 'saveChapter' | 'setChapterStatus' | 'setChapterSeparators'
+  | 'getChapter'
+  | 'saveChapter'
+  | 'setChapterStatus'
+  | 'setChapterSeparators'
+  | 'listMarginNotes'
+  | 'createMarginNote'
+  | 'updateMarginNote'
+  | 'removeMarginNote'
 >;
 
 function installWritingApi(
@@ -206,6 +231,23 @@ function installWritingApi(
       separators,
     }: WritingChapterSetSeparatorsInput) =>
       ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    listMarginNotes: async () => ipcOk<readonly WritingMarginNote[]>([]),
+    createMarginNote: async ({ text }: WritingMarginNoteCreateInput) =>
+      ipcOk(makeNote({ text })),
+    updateMarginNote: async ({
+      noteId,
+      text,
+      resolved,
+    }: WritingMarginNoteUpdateInput) =>
+      ipcOk(
+        makeNote({
+          id: noteId,
+          ...(text === undefined ? {} : { text }),
+          ...(resolved === undefined ? {} : { resolved }),
+        }),
+      ),
+    removeMarginNote: async () =>
+      ipcOk<WritingMarginNoteRemoveResult>({ removed: true }),
     ...overrides,
   };
 
@@ -1562,5 +1604,188 @@ describe('estado y separadores del capítulo', () => {
       expect(editorContent()).toHaveTextContent('⁂');
     });
     expect(editorContent()).not.toHaveFocus();
+  });
+});
+
+describe('notas al margen del capítulo', () => {
+  function notesToggle(): HTMLElement {
+    return screen.getByRole('button', {
+      name: messages.writing.marginNotes.expand,
+    });
+  }
+
+  function collapseButton(): HTMLElement {
+    return screen.getByRole('button', {
+      name: messages.writing.marginNotes.collapse,
+    });
+  }
+
+  it('carga las notas del capítulo activo solo al desplegar el panel', async () => {
+    const user = userEvent.setup();
+    const note = makeNote({ text: 'Revisar el faro.' });
+    const listMarginNotes = vi.fn(async () => ipcOk([note]));
+
+    installWritingApi({ listMarginNotes });
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    // El panel arranca plegado: no pide nada hasta abrirse.
+    expect(listMarginNotes).not.toHaveBeenCalled();
+
+    await user.click(notesToggle());
+
+    expect(await screen.findByText(note.text)).toBeInTheDocument();
+    expect(listMarginNotes).toHaveBeenCalledWith({
+      worldId: WORLD_A,
+      chapterId: 'cap-1',
+    });
+  });
+
+  it('plegar y desplegar no pierde el texto en edición', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(editorContent()).toHaveTextContent('—');
+
+    await user.click(notesToggle());
+    await user.click(collapseButton());
+
+    // El editor no se remonta: plegar solo oculta el panel de notas.
+    expect(editorContent()).toHaveTextContent('—');
+    expect(notesToggle()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('una mutación de notas recarga solo las notas sin tocar el borrador', async () => {
+    const user = userEvent.setup();
+    let stored: readonly WritingMarginNote[] = [];
+    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(
+        makeDetail(
+          makeChapter({ id: chapterId }),
+          richDocument('Texto estable'),
+        ),
+      ),
+    );
+    const listMarginNotes = vi.fn(async () => ipcOk(stored));
+    const createMarginNote = vi.fn(
+      async ({ text }: WritingMarginNoteCreateInput) => {
+        const created = makeNote({ id: 'note-new', text });
+
+        stored = [created];
+
+        return ipcOk(created);
+      },
+    );
+
+    installWritingApi({ getChapter, listMarginNotes, createMarginNote });
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto estable');
+    });
+
+    const chapterCalls = getChapter.mock.calls.length;
+    const editorBefore = editorContent().innerHTML;
+
+    await user.click(notesToggle());
+    await screen.findByText(messages.writing.marginNotes.emptyTitle);
+
+    await user.type(
+      screen.getByRole('textbox', {
+        name: messages.writing.marginNotes.compose.label,
+      }),
+      'Apuntar el faro',
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.writing.marginNotes.compose.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(listMarginNotes).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText('Apuntar el faro')).toBeInTheDocument();
+    // Solo se recargan las notas: el capítulo y el borrador no se vuelven a pedir.
+    expect(getChapter).toHaveBeenCalledTimes(chapterCalls);
+    expect(editorContent().innerHTML).toBe(editorBefore);
+  });
+
+  it('cambiar de capítulo recarga las notas del nuevo y descarta las del anterior', async () => {
+    const user = userEvent.setup();
+    const listMarginNotes = vi.fn(
+      async ({ chapterId }: WritingMarginNoteListInput) =>
+        ipcOk(
+          chapterId === 'cap-1'
+            ? [makeNote({ id: 'note-1', text: 'Nota uno' })]
+            : [makeNote({ id: 'note-2', text: 'Nota dos' })],
+        ),
+    );
+
+    installWritingApi({ listMarginNotes });
+
+    const view = renderPage('cap-1');
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    await user.click(notesToggle());
+
+    expect(await screen.findByText('Nota uno')).toBeInTheDocument();
+
+    rerenderPage(view, 'cap-2');
+
+    await waitFor(() => {
+      expect(listMarginNotes).toHaveBeenLastCalledWith({
+        worldId: WORLD_A,
+        chapterId: 'cap-2',
+      });
+    });
+    expect(await screen.findByText('Nota dos')).toBeInTheDocument();
+    expect(screen.queryByText('Nota uno')).not.toBeInTheDocument();
+  });
+
+  it('un error de IPC en las notas avisa y reintenta', async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    const listMarginNotes = vi.fn(async () =>
+      failing
+        ? ipcErr('INTERNAL_ERROR')
+        : ipcOk([makeNote({ text: 'Nota recuperada' })]),
+    );
+
+    installWritingApi({ listMarginNotes });
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    await user.click(notesToggle());
+
+    expect(
+      await screen.findByText(messages.writing.marginNotes.loadError),
+    ).toBeInTheDocument();
+
+    failing = false;
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.marginNotes.retry }),
+    );
+
+    expect(await screen.findByText('Nota recuperada')).toBeInTheDocument();
   });
 });

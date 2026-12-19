@@ -2401,6 +2401,63 @@ export const es = {
       separatorsError:
         'No se pudieron guardar los separadores del capítulo. Vuelve a intentarlo.',
     },
+    marginNotes: {
+      title: 'Notas al margen',
+      listLabel: 'Notas del capítulo',
+      collapse: 'Plegar',
+      expand: 'Desplegar',
+      count: {
+        one: '{count} nota',
+        other: '{count} notas',
+      },
+      loading: 'Cargando las notas al margen…',
+      loadError: 'No se pudieron cargar las notas al margen.',
+      retry: 'Volver a intentar',
+      emptyTitle: 'Sin notas al margen',
+      emptyDescription:
+        'Anota dudas, giros o recordatorios del capítulo: no forman parte del texto.',
+      resolved: 'Resuelta',
+      compose: {
+        label: 'Nueva nota',
+        placeholder: 'Una duda, un detalle a revisar, un giro pendiente…',
+        hint: (max: string): string =>
+          `Hasta ${max} caracteres. Enter añade; Mayús + Enter crea una línea nueva.`,
+        submit: 'Añadir nota',
+        required: 'Escribe el texto de la nota.',
+        tooLong: (max: string): string =>
+          `La nota no puede superar los ${max} caracteres.`,
+        error: 'No se pudo añadir la nota. El texto sigue en el campo.',
+      },
+      resolve: 'Resolver',
+      reopen: 'Reabrir',
+      resolveNamed: (excerpt: string): string =>
+        `Marcar resuelta la nota «${excerpt}»`,
+      reopenNamed: (excerpt: string): string => `Reabrir la nota «${excerpt}»`,
+      resolveError:
+        'No se pudo cambiar el estado de la nota. Vuelve a intentarlo.',
+      missing: 'La nota ya no existe. Actualiza la lista.',
+      edit: {
+        action: 'Editar',
+        label: 'Texto de la nota',
+        save: 'Guardar',
+        cancel: 'Cancelar',
+        required: 'Escribe el texto de la nota.',
+        tooLong: (max: string): string =>
+          `La nota no puede superar los ${max} caracteres.`,
+        error: 'No se pudo guardar la nota. El texto sigue en el campo.',
+      },
+      editNamed: (excerpt: string): string => `Editar la nota «${excerpt}»`,
+      remove: {
+        action: 'Eliminar',
+        named: (excerpt: string): string => `Eliminar la nota «${excerpt}»`,
+        title: 'Eliminar nota',
+        description: (excerpt: string): string =>
+          `Se eliminará la nota «${excerpt}». Esta acción no se puede deshacer.`,
+        submit: 'Eliminar',
+        cancel: 'Cancelar',
+        error: 'No se pudo eliminar la nota. Vuelve a intentarlo.',
+      },
+    },
     history: {
       title: 'Historial',
       listLabel: 'Versiones del capítulo',

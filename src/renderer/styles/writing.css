@@ -214,6 +214,20 @@
   max-inline-size: 52rem;
 }
 
+/* Con las notas desplegadas la página se ensancha para no robar ancho de
+ * lectura al editor: el panel acompaña, no lo empuja. */
+.wc-writing-chapter-page--notes {
+  max-inline-size: 72rem;
+}
+
+/* Editor y notas comparten fila; en ventanas estrechas las notas caen debajo. */
+.wc-writing-chapter-page__workspace {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
 .wc-writing-chapter-page__header {
   display: flex;
   flex-direction: column;
@@ -379,7 +393,8 @@
  */
 .wc-writing-chapter-page--focus .wc-writing-chapter-page__header,
 .wc-writing-chapter-page--focus .wc-writing-editor__actions,
-.wc-writing-chapter-page--focus .wc-editor__toolbar {
+.wc-writing-chapter-page--focus .wc-editor__toolbar,
+.wc-writing-chapter-page--focus .wc-writing-margin-notes {
   display: none;
 }
 
@@ -387,6 +402,173 @@
   border-color: transparent;
   border-radius: var(--radius-md);
   background-color: transparent;
+}
+
+/* --- Notas al margen ------------------------------------------------------ */
+
+/*
+ * Panel lateral plegable del capítulo: superficie propia para no confundirse
+ * con el manuscrito, lista con scroll acotado cuando hay muchas notas y texto
+ * que nunca desborda en horizontal.
+ */
+.wc-writing-chapter-page__editor {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.wc-writing-margin-notes {
+  display: flex;
+  flex: 0 0 18rem;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.wc-writing-margin-notes__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-margin-notes__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-normal);
+}
+
+.wc-writing-margin-notes__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.wc-writing-margin-notes__composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-margin-notes__composer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.wc-writing-margin-notes__loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.wc-writing-margin-notes__count {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.wc-writing-margin-notes__list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-block-size: 24rem;
+  padding: 0;
+  margin: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.wc-writing-margin-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.wc-writing-margin-note + .wc-writing-margin-note {
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-writing-margin-note__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-margin-note__date {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.wc-writing-margin-note__text {
+  margin: 0;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Una nota resuelta se distingue por la insignia y se atenúa sin ocultarse. */
+.wc-writing-margin-note--resolved .wc-writing-margin-note__text {
+  color: var(--muted);
+}
+
+.wc-writing-margin-note__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-writing-margin-note__editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-margin-note__editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+@media (max-width: 72rem) {
+  .wc-writing-chapter-page__workspace {
+    flex-direction: column;
+  }
+
+  .wc-writing-margin-notes {
+    flex-basis: auto;
+    inline-size: 100%;
+  }
+
+  .wc-writing-margin-notes__list {
+    max-block-size: none;
+  }
+
+  .wc-writing-margin-note__actions,
+  .wc-writing-margin-note__editor-actions {
+    justify-content: flex-start;
+  }
 }
 
 /* --- Historial del capítulo ---------------------------------------------- */

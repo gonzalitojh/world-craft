@@ -27,6 +27,7 @@ import {
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type {
   WritingChapterStatus,
+  WritingMarginNote,
   WritingSceneSeparator,
 } from '../../shared/contracts/writing';
 import type { WorldDetail } from '../../shared/contracts/worlds';
@@ -37,6 +38,10 @@ import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { cx } from '../lib/class-names';
 import { WritingEditor } from './writing-editor';
+import {
+  WritingMarginNotes,
+  type MarginNotesStatus,
+} from './writing-margin-notes';
 import {
   useWritingAutosave,
   type WritingAutosaveState,
@@ -602,6 +607,19 @@ export function WritingChapterPage({
   const [separatorsPending, setSeparatorsPending] = useState(false);
   const [separatorsError, setSeparatorsError] = useState(false);
 
+  // Notas al margen: el plegado es de la página y sobrevive al cambio de
+  // capítulo; la lista y su lectura pertenecen al capítulo activo, así que se
+  // identifican por la misma clave y una respuesta tardía no pisa a otro.
+  const [marginNotesOpen, setMarginNotesOpen] = useState(false);
+  const [marginNotes, setMarginNotes] = useState<readonly WritingMarginNote[]>(
+    [],
+  );
+  const [marginNotesState, setMarginNotesState] = useState<{
+    readonly key: string | null;
+    readonly status: MarginNotesStatus;
+  }>({ key: null, status: 'idle' });
+  const [marginNotesToken, setMarginNotesToken] = useState(0);
+
   // Reflejos de la clave del capítulo y de los metadatos vigentes: los
   // callbacks leen el valor actual sin depender del estado por closure y una
   // respuesta tardía de otro capítulo se descarta al comparar la clave.
@@ -717,6 +735,70 @@ export function WritingChapterPage({
       cancelled = true;
     };
   }, [api, flush, worldId, bookId, chapterId, revision]);
+
+  // Sin resultado para la clave abierta se pinta «cargando»: el efecto no fija
+  // estado de forma síncrona.
+  const marginNotesStatus: MarginNotesStatus = !marginNotesOpen
+    ? 'idle'
+    : marginNotesState.key === chapterKey
+      ? marginNotesState.status
+      : 'loading';
+  // Las notas de otro capítulo nunca se pintan con la clave nueva.
+  const currentMarginNotes =
+    marginNotesState.key === chapterKey ? marginNotes : [];
+
+  useEffect(() => {
+    if (!marginNotesOpen) {
+      return;
+    }
+
+    const key = chapterKey;
+    let cancelled = false;
+
+    // Carga diferida para no fijar estado de forma síncrona en el efecto.
+    const timer = window.setTimeout(() => {
+      void api
+        .listMarginNotes({ worldId, chapterId })
+        .then((result) => {
+          if (cancelled) {
+            return;
+          }
+
+          if (!result.ok) {
+            setMarginNotesState({ key, status: 'error' });
+            return;
+          }
+
+          setMarginNotes(result.data);
+          setMarginNotesState({ key, status: 'ready' });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setMarginNotesState({ key, status: 'error' });
+          }
+        });
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [api, chapterKey, chapterId, marginNotesOpen, marginNotesToken, worldId]);
+
+  const toggleMarginNotes = useCallback((open: boolean): void => {
+    setMarginNotesOpen(open);
+  }, []);
+
+  // Tras una mutación del panel solo se recargan las notas: el borrador del
+  // editor y su cola de autoguardado no se tocan.
+  const reloadMarginNotes = useCallback((): void => {
+    setMarginNotesToken((token) => token + 1);
+  }, []);
+
+  const retryMarginNotes = useCallback((): void => {
+    setMarginNotesState({ key: chapterKey, status: 'loading' });
+    setMarginNotesToken((token) => token + 1);
+  }, [chapterKey]);
 
   // Sin distracciones se sale con Escape. Se respeta el Escape que ya consumió
   // un menú o diálogo abierto para no cerrar dos capas de golpe.
@@ -1027,6 +1109,7 @@ export function WritingChapterPage({
       className={cx(
         'wc-page',
         'wc-writing-chapter-page',
+        marginNotesOpen && 'wc-writing-chapter-page--notes',
         reading.distractionFree && 'wc-writing-chapter-page--focus',
       )}
     >
@@ -1076,20 +1159,33 @@ export function WritingChapterPage({
               onRemoveSeparator={removeSeparator}
             />
           </header>
-          <div
-            className="wc-writing-chapter-page__editor"
-            style={editorStyle}
-            onBlur={handleEditorBlur}
-          >
-            <WritingEditor
-              document={current.draft}
-              chapterTitle={current.title}
-              candidates={candidates.candidates}
-              candidatesState={candidates.state}
-              onRetryCandidates={candidates.retry}
-              onChange={handleChange}
-              onOpenEntity={onOpenEntity}
-              editorRef={editorRef}
+          <div className="wc-writing-chapter-page__workspace">
+            <div
+              className="wc-writing-chapter-page__editor"
+              style={editorStyle}
+              onBlur={handleEditorBlur}
+            >
+              <WritingEditor
+                document={current.draft}
+                chapterTitle={current.title}
+                candidates={candidates.candidates}
+                candidatesState={candidates.state}
+                onRetryCandidates={candidates.retry}
+                onChange={handleChange}
+                onOpenEntity={onOpenEntity}
+                editorRef={editorRef}
+              />
+            </div>
+            <WritingMarginNotes
+              key={chapterKey}
+              worldId={worldId}
+              chapterId={chapterId}
+              open={marginNotesOpen}
+              onToggle={toggleMarginNotes}
+              notes={currentMarginNotes}
+              status={marginNotesStatus}
+              onRetry={retryMarginNotes}
+              onChanged={reloadMarginNotes}
             />
           </div>
         </>
