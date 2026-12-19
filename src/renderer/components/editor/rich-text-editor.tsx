@@ -91,6 +91,12 @@ const EMPTY_DOCUMENT: EntityRichTextDocument = {
   content: [{ type: 'paragraph' }],
 };
 
+/**
+ * Espera antes de aplicar el corrector y el idioma al área editable, en ms.
+ * Difiere los cambios de props para no competir con la escritura.
+ */
+export const SPELLCHECK_DEBOUNCE_MS = 300;
+
 /** Rango de un enlace resuelto sobre el documento. */
 interface LinkRange {
   readonly href: string;
@@ -277,12 +283,10 @@ export function RichTextEditor({
     shouldRerenderOnTransaction: true,
     content: (document ?? EMPTY_DOCUMENT) as never,
     editorProps: {
+      // El corrector y el idioma los gestiona el efecto debounced de abajo:
+      // Tiptap reaplica estas opciones en cada render y pisaría la espera.
       attributes: {
         class: 'wc-editor__content',
-        ...(spellCheck === undefined
-          ? {}
-          : { spellcheck: spellCheck ? 'true' : 'false' }),
-        ...(language === undefined ? {} : { lang: language }),
       },
     },
     onUpdate: ({ editor: current }) => {
@@ -451,8 +455,10 @@ export function RichTextEditor({
   ]);
 
   // El corrector y el idioma son atributos del área editable, no del
-  // documento: se actualizan en el DOM sin transacción para que el cambio sea
-  // inmediato y no dispare `onUpdate` ni el autoguardado.
+  // documento: se actualizan en el DOM sin transacción para que no disparen
+  // `onUpdate` ni el autoguardado. Los cambios esperan un instante para no
+  // competir con la escritura: cada uno reinicia el timer y el desmontaje lo
+  // cancela. Apagar el corrector se aplica de inmediato.
   useEffect(() => {
     if (editor === null) {
       return;
@@ -460,17 +466,27 @@ export function RichTextEditor({
 
     const dom = editor.view.dom;
 
-    if (spellCheck === undefined) {
-      dom.removeAttribute('spellcheck');
-    } else {
-      dom.setAttribute('spellcheck', spellCheck ? 'true' : 'false');
+    if (spellCheck === false) {
+      dom.setAttribute('spellcheck', 'false');
     }
 
-    if (language === undefined) {
-      dom.removeAttribute('lang');
-    } else {
-      dom.setAttribute('lang', language);
-    }
+    const timer = window.setTimeout(() => {
+      if (spellCheck === undefined) {
+        dom.removeAttribute('spellcheck');
+      } else {
+        dom.setAttribute('spellcheck', spellCheck ? 'true' : 'false');
+      }
+
+      if (language === undefined) {
+        dom.removeAttribute('lang');
+      } else {
+        dom.setAttribute('lang', language);
+      }
+    }, SPELLCHECK_DEBOUNCE_MS);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [editor, spellCheck, language]);
 
   useEffect(() => {

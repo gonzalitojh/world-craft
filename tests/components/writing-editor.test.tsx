@@ -851,7 +851,9 @@ describe('editor de novela', () => {
         name: messages.writing.editor.spellCheck,
       }),
     ).toBeChecked();
-    expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+    await waitFor(() => {
+      expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+    });
     expect(editorElement()).toHaveAttribute('lang', 'es');
   });
 

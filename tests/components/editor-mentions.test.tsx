@@ -8,9 +8,12 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, type RefObject } from 'react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { RichTextEditor } from '@/renderer/components/editor/rich-text-editor';
+import {
+  RichTextEditor,
+  SPELLCHECK_DEBOUNCE_MS,
+} from '@/renderer/components/editor/rich-text-editor';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import type {
@@ -1316,6 +1319,10 @@ describe('modo lectura', () => {
 });
 
 describe('corrector ortográfico e idioma', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('sin props no declara corrector ni idioma', async () => {
     const { editorRef } = renderEditor();
 
@@ -1325,13 +1332,78 @@ describe('corrector ortográfico e idioma', () => {
     expect(editorElement()).not.toHaveAttribute('lang');
   });
 
-  it('aplica spellcheck y lang al área editable', async () => {
+  it('aplica spellcheck y lang al área editable tras la espera', async () => {
     const { editorRef } = renderEditor({ spellCheck: true, language: 'es' });
 
     await ready(editorRef);
 
-    expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+    await waitFor(() => {
+      expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+    });
     expect(editorElement()).toHaveAttribute('lang', 'es');
+  });
+
+  it('cambiar el idioma espera la pausa antes de escribir el atributo', () => {
+    vi.useFakeTimers();
+    const { rerenderWith } = renderEditor({ language: 'es' });
+
+    rerenderWith({ language: 'en' });
+
+    act(() => {
+      vi.advanceTimersByTime(SPELLCHECK_DEBOUNCE_MS - 1);
+    });
+    expect(editorElement()).not.toHaveAttribute('lang');
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(editorElement()).toHaveAttribute('lang', 'en');
+  });
+
+  it('cambios rápidos dejan solo el último valor', () => {
+    vi.useFakeTimers();
+    const { rerenderWith } = renderEditor({ language: 'es' });
+
+    rerenderWith({ language: 'en' });
+    rerenderWith({ language: 'fr' });
+
+    act(() => {
+      vi.advanceTimersByTime(SPELLCHECK_DEBOUNCE_MS);
+    });
+
+    expect(editorElement()).toHaveAttribute('lang', 'fr');
+  });
+
+  it('desactivar el corrector es inmediato y volver a activarlo espera', () => {
+    vi.useFakeTimers();
+    const { rerenderWith } = renderEditor({ spellCheck: true });
+
+    rerenderWith({ spellCheck: false });
+    expect(editorElement()).toHaveAttribute('spellcheck', 'false');
+
+    rerenderWith({ spellCheck: true });
+    expect(editorElement()).toHaveAttribute('spellcheck', 'false');
+
+    act(() => {
+      vi.advanceTimersByTime(SPELLCHECK_DEBOUNCE_MS);
+    });
+    expect(editorElement()).toHaveAttribute('spellcheck', 'true');
+  });
+
+  it('desmontar antes de la espera descarta el cambio pendiente', () => {
+    vi.useFakeTimers();
+    const { rerenderWith, unmount } = renderEditor();
+
+    const dom = editorElement();
+
+    rerenderWith({ language: 'en' });
+    unmount();
+
+    act(() => {
+      vi.advanceTimersByTime(SPELLCHECK_DEBOUNCE_MS);
+    });
+
+    expect(dom).not.toHaveAttribute('lang');
   });
 
   it('desactivar el corrector actualiza el atributo sin tocar el documento', async () => {
@@ -1349,6 +1421,9 @@ describe('corrector ortográfico e idioma', () => {
     });
     const editor = await ready(editorRef);
 
+    await waitFor(() => {
+      expect(editorElement()).toHaveAttribute('lang', 'es');
+    });
     onChange.mockClear();
 
     rerenderWith({ spellCheck: false });
