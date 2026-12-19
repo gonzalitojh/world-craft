@@ -29,6 +29,8 @@ export interface MainMessages {
     readonly exportFilterNames: {
       readonly markdown: string;
       readonly text: string;
+      readonly docx: string;
+      readonly epub: string;
     };
   };
   readonly maps: {
@@ -135,6 +137,8 @@ export const messages: MainMessages = {
     exportFilterNames: {
       markdown: 'Markdown',
       text: 'Texto plano',
+      docx: 'Documento Word',
+      epub: 'Libro electrónico',
     },
   },
   maps: {

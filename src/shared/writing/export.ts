@@ -1,5 +1,6 @@
 /**
- * Serializadores puros del manuscrito de escritura a Markdown y texto plano.
+ * Serializadores puros del manuscrito de escritura a Markdown, texto plano,
+ * XHTML y OOXML, más el manifiesto JSON que empaqueta el proceso principal.
  *
  * Este módulo no conoce Electron, el DOM ni Node: recibe el documento
  * enriquecido (JSON de ProseMirror) y devuelve una cadena. Tampoco filtra
@@ -11,15 +12,24 @@
  * inválido produce una cadena vacía en lugar de una excepción.
  *
  * Los enlaces internos se conservan solo como texto: la exportación no emite
- * URLs. En Markdown se escapan los caracteres reservados de títulos,
- * descripción y resumen. Ningún resultado termina con un salto de línea.
+ * URLs ni identificadores. En Markdown se escapan los caracteres reservados de
+ * títulos, descripción y resumen; en XHTML y OOXML se escapa todo el texto.
+ * Ningún resultado termina con un salto de línea.
  */
-import type {
-  EntityRichTextDocument,
-  EntityRichTextMark,
-  EntityRichTextNode,
+import {
+  isEntityRichTextDocument,
+  type EntityRichTextDocument,
+  type EntityRichTextMark,
+  type EntityRichTextNode,
 } from '../contracts/entities';
-import type { WritingExportFormat } from '../contracts/writing';
+import {
+  WRITING_BOOK_DESCRIPTION_MAX_LENGTH,
+  WRITING_BOOK_TITLE_MAX_LENGTH,
+  WRITING_CHAPTERS_MAX_PER_WORLD,
+  WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
+  WRITING_CHAPTER_TITLE_MAX_LENGTH,
+  type WritingExportFormat,
+} from '../contracts/writing';
 
 /** Libro que se exporta: título y descripción corta opcional. */
 export interface WritingExportBook {
@@ -85,9 +95,11 @@ export function serializeWritingDocumentText(
 /**
  * Compone la exportación completa de un libro en el formato pedido.
  *
- * Un formato desconocido en tiempo de ejecución cae en texto sin lanzar, igual
- * que un documento inválido produce cuerpo vacío. El resultado no termina con
- * salto de línea.
+ * Markdown y texto se serializan aquí; `docx` y `epub` devuelven el manifiesto
+ * JSON del libro, que el proceso principal valida y empaqueta. Un formato
+ * desconocido en tiempo de ejecución cae en texto sin lanzar, igual que un
+ * documento inválido produce cuerpo vacío. El resultado no termina con salto
+ * de línea.
  */
 export function exportWritingBook(
   book: WritingExportBook,
@@ -95,9 +107,17 @@ export function exportWritingBook(
   format: WritingExportFormat,
   options?: WritingExportOptions,
 ): string {
-  return format === 'markdown'
-    ? exportWritingBookMarkdown(book, chapters, options)
-    : exportWritingBookText(book, chapters, options);
+  switch (format) {
+    case 'markdown':
+      return exportWritingBookMarkdown(book, chapters, options);
+
+    case 'docx':
+    case 'epub':
+      return serializeWritingExportPackage(book, chapters, options);
+
+    default:
+      return exportWritingBookText(book, chapters, options);
+  }
 }
 
 /**
@@ -167,6 +187,843 @@ export function exportWritingBookText(
   });
 
   return parts.join('\n\n');
+}
+
+/** Extensiones canónicas por formato de exportación. */
+export const WRITING_EXPORT_EXTENSIONS: Readonly<
+  Record<WritingExportFormat, string>
+> = Object.freeze({
+  markdown: 'md',
+  text: 'txt',
+  docx: 'docx',
+  epub: 'epub',
+});
+
+/**
+ * Formatos que viajan como manifiesto JSON y se empaquetan en el main.
+ *
+ * El renderer no pre-renderiza HTML ni OOXML: solo describe el libro, y el
+ * proceso principal escapa cada texto al construir el paquete.
+ */
+export const WRITING_EXPORT_PACKAGE_FORMATS = ['docx', 'epub'] as const;
+
+export type WritingExportPackageFormat =
+  (typeof WRITING_EXPORT_PACKAGE_FORMATS)[number];
+
+/** Indica si un formato se transporta como manifiesto y se empaqueta. */
+export function isWritingExportPackageFormat(
+  value: unknown,
+): value is WritingExportPackageFormat {
+  return (
+    typeof value === 'string' &&
+    (WRITING_EXPORT_PACKAGE_FORMATS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Capítulo del manifiesto de exportación.
+ *
+ * No lleva `orderIndex`: el manifiesto ya viaja ordenado. `document` es el
+ * documento enriquecido validado o `null` cuando el capítulo no tiene cuerpo.
+ */
+export interface WritingExportPackageChapter {
+  readonly title: string;
+  readonly summary?: string | undefined;
+  readonly document: EntityRichTextDocument | null;
+}
+
+/** Manifiesto completo de un libro listo para empaquetar en DOCX o EPUB. */
+export interface WritingExportPackage {
+  readonly title: string;
+  readonly description?: string | undefined;
+  readonly chapters: readonly WritingExportPackageChapter[];
+}
+
+/**
+ * Compone el manifiesto de exportación de un libro.
+ *
+ * Ordena por `orderIndex`, aplica `omitEmptyChapters` con el mismo criterio
+ * que la exportación de texto (resumen o cuerpo visible) y recorta título,
+ * descripción y resumen. Las cadenas opcionales vacías se omiten en lugar de
+ * viajar como `undefined` explícito.
+ */
+export function buildWritingExportPackage(
+  book: WritingExportBook,
+  chapters: readonly WritingExportChapter[],
+  options?: WritingExportOptions,
+): WritingExportPackage {
+  const title = book.title.trim();
+  const description = (book.description ?? '').trim();
+  // Misma preparación que la exportación de texto: orden por `orderIndex` y
+  // descarte de capítulos vacíos cuando se pide.
+  const entries = prepareExportEntries(chapters, options, (chapter) =>
+    serializeWritingDocumentText(chapter.document),
+  );
+
+  return {
+    title,
+    ...(description.length > 0 ? { description } : {}),
+    chapters: entries.map(({ chapter }) => {
+      const summary = (chapter.summary ?? '').trim();
+
+      return {
+        title: chapter.title.trim(),
+        ...(summary.length > 0 ? { summary } : {}),
+        document: chapter.document,
+      };
+    }),
+  };
+}
+
+/** Serializa el manifiesto de exportación a JSON para transportarlo. */
+export function serializeWritingExportPackage(
+  book: WritingExportBook,
+  chapters: readonly WritingExportChapter[],
+  options?: WritingExportOptions,
+): string {
+  return JSON.stringify(buildWritingExportPackage(book, chapters, options));
+}
+
+/**
+ * Lee y valida un manifiesto de exportación.
+ *
+ * Acepta bytes UTF-8 (con decodificación fatal) o una cadena, tolera un BOM
+ * inicial y exige solo claves conocidas con longitudes dentro del contrato.
+ * Devuelve una copia normalizada o `null` si algo no encaja: nunca lanza.
+ */
+export function parseWritingExportPackage(
+  value: Uint8Array | string,
+): WritingExportPackage | null {
+  const json = typeof value === 'string' ? stripBom(value) : decodeUtf8(value);
+
+  if (json === null) {
+    return null;
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return null;
+  }
+
+  if (
+    !isRecord(parsed) ||
+    !hasOnlyKeys(parsed, ['title', 'description', 'chapters'])
+  ) {
+    return null;
+  }
+
+  const title = readPackageText(parsed.title, WRITING_BOOK_TITLE_MAX_LENGTH);
+
+  if (title === null) {
+    return null;
+  }
+
+  const description =
+    parsed.description === undefined
+      ? undefined
+      : readPackageText(
+          parsed.description,
+          WRITING_BOOK_DESCRIPTION_MAX_LENGTH,
+        );
+
+  if (description === null) {
+    return null;
+  }
+
+  if (
+    !Array.isArray(parsed.chapters) ||
+    parsed.chapters.length > WRITING_CHAPTERS_MAX_PER_WORLD
+  ) {
+    return null;
+  }
+
+  const chapters: WritingExportPackageChapter[] = [];
+
+  for (const chapter of parsed.chapters) {
+    const parsedChapter = parsePackageChapter(chapter);
+
+    if (parsedChapter === null) {
+      return null;
+    }
+
+    chapters.push(parsedChapter);
+  }
+
+  return {
+    title,
+    ...(description !== undefined && description.length > 0
+      ? { description }
+      : {}),
+    chapters,
+  };
+}
+
+/**
+ * Serializa un documento enriquecido a un fragmento XHTML seguro.
+ *
+ * Escapa siempre el texto y descarta los caracteres de control que XML 1.0 no
+ * admite. Los enlaces internos y las menciones solo aportan su texto, nunca
+ * `href` ni identificadores. Devuelve cadena vacía para `null` o documentos
+ * inválidos y recorre los nodos desconocidos por su contenido o su texto.
+ */
+export function serializeWritingDocumentXhtml(
+  document: EntityRichTextDocument | null,
+): string {
+  if (!isRecord(document)) {
+    return '';
+  }
+
+  return serializeXhtmlBlocks(documentNodes(document));
+}
+
+/**
+ * Serializa un documento enriquecido a un fragmento WordprocessingML.
+ *
+ * Devuelve solo elementos `<w:p>` (y los runs que contienen). Aplica las mismas
+ * reglas de tolerancia y escapado que el XHTML: nada del documento se emite sin
+ * escapar y un documento inválido produce cadena vacía.
+ */
+export function serializeWritingDocumentOoxml(
+  document: EntityRichTextDocument | null,
+): string {
+  if (!isRecord(document)) {
+    return '';
+  }
+
+  return serializeOoxmlBlocks(documentNodes(document), 0);
+}
+
+function parsePackageChapter(
+  value: unknown,
+): WritingExportPackageChapter | null {
+  if (
+    !isRecord(value) ||
+    !hasOnlyKeys(value, ['title', 'summary', 'document'])
+  ) {
+    return null;
+  }
+
+  const title = readPackageText(value.title, WRITING_CHAPTER_TITLE_MAX_LENGTH);
+
+  if (title === null) {
+    return null;
+  }
+
+  const summary =
+    value.summary === undefined
+      ? undefined
+      : readPackageText(value.summary, WRITING_CHAPTER_SUMMARY_MAX_LENGTH);
+
+  if (summary === null) {
+    return null;
+  }
+
+  const candidateDocument = value.document;
+  let document: EntityRichTextDocument | null = null;
+
+  if (candidateDocument !== null) {
+    if (
+      !isEntityRichTextDocument(candidateDocument) ||
+      !isBoundedDocument(candidateDocument)
+    ) {
+      return null;
+    }
+
+    document = candidateDocument;
+  }
+
+  return {
+    title,
+    ...(summary !== undefined && summary.length > 0 ? { summary } : {}),
+    document,
+  };
+}
+
+/**
+ * Cotas del documento enriquecido de un manifiesto.
+ *
+ * Los serializadores XHTML/OOXML recorren el documento en recursión: un
+ * manifiesto manipulado con anidamiento desmedido agotaría la pila del proceso
+ * principal. Un documento real de escritura queda muy por debajo de ambas.
+ */
+const WRITING_EXPORT_DOCUMENT_MAX_DEPTH = 100;
+const WRITING_EXPORT_DOCUMENT_MAX_NODES = 500_000;
+
+/**
+ * Recorre el documento de forma iterativa y comprueba sus cotas.
+ *
+ * No sustituye a `isEntityRichTextDocument`: lo complementa para que el
+ * proceso principal no confíe en la profundidad de un JSON ajeno.
+ */
+function isBoundedDocument(document: EntityRichTextDocument): boolean {
+  const pending: Array<{ readonly node: unknown; readonly depth: number }> = [
+    { node: document, depth: 0 },
+  ];
+  let visited = 0;
+
+  while (pending.length > 0) {
+    const entry = pending.pop();
+
+    if (entry === undefined) {
+      break;
+    }
+
+    visited += 1;
+
+    if (
+      entry.depth > WRITING_EXPORT_DOCUMENT_MAX_DEPTH ||
+      visited > WRITING_EXPORT_DOCUMENT_MAX_NODES
+    ) {
+      return false;
+    }
+
+    if (!isRecord(entry.node) || !Array.isArray(entry.node.content)) {
+      continue;
+    }
+
+    for (const child of entry.node.content) {
+      pending.push({ node: child, depth: entry.depth + 1 });
+    }
+  }
+
+  return true;
+}
+
+function readPackageText(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string' || value.length > maxLength) {
+    return null;
+  }
+
+  return value.trim();
+}
+
+function hasOnlyKeys(
+  record: Record<string, unknown>,
+  allowed: readonly string[],
+): boolean {
+  return Object.keys(record).every((key) => allowed.includes(key));
+}
+
+function stripBom(value: string): string {
+  return value.startsWith('\uFEFF') ? value.slice(1) : value;
+}
+
+/**
+ * Decodifica bytes UTF-8 de forma fatal.
+ *
+ * `TextDecoder` ya descarta un BOM inicial; los bytes truncados o binarios
+ * devuelven `null` en lugar de una cadena con reemplazos.
+ */
+function decodeUtf8(value: Uint8Array): string | null {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(value);
+  } catch {
+    return null;
+  }
+}
+
+function serializeXhtmlBlocks(nodes: readonly unknown[]): string {
+  const blocks: string[] = [];
+
+  for (const node of nodes) {
+    const block = serializeXhtmlBlock(node);
+
+    if (block.length > 0) {
+      blocks.push(block);
+    }
+  }
+
+  return blocks.join('\n');
+}
+
+function serializeXhtmlBlock(node: unknown): string {
+  if (!isRecord(node)) {
+    return '';
+  }
+
+  switch (node.type) {
+    case 'paragraph': {
+      const inner = serializeXhtmlInline(blockContent(node));
+
+      return inner.trim().length === 0 ? '' : `<p>${inner}</p>`;
+    }
+
+    case 'heading': {
+      const inner = serializeXhtmlInline(blockContent(node));
+
+      if (inner.trim().length === 0) {
+        return '';
+      }
+
+      const level = headingLevel(node.attrs);
+
+      return `<h${level}>${inner}</h${level}>`;
+    }
+
+    case 'bulletList': {
+      return serializeXhtmlList(node, false);
+    }
+
+    case 'orderedList': {
+      return serializeXhtmlList(node, true);
+    }
+
+    case 'listItem': {
+      return serializeXhtmlBlocks(blockContent(node));
+    }
+
+    case 'blockquote': {
+      const inner = serializeXhtmlBlocks(blockContent(node));
+
+      return inner.length === 0 ? '' : `<blockquote>${inner}</blockquote>`;
+    }
+
+    case 'horizontalRule': {
+      return '<hr/>';
+    }
+
+    case 'hardBreak': {
+      return '<br/>';
+    }
+
+    case 'text': {
+      return serializeXhtmlInline([node]);
+    }
+
+    default: {
+      return serializeUnknownXhtmlBlock(node);
+    }
+  }
+}
+
+function serializeXhtmlList(
+  node: Record<string, unknown>,
+  ordered: boolean,
+): string {
+  const tag = ordered ? 'ol' : 'ul';
+  const start = ordered ? orderedListStart(node.attrs) : 1;
+  const startAttribute = ordered && start > 1 ? ` start="${start}"` : '';
+  const items = blockContent(node).map(serializeXhtmlListItem);
+
+  if (items.length === 0) {
+    return '';
+  }
+
+  return `<${tag}${startAttribute}>\n${items.join('\n')}\n</${tag}>`;
+}
+
+function serializeXhtmlListItem(item: unknown): string {
+  const inner = isRecord(item) ? serializeXhtmlBlocks(blockContent(item)) : '';
+
+  return `<li>${inner}</li>`;
+}
+
+function serializeXhtmlInline(nodes: readonly unknown[]): string {
+  const parts: string[] = [];
+
+  for (const node of nodes) {
+    if (!isRecord(node)) {
+      continue;
+    }
+
+    switch (node.type) {
+      case 'text': {
+        const escaped = escapeXml(
+          typeof node.text === 'string' ? node.text : '',
+        );
+
+        parts.push(wrapXhtmlMarks(escaped, node.marks));
+        break;
+      }
+
+      case 'hardBreak': {
+        parts.push('<br/>');
+        break;
+      }
+
+      default: {
+        parts.push(serializeUnknownXhtmlInline(node));
+        break;
+      }
+    }
+  }
+
+  return parts.join('');
+}
+
+function serializeUnknownXhtmlInline(node: Record<string, unknown>): string {
+  if (Array.isArray(node.content)) {
+    return serializeXhtmlInline(node.content);
+  }
+
+  return typeof node.text === 'string' ? escapeXml(node.text) : '';
+}
+
+function serializeUnknownXhtmlBlock(node: Record<string, unknown>): string {
+  if (Array.isArray(node.content)) {
+    if (node.content.every(isInlineNode)) {
+      return serializeXhtmlInline(node.content);
+    }
+
+    return serializeXhtmlBlocks(node.content);
+  }
+
+  if (typeof node.text === 'string') {
+    return `<p>${escapeXml(node.text)}</p>`;
+  }
+
+  return '';
+}
+
+function wrapXhtmlMarks(text: string, marks: unknown): string {
+  const types = markTypes(marks);
+  let result = text;
+
+  if (types.has('italic')) {
+    result = `<em>${result}</em>`;
+  }
+
+  if (types.has('bold')) {
+    result = `<strong>${result}</strong>`;
+  }
+
+  return result;
+}
+
+const OOXML_HORIZONTAL_RULE =
+  '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>';
+
+interface OoxmlParagraphOptions {
+  readonly style?: string;
+  /** Nivel de sangría de lista; ausente en párrafos normales. */
+  readonly indentation?: number;
+  /** Marcador textual que abre el primer run. */
+  readonly marker?: string;
+}
+
+function serializeOoxmlBlocks(
+  nodes: readonly unknown[],
+  depth: number,
+): string {
+  return nodes.map((node) => serializeOoxmlBlock(node, depth)).join('');
+}
+
+function serializeOoxmlBlock(node: unknown, depth: number): string {
+  if (!isRecord(node)) {
+    return '';
+  }
+
+  switch (node.type) {
+    case 'paragraph': {
+      return serializeOoxmlParagraph(node, {});
+    }
+
+    case 'heading': {
+      return serializeOoxmlParagraph(node, {
+        style: `Heading${headingLevel(node.attrs)}`,
+      });
+    }
+
+    case 'bulletList': {
+      return serializeOoxmlList(node, false, depth);
+    }
+
+    case 'orderedList': {
+      return serializeOoxmlList(node, true, depth);
+    }
+
+    case 'listItem': {
+      return serializeOoxmlBlocks(blockContent(node), depth);
+    }
+
+    case 'blockquote': {
+      return serializeOoxmlQuote(node, depth);
+    }
+
+    case 'horizontalRule': {
+      return OOXML_HORIZONTAL_RULE;
+    }
+
+    case 'hardBreak': {
+      return '<w:p><w:r><w:br/></w:r></w:p>';
+    }
+
+    case 'text': {
+      return serializeOoxmlParagraph(
+        { type: 'paragraph', content: [node] },
+        {},
+      );
+    }
+
+    default: {
+      return serializeUnknownOoxmlBlock(node, depth);
+    }
+  }
+}
+
+function serializeOoxmlParagraph(
+  node: Record<string, unknown>,
+  options: OoxmlParagraphOptions,
+): string {
+  const properties = [
+    options.style === undefined ? '' : `<w:pStyle w:val="${options.style}"/>`,
+    options.indentation === undefined
+      ? ''
+      : `<w:ind w:left="${720 * (options.indentation + 1)}" w:hanging="360"/>`,
+  ].join('');
+  const paragraphProperties =
+    properties.length === 0 ? '' : `<w:pPr>${properties}</w:pPr>`;
+
+  return `<w:p>${paragraphProperties}${serializeOoxmlInline(
+    blockContent(node),
+    options.marker,
+  )}</w:p>`;
+}
+
+function serializeOoxmlList(
+  node: Record<string, unknown>,
+  ordered: boolean,
+  depth: number,
+): string {
+  let position = ordered ? orderedListStart(node.attrs) : 1;
+  const parts: string[] = [];
+
+  for (const item of blockContent(node)) {
+    const marker = ordered ? `${position}. ` : '• ';
+
+    parts.push(serializeOoxmlListItem(item, depth, marker));
+    position += 1;
+  }
+
+  return parts.join('');
+}
+
+function serializeOoxmlListItem(
+  item: unknown,
+  depth: number,
+  marker: string,
+): string {
+  if (!isRecord(item)) {
+    return '';
+  }
+
+  const parts: string[] = [];
+  let pendingMarker: string | undefined = marker;
+
+  for (const block of blockContent(item)) {
+    if (!isRecord(block)) {
+      continue;
+    }
+
+    if (block.type === 'bulletList' || block.type === 'orderedList') {
+      parts.push(serializeOoxmlBlock(block, depth + 1));
+      continue;
+    }
+
+    if (pendingMarker !== undefined) {
+      parts.push(serializeOoxmlMarkerBlock(block, depth, pendingMarker));
+      pendingMarker = undefined;
+      continue;
+    }
+
+    parts.push(serializeOoxmlBlock(block, depth));
+  }
+
+  return parts.join('');
+}
+
+function serializeOoxmlMarkerBlock(
+  block: Record<string, unknown>,
+  depth: number,
+  marker: string,
+): string {
+  if (block.type === 'paragraph') {
+    return serializeOoxmlParagraph(block, { indentation: depth, marker });
+  }
+
+  if (block.type === 'heading') {
+    return serializeOoxmlParagraph(block, {
+      style: `Heading${headingLevel(block.attrs)}`,
+      indentation: depth,
+      marker,
+    });
+  }
+
+  if (block.type === 'text') {
+    return serializeOoxmlParagraph(
+      { type: 'paragraph', content: [block] },
+      { indentation: depth, marker },
+    );
+  }
+
+  // Un bloque no textual (cita, regla) conserva su forma y pierde el marcador.
+  return serializeOoxmlBlock(block, depth);
+}
+
+function serializeOoxmlQuote(
+  node: Record<string, unknown>,
+  depth: number,
+): string {
+  return blockContent(node)
+    .map((block) => {
+      if (!isRecord(block)) {
+        return '';
+      }
+
+      if (block.type === 'paragraph' || block.type === 'heading') {
+        return serializeOoxmlParagraph(block, {
+          style: 'Quote',
+          indentation: depth,
+        });
+      }
+
+      return serializeOoxmlBlock(block, depth);
+    })
+    .join('');
+}
+
+function serializeUnknownOoxmlBlock(
+  node: Record<string, unknown>,
+  depth: number,
+): string {
+  if (Array.isArray(node.content)) {
+    if (node.content.every(isInlineNode)) {
+      return serializeOoxmlParagraph(
+        { type: 'paragraph', content: node.content },
+        {},
+      );
+    }
+
+    return serializeOoxmlBlocks(node.content, depth);
+  }
+
+  if (typeof node.text === 'string') {
+    return serializeOoxmlParagraph({ type: 'paragraph', content: [node] }, {});
+  }
+
+  return '';
+}
+
+function serializeOoxmlInline(
+  nodes: readonly unknown[],
+  marker?: string,
+): string {
+  const parts: string[] = [];
+  let pendingMarker = marker;
+
+  for (const node of nodes) {
+    if (!isRecord(node)) {
+      continue;
+    }
+
+    switch (node.type) {
+      case 'text': {
+        const text = typeof node.text === 'string' ? node.text : '';
+
+        parts.push(
+          serializeOoxmlRun(
+            pendingMarker === undefined ? text : `${pendingMarker}${text}`,
+            node.marks,
+          ),
+        );
+        pendingMarker = undefined;
+        break;
+      }
+
+      case 'hardBreak': {
+        parts.push('<w:r><w:br/></w:r>');
+        break;
+      }
+
+      default: {
+        const nested = serializeUnknownOoxmlInline(node, pendingMarker);
+
+        pendingMarker = undefined;
+        parts.push(nested);
+        break;
+      }
+    }
+  }
+
+  if (pendingMarker !== undefined) {
+    parts.push(serializeOoxmlRun(pendingMarker, undefined));
+  }
+
+  return parts.join('');
+}
+
+function serializeUnknownOoxmlInline(
+  node: Record<string, unknown>,
+  marker?: string,
+): string {
+  if (Array.isArray(node.content)) {
+    return serializeOoxmlInline(node.content, marker);
+  }
+
+  if (typeof node.text === 'string') {
+    return serializeOoxmlRun(
+      marker === undefined ? node.text : `${marker}${node.text}`,
+      node.marks,
+    );
+  }
+
+  return '';
+}
+
+function serializeOoxmlRun(text: string, marks: unknown): string {
+  if (text.length === 0) {
+    return '';
+  }
+
+  const types = markTypes(marks);
+  const properties = [
+    types.has('bold') ? '<w:b/>' : '',
+    types.has('italic') ? '<w:i/>' : '',
+  ].join('');
+  const runProperties =
+    properties.length === 0 ? '' : `<w:rPr>${properties}</w:rPr>`;
+  // Un salto de línea del texto se convierte en `<w:br/>` para que Word lo
+  // respete: dentro de `<w:t>` se colapsaría como espacio.
+  const content = text
+    .split('\n')
+    .map(
+      (segment, index) =>
+        `${index === 0 ? '' : '<w:br/>'}<w:t xml:space="preserve">${escapeXml(
+          segment,
+        )}</w:t>`,
+    )
+    .join('');
+
+  return `<w:r>${runProperties}${content}</w:r>`;
+}
+
+// Caracteres que XML 1.0 no admite: controles salvo tabulador, salto y retorno,
+// más los no caracteres finales.
+const INVALID_XML_CHARS =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFE\uFFFF]/g;
+const LONE_SURROGATES = /\p{Cs}/gu;
+
+/**
+ * Escapa un texto para XML 1.0 (sirve para contenido y atributos).
+ *
+ * Elimina primero los caracteres no admitidos (controles, sustitutos sueltos)
+ * y escapa después `&`, `<`, `>`, `"` y `'`. Lo comparten el XHTML/OOXML de
+ * este módulo y las plantillas del proceso principal para que todo texto se
+ * escape igual.
+ */
+export function escapeXml(value: string): string {
+  return value
+    .replace(INVALID_XML_CHARS, '')
+    .replace(LONE_SURROGATES, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
 interface ExportChapterEntry {

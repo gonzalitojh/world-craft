@@ -811,12 +811,15 @@ describe('contrato de exportación de capítulos', () => {
 
     expect(isWritingExportFormat('markdown')).toBe(true);
     expect(isWritingExportFormat('text')).toBe(true);
+    expect(isWritingExportFormat('docx')).toBe(true);
+    expect(isWritingExportFormat('epub')).toBe(true);
   });
 
   it('rechaza formatos no soportados', () => {
-    expect(isWritingExportFormat('docx')).toBe(false);
     expect(isWritingExportFormat('pdf')).toBe(false);
     expect(isWritingExportFormat(undefined)).toBe(false);
+    expect(isWritingExportFormat(null)).toBe(false);
+    expect(isWritingExportFormat('DOCX')).toBe(false);
   });
 
   it('acepta un resultado guardado con basename o cancelado', () => {

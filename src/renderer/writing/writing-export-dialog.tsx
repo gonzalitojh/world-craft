@@ -99,11 +99,12 @@ function exportNameError(
 }
 
 /**
- * Diálogo de exportación del libro activo a Markdown o texto plano.
+ * Diálogo de exportación del libro activo a Markdown, texto, DOCX o EPUB.
  *
  * Se monta solo mientras está abierto. Al enviar bloquea el diálogo, pide el
- * detalle de cada capítulo en orden, compone el manuscrito, comprueba que no
- * está vacío ni supera el máximo y delega la escritura en el proceso principal.
+ * detalle de cada capítulo en orden, compone la carga del formato (manuscrito o
+ * manifiesto del libro), comprueba que no está vacía ni supera el máximo y
+ * delega la escritura en el proceso principal.
  */
 export function WritingExportDialog({
   book,
@@ -175,13 +176,13 @@ export function WritingExportDialog({
         });
       }
 
-      const text = exportWritingBook(
+      const payload = exportWritingBook(
         { title: book.title, description: book.description },
         entries,
         format,
         { omitEmptyChapters },
       );
-      const content = new TextEncoder().encode(text);
+      const content = new TextEncoder().encode(payload);
 
       if (content.byteLength === 0) {
         setError(copy.emptyError);

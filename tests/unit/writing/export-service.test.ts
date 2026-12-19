@@ -6,6 +6,11 @@ import {
   WRITING_EXPORT_MAX_BYTES,
   type WritingExportInput,
 } from '@/shared/contracts/writing';
+import type { EntityRichTextDocument } from '@/shared/contracts/entities';
+import {
+  parseWritingExportPackage,
+  serializeWritingExportPackage,
+} from '@/shared/writing/export';
 import {
   WritingExportError,
   assertValidWritingExportInput,
@@ -14,6 +19,8 @@ import {
   createWritingExportService,
   ensureWritingExportExtension,
   isUtf8TextContent,
+  packageWritingExport,
+  writingExportDialogFilters,
 } from '@/main/writing/export';
 
 /**
@@ -29,9 +36,11 @@ function encode(text: string): Uint8Array {
 
 function createFileSystem() {
   return {
-    writeFile: vi.fn(async () => {}),
-    rename: vi.fn(async () => {}),
-    remove: vi.fn(async () => {}),
+    writeFile: vi.fn<(filePath: string, content: Uint8Array) => Promise<void>>(
+      async () => {},
+    ),
+    rename: vi.fn<(from: string, to: string) => Promise<void>>(async () => {}),
+    remove: vi.fn<(filePath: string) => Promise<void>>(async () => {}),
   };
 }
 
@@ -61,6 +70,40 @@ function createExport(
 
   return { service, fs, showSaveDialog };
 }
+
+const PACKAGE_NOW = new Date('2021-02-03T04:05:06.789Z');
+
+function manifestDocument(): EntityRichTextDocument {
+  return {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'La marea sube.' }],
+      },
+    ],
+  };
+}
+
+/** Manifiesto JSON tal y como lo envía el renderer para DOCX y EPUB. */
+function manifestContent(): Uint8Array {
+  return encode(
+    serializeWritingExportPackage(
+      { title: 'Las Mareas Grises', description: 'Cartas del archipiélago.' },
+      [
+        {
+          title: 'Capítulo uno',
+          summary: 'La marea.',
+          orderIndex: 0,
+          document: manifestDocument(),
+        },
+      ],
+    ),
+  );
+}
+
+/** Firma de cabecera local de un ZIP: `PK\x03\x04`. */
+const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04] as const;
 
 describe('exportación de escritura: saneado de nombres', () => {
   it('compone el nombre con la extensión canónica del formato', () => {
@@ -94,6 +137,23 @@ describe('exportación de escritura: saneado de nombres', () => {
     expect(buildWritingExportFileName('markdown', 'CON')).toBe('_CON.md');
   });
 
+  it('usa .docx y .epub y descarta la extensión del nombre sugerido', () => {
+    expect(buildWritingExportFileName('docx', 'El umbral')).toBe(
+      'El umbral.docx',
+    );
+    expect(buildWritingExportFileName('epub', 'El umbral')).toBe(
+      'El umbral.epub',
+    );
+    expect(buildWritingExportFileName('docx', 'El umbral.docx')).toBe(
+      'El umbral.docx',
+    );
+    expect(buildWritingExportFileName('epub', 'El umbral.DOCX')).toBe(
+      'El umbral.epub',
+    );
+    expect(buildWritingExportFileName('docx', '')).toBe('manuscrito.docx');
+    expect(buildWritingExportFileName('epub', '   ')).toBe('manuscrito.epub');
+  });
+
   it('añade la extensión del formato si la ruta elegida no la lleva', () => {
     expect(ensureWritingExportExtension('markdown', 'libro')).toBe('libro.md');
     expect(ensureWritingExportExtension('markdown', 'libro.MD')).toBe(
@@ -103,6 +163,20 @@ describe('exportación de escritura: saneado de nombres', () => {
     expect(ensureWritingExportExtension('text', 'libro.md')).toBe(
       'libro.md.txt',
     );
+    expect(ensureWritingExportExtension('docx', 'libro')).toBe('libro.docx');
+    expect(ensureWritingExportExtension('epub', 'libro')).toBe('libro.epub');
+    expect(ensureWritingExportExtension('epub', 'libro.docx')).toBe(
+      'libro.docx.epub',
+    );
+  });
+
+  it('ofrece un filtro de diálogo por formato de paquete', () => {
+    expect(writingExportDialogFilters('docx')).toEqual([
+      { name: 'Documento Word', extensions: ['docx'] },
+    ]);
+    expect(writingExportDialogFilters('epub')).toEqual([
+      { name: 'Libro electrónico', extensions: ['epub'] },
+    ]);
   });
 });
 
@@ -192,6 +266,52 @@ describe('exportación de escritura: validación de entrada', () => {
     expect(isUtf8TextContent(new Uint8Array([0xc3]))).toBe(false);
     expect(isUtf8TextContent(new Uint8Array([0xff, 0xfe]))).toBe(false);
   });
+
+  it('acepta el manifiesto UTF-8 en docx y epub', () => {
+    for (const format of ['docx', 'epub'] as const) {
+      expect(() =>
+        assertValidWritingExportInput({
+          format,
+          suggestedName: 'El umbral',
+          content: manifestContent(),
+        }),
+      ).not.toThrow();
+    }
+  });
+
+  it('rechaza un manifiesto inválido en docx y epub', () => {
+    const invalidContents = [
+      encode('{'),
+      encode('[]'),
+      encode('{"title":1,"chapters":[]}'),
+      encode('{"title":"Libro","chapters":[{"title":"Uno"}]}'),
+      new Uint8Array([0xff, 0xfe]),
+    ];
+
+    for (const format of ['docx', 'epub'] as const) {
+      for (const content of invalidContents) {
+        expect(() =>
+          assertValidWritingExportInput({
+            format,
+            suggestedName: 'El umbral',
+            content,
+          }),
+        ).toThrow(WritingExportError);
+      }
+    }
+  });
+
+  it('sigue aceptando texto UTF-8 arbitrario en markdown y texto', () => {
+    for (const format of ['markdown', 'text'] as const) {
+      expect(() =>
+        assertValidWritingExportInput({
+          format,
+          suggestedName: 'El umbral',
+          content: encode('{"title":1}'),
+        }),
+      ).not.toThrow();
+    }
+  });
 });
 
 describe('exportación de escritura: servicio', () => {
@@ -254,6 +374,110 @@ describe('exportación de escritura: servicio', () => {
       }),
     ).resolves.toEqual({ status: 'saved', fileName: 'Mi libro.md' });
     expect(fs.rename).toHaveBeenCalledWith(`${chosen}.token.tmp`, chosen);
+  });
+
+  it('empaqueta el manifiesto en un ZIP antes de escribirlo', async () => {
+    const chosen = join(DOCUMENTS_DIR, 'Mi libro.docx');
+    const { fs, showSaveDialog } = createExport({ filePath: chosen });
+    const content = manifestContent();
+    const manifest = parseWritingExportPackage(content);
+
+    if (manifest === null) {
+      throw new Error('El manifiesto de prueba debería ser válido.');
+    }
+
+    const serviceWithClock = createWritingExportService({
+      showSaveDialog,
+      documentsDir: DOCUMENTS_DIR,
+      fs,
+      randomToken: () => 'token',
+      now: () => PACKAGE_NOW,
+    });
+
+    await expect(
+      serviceWithClock.export({
+        format: 'docx',
+        suggestedName: 'Mi libro',
+        content,
+      }),
+    ).resolves.toEqual({ status: 'saved', fileName: 'Mi libro.docx' });
+
+    expect(showSaveDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultPath: chosen,
+        filters: [{ name: 'Documento Word', extensions: ['docx'] }],
+      }),
+    );
+
+    const written = fs.writeFile.mock.calls[0]?.[1];
+
+    if (written === undefined) {
+      throw new Error('No se escribió contenido.');
+    }
+
+    // Se escribe el ZIP generado, no el manifiesto crudo.
+    expect(Array.from(written.slice(0, 4))).toEqual([...ZIP_SIGNATURE]);
+    expect(written).not.toEqual(content);
+    // La fecha inyectada hace el paquete determinista.
+    await expect(
+      packageWritingExport('docx', manifest, { now: PACKAGE_NOW }),
+    ).resolves.toEqual(written);
+  });
+
+  it('empaqueta un EPUB con su filtro de diálogo', async () => {
+    const chosen = join(DOCUMENTS_DIR, 'Mi libro.epub');
+    const { service, fs, showSaveDialog } = createExport({ filePath: chosen });
+
+    await expect(
+      service.export({
+        format: 'epub',
+        suggestedName: 'Mi libro',
+        content: manifestContent(),
+      }),
+    ).resolves.toEqual({ status: 'saved', fileName: 'Mi libro.epub' });
+
+    expect(showSaveDialog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filters: [{ name: 'Libro electrónico', extensions: ['epub'] }],
+      }),
+    );
+
+    const written = fs.writeFile.mock.calls[0]?.[1];
+
+    expect(written).toBeInstanceOf(Uint8Array);
+    expect(Array.from(written?.slice(0, 4) ?? [])).toEqual([...ZIP_SIGNATURE]);
+  });
+
+  it('no empaqueta si el diálogo se cancela en un formato de paquete', async () => {
+    const { service, fs } = createExport({ canceled: true });
+
+    await expect(
+      service.export({
+        format: 'epub',
+        suggestedName: 'El umbral',
+        content: manifestContent(),
+      }),
+    ).resolves.toEqual({ status: 'cancelled' });
+    expect(fs.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('traduce y limpia el fallo de escritura también en docx', async () => {
+    const chosen = join(DOCUMENTS_DIR, 'manuscrito.docx');
+    const fs = createFileSystem();
+
+    fs.writeFile.mockRejectedValueOnce(new Error('disco lleno'));
+
+    const { service } = createExport({ fs, filePath: chosen });
+
+    await expect(
+      service.export({
+        format: 'docx',
+        suggestedName: 'El umbral',
+        content: manifestContent(),
+      }),
+    ).rejects.toMatchObject({ code: 'WRITING_EXPORT_WRITE_FAILED' });
+    expect(fs.remove).toHaveBeenCalledWith(`${chosen}.token.tmp`);
+    expect(fs.rename).not.toHaveBeenCalled();
   });
 
   it('devuelve cancelled sin escribir si se cancela o no hay ruta', async () => {

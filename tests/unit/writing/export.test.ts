@@ -7,16 +7,25 @@ import type {
 } from '@/shared/contracts/entities';
 import type { WritingExportFormat } from '@/shared/contracts/writing';
 import {
+  WRITING_EXPORT_EXTENSIONS,
+  WRITING_EXPORT_PACKAGE_FORMATS,
+  buildWritingExportPackage,
   exportWritingBook,
   exportWritingBookMarkdown,
   exportWritingBookText,
+  isWritingExportPackageFormat,
+  parseWritingExportPackage,
   serializeWritingDocumentMarkdown,
+  serializeWritingDocumentOoxml,
   serializeWritingDocumentText,
+  serializeWritingDocumentXhtml,
+  serializeWritingExportPackage,
 } from '@/shared/writing/export';
 import type {
   WritingExportBook,
   WritingExportChapter,
   WritingExportOptions,
+  WritingExportPackage,
 } from '@/shared/writing/export';
 
 const ENTITY_ID = '01900000-0000-7000-8000-000000000001';
@@ -668,5 +677,511 @@ describe('exportación sin identificadores internos', () => {
     expect(markdown).not.toContain('entityId');
     expect(plain).not.toContain(ENTITY_ID);
     expect(plain).not.toContain('entityId');
+  });
+});
+
+describe('extensiones y formatos de paquete', () => {
+  it('asocia cada formato con su extensión canónica', () => {
+    expect(WRITING_EXPORT_EXTENSIONS).toEqual({
+      markdown: 'md',
+      text: 'txt',
+      docx: 'docx',
+      epub: 'epub',
+    });
+    expect(Object.isFrozen(WRITING_EXPORT_EXTENSIONS)).toBe(true);
+  });
+
+  it('marca solo docx y epub como formatos de paquete', () => {
+    expect(WRITING_EXPORT_PACKAGE_FORMATS).toEqual(['docx', 'epub']);
+
+    for (const format of WRITING_EXPORT_PACKAGE_FORMATS) {
+      expect(isWritingExportPackageFormat(format)).toBe(true);
+    }
+
+    expect(isWritingExportPackageFormat('markdown')).toBe(false);
+    expect(isWritingExportPackageFormat('text')).toBe(false);
+    expect(isWritingExportPackageFormat('pdf')).toBe(false);
+    expect(isWritingExportPackageFormat(undefined)).toBe(false);
+    expect(isWritingExportPackageFormat(42)).toBe(false);
+  });
+});
+
+describe('manifiesto de exportación', () => {
+  const book: WritingExportBook = {
+    title: '  Trilogía del umbral  ',
+    description: '  La guerra del norte.  ',
+  };
+  const chapters: readonly WritingExportChapter[] = [
+    {
+      title: '  El regreso  ',
+      summary: '  Segundo movimiento.  ',
+      orderIndex: 1,
+      document: null,
+    },
+    {
+      title: 'La partida',
+      summary: '',
+      orderIndex: 0,
+      document: paragraphDocument('La nieve cubría el paso.'),
+    },
+  ];
+
+  it('ordena por orderIndex y recorta título, descripción y resumen', () => {
+    expect(buildWritingExportPackage(book, chapters)).toEqual({
+      title: 'Trilogía del umbral',
+      description: 'La guerra del norte.',
+      chapters: [
+        {
+          title: 'La partida',
+          document: paragraphDocument('La nieve cubría el paso.'),
+        },
+        {
+          title: 'El regreso',
+          summary: 'Segundo movimiento.',
+          document: null,
+        },
+      ],
+    });
+  });
+
+  it('omite las cadenas opcionales vacías', () => {
+    expect(
+      buildWritingExportPackage(
+        { title: 'Libro', description: '   ' },
+        [{ title: 'Uno', summary: '   ', orderIndex: 0, document: null }],
+      ),
+    ).toEqual({
+      title: 'Libro',
+      chapters: [{ title: 'Uno', document: null }],
+    });
+  });
+
+  it('aplica omitEmptyChapters con el criterio de la exportación de texto', () => {
+    const chaptersWithGaps: readonly WritingExportChapter[] = [
+      { title: 'Notas', orderIndex: 0, document: null },
+      {
+        title: 'Idea',
+        summary: 'Solo resumen.',
+        orderIndex: 1,
+        document: null,
+      },
+      {
+        title: 'Escena',
+        orderIndex: 2,
+        document: paragraphDocument('Cuerpo.'),
+      },
+    ];
+
+    expect(
+      buildWritingExportPackage({ title: 'Libro' }, chaptersWithGaps, {
+        omitEmptyChapters: true,
+      }).chapters,
+    ).toEqual([
+      { title: 'Idea', summary: 'Solo resumen.', document: null },
+      { title: 'Escena', document: paragraphDocument('Cuerpo.') },
+    ]);
+  });
+
+  it('conserva el documento tal cual llega', () => {
+    const document = mixedDocument;
+
+    expect(
+      buildWritingExportPackage({ title: 'Libro' }, [
+        { title: 'Capítulo', orderIndex: 0, document },
+      ]).chapters[0]?.document,
+    ).toBe(document);
+  });
+});
+
+describe('lectura de un manifiesto exportado', () => {
+  const manifest: WritingExportPackage = {
+    title: 'Trilogía',
+    description: 'La guerra.',
+    chapters: [
+      {
+        title: 'Uno',
+        summary: 'Resumen.',
+        document: paragraphDocument('Texto.'),
+      },
+      { title: 'Dos', document: null },
+    ],
+  };
+  const json = JSON.stringify(manifest);
+  const bytes = new TextEncoder().encode(json);
+
+  it('hace ida y vuelta desde cadena y desde bytes', () => {
+    expect(parseWritingExportPackage(json)).toEqual(manifest);
+    expect(parseWritingExportPackage(bytes)).toEqual(manifest);
+  });
+
+  it('acepta un BOM inicial en cadena y en bytes', () => {
+    expect(parseWritingExportPackage(`\uFEFF${json}`)).toEqual(manifest);
+    expect(
+      parseWritingExportPackage(new TextEncoder().encode(`\uFEFF${json}`)),
+    ).toEqual(manifest);
+  });
+
+  it('normaliza espacios y descarta opcionales vacíos', () => {
+    expect(
+      parseWritingExportPackage(
+        JSON.stringify({
+          title: '  Libro  ',
+          description: '   ',
+          chapters: [{ title: '  Uno  ', summary: '  ', document: null }],
+        }),
+      ),
+    ).toEqual({
+      title: 'Libro',
+      chapters: [{ title: 'Uno', document: null }],
+    });
+  });
+
+  it('rechaza JSON inválido o una raíz que no es objeto', () => {
+    for (const value of ['', '{', '[]', 'null', '42', '"texto"']) {
+      expect(parseWritingExportPackage(value)).toBeNull();
+    }
+  });
+
+  it('rechaza claves desconocidas en el manifiesto y en un capítulo', () => {
+    expect(
+      parseWritingExportPackage(JSON.stringify({ ...manifest, extra: true })),
+    ).toBeNull();
+    expect(
+      parseWritingExportPackage(
+        JSON.stringify({
+          title: 'Libro',
+          chapters: [{ title: 'Uno', document: null, extra: true }],
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('rechaza tipos incorrectos', () => {
+    const invalid: readonly unknown[] = [
+      {},
+      { title: 1, chapters: [] },
+      { title: 'Libro' },
+      { title: 'Libro', description: 1, chapters: [] },
+      { title: 'Libro', chapters: {} },
+      { title: 'Libro', chapters: [null] },
+      { title: 'Libro', chapters: [{ title: 'Uno' }] },
+      { title: 'Libro', chapters: [{ title: 1, document: null }] },
+      {
+        title: 'Libro',
+        chapters: [{ title: 'Uno', summary: 1, document: null }],
+      },
+      {
+        title: 'Libro',
+        chapters: [{ title: 'Uno', document: { type: 'paragraph' } }],
+      },
+      { title: 'Libro', chapters: [{ title: 'Uno', document: 'doc' }] },
+    ];
+
+    for (const value of invalid) {
+      expect(parseWritingExportPackage(JSON.stringify(value))).toBeNull();
+    }
+  });
+
+  it('rechaza textos por encima del contrato', () => {
+    const invalid: readonly unknown[] = [
+      { title: 'x'.repeat(161), chapters: [] },
+      { title: 'Libro', description: 'x'.repeat(281), chapters: [] },
+      {
+        title: 'Libro',
+        chapters: [{ title: 'Uno', summary: 'x'.repeat(281), document: null }],
+      },
+      {
+        title: 'Libro',
+        chapters: [{ title: 'x'.repeat(161), document: null }],
+      },
+    ];
+
+    for (const value of invalid) {
+      expect(parseWritingExportPackage(JSON.stringify(value))).toBeNull();
+    }
+  });
+
+  it('acepta el máximo de capítulos y rechaza uno más', () => {
+    const chapter = { title: 'Uno', document: null };
+
+    expect(
+      parseWritingExportPackage(
+        JSON.stringify({
+          title: 'Libro',
+          chapters: Array.from({ length: 1000 }, () => chapter),
+        }),
+      )?.chapters,
+    ).toHaveLength(1000);
+    expect(
+      parseWritingExportPackage(
+        JSON.stringify({
+          title: 'Libro',
+          chapters: Array.from({ length: 1001 }, () => chapter),
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it('rechaza bytes que no son UTF-8', () => {
+    expect(parseWritingExportPackage(new Uint8Array([0xff, 0xfe]))).toBeNull();
+    expect(parseWritingExportPackage(new Uint8Array([0xc3]))).toBeNull();
+  });
+});
+
+describe('serialización XHTML de un documento', () => {
+  it('serializa párrafos, títulos y listas anidadas', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc(
+          { type: 'heading', attrs: { level: 2 }, content: [text('Título')] },
+          paragraph(text('Texto')),
+          paragraph(),
+          {
+            type: 'bulletList',
+            content: [
+              listItem(paragraph(text('Padre')), {
+                type: 'bulletList',
+                content: [listItem(paragraph(text('Hija')))],
+              }),
+            ],
+          },
+          {
+            type: 'orderedList',
+            attrs: { start: 3 },
+            content: [
+              listItem(paragraph(text('Tres'))),
+              listItem(paragraph(text('Cuatro'))),
+            ],
+          },
+        ),
+      ),
+    ).toBe(
+      [
+        '<h2>Título</h2>',
+        '<p>Texto</p>',
+        '<ul>',
+        '<li><p>Padre</p>',
+        '<ul>',
+        '<li><p>Hija</p></li>',
+        '</ul></li>',
+        '</ul>',
+        '<ol start="3">',
+        '<li><p>Tres</p></li>',
+        '<li><p>Cuatro</p></li>',
+        '</ol>',
+      ].join('\n'),
+    );
+  });
+
+  it('serializa cita, regla, marcas y saltos', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc(
+          { type: 'blockquote', content: [paragraph(text('Cita'))] },
+          { type: 'horizontalRule' },
+          paragraph(
+            text('negrita', [{ type: 'bold' }]),
+            text(' '),
+            text('cursiva', [{ type: 'italic' }]),
+            text(' '),
+            text('ambas', [{ type: 'bold' }, { type: 'italic' }]),
+            { type: 'hardBreak' },
+            text('fin'),
+          ),
+        ),
+      ),
+    ).toBe(
+      '<blockquote><p>Cita</p></blockquote>\n<hr/>\n<p><strong>negrita</strong> <em>cursiva</em> <strong><em>ambas</em></strong><br/>fin</p>',
+    );
+  });
+
+  it('escapa el texto y descarta lo que no es XML válido', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc(paragraph(text('<script>alert("x")</script> & más'))),
+      ),
+    ).toBe('<p>&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; más</p>');
+
+    expect(
+      serializeWritingDocumentXhtml(doc(paragraph(text('a\u0000b\u0007c')))),
+    ).toBe('<p>abc</p>');
+  });
+
+  it('conserva enlaces y menciones solo por su texto', () => {
+    const xhtml = serializeWritingDocumentXhtml(
+      doc(
+        paragraph(
+          text('Mara', [
+            { type: 'link', attrs: { href: `wc-entity://${ENTITY_ID}` } },
+          ]),
+          text(' habla con '),
+          {
+            type: 'mention',
+            attrs: { entityId: ENTITY_ID },
+            content: [text('el Guía')],
+          },
+        ),
+      ),
+    );
+
+    expect(xhtml).toBe('<p>Mara habla con el Guía</p>');
+    expect(xhtml).not.toContain('href');
+    expect(xhtml).not.toContain(ENTITY_ID);
+  });
+
+  it('devuelve cadena vacía para un documento nulo o inválido', () => {
+    expect(serializeWritingDocumentXhtml(null)).toBe('');
+    expect(serializeWritingDocumentXhtml({ type: 'doc' })).toBe('');
+    expect(
+      serializeWritingDocumentXhtml({
+        type: 'doc',
+        content: 'no-array',
+      } as unknown as EntityRichTextDocument),
+    ).toBe('');
+    expect(
+      serializeWritingDocumentXhtml({
+        type: 'doc',
+        content: [null, 42],
+      } as unknown as EntityRichTextDocument),
+    ).toBe('');
+  });
+});
+
+describe('serialización OOXML de un documento', () => {
+  it('envuelve cada bloque en un párrafo WordprocessingML', () => {
+    expect(serializeWritingDocumentOoxml(doc(paragraph(text('Hola'))))).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">Hola</w:t></w:r></w:p>',
+    );
+  });
+
+  it('aplica estilos de título a los encabezados', () => {
+    expect(
+      serializeWritingDocumentOoxml(
+        doc({ type: 'heading', attrs: { level: 2 }, content: [text('Título')] }),
+      ),
+    ).toBe(
+      '<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t xml:space="preserve">Título</w:t></w:r></w:p>',
+    );
+  });
+
+  it('añade marcador y sangría a las listas, también anidadas', () => {
+    expect(
+      serializeWritingDocumentOoxml(
+        doc({
+          type: 'bulletList',
+          content: [
+            listItem(paragraph(text('Padre')), {
+              type: 'bulletList',
+              content: [listItem(paragraph(text('Hija')))],
+            }),
+          ],
+        }),
+      ),
+    ).toBe(
+      '<w:p><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">• Padre</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:ind w:left="1440" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">• Hija</w:t></w:r></w:p>',
+    );
+
+    expect(
+      serializeWritingDocumentOoxml(
+        doc({
+          type: 'orderedList',
+          attrs: { start: 3 },
+          content: [
+            listItem(paragraph(text('Tres'))),
+            listItem(paragraph(text('Cuatro'))),
+          ],
+        }),
+      ),
+    ).toBe(
+      '<w:p><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">3. Tres</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">4. Cuatro</w:t></w:r></w:p>',
+    );
+  });
+
+  it('aplica negrita, cursiva y saltos', () => {
+    expect(
+      serializeWritingDocumentOoxml(
+        doc(
+          paragraph(
+            text('fuerte', [{ type: 'bold' }]),
+            text('cursiva', [{ type: 'italic' }]),
+            { type: 'hardBreak' },
+            text('fin'),
+          ),
+        ),
+      ),
+    ).toBe(
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">fuerte</w:t></w:r>' +
+        '<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">cursiva</w:t></w:r>' +
+        '<w:r><w:br/></w:r>' +
+        '<w:r><w:t xml:space="preserve">fin</w:t></w:r></w:p>',
+    );
+  });
+
+  it('escapa el texto para XML', () => {
+    expect(
+      serializeWritingDocumentOoxml(doc(paragraph(text('a & b < c > d')))),
+    ).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">a &amp; b &lt; c &gt; d</w:t></w:r></w:p>',
+    );
+  });
+
+  it('convierte un salto de línea del texto en <w:br/>', () => {
+    expect(
+      serializeWritingDocumentOoxml(doc(paragraph(text('Uno\nDos')))),
+    ).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">Uno</w:t><w:br/><w:t xml:space="preserve">Dos</w:t></w:r></w:p>',
+    );
+  });
+
+  it('serializa cita y regla con su forma propia', () => {
+    expect(
+      serializeWritingDocumentOoxml(
+        doc(
+          { type: 'blockquote', content: [paragraph(text('Cita'))] },
+          { type: 'horizontalRule' },
+        ),
+      ),
+    ).toBe(
+      '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">Cita</w:t></w:r></w:p>' +
+        '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>',
+    );
+  });
+
+  it('devuelve cadena vacía para un documento nulo o inválido', () => {
+    expect(serializeWritingDocumentOoxml(null)).toBe('');
+    expect(serializeWritingDocumentOoxml({ type: 'doc' })).toBe('');
+    expect(
+      serializeWritingDocumentOoxml({
+        type: 'doc',
+        content: 'no-array',
+      } as unknown as EntityRichTextDocument),
+    ).toBe('');
+  });
+});
+
+describe('exportación en formatos de paquete', () => {
+  const book: WritingExportBook = {
+    title: 'Libro',
+    description: 'Descripción.',
+  };
+  const chapters: readonly WritingExportChapter[] = [
+    { title: 'Dos', orderIndex: 1, document: null },
+    { title: 'Uno', orderIndex: 0, document: paragraphDocument('Texto.') },
+  ];
+
+  it('devuelve el manifiesto JSON en docx y epub', () => {
+    const expected = serializeWritingExportPackage(book, chapters);
+
+    expect(exportWritingBook(book, chapters, 'docx')).toBe(expected);
+    expect(exportWritingBook(book, chapters, 'epub')).toBe(expected);
+    expect(
+      exportWritingBook(book, chapters, 'docx', { omitEmptyChapters: true }),
+    ).toBe(
+      serializeWritingExportPackage(book, chapters, {
+        omitEmptyChapters: true,
+      }),
+    );
   });
 });

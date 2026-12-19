@@ -2303,6 +2303,8 @@ export const es = {
       formats: {
         markdown: 'Markdown',
         text: 'Texto plano',
+        docx: 'Word (.docx)',
+        epub: 'EPUB (.epub)',
       },
       nameLabel: 'Nombre del archivo',
       nameHint: (max: string): string =>

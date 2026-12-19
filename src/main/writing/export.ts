@@ -1,11 +1,12 @@
 /**
- * Exportación del manuscrito de escritura a un archivo local (#396).
+ * Exportación del manuscrito de escritura a un archivo local (#396, #400).
  *
- * El renderer envía el formato (Markdown o texto), un nombre sugerido y los
- * bytes ya serializados. Este servicio valida el contenido **antes** de abrir
- * el diálogo, sanea el nombre, pide la ruta al sistema, escribe de forma
- * atómica (temporal + renombrado) y devuelve solo el basename. Las rutas
- * absolutas no salen del proceso principal.
+ * El renderer envía el formato, un nombre sugerido y los bytes ya serializados.
+ * Para Markdown y texto son el manuscrito UTF-8; para DOCX y EPUB son el
+ * manifiesto JSON del libro, que este servicio valida, serializa a OOXML o
+ * XHTML y empaqueta en un ZIP con `yazl`. Después sanea el nombre, pide la ruta
+ * al sistema, escribe de forma atómica (temporal + renombrado) y devuelve solo
+ * el basename. Las rutas absolutas no salen del proceso principal.
  *
  * El contenido debe ser texto UTF-8 no vacío dentro del tope del contrato: la
  * exportación solo escribe lo que el serializador puro produce, y un documento
@@ -15,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { dialog, type BrowserWindow, type SaveDialogOptions } from 'electron';
+import yazl from 'yazl';
 
 import {
   WRITING_EXPORT_FILE_NAME_MAX_LENGTH,
@@ -24,16 +26,19 @@ import {
   type WritingExportInput,
   type WritingExportResult,
 } from '../../shared/contracts/writing';
+import {
+  WRITING_EXPORT_EXTENSIONS,
+  escapeXml,
+  isWritingExportPackageFormat,
+  parseWritingExportPackage,
+  serializeWritingDocumentOoxml,
+  serializeWritingDocumentXhtml,
+  type WritingExportPackage,
+  type WritingExportPackageChapter,
+  type WritingExportPackageFormat,
+} from '../../shared/writing/export';
 import { messages } from '../messages/es';
 import { sanitizeWindowsFileName } from '../transfer/dialogs';
-
-/** Extensiones canónicas por formato. */
-export const WRITING_EXPORT_EXTENSIONS: Readonly<
-  Record<WritingExportFormat, string>
-> = Object.freeze({
-  markdown: 'md',
-  text: 'txt',
-});
 
 /** Nombre de reserva si el sugerido queda vacío tras el saneado. */
 export const WRITING_FILE_NAME_FALLBACK = 'manuscrito';
@@ -114,6 +119,8 @@ export interface WritingExportServiceOptions {
   readonly documentsDir: string;
   readonly fs?: Partial<WritingExportFileSystem>;
   readonly randomToken?: () => string;
+  /** Reloj inyectable para fechas deterministas de los metadatos. */
+  readonly now?: () => Date;
 }
 
 /**
@@ -138,7 +145,8 @@ export function isUtf8TextContent(content: Uint8Array): boolean {
  * Lanza `WritingExportError('WRITING_EXPORT_INVALID_INPUT')` si el formato, el
  * nombre, el tamaño o el contenido no son admisibles. El nombre debe viajar
  * sin rutas ni caracteres de control; la extensión la pone el proceso
- * principal.
+ * principal. En DOCX y EPUB el contenido es el manifiesto del libro y debe
+ * parsear entero.
  */
 export function assertValidWritingExportInput(
   input: unknown,
@@ -186,14 +194,23 @@ export function assertValidWritingExportInput(
   ) {
     throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
   }
+
+  // DOCX y EPUB transportan el manifiesto del libro: se valida entero antes
+  // del diálogo para que el empaquetado nunca vea datos a medias.
+  if (
+    isWritingExportPackageFormat(candidate.format) &&
+    parseWritingExportPackage(content) === null
+  ) {
+    throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
+  }
 }
 
 /**
  * Compone el nombre por defecto de la exportación con su extensión.
  *
  * Se descarta una extensión final conocida (`.md`, `.markdown`, `.txt`,
- * `.text`) por si llega en el nombre sugerido y se sanea para Windows: nunca
- * se devuelve una ruta.
+ * `.text`, `.docx`, `.epub`) por si llega en el nombre sugerido y se sanea
+ * para Windows: nunca se devuelve una ruta.
  */
 export function buildWritingExportFileName(
   format: WritingExportFormat,
@@ -201,7 +218,7 @@ export function buildWritingExportFileName(
 ): string {
   const withoutExtension = suggestedName
     .trim()
-    .replace(/\.(md|markdown|txt|text)$/i, '');
+    .replace(/\.(md|markdown|txt|text|docx|epub)$/i, '');
   const safe = sanitizeWindowsFileName(
     withoutExtension,
     WRITING_FILE_NAME_FALLBACK,
@@ -237,6 +254,452 @@ export function writingExportDialogFilters(
 /** Título del diálogo de exportación. */
 export const WRITING_EXPORT_DIALOG_TITLE = messages.writing.exportDialogTitle;
 
+/** Entrada de un paquete ZIP de exportación (DOCX o EPUB). */
+export interface WritingPackageEntry {
+  readonly path: string;
+  readonly content: string;
+  /** Por defecto true; `mimetype` de EPUB debe viajar sin comprimir. */
+  readonly compress?: boolean;
+}
+
+/** Opciones de composición de las entradas del paquete. */
+export interface WritingExportEntryOptions {
+  /** Fecha de los metadatos; inyectable para pruebas deterministas. */
+  readonly now: Date;
+}
+
+/** Opciones del empaquetado completo. */
+export interface WritingExportPackageOptions {
+  readonly now?: Date;
+}
+
+/**
+ * Compone las entradas del paquete (DOCX o EPUB) a partir del manifiesto.
+ *
+ * Es pura: no toca el disco ni el reloj, y recibe `now` para que las fechas de
+ * los metadatos sean deterministas en las pruebas.
+ */
+export function buildWritingExportEntries(
+  format: WritingExportPackageFormat,
+  manifest: WritingExportPackage,
+  options: WritingExportEntryOptions,
+): readonly WritingPackageEntry[] {
+  switch (format) {
+    case 'docx':
+      return buildDocxEntries(manifest, options.now);
+
+    case 'epub':
+      return buildEpubEntries(manifest, options.now);
+
+    default: {
+      // Un formato nuevo sin empaquetado debe romper el typecheck, no caer en EPUB.
+      const exhaustive: never = format;
+
+      return exhaustive;
+    }
+  }
+}
+
+/** Empaqueta el manifiesto en un ZIP (DOCX o EPUB) en memoria. */
+export async function packageWritingExport(
+  format: WritingExportPackageFormat,
+  manifest: WritingExportPackage,
+  options: WritingExportPackageOptions = {},
+): Promise<Uint8Array> {
+  const now = options.now ?? new Date();
+
+  return zipWritingEntries(
+    buildWritingExportEntries(format, manifest, { now }),
+  );
+}
+
+/**
+ * Empaqueta el manifiesto ya validado de una entrada.
+ *
+ * `assertValidWritingExportInput` garantiza que parsea; si aun así no lo
+ * hiciera, se rechaza como entrada inválida en lugar de empaquetar a medias.
+ */
+async function packageWritingContent(
+  format: WritingExportPackageFormat,
+  content: Uint8Array,
+  now: Date,
+): Promise<Uint8Array> {
+  const manifest = parseWritingExportPackage(content);
+
+  if (manifest === null) {
+    throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
+  }
+
+  return packageWritingExport(format, manifest, { now });
+}
+
+/** Fecha fija de los metadatos ZIP (mínimo DOS: 1980-01-01). */
+const FIXED_ZIP_MTIME = new Date('1980-01-01T00:00:00.000Z');
+
+function zipWritingEntries(
+  entries: readonly WritingPackageEntry[],
+): Promise<Uint8Array> {
+  const zip = new yazl.ZipFile();
+
+  for (const entry of entries) {
+    zip.addBuffer(Buffer.from(entry.content, 'utf8'), entry.path, {
+      mtime: FIXED_ZIP_MTIME,
+      mode: 0o644,
+      forceDosTimestamp: true,
+      compress: entry.compress ?? true,
+    });
+  }
+
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+
+    zip.outputStream.on('data', (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
+    zip.outputStream.on('end', () => {
+      resolve(new Uint8Array(Buffer.concat(chunks)));
+    });
+    zip.outputStream.on('error', reject);
+    zip.end();
+  });
+}
+
+const DOCX_CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
+</Types>`;
+
+const DOCX_ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>
+<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>
+</Relationships>`;
+
+const DOCX_DOCUMENT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+const DOCX_APP_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">
+<Application>World Craft</Application>
+</Properties>`;
+
+const DOCX_HEADING_SIZES = [32, 28, 26, 24, 22, 20] as const;
+
+function buildDocxEntries(
+  manifest: WritingExportPackage,
+  now: Date,
+): readonly WritingPackageEntry[] {
+  return [
+    { path: '[Content_Types].xml', content: DOCX_CONTENT_TYPES },
+    { path: '_rels/.rels', content: DOCX_ROOT_RELS },
+    { path: 'word/document.xml', content: buildDocxDocumentXml(manifest) },
+    { path: 'word/styles.xml', content: buildDocxStylesXml() },
+    { path: 'word/_rels/document.xml.rels', content: DOCX_DOCUMENT_RELS },
+    { path: 'docProps/core.xml', content: buildDocxCoreXml(manifest, now) },
+    { path: 'docProps/app.xml', content: DOCX_APP_XML },
+  ];
+}
+
+function buildDocxDocumentXml(manifest: WritingExportPackage): string {
+  const parts: string[] = [];
+  const title = manifest.title.trim();
+  const description = (manifest.description ?? '').trim();
+
+  if (title.length > 0) {
+    parts.push(docxStyledParagraph('Title', title));
+  }
+
+  if (description.length > 0) {
+    parts.push(docxStyledParagraph('Summary', description));
+  }
+
+  manifest.chapters.forEach((chapter, index) => {
+    parts.push(
+      docxStyledParagraph('Heading1', chapterLabel(chapter, index + 1)),
+    );
+
+    const summary = (chapter.summary ?? '').trim();
+
+    if (summary.length > 0) {
+      parts.push(docxStyledParagraph('Summary', summary));
+    }
+
+    parts.push(serializeWritingDocumentOoxml(chapter.document));
+  });
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:body>
+${parts.join('\n')}
+<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>
+</w:body>
+</w:document>`;
+}
+
+function docxStyledParagraph(style: string, text: string): string {
+  return `<w:p><w:pPr><w:pStyle w:val="${style}"/></w:pPr><w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+}
+
+function buildDocxStylesXml(): string {
+  const headings = DOCX_HEADING_SIZES.map((size, index) => {
+    const level = index + 1;
+
+    return `<w:style w:type="paragraph" w:styleId="Heading${level}"><w:name w:val="heading ${level}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="240" w:after="120"/><w:outlineLvl w:val="${index}"/></w:pPr><w:rPr><w:b/><w:sz w:val="${size}"/></w:rPr></w:style>`;
+  }).join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/></w:rPr></w:style>
+${headings}
+<w:style w:type="paragraph" w:styleId="Summary"><w:name w:val="Summary"/><w:basedOn w:val="Normal"/><w:rPr><w:i/><w:color w:val="555555"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr><w:rPr><w:i/></w:rPr></w:style>
+</w:styles>`;
+}
+
+function buildDocxCoreXml(manifest: WritingExportPackage, now: Date): string {
+  const modified = formatW3cDateTime(now);
+  const title = manifest.title.trim();
+  const description = (manifest.description ?? '').trim();
+  const titleXml =
+    title.length > 0 ? `<dc:title>${escapeXml(title)}</dc:title>` : '';
+  const descriptionXml =
+    description.length > 0
+      ? `<dc:description>${escapeXml(description)}</dc:description>`
+      : '';
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+${titleXml}
+${descriptionXml}
+<dc:creator>World Craft</dc:creator>
+<cp:lastModifiedBy>World Craft</cp:lastModifiedBy>
+<dcterms:created xsi:type="dcterms:W3CDTF">${modified}</dcterms:created>
+<dcterms:modified xsi:type="dcterms:W3CDTF">${modified}</dcterms:modified>
+</cp:coreProperties>`;
+}
+
+const EPUB_CONTAINER = `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles>
+<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+</rootfiles>
+</container>`;
+
+const EPUB_STYLESHEET = `body {
+  font-family: serif;
+  line-height: 1.6;
+  margin: 0 5%;
+}
+
+.chapter-title {
+  font-size: 1.6em;
+  margin: 1.5em 0 0.5em;
+}
+
+.summary {
+  font-style: italic;
+  color: #555555;
+  margin-bottom: 1.5em;
+}
+
+blockquote {
+  margin: 1em 1.5em;
+  font-style: italic;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #999999;
+  margin: 1.5em 0;
+}
+`;
+
+function buildEpubEntries(
+  manifest: WritingExportPackage,
+  now: Date,
+): readonly WritingPackageEntry[] {
+  const chapters = epubChapters(manifest);
+  const identifier = `urn:world-craft:${fnv1a(JSON.stringify(manifest))}`;
+  const modified = formatW3cDateTime(now);
+
+  return [
+    // `mimetype` debe ser la primera entrada y viajar sin comprimir.
+    { path: 'mimetype', content: 'application/epub+zip', compress: false },
+    { path: 'META-INF/container.xml', content: EPUB_CONTAINER },
+    {
+      path: 'OEBPS/content.opf',
+      content: buildEpubPackageDocument(
+        manifest,
+        chapters,
+        identifier,
+        modified,
+      ),
+    },
+    { path: 'OEBPS/nav.xhtml', content: buildEpubNav(manifest, chapters) },
+    { path: 'OEBPS/style.css', content: EPUB_STYLESHEET },
+    ...chapters.map((chapter, index) => ({
+      path: `OEBPS/chapter-${index + 1}.xhtml`,
+      content: buildEpubChapterDocument(chapter, index + 1),
+    })),
+  ];
+}
+
+/**
+ * Capítulos efectivos del EPUB: si el libro no tiene ninguno se genera uno de
+ * reserva para que el spine nunca quede vacío.
+ */
+function epubChapters(
+  manifest: WritingExportPackage,
+): readonly WritingExportPackageChapter[] {
+  if (manifest.chapters.length > 0) {
+    return manifest.chapters;
+  }
+
+  return [{ title: manifest.title.trim(), document: null }];
+}
+
+function chapterLabel(
+  chapter: WritingExportPackageChapter,
+  position: number,
+): string {
+  const title = chapter.title.trim();
+
+  return title.length > 0 ? `${position}. ${title}` : `${position}`;
+}
+
+function buildEpubChapterDocument(
+  chapter: WritingExportPackageChapter,
+  position: number,
+): string {
+  const label = chapterLabel(chapter, position);
+  const summary = (chapter.summary ?? '').trim();
+  const body = serializeWritingDocumentXhtml(chapter.document);
+  const summaryXml =
+    summary.length > 0 ? `<p class="summary">${escapeXml(summary)}</p>` : '';
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="es" xml:lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>${escapeXml(label)}</title>
+<link rel="stylesheet" type="text/css" href="style.css"/>
+</head>
+<body>
+<h1 class="chapter-title">${escapeXml(label)}</h1>
+${summaryXml}
+${body}
+</body>
+</html>`;
+}
+
+function buildEpubPackageDocument(
+  manifest: WritingExportPackage,
+  chapters: readonly WritingExportPackageChapter[],
+  identifier: string,
+  modified: string,
+): string {
+  const title = manifest.title.trim();
+  const description = (manifest.description ?? '').trim();
+  const items = chapters
+    .map(
+      (_, index) =>
+        `<item id="chapter-${index + 1}" href="chapter-${index + 1}.xhtml" media-type="application/xhtml+xml"/>`,
+    )
+    .join('\n');
+  const spine = chapters
+    .map((_, index) => `<itemref idref="chapter-${index + 1}"/>`)
+    .join('\n');
+  const descriptionXml =
+    description.length > 0
+      ? `<dc:description>${escapeXml(description)}</dc:description>`
+      : '';
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="publication-id" xml:lang="es">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="publication-id">${escapeXml(identifier)}</dc:identifier>
+<dc:title>${escapeXml(title.length > 0 ? title : 'Manuscrito')}</dc:title>
+<dc:language>es</dc:language>
+<dc:creator>World Craft</dc:creator>
+${descriptionXml}
+<meta property="dcterms:modified">${modified}</meta>
+</metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="style" href="style.css" media-type="text/css"/>
+${items}
+</manifest>
+<spine>
+${spine}
+</spine>
+</package>`;
+}
+
+function buildEpubNav(
+  manifest: WritingExportPackage,
+  chapters: readonly WritingExportPackageChapter[],
+): string {
+  const title = manifest.title.trim();
+  const items = chapters
+    .map(
+      (chapter, index) =>
+        `<li><a href="chapter-${index + 1}.xhtml">${escapeXml(
+          chapterLabel(chapter, index + 1),
+        )}</a></li>`,
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="es" xml:lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>${escapeXml(title.length > 0 ? title : 'Manuscrito')}</title>
+</head>
+<body>
+<nav epub:type="toc" id="toc">
+<h1>Índice</h1>
+<ol>
+${items}
+</ol>
+</nav>
+</body>
+</html>`;
+}
+
+/**
+ * Identificador estable del libro: FNV-1a de 32 bits sobre el manifiesto.
+ *
+ * No es criptografía: solo busca que dos exportaciones del mismo contenido
+ * compartan identificador y que uno distinto cambie.
+ */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+
+  return hash.toString(16).padStart(8, '0');
+}
+
+/** Fecha W3CDTF en UTC, sin milisegundos: `YYYY-MM-DDTHH:mm:ssZ`. */
+function formatW3cDateTime(date: Date): string {
+  return `${date.toISOString().slice(0, 19)}Z`;
+}
+
 /**
  * Crea el servicio real.
  *
@@ -263,6 +726,7 @@ export function createWritingExportService(
   };
   const randomToken =
     options.randomToken ?? (() => randomBytes(6).toString('hex'));
+  const now = options.now ?? (() => new Date());
   const documentsDir = options.documentsDir;
 
   return {
@@ -294,16 +758,24 @@ export function createWritingExportService(
       const temporaryPath = `${targetPath}.${randomToken()}.tmp`;
 
       try {
-        await fs.writeFile(temporaryPath, input.content);
+        const content = isWritingExportPackageFormat(input.format)
+          ? await packageWritingContent(input.format, input.content, now())
+          : input.content;
+
+        await fs.writeFile(temporaryPath, content);
         await fs.rename(temporaryPath, targetPath);
-      } catch {
+      } catch (error) {
         try {
           await fs.remove(temporaryPath);
         } catch {
           // La limpieza no debe ocultar el fallo original.
         }
 
-        throw new WritingExportError('WRITING_EXPORT_WRITE_FAILED');
+        // Un error ya tipado conserva su código; cualquier fallo del
+        // empaquetado o del disco se traduce a uno estable de exportación.
+        throw error instanceof WritingExportError
+          ? error
+          : new WritingExportError('WRITING_EXPORT_WRITE_FAILED');
       }
 
       return { status: 'saved', fileName: basename(targetPath) };

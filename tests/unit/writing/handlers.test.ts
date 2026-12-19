@@ -1298,11 +1298,15 @@ describe('handlers IPC de escritura: exportación', () => {
     ).rejects.toThrow('No se pudo exportar el manuscrito.');
   });
 
-  it('valida ambos formatos y el límite de bytes', () => {
+  it('valida los formatos admitidos y el límite de bytes', () => {
     expect(exportPayloadSchema.safeParse(payload).success).toBe(true);
-    expect(
-      exportPayloadSchema.safeParse({ ...payload, format: 'text' }).success,
-    ).toBe(true);
+
+    for (const format of ['text', 'docx', 'epub'] as const) {
+      expect(
+        exportPayloadSchema.safeParse({ ...payload, format }).success,
+      ).toBe(true);
+    }
+
     expect(
       exportPayloadSchema.safeParse({
         ...payload,

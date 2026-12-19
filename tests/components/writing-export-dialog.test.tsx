@@ -276,6 +276,54 @@ describe('diálogo de exportación del libro', () => {
     expect(new TextDecoder().decode(input.content)).toBe(expected);
   });
 
+  it('ofrece los formatos Word y EPUB y envía el manifiesto al elegir EPUB', async () => {
+    const user = userEvent.setup();
+    const chapter = makeChapter();
+    const detail = makeDetail(chapter, doc(paragraph('Un párrafo.')));
+    const exportMock = vi.fn<WorldCraftWritingApi['export']>(async () =>
+      ipcOk<WritingExportResult>({ status: 'cancelled' }),
+    );
+    installWritingApi({
+      getChapter: vi.fn<WorldCraftWritingApi['getChapter']>(async () =>
+        ipcOk<WritingChapterDetail | null>(detail),
+      ),
+      export: exportMock,
+    });
+    renderDialog({ chapters: [chapter] });
+
+    expect(
+      screen.getByRole('radio', { name: copy.formats.docx }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: copy.formats.epub }),
+    ).not.toBeChecked();
+
+    await user.click(screen.getByRole('radio', { name: copy.formats.epub }));
+    await user.click(submitButton());
+
+    await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
+
+    const input = exportMock.mock.calls[0]?.[0];
+
+    if (input === undefined) {
+      throw new Error('No se llamó a la exportación.');
+    }
+
+    const expected = exportWritingBook(
+      { title: 'Las Mareas Grises', description: 'Cartas del archipiélago.' },
+      [exportEntry(detail)],
+      'epub',
+    );
+
+    expect(input.format).toBe('epub');
+    // El contenido es el manifiesto JSON, no el manuscrito serializado.
+    expect(new TextDecoder().decode(input.content)).toBe(expected);
+    expect(JSON.parse(expected)).toMatchObject({
+      title: 'Las Mareas Grises',
+      chapters: [{ title: 'Capítulo uno', document: detail.document }],
+    });
+  });
+
   it('con la casilla marcada omite los capítulos sin resumen ni documento', async () => {
     const user = userEvent.setup();
     const filled = makeChapter({ id: 'cap-1', title: 'Capítulo lleno' });
