@@ -19,7 +19,6 @@ import {
   type EntitySummary,
 } from '@/shared/contracts/entities';
 import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
-import type { WorldDetail } from '@/shared/contracts/worlds';
 import type {
   WorldCraftWritingApi,
   WritingChapterDetail,
@@ -93,25 +92,6 @@ beforeAll(() => {
     value: () => null,
   });
 });
-
-function makeWorld(id: string, name: string): WorldDetail {
-  return {
-    id,
-    name,
-    slug: name.toLocaleLowerCase('es').replaceAll(' ', '-'),
-    summary: null,
-    genres: [],
-    language: 'es',
-    status: 'active',
-    coverAssetId: null,
-    createdAt: BASE_TIME,
-    updatedAt: BASE_TIME,
-    archivedAt: null,
-    description: null,
-  };
-}
-
-const worldA = makeWorld(WORLD_A, 'Las Mareas Grises');
 
 function makeChapter(
   overrides: Partial<WritingChapterSummary> = {},
@@ -259,6 +239,29 @@ function installWritingApi(
   return writing;
 }
 
+/**
+ * Cuenta las lecturas de `window.worldCraft.writing`.
+ *
+ * La página y el subárbol que pinta leen el canal durante el render, así que un
+ * incremento equivale a un render nuevo: sirve para comprobar que `memo` evita
+ * repintar la página cuando recibe props equivalentes.
+ */
+function countWritingReads(): () => number {
+  const writing = window.worldCraft.writing;
+  let reads = 0;
+
+  Object.defineProperty(window.worldCraft, 'writing', {
+    configurable: true,
+    get() {
+      reads += 1;
+
+      return writing;
+    },
+  });
+
+  return () => reads;
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((next) => {
@@ -294,7 +297,7 @@ function renderPage(chapterId = 'cap-1') {
   return render(
     <I18nProvider locale="es">
       <WritingChapterPage
-        world={worldA}
+        worldId={WORLD_A}
         bookId={BOOK_A}
         chapterId={chapterId}
       />
@@ -309,7 +312,7 @@ function rerenderPage(
   view.rerender(
     <I18nProvider locale="es">
       <WritingChapterPage
-        world={worldA}
+        worldId={WORLD_A}
         bookId={BOOK_A}
         chapterId={chapterId}
       />
@@ -557,6 +560,55 @@ describe('página del capítulo', () => {
         }),
       );
     });
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto dos');
+    });
+    expect(editorContent()).not.toHaveTextContent('Texto uno');
+  });
+
+  it('no repinta la página si las props no cambian y sí al cambiar de capítulo', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({ id: 'cap-2', title: 'Capítulo dos' });
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            chapterId === second.id ? second : first,
+            richDocument(chapterId === second.id ? 'Texto dos' : 'Texto uno'),
+          ),
+        ),
+    });
+    const reads = countWritingReads();
+
+    const view = renderPage(first.id);
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Texto uno');
+    });
+    // Se espera a que la carga, las candidatas y el autoguardado inicial se
+    // asienten: cualquier re-render pendiente inflaría el contador.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    const afterLoad = reads();
+
+    // Mismas props: `memo` evita ejecutar el render de la página.
+    rerenderPage(view, first.id);
+    expect(reads()).toBe(afterLoad);
+
+    // Otro capítulo: la página sí se repinta y termina mostrando el nuevo.
+    rerenderPage(view, second.id);
+    expect(reads()).toBeGreaterThan(afterLoad);
+
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('Texto dos');
     });

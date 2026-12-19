@@ -30,7 +30,6 @@ import type {
   WritingMarginNote,
   WritingSceneSeparator,
 } from '../../shared/contracts/writing';
-import type { WorldDetail } from '../../shared/contracts/worlds';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
 import { SelectField } from '../components/select-field';
@@ -136,8 +135,8 @@ const DEFAULT_READING: ReadingPreferences = {
 };
 
 export interface WritingChapterPageProps {
-  /** Mundo al que pertenece el capítulo. */
-  readonly world: WorldDetail;
+  /** Identificador del mundo al que pertenece el capítulo. */
+  readonly worldId: string;
   /** Libro del capítulo abierto en la pestaña. */
   readonly bookId: string;
   /** Capítulo abierto en la pestaña. */
@@ -563,9 +562,16 @@ const ChapterMeta = memo(function ChapterMeta({
  *
  * La cabecera, el estado del guardado y el editor son subárboles memoizados con
  * props estables: escribir no repinta la cabecera y guardar no repinta Tiptap.
+ *
+ * Está memoizada: recibe solo valores estables (los identificadores del mundo,
+ * libro y capítulo abiertos y callbacks envueltos en `useCallback`) en lugar
+ * del objeto de detalle del mundo, cuya identidad cambia aunque su contenido sea
+ * equivalente. Así la barra superior y la tira de pestañas no repintan el editor
+ * ni su autoguardado. No lleva `key`: la identidad de la pestaña es el capítulo
+ * abierto y la página se limpia al cambiarla.
  */
-export function WritingChapterPage({
-  world,
+export const WritingChapterPage = memo(function WritingChapterPage({
+  worldId,
   bookId,
   chapterId,
   onOpenEntity,
@@ -573,7 +579,6 @@ export function WritingChapterPage({
   const { messages } = useI18n();
   const writing = messages.writing;
   const api = window.worldCraft.writing;
-  const worldId = world.id;
   const candidates = useEntityCandidates(worldId);
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState<ChapterSnapshot | null>(null);
@@ -1192,4 +1197,4 @@ export function WritingChapterPage({
       )}
     </div>
   );
-}
+});

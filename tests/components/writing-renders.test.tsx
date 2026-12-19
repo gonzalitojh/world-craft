@@ -21,7 +21,6 @@ import type {
   EntitySummary,
 } from '@/shared/contracts/entities';
 import { ipcOk } from '@/shared/contracts/result';
-import type { WorldDetail } from '@/shared/contracts/worlds';
 import type {
   WorldCraftWritingApi,
   WritingChapterDetail,
@@ -100,25 +99,6 @@ const BASE_TIME = 1_760_000_000_000;
 const WORLD_A = '01900000-0000-7000-8000-00000000000a';
 const BOOK_A = '01900000-0000-7000-8000-0000000000ba';
 
-function makeWorld(id: string, name: string): WorldDetail {
-  return {
-    id,
-    name,
-    slug: name.toLocaleLowerCase('es').replaceAll(' ', '-'),
-    summary: null,
-    genres: [],
-    language: 'es',
-    status: 'active',
-    coverAssetId: null,
-    createdAt: BASE_TIME,
-    updatedAt: BASE_TIME,
-    archivedAt: null,
-    description: null,
-  };
-}
-
-const worldA = makeWorld(WORLD_A, 'Las Mareas Grises');
-
 function makeChapter(
   overrides: Partial<WritingChapterSummary> = {},
 ): WritingChapterSummary {
@@ -193,7 +173,11 @@ function installWritingApi(
 function renderPage() {
   return render(
     <I18nProvider locale="es">
-      <WritingChapterPage world={worldA} bookId={BOOK_A} chapterId="cap-1" />
+      <WritingChapterPage
+        worldId={WORLD_A}
+        bookId={BOOK_A}
+        chapterId="cap-1"
+      />
     </I18nProvider>,
   );
 }

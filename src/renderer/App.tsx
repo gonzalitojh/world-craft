@@ -2179,7 +2179,7 @@ export function App({ initialPreferences }: AppProps) {
           activeWorld !== null &&
           chapterTab !== null ? (
           <WritingChapterPage
-            world={activeWorld}
+            worldId={activeWorld.id}
             bookId={chapterTab.bookId}
             chapterId={chapterTab.chapterId}
             onOpenEntity={openEntity}
