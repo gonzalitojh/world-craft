@@ -6,11 +6,17 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingEditor } from '@/renderer/writing/writing-editor';
-import type { EntityRichTextDocument } from '@/shared/contracts/entities';
+import type {
+  EntityRichTextDocument,
+  EntitySummary,
+} from '@/shared/contracts/entities';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
 import type { Editor } from '@tiptap/react';
 
 const CHAPTER_TITLE = 'Capítulo uno';
+const WORLD_ID = '01900000-0000-7000-8000-000000000001';
+const TYPE_ID = '018f0000-0000-7000-8000-000000000109';
+const PUERTO_ID = '01900000-0000-7000-8000-000000000003';
 
 beforeAll(() => {
   // jsdom no implementa la geometría de `Range`, que ProseMirror consulta al
@@ -60,8 +66,32 @@ function richDocument(text: string): EntityRichTextDocument {
   return document;
 }
 
+/** Ficha mínima válida para probar el selector de menciones. */
+function entity(id: string, name: string): EntitySummary {
+  return {
+    id,
+    worldId: WORLD_ID,
+    typeId: TYPE_ID,
+    typeKey: 'city',
+    typeName: 'Ciudad',
+    typeIcon: 'building-2',
+    typeColor: 'ochre',
+    name,
+    slug: id,
+    aliases: [],
+    summary: null,
+    imageAssetId: null,
+    isFavorite: false,
+    status: 'active',
+    tags: [],
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
 interface HarnessOptions {
   readonly document?: EntityRichTextDocument | null;
+  readonly candidates?: readonly EntitySummary[];
   readonly candidatesState?: 'loading' | 'ready' | 'error';
   readonly readOnly?: boolean;
   readonly disabled?: boolean;
@@ -78,7 +108,7 @@ function renderWritingEditor(options: HarnessOptions = {}) {
       <WritingEditor
         document={options.document ?? null}
         chapterTitle={CHAPTER_TITLE}
-        candidates={[]}
+        candidates={options.candidates ?? []}
         candidatesState={options.candidatesState}
         readOnly={options.readOnly}
         disabled={options.disabled}
@@ -125,16 +155,58 @@ function documentText(editor: Editor): string {
   return text;
 }
 
-function hasHardBreak(editor: Editor): boolean {
-  let found = false;
+/** Número de saltos duros del documento. */
+function countHardBreaks(editor: Editor): number {
+  let count = 0;
 
   editor.state.doc.descendants((node) => {
     if (node.type.name === 'hardBreak') {
-      found = true;
+      count += 1;
     }
   });
 
-  return found;
+  return count;
+}
+
+function hasHardBreak(editor: Editor): boolean {
+  return countHardBreaks(editor) > 0;
+}
+
+/** Texto de cada bloque de primer nivel, en orden. */
+function blockTexts(editor: Editor): string[] {
+  const texts: string[] = [];
+
+  editor.state.doc.forEach((node) => {
+    texts.push(node.textContent);
+  });
+
+  return texts;
+}
+
+/** Enfoca el editor y espera el rAF con el que Tiptap difiere el foco. */
+async function focusEditor(editor: Editor): Promise<void> {
+  await act(async () => {
+    editor.commands.focus();
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        resolve();
+      });
+    });
+  });
+}
+
+/**
+ * Escribe en el editor con una transacción, como en
+ * `editor-mentions.test.tsx`: la escritura DOM de user-event no dispara el
+ * plugin de menciones en jsdom.
+ */
+async function typeInEditor(editor: Editor, text: string): Promise<void> {
+  await act(async () => {
+    editor.view.dispatch(
+      editor.state.tr.insertText(text, editor.state.selection.from),
+    );
+    editor.view.focus();
+  });
 }
 
 describe('editor de novela', () => {
@@ -250,7 +322,7 @@ describe('editor de novela', () => {
     expect(documentText(editor)).toBe('Hola mundo');
   });
 
-  it('cada pulsación de Diálogo es un paso de historial propio', async () => {
+  it('repetir Diálogo no duplica la raya y ocupa un único paso de historial', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola'),
     });
@@ -268,12 +340,6 @@ describe('editor de novela', () => {
     await user.click(button);
     await user.click(button);
 
-    expect(documentText(editor)).toBe('— — Hola');
-
-    await act(async () => {
-      editor.commands.undo();
-    });
-
     expect(documentText(editor)).toBe('— Hola');
 
     await act(async () => {
@@ -281,6 +347,39 @@ describe('editor de novela', () => {
     });
 
     expect(documentText(editor)).toBe('Hola');
+
+    await act(async () => {
+      editor.commands.redo();
+    });
+
+    expect(documentText(editor)).toBe('— Hola');
+  });
+
+  it('Diálogo no duplica las comillas si la selección ya está entre « »', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('«Hola» mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection({ from: 2, to: 6 });
+    });
+
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', {
+      name: messages.writing.editor.dialogue,
+    });
+
+    await user.click(button);
+    await user.click(button);
+
+    expect(documentText(editor)).toBe('— «Hola» mundo');
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(documentText(editor)).toBe('«Hola» mundo');
   });
 
   it('el botón Diálogo se activa con el teclado', async () => {
@@ -407,6 +506,291 @@ describe('editor de novela', () => {
     expect(editor.isActive('blockquote')).toBe(false);
     expect(hasHardBreak(editor)).toBe(false);
     expect(documentText(editor)).toBe('Hola');
+  });
+
+  it('repetir Poema añade otro verso sin quitar la cita', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+    });
+
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', {
+      name: messages.writing.editor.verse,
+    });
+
+    await user.click(button);
+    await user.click(button);
+
+    expect(editor.isActive('blockquote')).toBe(true);
+    expect(countHardBreaks(editor)).toBe(2);
+
+    // Cada pulsación es su propio paso: el primer deshacer deja un verso.
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(editor.isActive('blockquote')).toBe(true);
+    expect(countHardBreaks(editor)).toBe(1);
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(editor.isActive('blockquote')).toBe(false);
+    expect(countHardBreaks(editor)).toBe(0);
+  });
+
+  describe('atajos de teclado', () => {
+    it('Enter al final de una línea de diálogo abre otra con raya', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await user.keyboard('{Enter}');
+
+      expect(blockTexts(editor)).toEqual(['— Hola', '— ']);
+
+      // El cursor queda tras la raya: se puede seguir escribiendo.
+      await user.keyboard('Adiós');
+
+      expect(blockTexts(editor)).toEqual(['— Hola', '— Adiós']);
+    });
+
+    it('Shift+Enter en diálogo mantiene un párrafo con salto duro', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await user.keyboard('{Shift>}{Enter}{/Shift}');
+
+      expect(editor.state.doc.childCount).toBe(1);
+      expect(hasHardBreak(editor)).toBe(true);
+      expect(documentText(editor)).toBe('— Hola');
+    });
+
+    it('Enter dentro del verso añade un salto sin crear párrafos en la cita', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('button', { name: messages.writing.editor.verse }),
+      );
+      await focusEditor(editor);
+
+      await user.keyboard('{Enter}');
+
+      const quote = editor.state.doc.firstChild;
+
+      expect(editor.isActive('blockquote')).toBe(true);
+      expect(quote?.type.name).toBe('blockquote');
+      expect(quote?.childCount).toBe(1);
+      expect(quote?.firstChild?.type.name).toBe('paragraph');
+      expect(countHardBreaks(editor)).toBe(2);
+      expect(documentText(editor)).toBe('Hola');
+    });
+
+    it('Shift+Enter dentro del verso sale de la cita', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('button', { name: messages.writing.editor.verse }),
+      );
+      await focusEditor(editor);
+
+      await user.keyboard('{Shift>}{Enter}{/Shift}');
+
+      expect(editor.isActive('blockquote')).toBe(false);
+      expect(editor.state.doc.firstChild?.type.name).toBe('paragraph');
+      expect(documentText(editor)).toBe('Hola');
+    });
+
+    it('Enter a mitad de una línea de diálogo parte y la nueva línea lleva raya', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+
+      // Cursor tras «Hola», antes del espacio.
+      await act(async () => {
+        editor.commands.setTextSelection(7);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await user.keyboard('{Enter}');
+
+      expect(editor.state.doc.childCount).toBe(2);
+      expect(blockTexts(editor)).toEqual(['— Hola', '— mundo']);
+    });
+
+    it('Enter con el selector de menciones abierto inserta la mención sin partir el diálogo', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola'),
+        candidates: [entity(PUERTO_ID, 'Puerto Sal')],
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await typeInEditor(editor, ' @Puer');
+
+      expect(await screen.findByRole('listbox')).toBeInTheDocument();
+
+      await user.keyboard('{Enter}');
+
+      expect(screen.queryByRole('listbox', { hidden: false })).toBeNull();
+      expect(editor.state.doc.childCount).toBe(1);
+
+      const [paragraph] = blockTexts(editor);
+
+      expect(paragraph).toContain('Puerto Sal');
+      expect(paragraph?.startsWith('— Hola')).toBe(true);
+      expect(paragraph?.startsWith('— —')).toBe(false);
+      expect(JSON.stringify(editor.getJSON())).toContain(
+        `wc-entity://${PUERTO_ID}`,
+      );
+    });
+
+    it('Poema en un documento vacío y varios Enter quedan en una sola cita', async () => {
+      const { editorRef } = renderWritingEditor();
+      const editor = await ready(editorRef);
+
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('button', { name: messages.writing.editor.verse }),
+      );
+      await focusEditor(editor);
+
+      await user.keyboard('{Enter}{Enter}{Enter}');
+
+      const quote = editor.state.doc.firstChild;
+
+      expect(editor.isActive('blockquote')).toBe(true);
+      expect(editor.state.doc.childCount).toBe(1);
+      expect(quote?.type.name).toBe('blockquote');
+      expect(quote?.childCount).toBe(1);
+      expect(quote?.firstChild?.type.name).toBe('paragraph');
+      expect(countHardBreaks(editor)).toBe(4);
+      expect(documentText(editor)).toBe('');
+    });
+
+    it('un solo undo deshace el Enter del diálogo sin arrastrar el texto previo', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await user.keyboard('X');
+      await user.keyboard('{Enter}');
+
+      expect(blockTexts(editor)).toEqual(['— HolaX', '— ']);
+
+      await act(async () => {
+        editor.commands.undo();
+      });
+
+      expect(blockTexts(editor)).toEqual(['— HolaX']);
+    });
+
+    it('un solo undo deshace el Enter del verso y mantiene la cita', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('button', { name: messages.writing.editor.verse }),
+      );
+      await focusEditor(editor);
+
+      await user.keyboard('{Enter}');
+
+      expect(countHardBreaks(editor)).toBe(2);
+
+      await act(async () => {
+        editor.commands.undo();
+      });
+
+      expect(editor.isActive('blockquote')).toBe(true);
+      expect(countHardBreaks(editor)).toBe(1);
+    });
+
+    it('Enter al inicio de una línea de diálogo deja el primer párrafo vacío sin duplicar la raya', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await user.keyboard('{Enter}');
+
+      expect(editor.state.doc.childCount).toBe(2);
+      expect(blockTexts(editor)).toEqual(['', '— Hola']);
+    });
   });
 
   it('en modo lectura no monta barra, acciones ni atributos de formulario', async () => {

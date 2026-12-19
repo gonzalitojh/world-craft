@@ -2332,9 +2332,10 @@ export const es = {
       actionsLabel: 'Acciones rápidas de escritura',
       dialogue: 'Diálogo',
       dialogueHint:
-        'Inserta una raya al inicio del párrafo y entrecomilla la selección con comillas angulares.',
+        'Inserta una raya al inicio del párrafo si falta y entrecomilla la selección con comillas angulares si no lo está. Enter abre una nueva línea de diálogo; Shift+Enter mantiene un salto normal.',
       verse: 'Poema o canción',
-      verseHint: 'Activa la cita y añade un salto de verso.',
+      verseHint:
+        'Activa la cita y añade un salto de verso. Enter añade otro verso; Shift+Enter sale de la cita.',
       spellCheck: 'Corrector ortográfico',
       loading: 'Cargando el capítulo…',
       errorTitle: 'No se pudo cargar el capítulo',

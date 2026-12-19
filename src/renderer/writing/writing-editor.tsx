@@ -4,14 +4,23 @@
  * Envuelve `RichTextEditor` con la etiqueta del capítulo, las menciones del
  * mundo y dos acciones rápidas de novela: «Diálogo» inserta una raya al inicio
  * del párrafo y entrecomilla la selección con comillas angulares, y «Poema o
- * canción» activa la cita y añade un salto duro para escribir versos. El
+ * canción» activa la cita y añade un salto duro para escribir versos. Enter y
+ * Shift+Enter se adaptan al contexto: dentro de un verso añaden otro verso o
+ * salen de la cita, y en una línea de diálogo abren la siguiente con raya. El
  * control del corrector enciende o apaga la revisión ortográfica de la sesión
  * sin tocar el documento. No guarda: notifica cada cambio para que la vista
  * mantenga el borrador.
  */
 import { closeHistory } from '@tiptap/pm/history';
+import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
-import { useId, useRef, useState, type RefObject } from 'react';
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 
 import type {
   EntityRichTextDocument,
@@ -19,6 +28,7 @@ import type {
 } from '../../shared/contracts/entities';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
+import { getMentionState } from '../components/editor/extensions/mention';
 import { RichTextEditor } from '../components/editor/rich-text-editor';
 import { useI18n } from '../i18n/provider';
 
@@ -44,12 +54,85 @@ export interface WritingEditorProps {
   readonly editorRef?: RefObject<Editor | null> | undefined;
 }
 
-const DIALOGUE_DASH = '— ';
+const DIALOGUE_MARK = '—';
+const DIALOGUE_DASH = `${DIALOGUE_MARK} `;
 const OPEN_QUOTE = '«';
 const CLOSE_QUOTE = '»';
 
 /** Idioma inicial del corrector; admite cualquier código BCP 47. */
 const SPELLCHECK_LANGUAGE = 'es';
+
+/** Inserta un salto duro en el cursor y deja la selección tras el nodo. */
+function insertHardBreak(instance: Editor): void {
+  const hardBreak = instance.schema.nodes.hardBreak;
+
+  if (hardBreak === undefined) {
+    return;
+  }
+
+  const node = hardBreak.create();
+
+  instance
+    .chain()
+    .focus()
+    .command(({ tr }) => {
+      // El salto es su propio paso de historial, aislado de la edición previa.
+      closeHistory(tr);
+
+      // Con selección se sustituye: lo que se escriba tras el salto no debe
+      // caer delante del texto seleccionado.
+      if (!tr.selection.empty) {
+        tr.deleteSelection();
+      }
+
+      const { from } = tr.selection;
+
+      tr.insert(from, node);
+      // Se recoloca la selección tras el salto en vez de confiar en el mapeo
+      // de la transacción, que la dejaría antes del nodo.
+      tr.setSelection(TextSelection.near(tr.doc.resolve(from + node.nodeSize)));
+      return true;
+    })
+    .run();
+}
+
+/** Divide la línea de diálogo y abre la siguiente con raya. */
+function splitDialogueLine(instance: Editor): void {
+  instance
+    .chain()
+    .focus()
+    .splitBlock()
+    .command(({ tr }) => {
+      // La división y la raya forman un único paso de historial.
+      closeHistory(tr);
+
+      const { $from } = tr.selection;
+
+      if (!$from.parent.inlineContent) {
+        return false;
+      }
+
+      const paragraphText = $from.parent.textContent;
+
+      if (paragraphText.startsWith(DIALOGUE_MARK)) {
+        return true;
+      }
+
+      // Si el resto de la línea ya empieza por espacio, basta la raya para no
+      // dejar un doble espacio tras ella.
+      const dash = instance.schema.text(
+        paragraphText.startsWith(' ') ? DIALOGUE_MARK : DIALOGUE_DASH,
+      );
+
+      tr.insert($from.start(), dash);
+      // El cursor queda tras la raya, listo para el texto del nuevo diálogo.
+      tr.setSelection(
+        TextSelection.near(tr.doc.resolve($from.start() + dash.nodeSize)),
+      );
+      return true;
+    })
+    .run();
+}
 
 /**
  * Editor enriquecido del capítulo con las acciones rápidas de novela.
@@ -90,7 +173,8 @@ export function WritingEditor({
       return;
     }
 
-    const $to = instance.state.doc.resolve(to);
+    const { doc, schema } = instance.state;
+    const $to = doc.resolve(to);
     const transaction = instance.state.tr;
 
     // Cada acción es su propio paso de deshacer: no se funde con la edición
@@ -98,13 +182,30 @@ export function WritingEditor({
     closeHistory(transaction);
 
     if (!empty && $to.parent.inlineContent) {
-      // De atrás hacia delante: las posiciones menores no se desplazan.
-      transaction.insert(to, instance.schema.text(CLOSE_QUOTE));
-      transaction.insert(from, instance.schema.text(OPEN_QUOTE));
+      const selected = doc.textBetween(from, to);
+      const before = from > 0 ? doc.textBetween(from - 1, from) : '';
+      const after = to < doc.content.size ? doc.textBetween(to, to + 1) : '';
+
+      // De atrás hacia delante: las posiciones menores no se desplazan. Cada
+      // comilla solo se añade si ni el texto ni su borde ya la tienen.
+      if (!selected.endsWith(CLOSE_QUOTE) && after !== CLOSE_QUOTE) {
+        transaction.insert(to, schema.text(CLOSE_QUOTE));
+      }
+
+      if (!selected.startsWith(OPEN_QUOTE) && before !== OPEN_QUOTE) {
+        transaction.insert(from, schema.text(OPEN_QUOTE));
+      }
     }
 
-    transaction.insert($from.start(), instance.schema.text(DIALOGUE_DASH));
-    instance.view.dispatch(transaction);
+    if (!$from.parent.textContent.startsWith(DIALOGUE_MARK)) {
+      transaction.insert($from.start(), schema.text(DIALOGUE_DASH));
+    }
+
+    // Sin cambios no se despacha: un paso vacío ensuciaría el historial.
+    if (transaction.docChanged) {
+      instance.view.dispatch(transaction);
+    }
+
     instance.view.focus();
   };
 
@@ -117,15 +218,20 @@ export function WritingEditor({
 
     const hardBreak = instance.schema.nodes.hardBreak;
 
-    instance
-      .chain()
-      .focus()
-      .setBlockquote()
-      .command(({ tr }) => {
-        if (hardBreak === undefined) {
-          return false;
-        }
+    if (hardBreak === undefined) {
+      return;
+    }
 
+    const node = hardBreak.create();
+    const chain = instance.chain().focus();
+
+    // Dentro de la cita otra pulsación no la quita: solo añade otro verso.
+    if (!instance.isActive('blockquote')) {
+      chain.setBlockquote();
+    }
+
+    chain
+      .command(({ tr }) => {
         // Un solo paso de historial para la cita y el salto, aislado de la
         // edición anterior y de la siguiente pulsación.
         closeHistory(tr);
@@ -139,14 +245,94 @@ export function WritingEditor({
           return false;
         }
 
-        tr.insert(position, hardBreak.create());
+        tr.insert(position, node);
+        tr.setSelection(
+          TextSelection.near(tr.doc.resolve(position + node.nodeSize)),
+        );
         return true;
       })
       .run();
   };
 
+  /**
+   * Enter y Shift+Enter contextuales del editor de novela.
+   *
+   * Solo se intercepta la tecla cuando el foco está en el área editable, el
+   * editor es editable y el selector de menciones está cerrado; así los
+   * botones, los menús y la elección de menciones conservan su comportamiento.
+   */
+  const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
+    const instance = editor.current;
+
+    if (
+      instance === null ||
+      !instance.isEditable ||
+      instance.view.composing ||
+      event.key !== 'Enter' ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.nativeEvent.isComposing
+    ) {
+      return;
+    }
+
+    const target = event.target;
+
+    if (!(target instanceof Node) || !instance.view.dom.contains(target)) {
+      return;
+    }
+
+    // Con el selector de menciones abierto, Enter elige la mención.
+    if (getMentionState(instance.state).open) {
+      return;
+    }
+
+    const { $from } = instance.state.selection;
+
+    if (!$from.parent.inlineContent) {
+      return;
+    }
+
+    // En listas Enter conserva su comportamiento: crear un elemento nuevo.
+    if (instance.isActive('listItem')) {
+      return;
+    }
+
+    if (instance.isActive('blockquote')) {
+      event.preventDefault();
+      event.stopPropagation();
+
+      // Enter añade otro verso dentro de la cita; Shift+Enter sale de ella.
+      if (event.shiftKey) {
+        instance
+          .chain()
+          .focus()
+          .command(({ tr }) => {
+            // La salida de la cita es su propio paso de historial.
+            closeHistory(tr);
+            return true;
+          })
+          .toggleBlockquote()
+          .run();
+        return;
+      }
+
+      insertHardBreak(instance);
+      return;
+    }
+
+    // En una línea de diálogo, Enter abre la siguiente con raya. Shift+Enter
+    // no se intercepta: mantiene el salto duro normal.
+    if (!event.shiftKey && $from.parent.textContent.startsWith(DIALOGUE_MARK)) {
+      event.preventDefault();
+      event.stopPropagation();
+      splitDialogueLine(instance);
+    }
+  };
+
   return (
-    <div className="wc-writing-editor">
+    <div className="wc-writing-editor" onKeyDownCapture={handleKeyDownCapture}>
       {readOnly ? null : (
         <div
           className="wc-writing-editor__actions"
