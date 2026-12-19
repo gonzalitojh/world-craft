@@ -39,6 +39,8 @@ import type {
   WritingChapterSummary,
   WritingChapterVersionSummary,
   WritingIdea,
+  WritingLexiconEntry,
+  WritingMarginNote,
   WritingVersionCreateResult,
   WritingVersionRestoreResult,
 } from '@/shared/contracts/writing';
@@ -48,6 +50,8 @@ const BOOK_ID = '01900000-0000-7000-8000-000000000005';
 const CHAPTER_ID = '01900000-0000-7000-8000-000000000002';
 const VERSION_ID = '01900000-0000-7000-8000-000000000003';
 const IDEA_ID = '01900000-0000-7000-8000-000000000004';
+const NOTE_ID = '01900000-0000-7000-8000-000000000006';
+const LEXICON_ID = '01900000-0000-7000-8000-000000000007';
 
 const bookSummary: WritingBookSummary = {
   id: BOOK_ID,
@@ -107,6 +111,22 @@ const idea: WritingIdea = {
   updatedAt: 1_760_000_000_000,
 };
 
+const marginNote: WritingMarginNote = {
+  id: NOTE_ID,
+  text: '¿Mara duda antes de cruzar?',
+  resolved: false,
+  createdAt: 1_760_000_000_000,
+  updatedAt: 1_760_000_000_000,
+};
+
+const lexiconEntry: WritingLexiconEntry = {
+  id: LEXICON_ID,
+  term: 'Mara',
+  category: 'proper-noun',
+  createdAt: 1_760_000_000_000,
+  updatedAt: 1_760_000_000_000,
+};
+
 const validDocument: EntityRichTextDocument = {
   type: 'doc',
   content: [
@@ -133,6 +153,8 @@ function createService(
     reorderChapter: vi.fn(() => [chapterSummary]),
     removeChapter: vi.fn(() => ({ deleted: true })),
     saveChapter: vi.fn(() => chapterDetail),
+    setChapterStatus: vi.fn(() => chapterDetail),
+    setChapterSeparators: vi.fn(() => chapterDetail),
     listVersions: vi.fn(() => [versionSummary]),
     createVersion: vi.fn((): WritingVersionCreateResult => ({
       created: true,
@@ -141,11 +163,19 @@ function createService(
     restoreVersion: vi.fn((): WritingVersionRestoreResult => ({
       restored: true,
     })),
+    listMarginNotes: vi.fn(() => [marginNote]),
+    createMarginNote: vi.fn(() => marginNote),
+    updateMarginNote: vi.fn(() => marginNote),
+    removeMarginNote: vi.fn(() => ({ removed: true })),
     listIdeas: vi.fn(() => [idea]),
     createIdea: vi.fn(() => idea),
     updateIdea: vi.fn(() => idea),
     setIdeaStatus: vi.fn(() => idea),
     removeIdea: vi.fn(() => ({ removed: true })),
+    listLexicon: vi.fn(() => [lexiconEntry]),
+    createLexiconEntry: vi.fn(() => lexiconEntry),
+    updateLexiconEntry: vi.fn(() => lexiconEntry),
+    removeLexiconEntry: vi.fn(() => ({ removed: true })),
     ...overrides,
   };
 }

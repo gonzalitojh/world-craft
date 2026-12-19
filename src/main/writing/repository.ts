@@ -1,18 +1,19 @@
 /**
  * Repositorio Drizzle de la sección de escritura.
  *
- * Es la única capa que habla con SQL de las cuatro tablas: libros, capítulos,
- * versiones e ideas. Los libros se listan por mundo y orden, y los capítulos se
- * filtran siempre por libro: toda lectura de capítulo comprueba que libro,
- * capítulo y mundo coinciden antes de devolver la fila. Las mutaciones devuelven
- * un booleano cuando el servicio necesita distinguir una fila inexistente. El
- * servicio decide validación, orden contiguo, transacciones y errores de
- * dominio.
+ * Es la única capa que habla con SQL de las seis tablas: libros, capítulos,
+ * versiones, ideas, notas al margen y léxico. Los libros se listan por mundo y
+ * orden, y los capítulos se filtran siempre por libro: toda lectura de capítulo
+ * comprueba que libro, capítulo y mundo coinciden antes de devolver la fila. Las
+ * notas cuelgan del capítulo y el léxico del mundo; el servicio comprueba esa
+ * pertenencia antes de mutar. Las mutaciones devuelven un booleano cuando el
+ * servicio necesita distinguir una fila inexistente. El servicio decide
+ * validación, orden contiguo, transacciones y errores de dominio.
  *
- * La lectura es tolerante con datos heredados: un origen de versión o un estado
- * de idea desconocido se normaliza a un valor seguro en lugar de lanzar. El
- * documento JSON se guarda y se devuelve tal cual; su validación corresponde al
- * servicio.
+ * La lectura es tolerante con datos heredados: un origen de versión, un estado
+ * de idea, un estado de capítulo o una categoría de léxico desconocidos se
+ * normalizan a un valor seguro en lugar de lanzar. Los documentos y listas JSON
+ * se guardan y se devuelven tal cual; su validación corresponde al servicio.
  */
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
@@ -22,12 +23,18 @@ import {
   writingChapters,
   writingChapterVersions,
   writingIdeas,
+  writingLexicon,
+  writingMarginNotes,
 } from '../db/schema/writing';
 import { worlds } from '../db/schema/worlds';
 import {
+  isWritingChapterStatus,
   isWritingIdeaStatus,
+  isWritingLexiconCategory,
   isWritingVersionOrigin,
+  type WritingChapterStatus,
   type WritingIdeaStatus,
+  type WritingLexiconCategory,
   type WritingVersionOrigin,
 } from '../../shared/contracts/writing';
 
@@ -64,6 +71,9 @@ export interface ChapterRecord {
   readonly document: string | null;
   readonly text: string;
   readonly wordCount: number;
+  readonly status: WritingChapterStatus;
+  /** Separadores de escena en JSON; el servicio valida su forma. */
+  readonly separators: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -86,6 +96,26 @@ export interface IdeaRecord {
   readonly worldId: string;
   readonly text: string;
   readonly status: WritingIdeaStatus;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Fila de `writing_margin_notes` tal como la consume el dominio. */
+export interface MarginNoteRecord {
+  readonly id: string;
+  readonly chapterId: string;
+  readonly text: string;
+  readonly resolved: boolean;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+/** Fila de `writing_lexicon` tal como la consume el dominio. */
+export interface LexiconRecord {
+  readonly id: string;
+  readonly worldId: string;
+  readonly term: string;
+  readonly category: WritingLexiconCategory;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -138,7 +168,35 @@ export interface WritingRepository {
     updatedAt: number,
     summary?: string | null,
   ): boolean;
+  /** Cambia el estado y la marca de tiempo sin tocar el contenido. */
+  updateChapterStatus(
+    worldId: string,
+    chapterId: string,
+    status: WritingChapterStatus,
+    updatedAt: number,
+  ): boolean;
+  /** Guarda los separadores (JSON) y la marca de tiempo sin tocar el contenido. */
+  updateChapterSeparators(
+    worldId: string,
+    chapterId: string,
+    separators: string,
+    updatedAt: number,
+  ): boolean;
   deleteChapter(worldId: string, bookId: string, chapterId: string): boolean;
+
+  /** Notas del capítulo: primero las pendientes y luego las más recientes. */
+  listMarginNotes(chapterId: string): readonly MarginNoteRecord[];
+  findMarginNote(chapterId: string, noteId: string): MarginNoteRecord | null;
+  countMarginNotes(chapterId: string): number;
+  insertMarginNote(record: MarginNoteRecord): void;
+  updateMarginNote(
+    chapterId: string,
+    noteId: string,
+    text: string,
+    resolved: boolean,
+    updatedAt: number,
+  ): boolean;
+  deleteMarginNote(chapterId: string, noteId: string): boolean;
 
   listIdeas(worldId: string, status?: WritingIdeaStatus): readonly IdeaRecord[];
   findIdea(worldId: string, ideaId: string): IdeaRecord | null;
@@ -157,6 +215,24 @@ export interface WritingRepository {
     updatedAt: number,
   ): boolean;
   deleteIdea(worldId: string, ideaId: string): boolean;
+
+  listLexicon(
+    worldId: string,
+    category?: WritingLexiconCategory,
+  ): readonly LexiconRecord[];
+  findLexiconEntry(worldId: string, entryId: string): LexiconRecord | null;
+  /** Entrada con el mismo término; el índice único no admite dos. */
+  findLexiconTerm(worldId: string, term: string): LexiconRecord | null;
+  countLexicon(worldId: string): number;
+  insertLexiconEntry(record: LexiconRecord): void;
+  updateLexiconEntry(
+    worldId: string,
+    entryId: string,
+    term: string,
+    category: WritingLexiconCategory,
+    updatedAt: number,
+  ): boolean;
+  deleteLexiconEntry(worldId: string, entryId: string): boolean;
 
   listVersions(
     chapterId: string,
@@ -197,6 +273,8 @@ interface ChapterRow {
   readonly document: string | null;
   readonly text: string;
   readonly wordCount: number;
+  readonly status: string;
+  readonly separators: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -217,6 +295,24 @@ interface IdeaRow {
   readonly worldId: string;
   readonly text: string;
   readonly status: string;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+interface MarginNoteRow {
+  readonly id: string;
+  readonly chapterId: string;
+  readonly text: string;
+  readonly resolved: number;
+  readonly createdAt: number;
+  readonly updatedAt: number;
+}
+
+interface LexiconRow {
+  readonly id: string;
+  readonly worldId: string;
+  readonly term: string;
+  readonly category: string;
   readonly createdAt: number;
   readonly updatedAt: number;
 }
@@ -425,6 +521,8 @@ export function createWritingRepository(
           document: record.document,
           text: record.text,
           wordCount: record.wordCount,
+          status: record.status,
+          separators: record.separators,
           createdAt: record.createdAt,
           updatedAt: record.updatedAt,
         })
@@ -476,6 +574,36 @@ export function createWritingRepository(
           updatedAt,
           ...(summary === undefined ? {} : { summary }),
         })
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    updateChapterStatus(worldId, chapterId, status, updatedAt) {
+      const result = database
+        .update(writingChapters)
+        .set({ status, updatedAt })
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    updateChapterSeparators(worldId, chapterId, separators, updatedAt) {
+      const result = database
+        .update(writingChapters)
+        .set({ separators, updatedAt })
         .where(
           and(
             eq(writingChapters.worldId, worldId),
@@ -583,6 +711,187 @@ export function createWritingRepository(
         .delete(writingIdeas)
         .where(
           and(eq(writingIdeas.worldId, worldId), eq(writingIdeas.id, ideaId)),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    listMarginNotes(chapterId) {
+      return database
+        .select()
+        .from(writingMarginNotes)
+        .where(eq(writingMarginNotes.chapterId, chapterId))
+        .orderBy(
+          asc(writingMarginNotes.resolved),
+          desc(writingMarginNotes.createdAt),
+          desc(writingMarginNotes.id),
+        )
+        .all()
+        .map(toMarginNoteRecord);
+    },
+
+    findMarginNote(chapterId, noteId) {
+      const row = database
+        .select()
+        .from(writingMarginNotes)
+        .where(
+          and(
+            eq(writingMarginNotes.chapterId, chapterId),
+            eq(writingMarginNotes.id, noteId),
+          ),
+        )
+        .get();
+
+      return row === undefined ? null : toMarginNoteRecord(row);
+    },
+
+    countMarginNotes(chapterId) {
+      const row = database
+        .select({ total: sql<number>`count(*)` })
+        .from(writingMarginNotes)
+        .where(eq(writingMarginNotes.chapterId, chapterId))
+        .get();
+
+      return row?.total ?? 0;
+    },
+
+    insertMarginNote(record) {
+      database
+        .insert(writingMarginNotes)
+        .values({
+          id: record.id,
+          chapterId: record.chapterId,
+          text: record.text,
+          resolved: record.resolved ? 1 : 0,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+        })
+        .run();
+    },
+
+    updateMarginNote(chapterId, noteId, text, resolved, updatedAt) {
+      const result = database
+        .update(writingMarginNotes)
+        .set({ text, resolved: resolved ? 1 : 0, updatedAt })
+        .where(
+          and(
+            eq(writingMarginNotes.chapterId, chapterId),
+            eq(writingMarginNotes.id, noteId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    deleteMarginNote(chapterId, noteId) {
+      const result = database
+        .delete(writingMarginNotes)
+        .where(
+          and(
+            eq(writingMarginNotes.chapterId, chapterId),
+            eq(writingMarginNotes.id, noteId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    listLexicon(worldId, category) {
+      const conditions = [eq(writingLexicon.worldId, worldId)];
+
+      if (category !== undefined) {
+        conditions.push(eq(writingLexicon.category, category));
+      }
+
+      return database
+        .select()
+        .from(writingLexicon)
+        .where(and(...conditions))
+        .orderBy(asc(writingLexicon.term), asc(writingLexicon.id))
+        .all()
+        .map(toLexiconRecord);
+    },
+
+    findLexiconEntry(worldId, entryId) {
+      const row = database
+        .select()
+        .from(writingLexicon)
+        .where(
+          and(
+            eq(writingLexicon.worldId, worldId),
+            eq(writingLexicon.id, entryId),
+          ),
+        )
+        .get();
+
+      return row === undefined ? null : toLexiconRecord(row);
+    },
+
+    findLexiconTerm(worldId, term) {
+      const row = database
+        .select()
+        .from(writingLexicon)
+        .where(
+          and(
+            eq(writingLexicon.worldId, worldId),
+            eq(writingLexicon.term, term),
+          ),
+        )
+        .get();
+
+      return row === undefined ? null : toLexiconRecord(row);
+    },
+
+    countLexicon(worldId) {
+      const row = database
+        .select({ total: sql<number>`count(*)` })
+        .from(writingLexicon)
+        .where(eq(writingLexicon.worldId, worldId))
+        .get();
+
+      return row?.total ?? 0;
+    },
+
+    insertLexiconEntry(record) {
+      database
+        .insert(writingLexicon)
+        .values({
+          id: record.id,
+          worldId: record.worldId,
+          term: record.term,
+          category: record.category,
+          createdAt: record.createdAt,
+          updatedAt: record.updatedAt,
+        })
+        .run();
+    },
+
+    updateLexiconEntry(worldId, entryId, term, category, updatedAt) {
+      const result = database
+        .update(writingLexicon)
+        .set({ term, category, updatedAt })
+        .where(
+          and(
+            eq(writingLexicon.worldId, worldId),
+            eq(writingLexicon.id, entryId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    deleteLexiconEntry(worldId, entryId) {
+      const result = database
+        .delete(writingLexicon)
+        .where(
+          and(
+            eq(writingLexicon.worldId, worldId),
+            eq(writingLexicon.id, entryId),
+          ),
         )
         .run();
 
@@ -700,6 +1009,8 @@ function toChapterRecord(row: ChapterRow): ChapterRecord {
     document: row.document,
     text: row.text,
     wordCount: row.wordCount,
+    status: isWritingChapterStatus(row.status) ? row.status : 'draft',
+    separators: row.separators,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -724,6 +1035,28 @@ function toIdeaRecord(row: IdeaRow): IdeaRecord {
     worldId: row.worldId,
     text: row.text,
     status: isWritingIdeaStatus(row.status) ? row.status : 'open',
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toMarginNoteRecord(row: MarginNoteRow): MarginNoteRecord {
+  return {
+    id: row.id,
+    chapterId: row.chapterId,
+    text: row.text,
+    resolved: row.resolved !== 0,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toLexiconRecord(row: LexiconRow): LexiconRecord {
+  return {
+    id: row.id,
+    worldId: row.worldId,
+    term: row.term,
+    category: isWritingLexiconCategory(row.category) ? row.category : 'other',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

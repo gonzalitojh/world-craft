@@ -21,9 +21,15 @@ import type {
   EntityRichTextDocument,
   EntityRichTextNode,
 } from '@/shared/contracts/entities';
-import type {
-  WritingBackupState,
-  WritingIdeaStatus,
+import {
+  WRITING_LEXICON_TERMS_MAX_PER_WORLD,
+  WRITING_LEXICON_TERM_MAX_LENGTH,
+  WRITING_MARGIN_NOTES_MAX_PER_CHAPTER,
+  WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH,
+  type WritingBackupState,
+  type WritingChapterStatus,
+  type WritingIdeaStatus,
+  type WritingLexiconCategory,
 } from '@/shared/contracts/writing';
 import {
   AUTO_VERSION_MAX,
@@ -212,11 +218,19 @@ function expectWritingError(
 interface TableCounts {
   readonly chapters: number;
   readonly ideas: number;
+  readonly notes: number;
+  readonly lexicon: number;
 }
 
 /** Cuenta las filas de escritura para comprobar que una escritura no dejó rastro. */
 function tableCounts(sqlite: SqliteDatabase): TableCounts {
-  const count = (table: 'writing_chapters' | 'writing_ideas'): number => {
+  const count = (
+    table:
+      | 'writing_chapters'
+      | 'writing_ideas'
+      | 'writing_margin_notes'
+      | 'writing_lexicon',
+  ): number => {
     const row = sqlite
       .prepare(`SELECT count(*) AS total FROM ${table}`)
       .get() as { total: number };
@@ -227,6 +241,8 @@ function tableCounts(sqlite: SqliteDatabase): TableCounts {
   return {
     chapters: count('writing_chapters'),
     ideas: count('writing_ideas'),
+    notes: count('writing_margin_notes'),
+    lexicon: count('writing_lexicon'),
   };
 }
 
@@ -275,6 +291,43 @@ function expectWritesRejected(
     () =>
       fixture.service.setIdeaStatus({ worldId, ideaId, status: 'resolved' }),
     () => fixture.service.removeIdea({ worldId, ideaId }),
+    () =>
+      fixture.service.setChapterStatus({
+        worldId,
+        bookId: fixture.bookId(worldId),
+        chapterId,
+        status: 'done',
+      }),
+    () =>
+      fixture.service.setChapterSeparators({
+        worldId,
+        bookId: fixture.bookId(worldId),
+        chapterId,
+        separators: [],
+      }),
+    () =>
+      fixture.service.createMarginNote({ worldId, chapterId, text: 'Nota' }),
+    () =>
+      fixture.service.updateMarginNote({
+        worldId,
+        chapterId,
+        noteId: ideaId,
+        resolved: true,
+      }),
+    () =>
+      fixture.service.removeMarginNote({
+        worldId,
+        chapterId,
+        noteId: ideaId,
+      }),
+    () => fixture.service.createLexiconEntry({ worldId, term: 'Término' }),
+    () =>
+      fixture.service.updateLexiconEntry({
+        worldId,
+        entryId: ideaId,
+        category: 'place',
+      }),
+    () => fixture.service.removeLexiconEntry({ worldId, entryId: ideaId }),
   ];
 
   for (const operation of operations) {
@@ -2052,6 +2105,600 @@ describe('servicio de escritura: libros', () => {
           summary: 'a'.repeat(281),
         }),
       'WRITING_CHAPTER_SUMMARY_INVALID',
+    );
+  });
+});
+
+describe('servicio de escritura: estado y separadores del capítulo', () => {
+  it('guarda estado y separadores en el detalle sin tocar el contenido', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+
+    fixture.service.saveChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido intacto'),
+    });
+
+    const before = fixture.service.getChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+    });
+
+    // El capítulo nace en borrador y sin separadores.
+    expect(before?.status).toBe('draft');
+    expect(before?.separators).toEqual([]);
+
+    const withStatus = fixture.service.setChapterStatus({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      status: 'in-review',
+    });
+
+    expect(withStatus).toMatchObject({
+      id: chapter.id,
+      status: 'in-review',
+      text: 'Contenido intacto',
+      document: documentWith('Contenido intacto'),
+    });
+    expect(withStatus?.updatedAt).toBeGreaterThan(before?.updatedAt ?? 0);
+
+    const separators = [
+      { id: '01900000-0000-7000-8000-000000000a01', blockIndex: 0 },
+      { id: '01900000-0000-7000-8000-000000000a02', blockIndex: 2 },
+    ];
+    const withSeparators = fixture.service.setChapterSeparators({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      separators,
+    });
+
+    expect(withSeparators?.separators).toEqual(separators);
+    expect(withSeparators?.status).toBe('in-review');
+    expect(withSeparators?.updatedAt).toBeGreaterThan(
+      withStatus?.updatedAt ?? 0,
+    );
+
+    const reread = fixture.service.getChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+    });
+
+    expect(reread).toMatchObject({ status: 'in-review', separators });
+    expect(reread?.text).toBe('Contenido intacto');
+    expect(reread?.wordCount).toBe(2);
+
+    // Guardar contenido tampoco pisa estado ni separadores.
+    const saved = fixture.service.saveChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido actualizado'),
+    });
+
+    expect(saved?.status).toBe('in-review');
+    expect(saved?.separators).toEqual(separators);
+  });
+
+  it('rechaza estado y separadores inválidos y un capítulo ausente', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+    const before = fixture.service.getChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+    });
+
+    expectWritingError(
+      () =>
+        fixture.service.setChapterStatus({
+          worldId,
+          bookId,
+          chapterId: chapter.id,
+          status: 'deleted' as unknown as WritingChapterStatus,
+        }),
+      'WRITING_CHAPTER_STATUS_INVALID',
+    );
+    expectWritingError(
+      () =>
+        fixture.service.setChapterSeparators({
+          worldId,
+          bookId,
+          chapterId: chapter.id,
+          separators: [{ id: '', blockIndex: 0 }],
+        }),
+      'WRITING_CHAPTER_SEPARATORS_INVALID',
+    );
+    expectWritingError(
+      () =>
+        fixture.service.setChapterSeparators({
+          worldId,
+          bookId,
+          chapterId: chapter.id,
+          separators: Array.from({ length: 101 }, (_, index) => ({
+            id: `separator-${String(index).padStart(3, '0')}`,
+            blockIndex: index,
+          })),
+        }),
+      'WRITING_CHAPTER_SEPARATORS_INVALID',
+    );
+
+    // Ninguna entrada inválida cambia la fila.
+    expect(
+      fixture.service.getChapter({ worldId, bookId, chapterId: chapter.id }),
+    ).toEqual(before);
+
+    expect(
+      fixture.service.setChapterStatus({
+        worldId,
+        bookId,
+        chapterId: MISSING_CHAPTER_ID,
+        status: 'done',
+      }),
+    ).toBeNull();
+    expect(
+      fixture.service.setChapterSeparators({
+        worldId,
+        bookId,
+        chapterId: MISSING_CHAPTER_ID,
+        separators: [],
+      }),
+    ).toBeNull();
+
+    // Un capítulo de otro libro del mismo mundo tampoco se alcanza.
+    const otherBook = fixture.service.createBook({ worldId, title: 'Otro' });
+
+    expect(
+      fixture.service.setChapterStatus({
+        worldId,
+        bookId: otherBook.id,
+        chapterId: chapter.id,
+        status: 'done',
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('servicio de escritura: notas al margen', () => {
+  it('crea, lista, edita, resuelve y elimina notas por capítulo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+    const other = fixture.service.createChapter({ worldId, bookId });
+
+    const first = fixture.service.createMarginNote({
+      worldId,
+      chapterId: chapter.id,
+      text: '  Primera nota\r\nsegunda línea  ',
+    });
+
+    expect(first).toMatchObject({
+      text: 'Primera nota\nsegunda línea',
+      resolved: false,
+    });
+
+    const second = fixture.service.createMarginNote({
+      worldId,
+      chapterId: chapter.id,
+      text: 'Otra nota',
+    });
+
+    expect(
+      fixture.service
+        .listMarginNotes({ worldId, chapterId: chapter.id })
+        .map((note) => note.id),
+    ).toEqual([second.id, first.id]);
+    expect(
+      fixture.service.listMarginNotes({ worldId, chapterId: other.id }),
+    ).toEqual([]);
+
+    const edited = fixture.service.updateMarginNote({
+      worldId,
+      chapterId: chapter.id,
+      noteId: first.id,
+      text: '  Editada  ',
+    });
+
+    expect(edited?.text).toBe('Editada');
+    expect(edited?.updatedAt).toBeGreaterThan(first.updatedAt);
+
+    const resolved = fixture.service.updateMarginNote({
+      worldId,
+      chapterId: chapter.id,
+      noteId: first.id,
+      resolved: true,
+    });
+
+    expect(resolved).toMatchObject({ text: 'Editada', resolved: true });
+
+    // Las pendientes se listan antes que las resueltas.
+    expect(
+      fixture.service
+        .listMarginNotes({ worldId, chapterId: chapter.id })
+        .map((note) => note.id),
+    ).toEqual([second.id, first.id]);
+
+    // El detalle del capítulo reúne las notas.
+    expect(
+      fixture.service
+        .getChapter({ worldId, bookId, chapterId: chapter.id })
+        ?.marginNotes?.map((note) => note.id),
+    ).toEqual([second.id, first.id]);
+
+    expect(
+      fixture.service.removeMarginNote({
+        worldId,
+        chapterId: chapter.id,
+        noteId: second.id,
+      }),
+    ).toEqual({ removed: true });
+    expect(
+      fixture.service.removeMarginNote({
+        worldId,
+        chapterId: chapter.id,
+        noteId: second.id,
+      }),
+    ).toEqual({ removed: false });
+    expect(
+      fixture.service.listMarginNotes({ worldId, chapterId: chapter.id }),
+    ).toHaveLength(1);
+  });
+
+  it('rechaza notas inválidas y actualizaciones vacías sin escribir', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+    const note = fixture.service.createMarginNote({
+      worldId,
+      chapterId: chapter.id,
+      text: 'Válida',
+    });
+    const before = fixture.service.listMarginNotes({
+      worldId,
+      chapterId: chapter.id,
+    });
+
+    for (const text of [
+      '   ',
+      'a'.repeat(WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH + 1),
+    ]) {
+      expectWritingError(
+        () =>
+          fixture.service.createMarginNote({
+            worldId,
+            chapterId: chapter.id,
+            text,
+          }),
+        'WRITING_MARGIN_NOTE_TEXT_INVALID',
+      );
+    }
+
+    expectWritingError(
+      () =>
+        fixture.service.updateMarginNote({
+          worldId,
+          chapterId: chapter.id,
+          noteId: note.id,
+        }),
+      'WRITING_MARGIN_NOTE_UPDATE_EMPTY',
+    );
+    expectWritingError(
+      () =>
+        fixture.service.updateMarginNote({
+          worldId,
+          chapterId: chapter.id,
+          noteId: note.id,
+          resolved: 'yes' as unknown as boolean,
+        }),
+      'WRITING_MARGIN_NOTE_RESOLVED_INVALID',
+    );
+
+    expect(
+      fixture.service.listMarginNotes({ worldId, chapterId: chapter.id }),
+    ).toEqual(before);
+  });
+
+  it('exige un capítulo vivo del mundo y cae en cascada con él', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const otherWorldId = createWorld(fixture, 'Otro mundo');
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+
+    fixture.service.createMarginNote({
+      worldId,
+      chapterId: chapter.id,
+      text: 'Con el capítulo',
+    });
+
+    // Un capítulo de otro mundo no se alcanza desde fuera.
+    expectWritingError(
+      () =>
+        fixture.service.createMarginNote({
+          worldId: otherWorldId,
+          chapterId: chapter.id,
+          text: 'Ajena',
+        }),
+      'WRITING_CHAPTER_NOT_FOUND',
+    );
+    expect(
+      fixture.service.updateMarginNote({
+        worldId: otherWorldId,
+        chapterId: chapter.id,
+        noteId: MISSING_IDEA_ID,
+        resolved: true,
+      }),
+    ).toBeNull();
+    expect(
+      fixture.service.removeMarginNote({
+        worldId: otherWorldId,
+        chapterId: chapter.id,
+        noteId: MISSING_IDEA_ID,
+      }),
+    ).toEqual({ removed: false });
+    expect(
+      fixture.service.listMarginNotes({
+        worldId: otherWorldId,
+        chapterId: chapter.id,
+      }),
+    ).toEqual([]);
+    expect(tableCounts(fixture.sqlite).notes).toBe(1);
+
+    // Eliminar el capítulo arrastra sus notas.
+    expect(
+      fixture.service.removeChapter({ worldId, bookId, chapterId: chapter.id }),
+    ).toEqual({ deleted: true });
+
+    expect(tableCounts(fixture.sqlite).notes).toBe(0);
+    expect(
+      fixture.service.listMarginNotes({ worldId, chapterId: chapter.id }),
+    ).toEqual([]);
+    expectWritingError(
+      () =>
+        fixture.service.createMarginNote({
+          worldId,
+          chapterId: chapter.id,
+          text: 'Sin capítulo',
+        }),
+      'WRITING_CHAPTER_NOT_FOUND',
+    );
+  });
+
+  it('aplica el tope de notas por capítulo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+    const insert = fixture.sqlite.prepare(
+      `INSERT INTO writing_margin_notes
+         (id, chapter_id, text, resolved, created_at, updated_at)
+       VALUES (?, ?, ?, 0, ?, ?)`,
+    );
+
+    fixture.sqlite.transaction(() => {
+      for (
+        let index = 0;
+        index < WRITING_MARGIN_NOTES_MAX_PER_CHAPTER;
+        index += 1
+      ) {
+        insert.run(
+          `seed-note-${String(index).padStart(4, '0')}`,
+          chapter.id,
+          `Nota ${index}`,
+          BASE_TIME + index,
+          BASE_TIME + index,
+        );
+      }
+    })();
+
+    expectWritingError(
+      () =>
+        fixture.service.createMarginNote({
+          worldId,
+          chapterId: chapter.id,
+          text: 'De más',
+        }),
+      'WRITING_MARGIN_NOTE_LIMIT_REACHED',
+    );
+  });
+});
+
+describe('servicio de escritura: léxico', () => {
+  it('crea, lista por categoría, edita y elimina entradas por mundo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const otherWorldId = createWorld(fixture, 'Otro mundo');
+
+    const mara = fixture.service.createLexiconEntry({
+      worldId,
+      term: '  Mara   Vex  ',
+      category: 'proper-noun',
+    });
+    const north = fixture.service.createLexiconEntry({
+      worldId,
+      term: 'El Norte',
+      category: 'place',
+    });
+    const plain = fixture.service.createLexiconEntry({
+      worldId,
+      term: 'Umbral',
+    });
+
+    expect(mara).toMatchObject({ term: 'Mara Vex', category: 'proper-noun' });
+    expect(plain.category).toBe('other');
+    expect(
+      fixture.service.listLexicon({ worldId }).map((entry) => entry.id),
+    ).toEqual([north.id, mara.id, plain.id]);
+    expect(
+      fixture.service
+        .listLexicon({ worldId, category: 'proper-noun' })
+        .map((entry) => entry.id),
+    ).toEqual([mara.id]);
+    expect(fixture.service.listLexicon({ worldId: otherWorldId })).toEqual([]);
+
+    const edited = fixture.service.updateLexiconEntry({
+      worldId,
+      entryId: mara.id,
+      term: 'Mara',
+      category: 'place',
+    });
+
+    expect(edited).toMatchObject({ term: 'Mara', category: 'place' });
+    expect(edited?.updatedAt).toBeGreaterThan(mara.updatedAt);
+
+    expect(
+      fixture.service.removeLexiconEntry({ worldId, entryId: plain.id }),
+    ).toEqual({ removed: true });
+    expect(
+      fixture.service.removeLexiconEntry({ worldId, entryId: plain.id }),
+    ).toEqual({ removed: false });
+    expect(fixture.service.listLexicon({ worldId })).toHaveLength(2);
+  });
+
+  it('rechaza términos duplicados al crear y al editar', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const mara = fixture.service.createLexiconEntry({ worldId, term: 'Mara' });
+    const umbral = fixture.service.createLexiconEntry({
+      worldId,
+      term: 'Umbral',
+    });
+
+    expectWritingError(
+      () => fixture.service.createLexiconEntry({ worldId, term: '  Mara  ' }),
+      'WRITING_LEXICON_TERM_DUPLICATED',
+    );
+    expectWritingError(
+      () =>
+        fixture.service.updateLexiconEntry({
+          worldId,
+          entryId: umbral.id,
+          term: 'Mara',
+        }),
+      'WRITING_LEXICON_TERM_DUPLICATED',
+    );
+
+    // El mismo término sobre la propia entrada no es un duplicado.
+    expect(
+      fixture.service.updateLexiconEntry({
+        worldId,
+        entryId: mara.id,
+        term: 'Mara',
+        category: 'place',
+      }),
+    ).toMatchObject({ term: 'Mara', category: 'place' });
+    expect(fixture.service.listLexicon({ worldId })).toHaveLength(2);
+  });
+
+  it('normaliza acentos y espacios sin crear filas equivalentes', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const composed = 'Magdal\u00e9 Vex';
+    const decomposed = 'Magdale\u0301   Vex';
+
+    const created = fixture.service.createLexiconEntry({
+      worldId,
+      term: composed,
+    });
+
+    expect(created.term).toBe(composed);
+    expectWritingError(
+      () => fixture.service.createLexiconEntry({ worldId, term: decomposed }),
+      'WRITING_LEXICON_TERM_DUPLICATED',
+    );
+    expect(fixture.service.listLexicon({ worldId })).toHaveLength(1);
+  });
+
+  it('rechaza entradas inválidas y no escribe en un mundo borrado', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const entry = fixture.service.createLexiconEntry({
+      worldId,
+      term: 'Mara',
+    });
+
+    for (const term of [
+      '   ',
+      'a'.repeat(WRITING_LEXICON_TERM_MAX_LENGTH + 1),
+    ]) {
+      expectWritingError(
+        () => fixture.service.createLexiconEntry({ worldId, term }),
+        'WRITING_LEXICON_TERM_INVALID',
+      );
+    }
+
+    expectWritingError(
+      () =>
+        fixture.service.createLexiconEntry({
+          worldId,
+          term: 'Otra',
+          category: 'adjective' as unknown as WritingLexiconCategory,
+        }),
+      'WRITING_LEXICON_CATEGORY_INVALID',
+    );
+    expectWritingError(
+      () =>
+        fixture.service.listLexicon({
+          worldId,
+          category: 'adjective' as unknown as WritingLexiconCategory,
+        }),
+      'WRITING_LEXICON_CATEGORY_INVALID',
+    );
+    expectWritingError(
+      () => fixture.service.updateLexiconEntry({ worldId, entryId: entry.id }),
+      'WRITING_LEXICON_UPDATE_EMPTY',
+    );
+    expect(fixture.service.listLexicon({ worldId })).toHaveLength(1);
+
+    // Mundo borrado: la lectura queda vacía y la escritura se rechaza.
+    expect(fixture.worlds.remove(worldId)).toBe(true);
+    expect(fixture.service.listLexicon({ worldId })).toEqual([]);
+    expectWritingError(
+      () => fixture.service.createLexiconEntry({ worldId, term: 'Después' }),
+      'WRITING_WORLD_NOT_FOUND',
+    );
+    expect(tableCounts(fixture.sqlite).lexicon).toBe(1);
+  });
+
+  it('aplica el tope de términos por mundo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const insert = fixture.sqlite.prepare(
+      `INSERT INTO writing_lexicon
+         (id, world_id, term, category, created_at, updated_at)
+       VALUES (?, ?, ?, 'other', ?, ?)`,
+    );
+
+    fixture.sqlite.transaction(() => {
+      for (
+        let index = 0;
+        index < WRITING_LEXICON_TERMS_MAX_PER_WORLD;
+        index += 1
+      ) {
+        insert.run(
+          `seed-term-${String(index).padStart(5, '0')}`,
+          worldId,
+          `Término ${index}`,
+          BASE_TIME + index,
+          BASE_TIME + index,
+        );
+      }
+    })();
+
+    expectWritingError(
+      () => fixture.service.createLexiconEntry({ worldId, term: 'De más' }),
+      'WRITING_LEXICON_LIMIT_REACHED',
     );
   });
 });

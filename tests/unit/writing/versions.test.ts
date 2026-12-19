@@ -106,6 +106,8 @@ function chapter(overrides: Partial<ChapterRecord> = {}): ChapterRecord {
     document: null,
     text: '',
     wordCount: 0,
+    status: 'draft',
+    separators: '[]',
     createdAt: BASE_TIME,
     updatedAt: BASE_TIME,
     ...overrides,

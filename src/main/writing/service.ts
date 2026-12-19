@@ -1,13 +1,15 @@
 /**
  * Servicio de dominio de la sección de escritura.
  *
- * Orquesta libros, capítulos, versiones e ideas sobre el repositorio: normaliza
- * títulos, descripciones, resúmenes, textos y etiquetas, aplica los límites del
+ * Orquesta libros, capítulos, versiones, ideas, estado, separadores de escena,
+ * notas al margen y léxico sobre el repositorio: normaliza títulos,
+ * descripciones, resúmenes, textos, términos y etiquetas, aplica los límites del
  * contrato, mantiene el orden contiguo desde cero dentro de cada mundo o libro
  * y serializa el documento enriquecido con su texto plano y recuento de
  * palabras. Cada mundo conserva al menos un libro: abrir su lista crea el
  * inicial si no existe, y ningún capítulo se escribe fuera de un libro del
- * mismo mundo.
+ * mismo mundo. Las notas exigen pertenencia al capítulo y el léxico al mundo, y
+ * un término repetido nunca llega a dos filas.
  * No conoce Electron ni IPC: recibe la base compartida, la carpeta opcional de
  * respaldos, el reloj y el generador de IDs, y agrupa cada mutación en una
  * transacción de SQLite. Tras confirmar el guardado escribe la copia espejo en
@@ -16,17 +18,23 @@
  *
  * Política de errores:
  * - Entrada inválida (título, descripción, resumen, documento, texto, estado de
- *   idea o etiqueta de versión, y mundo ausente o borrado en las escrituras):
- *   `WritingInputError`, que el handler traduce a `INVALID_INPUT`.
- * - Resultados de dominio (libro, capítulo o idea inexistente): `null`, lista
- *   vacía o `{ deleted: false }` / `{ removed: false }`, sin lanzar.
+ *   idea o de capítulo, separadores, nota, término de léxico, etiqueta de
+ *   versión, y mundo ausente o borrado en las escrituras): `WritingInputError`,
+ *   que el handler traduce a `INVALID_INPUT`.
+ * - Resultados de dominio (libro, capítulo, idea o entrada de léxico
+ *   inexistentes): `null`, lista vacía o `{ deleted: false }` /
+ *   `{ removed: false }`, sin lanzar.
  * - Las lecturas de un mundo inexistente o borrado devuelven lista vacía o
- *   `null`, y un documento heredado corrupto se lee como `document: null`
- *   conservando el texto plano y el recuento guardados.
+ *   `null`, y un documento o una lista de separadores heredados corruptos se
+ *   leen como `document: null` o `separators: []` conservando el texto plano y
+ *   el recuento guardados.
  */
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import {
+  isWritingChapterStatus,
   isWritingIdeaStatus,
+  isWritingLexiconCategory,
+  isWritingSceneSeparatorList,
   WRITING_BOOKS_MAX_PER_WORLD,
   WRITING_BOOK_DESCRIPTION_MAX_LENGTH,
   WRITING_BOOK_TITLE_MAX_LENGTH,
@@ -38,6 +46,11 @@ import {
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
   WRITING_IDEAS_MAX_PER_WORLD,
   WRITING_IDEA_TEXT_MAX_LENGTH,
+  WRITING_LEXICON_CATEGORY_DEFAULT,
+  WRITING_LEXICON_TERM_MAX_LENGTH,
+  WRITING_LEXICON_TERMS_MAX_PER_WORLD,
+  WRITING_MARGIN_NOTES_MAX_PER_CHAPTER,
+  WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH,
   type WritingBackupState,
   type WritingBookCreateInput,
   type WritingBookDeleteResult,
@@ -56,6 +69,9 @@ import {
   type WritingChapterRenameInput,
   type WritingChapterReorderInput,
   type WritingChapterSaveInput,
+  type WritingChapterSetSeparatorsInput,
+  type WritingChapterSetStatusInput,
+  type WritingChapterStatus,
   type WritingChapterSummary,
   type WritingChapterVersionSummary,
   type WritingIdea,
@@ -66,6 +82,20 @@ import {
   type WritingIdeaSetStatusInput,
   type WritingIdeaStatus,
   type WritingIdeaUpdateInput,
+  type WritingLexiconCategory,
+  type WritingLexiconCreateInput,
+  type WritingLexiconEntry,
+  type WritingLexiconListInput,
+  type WritingLexiconRemoveInput,
+  type WritingLexiconRemoveResult,
+  type WritingLexiconUpdateInput,
+  type WritingMarginNote,
+  type WritingMarginNoteCreateInput,
+  type WritingMarginNoteListInput,
+  type WritingMarginNoteRemoveInput,
+  type WritingMarginNoteRemoveResult,
+  type WritingMarginNoteUpdateInput,
+  type WritingSceneSeparator,
   type WritingVersionCreateInput,
   type WritingVersionCreateResult,
   type WritingVersionListInput,
@@ -90,6 +120,8 @@ import {
   type BookSummaryRecord,
   type ChapterRecord,
   type IdeaRecord,
+  type LexiconRecord,
+  type MarginNoteRecord,
 } from './repository';
 import { countWords, truncateText } from './text';
 import { createWritingVersions, normalizeVersionLabel } from './versions';
@@ -98,16 +130,28 @@ import { createWritingVersions, normalizeVersionLabel } from './versions';
 export type WritingInputErrorCode =
   | 'WRITING_WORLD_NOT_FOUND'
   | 'WRITING_BOOK_NOT_FOUND'
+  | 'WRITING_CHAPTER_NOT_FOUND'
   | 'WRITING_BOOK_TITLE_INVALID'
   | 'WRITING_BOOK_DESCRIPTION_INVALID'
   | 'WRITING_BOOK_LIMIT_REACHED'
   | 'WRITING_CHAPTER_TITLE_INVALID'
   | 'WRITING_CHAPTER_SUMMARY_INVALID'
   | 'WRITING_CHAPTER_LIMIT_REACHED'
+  | 'WRITING_CHAPTER_STATUS_INVALID'
+  | 'WRITING_CHAPTER_SEPARATORS_INVALID'
   | 'WRITING_DOCUMENT_INVALID'
   | 'WRITING_IDEA_TEXT_INVALID'
   | 'WRITING_IDEA_LIMIT_REACHED'
   | 'WRITING_IDEA_STATUS_INVALID'
+  | 'WRITING_MARGIN_NOTE_TEXT_INVALID'
+  | 'WRITING_MARGIN_NOTE_RESOLVED_INVALID'
+  | 'WRITING_MARGIN_NOTE_UPDATE_EMPTY'
+  | 'WRITING_MARGIN_NOTE_LIMIT_REACHED'
+  | 'WRITING_LEXICON_TERM_INVALID'
+  | 'WRITING_LEXICON_CATEGORY_INVALID'
+  | 'WRITING_LEXICON_TERM_DUPLICATED'
+  | 'WRITING_LEXICON_LIMIT_REACHED'
+  | 'WRITING_LEXICON_UPDATE_EMPTY'
   | 'WRITING_VERSION_LABEL_INVALID';
 
 /**
@@ -145,6 +189,12 @@ export interface WritingService {
   ): readonly WritingChapterSummary[];
   removeChapter(input: WritingChapterRemoveInput): WritingChapterDeleteResult;
   saveChapter(input: WritingChapterSaveInput): WritingChapterDetail | null;
+  setChapterStatus(
+    input: WritingChapterSetStatusInput,
+  ): WritingChapterDetail | null;
+  setChapterSeparators(
+    input: WritingChapterSetSeparatorsInput,
+  ): WritingChapterDetail | null;
   listVersions(
     input: WritingVersionListInput,
   ): readonly WritingChapterVersionSummary[];
@@ -152,11 +202,29 @@ export interface WritingService {
   restoreVersion(
     input: WritingVersionRestoreInput,
   ): WritingVersionRestoreResult;
+  listMarginNotes(
+    input: WritingMarginNoteListInput,
+  ): readonly WritingMarginNote[];
+  createMarginNote(input: WritingMarginNoteCreateInput): WritingMarginNote;
+  updateMarginNote(
+    input: WritingMarginNoteUpdateInput,
+  ): WritingMarginNote | null;
+  removeMarginNote(
+    input: WritingMarginNoteRemoveInput,
+  ): WritingMarginNoteRemoveResult;
   listIdeas(input: WritingIdeaListInput): readonly WritingIdea[];
   createIdea(input: WritingIdeaCreateInput): WritingIdea;
   updateIdea(input: WritingIdeaUpdateInput): WritingIdea | null;
   setIdeaStatus(input: WritingIdeaSetStatusInput): WritingIdea | null;
   removeIdea(input: WritingIdeaRemoveInput): WritingIdeaRemoveResult;
+  listLexicon(input: WritingLexiconListInput): readonly WritingLexiconEntry[];
+  createLexiconEntry(input: WritingLexiconCreateInput): WritingLexiconEntry;
+  updateLexiconEntry(
+    input: WritingLexiconUpdateInput,
+  ): WritingLexiconEntry | null;
+  removeLexiconEntry(
+    input: WritingLexiconRemoveInput,
+  ): WritingLexiconRemoveResult;
 }
 
 /** Opciones del servicio; todas las dependencias externas se inyectan. */
@@ -450,7 +518,16 @@ export function createWritingService(
         input.chapterId,
       );
 
-      return record === null ? null : toChapterDetail(record);
+      if (record === null) {
+        return null;
+      }
+
+      // El detalle reúne estado, separadores y notas: es la lectura completa
+      // del capítulo para el editor.
+      return {
+        ...toChapterDetail(record),
+        marginNotes: repository.listMarginNotes(record.id).map(toMarginNote),
+      };
     },
 
     createChapter(input) {
@@ -486,6 +563,8 @@ export function createWritingService(
           document: null,
           text: '',
           wordCount: 0,
+          status: 'draft',
+          separators: '[]',
           createdAt: at,
           updatedAt: at,
         };
@@ -680,6 +759,74 @@ export function createWritingService(
       return backup === undefined ? saved : { ...saved, backup };
     },
 
+    setChapterStatus(input) {
+      const at = now();
+
+      return write((): WritingChapterDetail | null => {
+        requireWorldAlive(input.worldId);
+
+        const existing = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
+
+        if (existing === null) {
+          return null;
+        }
+
+        const status = normalizeChapterStatus(input.status);
+
+        // Solo cambian estado y marca de tiempo: el contenido queda intacto.
+        if (
+          !repository.updateChapterStatus(
+            input.worldId,
+            input.chapterId,
+            status,
+            at,
+          )
+        ) {
+          return null;
+        }
+
+        return toChapterDetail({ ...existing, status, updatedAt: at });
+      });
+    },
+
+    setChapterSeparators(input) {
+      const at = now();
+
+      return write((): WritingChapterDetail | null => {
+        requireWorldAlive(input.worldId);
+
+        const existing = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
+
+        if (existing === null) {
+          return null;
+        }
+
+        const separators = normalizeChapterSeparators(input.separators);
+
+        // Igual que el estado: separadores y marca de tiempo, nada más.
+        if (
+          !repository.updateChapterSeparators(
+            input.worldId,
+            input.chapterId,
+            separators,
+            at,
+          )
+        ) {
+          return null;
+        }
+
+        return toChapterDetail({ ...existing, separators, updatedAt: at });
+      });
+    },
+
     listVersions(input) {
       if (!worldAlive(input.worldId)) {
         return [];
@@ -781,6 +928,116 @@ export function createWritingService(
       return result;
     },
 
+    listMarginNotes(input) {
+      if (!worldAlive(input.worldId)) {
+        return [];
+      }
+
+      if (repository.findChapter(input.worldId, input.chapterId) === null) {
+        return [];
+      }
+
+      return repository.listMarginNotes(input.chapterId).map(toMarginNote);
+    },
+
+    createMarginNote(input) {
+      const at = now();
+
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        if (repository.findChapter(input.worldId, input.chapterId) === null) {
+          throw new WritingInputError('WRITING_CHAPTER_NOT_FOUND');
+        }
+
+        const text = normalizeMarginNoteText(input.text);
+
+        if (
+          repository.countMarginNotes(input.chapterId) >=
+          WRITING_MARGIN_NOTES_MAX_PER_CHAPTER
+        ) {
+          throw new WritingInputError('WRITING_MARGIN_NOTE_LIMIT_REACHED');
+        }
+
+        const record: MarginNoteRecord = {
+          id: generateId(),
+          chapterId: input.chapterId,
+          text,
+          resolved: false,
+          createdAt: at,
+          updatedAt: at,
+        };
+
+        repository.insertMarginNote(record);
+
+        return toMarginNote(record);
+      });
+    },
+
+    updateMarginNote(input) {
+      const at = now();
+
+      return write((): WritingMarginNote | null => {
+        requireWorldAlive(input.worldId);
+
+        if (repository.findChapter(input.worldId, input.chapterId) === null) {
+          return null;
+        }
+
+        const existing = repository.findMarginNote(
+          input.chapterId,
+          input.noteId,
+        );
+
+        if (existing === null) {
+          return null;
+        }
+
+        // Una actualización sin texto ni estado no es un cambio: se rechaza
+        // antes de tocar la fila, igual que en el léxico.
+        if (input.text === undefined && input.resolved === undefined) {
+          throw new WritingInputError('WRITING_MARGIN_NOTE_UPDATE_EMPTY');
+        }
+
+        const text =
+          input.text === undefined
+            ? existing.text
+            : normalizeMarginNoteText(input.text);
+        const resolved =
+          input.resolved === undefined
+            ? existing.resolved
+            : normalizeMarginNoteResolved(input.resolved);
+
+        if (
+          !repository.updateMarginNote(
+            input.chapterId,
+            input.noteId,
+            text,
+            resolved,
+            at,
+          )
+        ) {
+          return null;
+        }
+
+        return toMarginNote({ ...existing, text, resolved, updatedAt: at });
+      });
+    },
+
+    removeMarginNote(input) {
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        if (repository.findChapter(input.worldId, input.chapterId) === null) {
+          return { removed: false };
+        }
+
+        return {
+          removed: repository.deleteMarginNote(input.chapterId, input.noteId),
+        };
+      });
+    },
+
     listIdeas(input) {
       if (!worldAlive(input.worldId)) {
         return [];
@@ -878,6 +1135,124 @@ export function createWritingService(
         return { removed: repository.deleteIdea(input.worldId, input.ideaId) };
       });
     },
+
+    listLexicon(input) {
+      if (!worldAlive(input.worldId)) {
+        return [];
+      }
+
+      const category =
+        input.category === undefined
+          ? undefined
+          : normalizeLexiconCategory(input.category);
+
+      return repository
+        .listLexicon(input.worldId, category)
+        .map(toLexiconEntry);
+    },
+
+    createLexiconEntry(input) {
+      const at = now();
+
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        const term = normalizeLexiconTerm(input.term);
+        const category =
+          input.category === undefined
+            ? WRITING_LEXICON_CATEGORY_DEFAULT
+            : normalizeLexiconCategory(input.category);
+
+        // El índice único (world_id, term) no admite dos filas: el duplicado
+        // se detecta antes de insertar y viaja como error de entrada.
+        if (repository.findLexiconTerm(input.worldId, term) !== null) {
+          throw new WritingInputError('WRITING_LEXICON_TERM_DUPLICATED');
+        }
+
+        if (
+          repository.countLexicon(input.worldId) >=
+          WRITING_LEXICON_TERMS_MAX_PER_WORLD
+        ) {
+          throw new WritingInputError('WRITING_LEXICON_LIMIT_REACHED');
+        }
+
+        const record: LexiconRecord = {
+          id: generateId(),
+          worldId: input.worldId,
+          term,
+          category,
+          createdAt: at,
+          updatedAt: at,
+        };
+
+        repository.insertLexiconEntry(record);
+
+        return toLexiconEntry(record);
+      });
+    },
+
+    updateLexiconEntry(input) {
+      const at = now();
+
+      return write((): WritingLexiconEntry | null => {
+        requireWorldAlive(input.worldId);
+
+        const existing = repository.findLexiconEntry(
+          input.worldId,
+          input.entryId,
+        );
+
+        if (existing === null) {
+          return null;
+        }
+
+        if (input.term === undefined && input.category === undefined) {
+          throw new WritingInputError('WRITING_LEXICON_UPDATE_EMPTY');
+        }
+
+        const term =
+          input.term === undefined
+            ? existing.term
+            : normalizeLexiconTerm(input.term);
+        const category =
+          input.category === undefined
+            ? existing.category
+            : normalizeLexiconCategory(input.category);
+
+        // Renombrar a un término ya existente tampoco puede crear dos filas.
+        if (term !== existing.term) {
+          const duplicate = repository.findLexiconTerm(input.worldId, term);
+
+          if (duplicate !== null && duplicate.id !== existing.id) {
+            throw new WritingInputError('WRITING_LEXICON_TERM_DUPLICATED');
+          }
+        }
+
+        if (
+          !repository.updateLexiconEntry(
+            input.worldId,
+            input.entryId,
+            term,
+            category,
+            at,
+          )
+        ) {
+          return null;
+        }
+
+        return toLexiconEntry({ ...existing, term, category, updatedAt: at });
+      });
+    },
+
+    removeLexiconEntry(input) {
+      return write(() => {
+        requireWorldAlive(input.worldId);
+
+        return {
+          removed: repository.deleteLexiconEntry(input.worldId, input.entryId),
+        };
+      });
+    },
   };
 }
 
@@ -905,14 +1280,24 @@ export function createUnavailableWritingService(): WritingService {
     reorderChapter: unavailable,
     removeChapter: unavailable,
     saveChapter: unavailable,
+    setChapterStatus: unavailable,
+    setChapterSeparators: unavailable,
     listVersions: unavailable,
     createVersion: unavailable,
     restoreVersion: unavailable,
+    listMarginNotes: unavailable,
+    createMarginNote: unavailable,
+    updateMarginNote: unavailable,
+    removeMarginNote: unavailable,
     listIdeas: unavailable,
     createIdea: unavailable,
     updateIdea: unavailable,
     setIdeaStatus: unavailable,
     removeIdea: unavailable,
+    listLexicon: unavailable,
+    createLexiconEntry: unavailable,
+    updateLexiconEntry: unavailable,
+    removeLexiconEntry: unavailable,
   };
 }
 
@@ -925,6 +1310,14 @@ interface NormalizedChapterContent {
 
 /** Título del libro inicial de un mundo sin libros; coincide con la migración. */
 const INITIAL_BOOK_TITLE = 'Manuscrito';
+
+/**
+ * Tamaño máximo de los separadores serializados.
+ *
+ * Replica la restricción de la columna: el contrato acota la forma y el número
+ * de separadores, pero el JSON también debe caber en el límite de la base.
+ */
+const SEPARATORS_JSON_MAX_LENGTH = 20_000;
 
 /**
  * Normaliza el título de un libro: recorta, colapsa espacios y exige 1..máximo.
@@ -1009,6 +1402,35 @@ function normalizeChapterTitle(raw: unknown): string {
   return title;
 }
 
+/** Comprueba en tiempo de ejecución un estado de capítulo recibido por IPC. */
+function normalizeChapterStatus(raw: unknown): WritingChapterStatus {
+  if (!isWritingChapterStatus(raw)) {
+    throw new WritingInputError('WRITING_CHAPTER_STATUS_INVALID');
+  }
+
+  return raw;
+}
+
+/**
+ * Valida los separadores de escena y los serializa para la columna JSON.
+ *
+ * El contrato acota la forma y el número; la base también limita el tamaño
+ * serializado, así que se comprueba aquí para no chocar con su restricción.
+ */
+function normalizeChapterSeparators(raw: unknown): string {
+  if (!isWritingSceneSeparatorList(raw)) {
+    throw new WritingInputError('WRITING_CHAPTER_SEPARATORS_INVALID');
+  }
+
+  const json = JSON.stringify(raw);
+
+  if (json.length > SEPARATORS_JSON_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_CHAPTER_SEPARATORS_INVALID');
+  }
+
+  return json;
+}
+
 /** Normaliza una idea: saltos CRLF/CR a LF y recorta extremos. */
 function normalizeIdeaText(raw: unknown): string {
   if (typeof raw !== 'string') {
@@ -1028,6 +1450,63 @@ function normalizeIdeaText(raw: unknown): string {
 function normalizeIdeaStatus(raw: unknown): WritingIdeaStatus {
   if (!isWritingIdeaStatus(raw)) {
     throw new WritingInputError('WRITING_IDEA_STATUS_INVALID');
+  }
+
+  return raw;
+}
+
+/**
+ * Normaliza el texto de una nota al margen: saltos CRLF/CR a LF y recorte.
+ *
+ * Igual que una idea: se exige al menos un carácter y el máximo del contrato.
+ */
+function normalizeMarginNoteText(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    throw new WritingInputError('WRITING_MARGIN_NOTE_TEXT_INVALID');
+  }
+
+  const text = raw.replace(/\r\n?/g, '\n').trim();
+
+  if (text.length === 0 || text.length > WRITING_MARGIN_NOTE_TEXT_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_MARGIN_NOTE_TEXT_INVALID');
+  }
+
+  return text;
+}
+
+/** Comprueba el estado de resolución de una nota recibido por IPC. */
+function normalizeMarginNoteResolved(raw: unknown): boolean {
+  if (typeof raw !== 'boolean') {
+    throw new WritingInputError('WRITING_MARGIN_NOTE_RESOLVED_INVALID');
+  }
+
+  return raw;
+}
+
+/**
+ * Normaliza un término de léxico: colapsa espacios, recorta y unifica Unicode.
+ *
+ * La forma NFC evita que dos acentos escritos de distinto modo convivan como
+ * términos distintos; el índice único compara la cadena ya normalizada.
+ */
+function normalizeLexiconTerm(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    throw new WritingInputError('WRITING_LEXICON_TERM_INVALID');
+  }
+
+  const term = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
+
+  if (term.length === 0 || term.length > WRITING_LEXICON_TERM_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_LEXICON_TERM_INVALID');
+  }
+
+  return term;
+}
+
+/** Comprueba en tiempo de ejecución una categoría de léxico por IPC. */
+function normalizeLexiconCategory(raw: unknown): WritingLexiconCategory {
+  if (!isWritingLexiconCategory(raw)) {
+    throw new WritingInputError('WRITING_LEXICON_CATEGORY_INVALID');
   }
 
   return raw;
@@ -1107,6 +1586,24 @@ function readChapterDocument(
   return result.success ? result.data : null;
 }
 
+/**
+ * Lee los separadores guardados con tolerancia a datos heredados.
+ *
+ * Una fila antigua sin valor usa `[]` por la migración; un JSON corrupto o con
+ * forma desconocida se lee como lista vacía en lugar de lanzar.
+ */
+function readChapterSeparators(raw: string): readonly WritingSceneSeparator[] {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return [];
+  }
+
+  return isWritingSceneSeparatorList(parsed) ? parsed : [];
+}
+
 function toBookSummary(record: BookSummaryRecord): WritingBookSummary {
   return {
     id: record.id,
@@ -1146,6 +1643,28 @@ function toChapterDetail(record: ChapterRecord): WritingChapterDetail {
     ...toChapterSummary(record),
     document: readChapterDocument(record.document),
     text: record.text,
+    status: record.status,
+    separators: readChapterSeparators(record.separators),
+  };
+}
+
+function toMarginNote(record: MarginNoteRecord): WritingMarginNote {
+  return {
+    id: record.id,
+    text: record.text,
+    resolved: record.resolved,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+function toLexiconEntry(record: LexiconRecord): WritingLexiconEntry {
+  return {
+    id: record.id,
+    term: record.term,
+    category: record.category,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
   };
 }
 

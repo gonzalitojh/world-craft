@@ -96,6 +96,26 @@ describe('servicio de escritura no disponible', () => {
         }),
     ],
     [
+      'setChapterStatus',
+      () =>
+        service.setChapterStatus({
+          worldId: WORLD_ID,
+          bookId: BOOK_ID,
+          chapterId: CHAPTER_ID,
+          status: 'done',
+        }),
+    ],
+    [
+      'setChapterSeparators',
+      () =>
+        service.setChapterSeparators({
+          worldId: WORLD_ID,
+          bookId: BOOK_ID,
+          chapterId: CHAPTER_ID,
+          separators: [],
+        }),
+    ],
+    [
       'listVersions',
       () => service.listVersions({ worldId: WORLD_ID, chapterId: CHAPTER_ID }),
     ],
@@ -115,6 +135,39 @@ describe('servicio de escritura no disponible', () => {
           worldId: WORLD_ID,
           chapterId: CHAPTER_ID,
           versionId: VERSION_ID,
+        }),
+    ],
+    [
+      'listMarginNotes',
+      () =>
+        service.listMarginNotes({ worldId: WORLD_ID, chapterId: CHAPTER_ID }),
+    ],
+    [
+      'createMarginNote',
+      () =>
+        service.createMarginNote({
+          worldId: WORLD_ID,
+          chapterId: CHAPTER_ID,
+          text: 'Una nota',
+        }),
+    ],
+    [
+      'updateMarginNote',
+      () =>
+        service.updateMarginNote({
+          worldId: WORLD_ID,
+          chapterId: CHAPTER_ID,
+          noteId: IDEA_ID,
+          resolved: true,
+        }),
+    ],
+    [
+      'removeMarginNote',
+      () =>
+        service.removeMarginNote({
+          worldId: WORLD_ID,
+          chapterId: CHAPTER_ID,
+          noteId: IDEA_ID,
         }),
     ],
     ['listIdeas', () => service.listIdeas({ worldId: WORLD_ID })],
@@ -144,10 +197,28 @@ describe('servicio de escritura no disponible', () => {
       'removeIdea',
       () => service.removeIdea({ worldId: WORLD_ID, ideaId: IDEA_ID }),
     ],
+    ['listLexicon', () => service.listLexicon({ worldId: WORLD_ID })],
+    [
+      'createLexiconEntry',
+      () => service.createLexiconEntry({ worldId: WORLD_ID, term: 'Mara' }),
+    ],
+    [
+      'updateLexiconEntry',
+      () =>
+        service.updateLexiconEntry({
+          worldId: WORLD_ID,
+          entryId: IDEA_ID,
+          category: 'place',
+        }),
+    ],
+    [
+      'removeLexiconEntry',
+      () => service.removeLexiconEntry({ worldId: WORLD_ID, entryId: IDEA_ID }),
+    ],
   ];
 
   it('lanza en todos sus métodos', () => {
-    expect(operations).toHaveLength(20);
+    expect(operations).toHaveLength(30);
 
     for (const [name, operation] of operations) {
       expect(operation, name).toThrow(
