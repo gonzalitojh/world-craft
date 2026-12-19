@@ -202,6 +202,8 @@ const ChapterHeader = memo(function ChapterHeader({
 
 interface AutosaveStatusProps {
   readonly state: WritingAutosaveState;
+  readonly lastSavedAt: number | null;
+  readonly wordCount: number | null;
   readonly onRetry: () => Promise<void>;
 }
 
@@ -213,10 +215,21 @@ interface AutosaveStatusProps {
  */
 const AutosaveStatus = memo(function AutosaveStatus({
   state,
+  lastSavedAt,
+  wordCount,
   onRetry,
 }: AutosaveStatusProps) {
-  const { messages } = useI18n();
+  const { messages, formats } = useI18n();
   const autosave = messages.writing.autosave;
+  // Con hora y recuento confirmados se muestra el detalle del último guardado;
+  // en cualquier otro estado (o sin metadatos) se mantiene el texto genérico.
+  const label =
+    state === 'saved' && lastSavedAt !== null && wordCount !== null
+      ? autosave.savedAt(
+          formats.formatDateTime(lastSavedAt, { timeStyle: 'short' }),
+          formats.plural(wordCount, autosave.words),
+        )
+      : autosave[state];
 
   return (
     <div
@@ -228,7 +241,7 @@ const AutosaveStatus = memo(function AutosaveStatus({
         className={state === 'error' ? 'wc-form__error' : 'wc-page__note'}
         role={state === 'error' ? 'alert' : 'status'}
       >
-        {autosave[state]}
+        {label}
       </p>
       {state === 'error' ? (
         <Button
@@ -282,9 +295,11 @@ export function WritingChapterPage({
   });
   const {
     flush,
+    lastSavedAt,
     schedule,
     retry: retryAutosave,
     state: autosaveState,
+    wordCount,
   } = autosave;
 
   // Sin resultado para esta lectura se pinta «cargando»: el efecto no fija
@@ -477,7 +492,12 @@ export function WritingChapterPage({
               onToggleDistractionFree={toggleDistractionFree}
               onUpdateReading={updateReading}
             />
-            <AutosaveStatus state={autosaveState} onRetry={retryAutosave} />
+            <AutosaveStatus
+              state={autosaveState}
+              lastSavedAt={lastSavedAt}
+              wordCount={wordCount}
+              onRetry={retryAutosave}
+            />
           </header>
           <div
             className="wc-writing-chapter-page__editor"

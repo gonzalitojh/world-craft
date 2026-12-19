@@ -2362,6 +2362,12 @@ export const es = {
       dirty: 'Cambios sin guardar',
       saving: 'Guardando…',
       saved: 'Guardado',
+      savedAt: (time: string, words: string): string =>
+        `Guardado a las ${time} · ${words}`,
+      words: {
+        one: '{count} palabra',
+        other: '{count} palabras',
+      },
       error: 'No se pudo guardar el capítulo. El texto sigue en el editor.',
       retry: 'Reintentar',
     },

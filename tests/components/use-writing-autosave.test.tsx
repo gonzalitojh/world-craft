@@ -8,7 +8,10 @@ import type {
   WritingChapterDetail,
   WritingChapterSaveInput,
 } from '@/shared/contracts/writing';
-import { plainTextToRichTextDocument } from '@/shared/entities/description';
+import {
+  extractEntityDescriptionText,
+  plainTextToRichTextDocument,
+} from '@/shared/entities/description';
 
 const WORLD = '01900000-0000-7000-8000-00000000000a';
 const BOOK_A = 'book-a';
@@ -16,6 +19,9 @@ const BOOK_B = 'book-b';
 const CHAPTER_A = 'cap-a';
 const CHAPTER_B = 'cap-b';
 const BASE_TIME = 1_760_000_000_000;
+// Hora persistida por el backend, distinta del reloj del cliente: los tests
+// mockean `Date.now` a `BASE_TIME` para probar que se usa `updatedAt`.
+const PERSISTED_AT = BASE_TIME + 5_000;
 
 function richDocument(text: string): EntityRichTextDocument {
   const document = plainTextToRichTextDocument(text);
@@ -27,9 +33,20 @@ function richDocument(text: string): EntityRichTextDocument {
   return document;
 }
 
+function wordCountOf(document: EntityRichTextDocument | null): number {
+  if (document === null) {
+    return 0;
+  }
+
+  return extractEntityDescriptionText(document)
+    .split(/\s+/u)
+    .filter((word) => word.length > 0).length;
+}
+
 function detail(
   chapterId: string,
   document: EntityRichTextDocument | null,
+  updatedAt: number = PERSISTED_AT,
 ): WritingChapterDetail {
   return {
     id: chapterId,
@@ -37,10 +54,10 @@ function detail(
     bookId: BOOK_A,
     title: chapterId,
     orderIndex: 0,
-    wordCount: 0,
+    wordCount: wordCountOf(document),
     textPreview: '',
     createdAt: BASE_TIME,
-    updatedAt: BASE_TIME,
+    updatedAt,
     document,
     text: '',
   };
@@ -223,8 +240,9 @@ describe('autoguardado del capítulo', () => {
   });
 
   it('una respuesta lenta no pisa un cambio posterior', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(BASE_TIME);
     const first = richDocument('primero');
-    const second = richDocument('segundo');
+    const second = richDocument('segundo cambio');
     const slowFirst = deferred<IpcResult<WritingChapterDetail | null>>();
     const slowSecond = deferred<IpcResult<WritingChapterDetail | null>>();
     const onSaved = vi.fn();
@@ -250,6 +268,8 @@ describe('autoguardado del capítulo', () => {
 
     // La respuesta antigua no se reutiliza: ni metadatos ni estado `saved`.
     expect(onSaved).not.toHaveBeenCalled();
+    expect(result.current.lastSavedAt).toBeNull();
+    expect(result.current.wordCount).toBeNull();
 
     await waitFor(() => {
       expect(save).toHaveBeenCalledTimes(2);
@@ -269,6 +289,130 @@ describe('autoguardado del capítulo', () => {
     expect(onSaved).toHaveBeenCalledWith(
       expect.objectContaining({ document: second }),
     );
+    // Solo la respuesta aceptada publica metadatos, y la hora es la persistida
+    // en el detalle (`updatedAt`), no el reloj del cliente (`Date.now`).
+    expect(result.current.lastSavedAt).toBe(PERSISTED_AT);
+    expect(result.current.wordCount).toBe(2);
+  });
+
+  it('tras un guardado confirmado expone la hora y el recuento de palabras', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(BASE_TIME);
+    const { result } = renderAutosave();
+
+    expect(result.current.lastSavedAt).toBeNull();
+    expect(result.current.wordCount).toBeNull();
+
+    act(() => {
+      result.current.schedule(richDocument('dos palabras'));
+    });
+
+    await waitFor(() => {
+      expect(result.current.state).toBe('saved');
+    });
+
+    expect(result.current.lastSavedAt).toBe(PERSISTED_AT);
+    expect(result.current.wordCount).toBe(2);
+  });
+
+  it('un error conserva los metadatos del último guardado válido', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(BASE_TIME);
+    const document = richDocument('capítulo guardado');
+    const save = vi
+      .fn<Save>()
+      .mockResolvedValueOnce(ipcOk(detail(CHAPTER_A, document)))
+      .mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'));
+    const { result } = renderAutosave({ save });
+
+    act(() => {
+      result.current.schedule(document);
+    });
+    await waitFor(() => {
+      expect(result.current.state).toBe('saved');
+    });
+    expect(result.current.wordCount).toBe(2);
+
+    act(() => {
+      result.current.schedule(richDocument('edición que falla'));
+    });
+    await waitFor(() => {
+      expect(result.current.state).toBe('error');
+    });
+
+    expect(result.current.lastSavedAt).toBe(PERSISTED_AT);
+    expect(result.current.wordCount).toBe(2);
+  });
+
+  it('al cambiar de capítulo no hereda los metadatos del anterior', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(BASE_TIME);
+    const savedB = BASE_TIME + 60_000;
+    const save = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(
+          detail(
+            chapterId,
+            document,
+            chapterId === CHAPTER_B ? savedB : PERSISTED_AT,
+          ),
+        ),
+    );
+    const { result, rerender, props } = renderAutosave({ save });
+
+    act(() => {
+      result.current.schedule(richDocument('uno dos tres'));
+    });
+    await waitFor(() => {
+      expect(result.current.state).toBe('saved');
+    });
+    expect(result.current.lastSavedAt).toBe(PERSISTED_AT);
+    expect(result.current.wordCount).toBe(3);
+
+    rerender({ ...props, chapterId: CHAPTER_B });
+
+    expect(result.current.lastSavedAt).toBeNull();
+    expect(result.current.wordCount).toBeNull();
+
+    act(() => {
+      result.current.schedule(richDocument('cuatro cinco'));
+    });
+    await waitFor(() => {
+      expect(result.current.state).toBe('saved');
+    });
+
+    expect(result.current.lastSavedAt).toBe(savedB);
+    expect(result.current.wordCount).toBe(2);
+  });
+
+  it('guardados seguidos actualizan los metadatos al último aceptado', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(BASE_TIME);
+    const first = richDocument('uno');
+    const second = richDocument('uno dos');
+    const firstSavedAt = PERSISTED_AT;
+    const secondSavedAt = PERSISTED_AT + 5_000;
+    const save = vi
+      .fn<Save>()
+      .mockResolvedValueOnce(ipcOk(detail(CHAPTER_A, first, firstSavedAt)))
+      .mockResolvedValueOnce(ipcOk(detail(CHAPTER_A, second, secondSavedAt)));
+    const { result } = renderAutosave({ save });
+
+    act(() => {
+      result.current.schedule(first);
+    });
+    await waitFor(() => {
+      expect(result.current.state).toBe('saved');
+    });
+    expect(result.current.lastSavedAt).toBe(firstSavedAt);
+    expect(result.current.wordCount).toBe(1);
+
+    act(() => {
+      result.current.schedule(second);
+    });
+    await waitFor(() => {
+      expect(result.current.state).toBe('saved');
+    });
+
+    // El segundo guardado aceptado sustituye a los metadatos del primero.
+    expect(result.current.lastSavedAt).toBe(secondSavedAt);
+    expect(result.current.wordCount).toBe(2);
   });
 
   it('serializa las escrituras: un capítulo espera a la anterior', async () => {

@@ -11,6 +11,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { createRef, useState, type ChangeEvent } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingChapterPage } from '@/renderer/writing/writing-chapter-page';
@@ -152,6 +153,16 @@ function richDocument(text: string): EntityRichTextDocument {
   return document;
 }
 
+const formats = createFormatters('es');
+
+/** Texto del indicador enriquecido con el `updatedAt` del detalle guardado. */
+function savedIndicator(at: number, wordCount: number): string {
+  return messages.writing.autosave.savedAt(
+    formats.formatDateTime(at, { timeStyle: 'short' }),
+    formats.plural(wordCount, messages.writing.autosave.words),
+  );
+}
+
 /** Subconjunto de la API de escritura que consume la página. */
 type ChapterPageApi = Pick<WorldCraftWritingApi, 'getChapter' | 'saveChapter'>;
 
@@ -265,7 +276,7 @@ describe('repintado de la vista de escritura', () => {
 
     // dirty → saving → saved se pinta en el estado, no en el editor.
     await screen.findByText(
-      messages.writing.autosave.saved,
+      savedIndicator(BASE_TIME, 0),
       {},
       { timeout: 3_000 },
     );
@@ -293,7 +304,7 @@ describe('repintado de la vista de escritura', () => {
     fireEvent.click(type);
 
     await screen.findByText(
-      messages.writing.autosave.saved,
+      savedIndicator(BASE_TIME, 0),
       {},
       { timeout: 3_000 },
     );

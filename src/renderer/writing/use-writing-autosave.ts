@@ -7,6 +7,10 @@
  * un debounce corto y fuerza lo pendiente al cambiar de capítulo, al salir de
  * la zona de edición y al desmontar. Si una escritura falla, conserva el
  * borrador y expone `error` con `retry` para no cerrar el capítulo.
+ *
+ * Además del estado, expone la hora y el recuento de palabras del último
+ * guardado confirmado del capítulo activo, tomados del detalle devuelto por la
+ * escritura: una respuesta obsoleta o un error no los actualizan.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -39,6 +43,12 @@ interface ActiveChapter {
   readonly chapterId: string;
 }
 
+/** Metadatos del último guardado confirmado de un capítulo. */
+interface SavedMetadata {
+  readonly savedAt: number;
+  readonly wordCount: number;
+}
+
 /** Opciones del autoguardado. */
 export interface UseWritingAutosaveOptions {
   /** Mundo abierto; `null` deshabilita el guardado. */
@@ -61,6 +71,10 @@ export interface UseWritingAutosaveOptions {
 export interface UseWritingAutosaveResult {
   /** Estado del capítulo activo. */
   readonly state: WritingAutosaveState;
+  /** Hora del último guardado confirmado del capítulo activo, en ms. */
+  readonly lastSavedAt: number | null;
+  /** Palabras del último guardado confirmado del capítulo activo. */
+  readonly wordCount: number | null;
   /** Encola el borrador más reciente del capítulo activo. */
   readonly schedule: (document: EntityRichTextDocument | null) => void;
   /**
@@ -114,6 +128,7 @@ export function useWritingAutosave({
   const debounceMsRef = useRef(debounceMs);
   const pendingRef = useRef(new Map<string, PendingSave>());
   const statusesRef = useRef(new Map<string, WritingAutosaveState>());
+  const savedRef = useRef(new Map<string, SavedMetadata>());
   const timerRef = useRef<number | null>(null);
   // Promesa serializada: cada escritura espera a la anterior.
   const chainRef = useRef<Promise<void>>(Promise.resolve());
@@ -121,6 +136,9 @@ export function useWritingAutosave({
   const [statuses, setStatuses] = useState<
     ReadonlyMap<string, WritingAutosaveState>
   >(() => new Map());
+  const [saved, setSaved] = useState<ReadonlyMap<string, SavedMetadata>>(
+    () => new Map(),
+  );
 
   useEffect(() => {
     saveRef.current = save;
@@ -183,6 +201,13 @@ export function useWritingAutosave({
       if (result.ok && result.data !== null) {
         if (newer === undefined) {
           setStatus(key, 'saved');
+          // Solo un guardado confirmado y sin cambios posteriores publica
+          // metadatos: una respuesta obsoleta o un error no actualizan la hora.
+          savedRef.current.set(key, {
+            savedAt: result.data.updatedAt,
+            wordCount: result.data.wordCount,
+          });
+          setSaved(new Map(savedRef.current));
           onSavedRef.current?.(result.data);
         } else {
           setStatus(key, 'dirty');
@@ -333,8 +358,14 @@ export function useWritingAutosave({
     };
   }, [flush]);
 
+  // Los metadatos se leen solo del capítulo activo: al cambiar de capítulo no
+  // se muestra la hora del anterior.
+  const savedMetadata = activeKey === null ? undefined : saved.get(activeKey);
+
   return {
     state: activeKey === null ? 'idle' : (statuses.get(activeKey) ?? 'idle'),
+    lastSavedAt: savedMetadata?.savedAt ?? null,
+    wordCount: savedMetadata?.wordCount ?? null,
     schedule,
     flush,
     retry,

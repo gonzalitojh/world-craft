@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingChapterPage } from '@/renderer/writing/writing-chapter-page';
@@ -137,6 +138,20 @@ function richDocument(text: string): EntityRichTextDocument {
   return document;
 }
 
+const formats = createFormatters('es');
+
+/**
+ * Texto del indicador enriquecido: la hora es el `updatedAt` del detalle
+ * devuelto por el guardado ficticio (BASE_TIME en estas pruebas) y el
+ * recuento, su `wordCount`.
+ */
+function savedIndicator(at: number, wordCount: number): string {
+  return messages.writing.autosave.savedAt(
+    formats.formatDateTime(at, { timeStyle: 'short' }),
+    formats.plural(wordCount, messages.writing.autosave.words),
+  );
+}
+
 /** Subconjunto de la API de escritura que consume la página. */
 type ChapterPageApi = Pick<WorldCraftWritingApi, 'getChapter' | 'saveChapter'>;
 
@@ -259,7 +274,9 @@ describe('página del capítulo', () => {
     const chapter = makeChapter();
     const saveChapter = vi.fn(
       async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId, wordCount: 3 }), document),
+        ),
     );
 
     installWritingApi({ saveChapter });
@@ -298,7 +315,7 @@ describe('página del capítulo', () => {
       '—',
     );
     expect(
-      await screen.findByText(messages.writing.autosave.saved),
+      await screen.findByText(savedIndicator(BASE_TIME, 3)),
     ).toBeInTheDocument();
   });
 
@@ -340,7 +357,9 @@ describe('página del capítulo', () => {
       .mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'))
       .mockImplementation(
         async ({ chapterId, document }: WritingChapterSaveInput) =>
-          ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+          ipcOk(
+            makeDetail(makeChapter({ id: chapterId, wordCount: 2 }), document),
+          ),
       );
 
     installWritingApi({ saveChapter });
@@ -370,8 +389,47 @@ describe('página del capítulo', () => {
       expect(saveChapter).toHaveBeenCalledTimes(2);
     });
     expect(
-      await screen.findByText(messages.writing.autosave.saved),
+      await screen.findByText(savedIndicator(BASE_TIME, 2)),
     ).toBeInTheDocument();
+  });
+
+  it('un fallo posterior muestra el error en lugar del indicador enriquecido', async () => {
+    const chapter = makeChapter();
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId, wordCount: 4 }), document),
+        ),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage(chapter.id);
+
+    const user = userEvent.setup();
+
+    // El montaje del editor encola un guardado del documento cargado.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 4),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    saveChapter.mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'));
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3_000 });
+
+    expect(alert).toHaveTextContent(messages.writing.autosave.error);
+    // El error manda sobre los metadatos conservados del último guardado.
+    expect(
+      screen.queryByText(savedIndicator(BASE_TIME, 4)),
+    ).not.toBeInTheDocument();
   });
 
   it('cambiar de capítulo guarda el pendiente del anterior con sus ids', async () => {
@@ -670,7 +728,7 @@ describe('página del capítulo', () => {
     // a que la cola quede en reposo para medir solo el efecto de los controles.
     expect(
       await screen.findByText(
-        messages.writing.autosave.saved,
+        savedIndicator(BASE_TIME, 0),
         {},
         { timeout: 3_000 },
       ),
@@ -697,9 +755,7 @@ describe('página del capítulo', () => {
     await user.keyboard('{Escape}');
 
     expect(editorContent().innerHTML).toBe(before);
-    expect(
-      screen.getByText(messages.writing.autosave.saved),
-    ).toBeInTheDocument();
+    expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
