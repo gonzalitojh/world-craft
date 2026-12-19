@@ -32,6 +32,11 @@ export interface MentionPopoverProps {
   readonly matches: readonly EntitySummary[];
   readonly total: number;
   readonly activeIndex: number;
+  /**
+   * Opción activa ya resuelta por el editor. El popover no conoce el editor ni
+   * hace peticiones: solo pinta la vista previa de la ficha recibida.
+   */
+  readonly activeEntity: EntitySummary | null;
   readonly anchor: FloatingAnchor | null;
   readonly onSelect: (entity: EntitySummary) => void;
   readonly onHover: (index: number) => void;
@@ -53,6 +58,7 @@ export function MentionPopover({
   matches,
   total,
   activeIndex,
+  activeEntity,
   anchor,
   onSelect,
   onHover,
@@ -114,7 +120,7 @@ export function MentionPopover({
     if (node.scrollHeight > 0) {
       setHeight(node.scrollHeight);
     }
-  }, [open, matches.length, total, viewport, elementRef]);
+  }, [open, matches.length, total, viewport, activeEntity, elementRef]);
 
   const position =
     open && anchor !== null
@@ -192,6 +198,21 @@ export function MentionPopover({
               ))
             : null}
         </ul>
+        {open && activeEntity !== null ? (
+          <div className="wc-mention__preview">
+            <p className="wc-mention__preview-meta">
+              <span className="wc-mention__preview-name">
+                {activeEntity.name}
+              </span>
+              <span className="wc-mention__preview-type">
+                {activeEntity.typeName}
+              </span>
+            </p>
+            <p className="wc-mention__preview-summary">
+              {activeEntity.summary ?? messages.entities.card.noSummary}
+            </p>
+          </div>
+        ) : null}
         {open && matches.length === 0 ? (
           <p className="wc-mention__empty">
             {hasCandidates

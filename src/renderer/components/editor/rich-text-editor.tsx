@@ -337,6 +337,8 @@ export function RichTextEditor({
     mentionState.open && matches.length > 0
       ? `${listboxId}-option-${activeIndex}`
       : null;
+  // Solo la opción activa resuelta: el popover no conoce el editor.
+  const activeEntity = matches[activeIndex] ?? null;
 
   const anchor = useMemo<FloatingAnchor | null>(() => {
     if (editor === null || !mentionState.open) {
@@ -937,6 +939,7 @@ export function RichTextEditor({
             matches={matches}
             total={search.total}
             activeIndex={activeIndex}
+            activeEntity={activeEntity}
             anchor={anchor}
             onSelect={(entity) => {
               if (editor !== null) {

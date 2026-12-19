@@ -92,6 +92,7 @@ function entity(
   options: {
     readonly aliases?: readonly string[];
     readonly typeName?: string;
+    readonly summary?: string | null;
   } = {},
 ): EntitySummary {
   return {
@@ -105,7 +106,7 @@ function entity(
     name,
     slug: id,
     aliases: options.aliases ?? [],
-    summary: null,
+    summary: options.summary ?? null,
     imageAssetId: null,
     isFavorite: false,
     status: 'active',
@@ -228,6 +229,10 @@ function optionNames(): readonly string[] {
     .map(
       (option) => option.querySelector('.wc-mention__name')?.textContent ?? '',
     );
+}
+
+function preview(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('.wc-mention__preview');
 }
 
 async function press(key: string): Promise<void> {
@@ -747,6 +752,76 @@ describe('selector de menciones', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       messages.entities.editor.mentionResults(1),
     );
+  });
+
+  it('muestra la vista previa de la ficha activa con su resumen', async () => {
+    const withSummaries = [
+      entity(PUERTO_ID, 'Puerto Sal', {
+        summary: 'Ciudad portuaria del sur.',
+      }),
+      entity(MARA_ID, 'Mara Viento', {
+        typeName: 'Personaje',
+        summary: 'Cartógrafa errante.',
+      }),
+    ];
+    const { editorRef } = renderEditor({ candidates: withSummaries });
+    const editor = await ready(editorRef);
+
+    await typeInEditor(editor, '@');
+    await screen.findByRole('listbox');
+
+    expect(preview()).toHaveTextContent('Puerto Sal');
+    expect(preview()).toHaveTextContent('Ciudad');
+    expect(preview()).toHaveTextContent('Ciudad portuaria del sur.');
+    expect(editorElement()).toHaveFocus();
+
+    await press('{ArrowDown}');
+
+    expect(preview()).toHaveTextContent('Mara Viento');
+    expect(preview()).toHaveTextContent('Personaje');
+    expect(preview()).toHaveTextContent('Cartógrafa errante.');
+    // La vista previa es texto complementario: el foco no sale del editor.
+    expect(editorElement()).toHaveFocus();
+  });
+
+  it('usa el texto de respaldo cuando la ficha activa no tiene resumen', async () => {
+    const { editorRef } = renderEditor();
+    const editor = await ready(editorRef);
+
+    await typeInEditor(editor, '@Puer');
+    await screen.findByRole('listbox');
+
+    expect(preview()).toHaveTextContent(messages.entities.card.noSummary);
+  });
+
+  it('no muestra vista previa cuando no hay coincidencias', async () => {
+    const { editorRef } = renderEditor();
+    const editor = await ready(editorRef);
+
+    await typeInEditor(editor, '@zzz');
+    await screen.findByRole('listbox');
+
+    expect(preview()).toBeNull();
+  });
+
+  it('muestra el nombre largo y el resumen como texto, sin enlaces', async () => {
+    const longName = 'A'.repeat(120);
+    const summary = `Ver wc-entity://${PUERTO_ID}`;
+    const { editorRef } = renderEditor({
+      candidates: [entity(PUERTO_ID, longName, { summary })],
+    });
+    const editor = await ready(editorRef);
+
+    await typeInEditor(editor, '@');
+    await screen.findByRole('listbox');
+
+    const block = preview();
+
+    expect(
+      block?.querySelector('.wc-mention__preview-name')?.textContent,
+    ).toHaveLength(120);
+    expect(block?.querySelector('a')).toBeNull();
+    expect(block).toHaveTextContent(summary);
   });
 
   it('abre con [[ en cualquier posición y filtra por alias y tipo', async () => {
