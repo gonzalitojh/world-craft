@@ -39,6 +39,7 @@ import {
   type ChapterCreatePayload,
   type ChapterListPayload,
 } from '@/main/ipc/schemas/writing';
+import type { WorldLexicon } from '@/main/writing/lexicon';
 import { WritingInputError, type WritingService } from '@/main/writing/service';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
 import type { EntityRichTextDocument } from '@/shared/contracts/entities';
@@ -1071,5 +1072,134 @@ describe('handlers IPC de escritura', () => {
     expect(() =>
       handlers[IPC_CHANNELS.writingChaptersList].handle(payload),
     ).toThrow('db.sqlite');
+  });
+});
+
+describe('handlers IPC de escritura: léxico del mundo', () => {
+  const chapterGetPayload = {
+    worldId: WORLD_ID,
+    bookId: BOOK_ID,
+    chapterId: CHAPTER_ID,
+  };
+
+  function createLexicon(): WorldLexicon {
+    return { apply: vi.fn() };
+  }
+
+  /** Ejecuta `writingChapters:get` con un payload válido. */
+  function getChapter(handlers: WritingIpcHandlers): unknown {
+    const handler = handlers[IPC_CHANNELS.writingChaptersGet];
+
+    return handler.handle(handler.schema.parse(chapterGetPayload));
+  }
+
+  it('aplica el léxico del mundo tras leer un capítulo', () => {
+    const lexicon = createLexicon();
+    const handlers = createWritingIpcHandlers(createService(), lexicon);
+
+    expect(getChapter(handlers)).toEqual(chapterDetail);
+    expect(lexicon.apply).toHaveBeenCalledTimes(1);
+    expect(lexicon.apply).toHaveBeenCalledWith(WORLD_ID, ['Mara']);
+  });
+
+  it('no aplica el léxico si el capítulo no existe', () => {
+    const lexicon = createLexicon();
+    const handlers = createWritingIpcHandlers(
+      createService({ getChapter: vi.fn(() => null) }),
+      lexicon,
+    );
+
+    expect(getChapter(handlers)).toBeNull();
+    expect(lexicon.apply).not.toHaveBeenCalled();
+  });
+
+  it('no aplica el léxico si la lectura del capítulo falla y propaga el error', () => {
+    const lexicon = createLexicon();
+    const handlers = createWritingIpcHandlers(
+      createService({
+        getChapter: vi.fn(() => {
+          throw new Error('capítulo roto');
+        }),
+      }),
+      lexicon,
+    );
+
+    expect(() => getChapter(handlers)).toThrow('capítulo roto');
+    expect(lexicon.apply).not.toHaveBeenCalled();
+  });
+
+  it('devuelve el capítulo aunque el corrector falle', () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const lexicon: WorldLexicon = {
+      apply: vi.fn(() => {
+        throw new Error('corrector caído');
+      }),
+    };
+    const handlers = createWritingIpcHandlers(createService(), lexicon);
+
+    expect(getChapter(handlers)).toEqual(chapterDetail);
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  it('devuelve el capítulo aunque falle la lectura del léxico', () => {
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const lexicon = createLexicon();
+    const handlers = createWritingIpcHandlers(
+      createService({
+        listLexicon: vi.fn(() => {
+          throw new Error('base rota');
+        }),
+      }),
+      lexicon,
+    );
+
+    expect(getChapter(handlers)).toEqual(chapterDetail);
+    expect(lexicon.apply).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  const lexiconCases: readonly {
+    readonly channel: WritingChannel;
+    readonly payload: unknown;
+  }[] = [
+    {
+      channel: IPC_CHANNELS.writingLexiconList,
+      payload: { worldId: WORLD_ID },
+    },
+    {
+      channel: IPC_CHANNELS.writingLexiconCreate,
+      payload: { worldId: WORLD_ID, term: 'Mara' },
+    },
+    {
+      channel: IPC_CHANNELS.writingLexiconUpdate,
+      payload: {
+        worldId: WORLD_ID,
+        entryId: LEXICON_ID,
+        term: 'Mara del norte',
+      },
+    },
+    {
+      channel: IPC_CHANNELS.writingLexiconRemove,
+      payload: { worldId: WORLD_ID, entryId: LEXICON_ID },
+    },
+  ];
+
+  it('sincroniza el léxico tras cada cambio en el léxico del mundo', () => {
+    expect(lexiconCases).toHaveLength(4);
+
+    for (const { channel, payload } of lexiconCases) {
+      const lexicon = createLexicon();
+      const handlers = createWritingIpcHandlers(createService(), lexicon);
+      const handler = handlers[channel];
+
+      handler.handle(handler.schema.parse(payload));
+
+      expect(lexicon.apply, channel).toHaveBeenCalledTimes(1);
+      expect(lexicon.apply, channel).toHaveBeenCalledWith(WORLD_ID, ['Mara']);
+    }
   });
 });

@@ -99,6 +99,7 @@ import {
   createUnavailableWorldsService,
   createWorldsService,
 } from './worlds/service';
+import { createWorldLexicon } from './writing/lexicon';
 import {
   createUnavailableWritingService,
   createWritingService,
@@ -448,6 +449,7 @@ if (!hasSingleInstanceLock) {
           trash,
           versions,
           writing,
+          writingLexicon: createWorldLexicon(session.defaultSession),
           transfer: transferCoordinator,
           data,
           pickImages: pickImageFiles,

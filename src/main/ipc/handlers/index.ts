@@ -23,6 +23,7 @@ import type { TrashService } from '../../trash/service';
 import type { UpdatesService } from '../../updates/service';
 import type { VersionsService } from '../../versions/service';
 import type { WorldsService } from '../../worlds/service';
+import type { WorldLexicon } from '../../writing/lexicon';
 import {
   createUnavailableWritingService,
   type WritingService,
@@ -68,6 +69,8 @@ export interface IpcDependencies {
   readonly transfer: TransferCoordinator;
   /** Si faltan, se usan los servicios inertes de modo seguro. */
   readonly writing?: WritingService;
+  /** Léxico del mundo aplicado al corrector; si falta, no se sincroniza. */
+  readonly writingLexicon?: WorldLexicon;
   readonly data?: DataService;
   readonly pickImages: () => Promise<readonly string[]>;
 }
@@ -102,6 +105,7 @@ export function createIpcHandlers(dependencies: IpcDependencies): IpcHandlers {
     ...createVersionsIpcHandlers(dependencies.versions),
     ...createWritingIpcHandlers(
       dependencies.writing ?? createUnavailableWritingService(),
+      dependencies.writingLexicon,
     ),
     ...createAssetIpcHandlers({
       service: dependencies.assets,

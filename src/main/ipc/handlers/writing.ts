@@ -8,8 +8,13 @@
  * (libro o capítulo inexistente, límite manual alcanzado, versión sin cambios)
  * viajan como resultado tipado. Ningún mensaje, ruta ni valor de la base sale al
  * renderer (ADR 0004).
+ *
+ * Si se recibe el léxico del mundo, tras leer un capítulo o cambiar el léxico se
+ * vuelven a aplicar sus términos al corrector ortográfico; un fallo del
+ * corrector nunca invalida la operación de escritura.
  */
 import { IPC_CHANNELS } from '../../../shared/contracts/channels';
+import type { WorldLexicon } from '../../writing/lexicon';
 import { WritingInputError, type WritingService } from '../../writing/service';
 import { IpcInputError } from '../errors';
 import { defineIpcHandler, type IpcHandlers } from '../registry';
@@ -126,7 +131,29 @@ function runWritingOperation<T>(operation: () => T): T {
 /** Construye los handlers de los canales de la sección de escritura. */
 export function createWritingIpcHandlers(
   service: WritingService,
+  lexicon?: WorldLexicon,
 ): WritingIpcHandlers {
+  /**
+   * Sincroniza el léxico del mundo con el corrector tras una operación de
+   * escritura. Un fallo aquí no invalida la operación: se registra y se sigue.
+   */
+  function syncWorldLexicon(worldId: string): void {
+    if (lexicon === undefined) {
+      return;
+    }
+
+    try {
+      const entries = service.listLexicon({ worldId });
+
+      lexicon.apply(
+        worldId,
+        entries.map((entry) => entry.term),
+      );
+    } catch {
+      console.error('No se pudo leer el léxico del mundo.');
+    }
+  }
+
   return {
     [IPC_CHANNELS.writingBooksList]: defineIpcHandler<BookListPayload>({
       schema: bookListPayloadSchema,
@@ -166,8 +193,16 @@ export function createWritingIpcHandlers(
 
     [IPC_CHANNELS.writingChaptersGet]: defineIpcHandler<ChapterGetPayload>({
       schema: chapterGetPayloadSchema,
-      handle: (payload) =>
-        runWritingOperation(() => service.getChapter(payload)),
+      handle: (payload) => {
+        const chapter = runWritingOperation(() => service.getChapter(payload));
+
+        // Un fallo del corrector no invalida la lectura del capítulo.
+        if (chapter !== null) {
+          syncWorldLexicon(payload.worldId);
+        }
+
+        return chapter;
+      },
     }),
 
     [IPC_CHANNELS.writingChaptersCreate]:
@@ -299,31 +334,57 @@ export function createWritingIpcHandlers(
 
     [IPC_CHANNELS.writingLexiconList]: defineIpcHandler<LexiconListPayload>({
       schema: lexiconListPayloadSchema,
-      handle: (payload) =>
-        runWritingOperation(() => service.listLexicon(payload)),
+      handle: (payload) => {
+        const entries = runWritingOperation(() => service.listLexicon(payload));
+
+        syncWorldLexicon(payload.worldId);
+
+        return entries;
+      },
     }),
 
     [IPC_CHANNELS.writingLexiconCreate]: defineIpcHandler<LexiconCreatePayload>(
       {
         schema: lexiconCreatePayloadSchema,
-        handle: (payload) =>
-          runWritingOperation(() => service.createLexiconEntry(payload)),
+        handle: (payload) => {
+          const entry = runWritingOperation(() =>
+            service.createLexiconEntry(payload),
+          );
+
+          syncWorldLexicon(payload.worldId);
+
+          return entry;
+        },
       },
     ),
 
     [IPC_CHANNELS.writingLexiconUpdate]: defineIpcHandler<LexiconUpdatePayload>(
       {
         schema: lexiconUpdatePayloadSchema,
-        handle: (payload) =>
-          runWritingOperation(() => service.updateLexiconEntry(payload)),
+        handle: (payload) => {
+          const entry = runWritingOperation(() =>
+            service.updateLexiconEntry(payload),
+          );
+
+          syncWorldLexicon(payload.worldId);
+
+          return entry;
+        },
       },
     ),
 
     [IPC_CHANNELS.writingLexiconRemove]: defineIpcHandler<LexiconRemovePayload>(
       {
         schema: lexiconRemovePayloadSchema,
-        handle: (payload) =>
-          runWritingOperation(() => service.removeLexiconEntry(payload)),
+        handle: (payload) => {
+          const result = runWritingOperation(() =>
+            service.removeLexiconEntry(payload),
+          );
+
+          syncWorldLexicon(payload.worldId);
+
+          return result;
+        },
       },
     ),
   };
