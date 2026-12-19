@@ -92,10 +92,17 @@ const EMPTY_DOCUMENT: EntityRichTextDocument = {
 };
 
 /**
- * Espera antes de aplicar el corrector y el idioma al área editable, en ms.
- * Difiere los cambios de props para no competir con la escritura.
+ * Retardo de la reserva con `setTimeout` cuando el navegador no ofrece
+ * `requestIdleCallback`, en ms. Difiere los cambios de props para no competir
+ * con la escritura.
  */
 export const SPELLCHECK_DEBOUNCE_MS = 300;
+
+/**
+ * Espera máxima antes de forzar la aplicación del corrector y el idioma, en
+ * ms, cuando el navegador no queda ocioso.
+ */
+export const SPELLCHECK_IDLE_TIMEOUT_MS = 1000;
 
 /** Rango de un enlace resuelto sobre el documento. */
 interface LinkRange {
@@ -458,21 +465,45 @@ export function RichTextEditor({
 
   // El corrector y el idioma son atributos del área editable, no del
   // documento: se actualizan en el DOM sin transacción para que no disparen
-  // `onUpdate` ni el autoguardado. Los cambios esperan un instante para no
-  // competir con la escritura: cada uno reinicia el timer y el desmontaje lo
-  // cancela. Apagar el corrector se aplica de inmediato.
+  // `onUpdate` ni el autoguardado. El trabajo se programa en tiempo ocioso
+  // (con reserva por timeout) para no competir con la escritura; cada cambio
+  // reinicia el pendiente y el desmontaje o una composición IME lo cancelan.
+  // Apagar el corrector se aplica de inmediato.
   useEffect(() => {
     if (editor === null) {
       return;
     }
 
     const dom = editor.view.dom;
+    const supportsIdle =
+      typeof window.requestIdleCallback === 'function' &&
+      typeof window.cancelIdleCallback === 'function';
+    let disposed = false;
+    let pending: { idle: boolean; handle: number } | null = null;
 
-    if (spellCheck === false) {
-      dom.setAttribute('spellcheck', 'false');
-    }
+    const cancel = (): void => {
+      if (pending === null) {
+        return;
+      }
 
-    const timer = window.setTimeout(() => {
+      const { idle, handle } = pending;
+      pending = null;
+
+      if (idle) {
+        window.cancelIdleCallback(handle);
+      } else {
+        window.clearTimeout(handle);
+      }
+    };
+
+    const apply = (): void => {
+      // El handle ya se ejecutó: una cancelación posterior no debe tocarlo.
+      pending = null;
+
+      if (disposed) {
+        return;
+      }
+
       if (spellCheck === undefined) {
         dom.removeAttribute('spellcheck');
       } else {
@@ -484,10 +515,48 @@ export function RichTextEditor({
       } else {
         dom.setAttribute('lang', language);
       }
-    }, SPELLCHECK_DEBOUNCE_MS);
+    };
+
+    const schedule = (): void => {
+      cancel();
+
+      if (supportsIdle) {
+        pending = {
+          idle: true,
+          handle: window.requestIdleCallback(apply, {
+            timeout: SPELLCHECK_IDLE_TIMEOUT_MS,
+          }),
+        };
+        return;
+      }
+
+      pending = {
+        idle: false,
+        handle: window.setTimeout(apply, SPELLCHECK_DEBOUNCE_MS),
+      };
+    };
+
+    const handleCompositionStart = (): void => {
+      cancel();
+    };
+
+    const handleCompositionEnd = (): void => {
+      schedule();
+    };
+
+    if (spellCheck === false) {
+      dom.setAttribute('spellcheck', 'false');
+    }
+
+    dom.addEventListener('compositionstart', handleCompositionStart);
+    dom.addEventListener('compositionend', handleCompositionEnd);
+    schedule();
 
     return () => {
-      window.clearTimeout(timer);
+      disposed = true;
+      cancel();
+      dom.removeEventListener('compositionstart', handleCompositionStart);
+      dom.removeEventListener('compositionend', handleCompositionEnd);
     };
   }, [editor, spellCheck, language]);
 

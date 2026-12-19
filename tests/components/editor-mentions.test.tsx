@@ -13,6 +13,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   RichTextEditor,
   SPELLCHECK_DEBOUNCE_MS,
+  SPELLCHECK_IDLE_TIMEOUT_MS,
 } from '@/renderer/components/editor/rich-text-editor';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
@@ -1396,7 +1397,52 @@ describe('modo lectura', () => {
 describe('corrector ortográfico e idioma', () => {
   afterEach(() => {
     vi.useRealTimers();
+    Reflect.deleteProperty(window, 'requestIdleCallback');
+    Reflect.deleteProperty(window, 'cancelIdleCallback');
   });
+
+  // jsdom no implementa `requestIdleCallback`: este stub permite decidir cuándo
+  // se ejecuta el trabajo ocioso y comprobar qué se cancela. `cancel` retira el
+  // callback de la cola, como haría el navegador.
+  function stubIdleCallback() {
+    let nextHandle = 1;
+    const pending: Array<{
+      readonly handle: number;
+      readonly callback: IdleRequestCallback;
+    }> = [];
+
+    const request = vi.fn((callback: IdleRequestCallback): number => {
+      const handle = nextHandle;
+      nextHandle += 1;
+      pending.push({ handle, callback });
+      return handle;
+    });
+
+    const cancel = vi.fn((handle: number): void => {
+      const index = pending.findIndex((work) => work.handle === handle);
+
+      if (index !== -1) {
+        pending.splice(index, 1);
+      }
+    });
+
+    const flush = (): void => {
+      for (const { callback } of pending.splice(0)) {
+        callback({ didTimeout: false, timeRemaining: () => 50 });
+      }
+    };
+
+    Object.defineProperty(window, 'requestIdleCallback', {
+      configurable: true,
+      value: request,
+    });
+    Object.defineProperty(window, 'cancelIdleCallback', {
+      configurable: true,
+      value: cancel,
+    });
+
+    return { request, cancel, flush };
+  }
 
   it('sin props no declara corrector ni idioma', async () => {
     const { editorRef } = renderEditor();
@@ -1507,5 +1553,90 @@ describe('corrector ortográfico e idioma', () => {
     expect(editorElement()).toHaveAttribute('lang', 'es');
     expect(editor.getText()).toBe('Hola');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('programa el corrector en tiempo ocioso con timeout acotado', async () => {
+    const { request, flush } = stubIdleCallback();
+    const { editorRef } = renderEditor({ language: 'es' });
+
+    await ready(editorRef);
+
+    expect(request).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: SPELLCHECK_IDLE_TIMEOUT_MS,
+    });
+    expect(editorElement()).not.toHaveAttribute('lang');
+
+    act(() => {
+      flush();
+    });
+
+    expect(editorElement()).toHaveAttribute('lang', 'es');
+  });
+
+  it('un cambio rápido descarta el trabajo ocioso anterior', async () => {
+    const { request, cancel, flush } = stubIdleCallback();
+    const { editorRef, rerenderWith } = renderEditor({ language: 'es' });
+
+    await ready(editorRef);
+    const staleCallback = request.mock.lastCall?.[0];
+    expect(staleCallback).toBeDefined();
+
+    rerenderWith({ language: 'en' });
+
+    expect(cancel).toHaveBeenCalled();
+    expect(editorElement()).not.toHaveAttribute('lang');
+
+    act(() => {
+      flush();
+    });
+    expect(editorElement()).toHaveAttribute('lang', 'en');
+
+    // Aunque el callback cancelado llegase a ejecutarse, no debe escribir el
+    // idioma obsoleto.
+    act(() => {
+      staleCallback?.({ didTimeout: false, timeRemaining: () => 50 });
+    });
+    expect(editorElement()).toHaveAttribute('lang', 'en');
+  });
+
+  it('la composición IME cancela y reprograma', async () => {
+    const { cancel, flush } = stubIdleCallback();
+    const { editorRef } = renderEditor({ language: 'es' });
+
+    await ready(editorRef);
+
+    act(() => {
+      editorElement().dispatchEvent(new Event('compositionstart'));
+    });
+    expect(cancel).toHaveBeenCalled();
+
+    act(() => {
+      flush();
+    });
+    expect(editorElement()).not.toHaveAttribute('lang');
+
+    act(() => {
+      editorElement().dispatchEvent(new Event('compositionend'));
+    });
+    act(() => {
+      flush();
+    });
+    expect(editorElement()).toHaveAttribute('lang', 'es');
+  });
+
+  it('desmontar cancela el trabajo ocioso', async () => {
+    const { cancel, flush } = stubIdleCallback();
+    const { editorRef, unmount } = renderEditor({ language: 'es' });
+
+    await ready(editorRef);
+    const dom = editorElement();
+
+    unmount();
+
+    expect(cancel).toHaveBeenCalled();
+    act(() => {
+      flush();
+    });
+    expect(dom).not.toHaveAttribute('lang');
   });
 });
