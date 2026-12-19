@@ -606,36 +606,34 @@ export interface WorldCraftWritingApi {
   readonly removeIdea: (
     input: WritingIdeaRemoveInput,
   ) => Promise<IpcResult<WritingIdeaRemoveResult>>;
-  // Estado, separadores, notas al margen y léxico son opcionales hasta que
-  // sus canales se cableen en el preload; entonces pasan a ser obligatorios.
-  readonly setChapterStatus?: (
+  readonly setChapterStatus: (
     input: WritingChapterSetStatusInput,
   ) => Promise<IpcResult<WritingChapterDetail | null>>;
-  readonly setChapterSeparators?: (
+  readonly setChapterSeparators: (
     input: WritingChapterSetSeparatorsInput,
   ) => Promise<IpcResult<WritingChapterDetail | null>>;
-  readonly listMarginNotes?: (
+  readonly listMarginNotes: (
     input: WritingMarginNoteListInput,
   ) => Promise<IpcResult<readonly WritingMarginNote[]>>;
-  readonly createMarginNote?: (
+  readonly createMarginNote: (
     input: WritingMarginNoteCreateInput,
   ) => Promise<IpcResult<WritingMarginNote>>;
-  readonly updateMarginNote?: (
+  readonly updateMarginNote: (
     input: WritingMarginNoteUpdateInput,
   ) => Promise<IpcResult<WritingMarginNote | null>>;
-  readonly removeMarginNote?: (
+  readonly removeMarginNote: (
     input: WritingMarginNoteRemoveInput,
   ) => Promise<IpcResult<WritingMarginNoteRemoveResult>>;
-  readonly listLexicon?: (
+  readonly listLexicon: (
     input: WritingLexiconListInput,
   ) => Promise<IpcResult<readonly WritingLexiconEntry[]>>;
-  readonly createLexiconEntry?: (
+  readonly createLexiconEntry: (
     input: WritingLexiconCreateInput,
   ) => Promise<IpcResult<WritingLexiconEntry>>;
-  readonly updateLexiconEntry?: (
+  readonly updateLexiconEntry: (
     input: WritingLexiconUpdateInput,
   ) => Promise<IpcResult<WritingLexiconEntry | null>>;
-  readonly removeLexiconEntry?: (
+  readonly removeLexiconEntry: (
     input: WritingLexiconRemoveInput,
   ) => Promise<IpcResult<WritingLexiconRemoveResult>>;
 }

@@ -98,6 +98,8 @@ export const IPC_CHANNELS = {
   writingChaptersReorder: 'writingChapters:reorder',
   writingChaptersRemove: 'writingChapters:remove',
   writingChaptersSave: 'writingChapters:save',
+  writingChaptersSetStatus: 'writingChapters:setStatus',
+  writingChaptersSetSeparators: 'writingChapters:setSeparators',
   writingVersionsList: 'writingVersions:list',
   writingVersionsCreate: 'writingVersions:create',
   writingVersionsRestore: 'writingVersions:restore',
@@ -106,6 +108,14 @@ export const IPC_CHANNELS = {
   writingIdeasUpdate: 'writingIdeas:update',
   writingIdeasSetStatus: 'writingIdeas:setStatus',
   writingIdeasRemove: 'writingIdeas:remove',
+  writingMarginNotesList: 'writingMarginNotes:list',
+  writingMarginNotesCreate: 'writingMarginNotes:create',
+  writingMarginNotesUpdate: 'writingMarginNotes:update',
+  writingMarginNotesRemove: 'writingMarginNotes:remove',
+  writingLexiconList: 'writingLexicon:list',
+  writingLexiconCreate: 'writingLexicon:create',
+  writingLexiconUpdate: 'writingLexicon:update',
+  writingLexiconRemove: 'writingLexicon:remove',
 } as const;
 
 /** Unión de todos los canales admitidos. */

@@ -1149,6 +1149,16 @@ describe('world-craft-api', () => {
       'updateIdea',
       'setIdeaStatus',
       'removeIdea',
+      'setChapterStatus',
+      'setChapterSeparators',
+      'listMarginNotes',
+      'createMarginNote',
+      'updateMarginNote',
+      'removeMarginNote',
+      'listLexicon',
+      'createLexiconEntry',
+      'updateLexiconEntry',
+      'removeLexiconEntry',
     ]);
     expect(Object.isFrozen(api.writing)).toBe(true);
 
@@ -1408,6 +1418,189 @@ describe('world-craft-api', () => {
 
       await expect(call(api)).resolves.toEqual({ ok: true, data: null });
       expect(invoke.mock.calls).toEqual([[channel, input]]);
+
+      const brokenInvoke = vi.fn(async () => ({ ok: true, data: { id: 1 } }));
+      const brokenApi = createWorldCraftApi({ invoke: brokenInvoke });
+
+      await expect(call(brokenApi)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      });
+      expect(brokenInvoke.mock.calls).toEqual([[channel, input]]);
+    }
+  });
+
+  it('acepta null y listas vacías y degrada respuestas malformadas en estado, notas y léxico', async () => {
+    const bookId = writingBook.id;
+    const chapterId = '01900000-0000-7000-8000-000000000020';
+    const noteId = '01900000-0000-7000-8000-000000000030';
+    const entryId = '01900000-0000-7000-8000-000000000031';
+    const separator = {
+      id: '01900000-0000-7000-8000-000000000032',
+      blockIndex: 2,
+    };
+    const chapterDetail = {
+      id: chapterId,
+      worldId: world.id,
+      bookId,
+      title: 'El umbral',
+      summary: 'Mara cruza el paso.',
+      orderIndex: 0,
+      wordCount: 3,
+      textPreview: 'Hola mundo cruel',
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_001_000,
+      document: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'Hola mundo cruel' }],
+          },
+        ],
+      },
+      text: 'Hola mundo cruel',
+    };
+    const marginNote = {
+      id: noteId,
+      text: 'Revisar el nombre de Álfheim.',
+      resolved: false,
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_001_000,
+    };
+    const lexiconEntry = {
+      id: entryId,
+      term: 'Álfheim',
+      category: 'place',
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_001_000,
+    };
+    interface WritingGuardCase {
+      readonly channel: string;
+      readonly input: Record<string, unknown>;
+      readonly call: (api: WorldCraftApi) => Promise<unknown>;
+      readonly validResponses: readonly unknown[];
+    }
+    const cases: readonly WritingGuardCase[] = [
+      {
+        channel: IPC_CHANNELS.writingChaptersSetStatus,
+        input: { worldId: world.id, bookId, chapterId, status: 'in-review' },
+        call: (api) =>
+          api.writing.setChapterStatus({
+            worldId: world.id,
+            bookId,
+            chapterId,
+            status: 'in-review',
+          }),
+        validResponses: [chapterDetail, null],
+      },
+      {
+        channel: IPC_CHANNELS.writingChaptersSetSeparators,
+        input: {
+          worldId: world.id,
+          bookId,
+          chapterId,
+          separators: [separator],
+        },
+        call: (api) =>
+          api.writing.setChapterSeparators({
+            worldId: world.id,
+            bookId,
+            chapterId,
+            separators: [separator],
+          }),
+        validResponses: [{ ...chapterDetail, separators: [separator] }, null],
+      },
+      {
+        channel: IPC_CHANNELS.writingMarginNotesList,
+        input: { worldId: world.id, chapterId },
+        call: (api) =>
+          api.writing.listMarginNotes({ worldId: world.id, chapterId }),
+        validResponses: [[], [marginNote]],
+      },
+      {
+        channel: IPC_CHANNELS.writingMarginNotesCreate,
+        input: { worldId: world.id, chapterId, text: marginNote.text },
+        call: (api) =>
+          api.writing.createMarginNote({
+            worldId: world.id,
+            chapterId,
+            text: marginNote.text,
+          }),
+        validResponses: [marginNote],
+      },
+      {
+        channel: IPC_CHANNELS.writingMarginNotesUpdate,
+        input: { worldId: world.id, chapterId, noteId, resolved: true },
+        call: (api) =>
+          api.writing.updateMarginNote({
+            worldId: world.id,
+            chapterId,
+            noteId,
+            resolved: true,
+          }),
+        validResponses: [{ ...marginNote, resolved: true }, null],
+      },
+      {
+        channel: IPC_CHANNELS.writingMarginNotesRemove,
+        input: { worldId: world.id, chapterId, noteId },
+        call: (api) =>
+          api.writing.removeMarginNote({
+            worldId: world.id,
+            chapterId,
+            noteId,
+          }),
+        validResponses: [{ removed: true }],
+      },
+      {
+        channel: IPC_CHANNELS.writingLexiconList,
+        input: { worldId: world.id },
+        call: (api) => api.writing.listLexicon({ worldId: world.id }),
+        validResponses: [[], [lexiconEntry]],
+      },
+      {
+        channel: IPC_CHANNELS.writingLexiconCreate,
+        input: {
+          worldId: world.id,
+          term: lexiconEntry.term,
+          category: 'place',
+        },
+        call: (api) =>
+          api.writing.createLexiconEntry({
+            worldId: world.id,
+            term: lexiconEntry.term,
+            category: 'place',
+          }),
+        validResponses: [lexiconEntry],
+      },
+      {
+        channel: IPC_CHANNELS.writingLexiconUpdate,
+        input: { worldId: world.id, entryId, category: 'proper-noun' },
+        call: (api) =>
+          api.writing.updateLexiconEntry({
+            worldId: world.id,
+            entryId,
+            category: 'proper-noun',
+          }),
+        validResponses: [{ ...lexiconEntry, category: 'proper-noun' }, null],
+      },
+      {
+        channel: IPC_CHANNELS.writingLexiconRemove,
+        input: { worldId: world.id, entryId },
+        call: (api) =>
+          api.writing.removeLexiconEntry({ worldId: world.id, entryId }),
+        validResponses: [{ removed: false }],
+      },
+    ];
+
+    for (const { channel, input, call, validResponses } of cases) {
+      for (const response of validResponses) {
+        const invoke = vi.fn(async () => ({ ok: true, data: response }));
+        const api = createWorldCraftApi({ invoke });
+
+        await expect(call(api)).resolves.toEqual({ ok: true, data: response });
+        expect(invoke.mock.calls).toEqual([[channel, input]]);
+      }
 
       const brokenInvoke = vi.fn(async () => ({ ok: true, data: { id: 1 } }));
       const brokenApi = createWorldCraftApi({ invoke: brokenInvoke });

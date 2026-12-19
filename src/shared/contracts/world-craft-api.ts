@@ -177,6 +177,12 @@ import {
   isWritingIdea,
   isWritingIdeaList,
   isWritingIdeaRemoveResult,
+  isWritingLexiconEntry,
+  isWritingLexiconEntryList,
+  isWritingLexiconRemoveResult,
+  isWritingMarginNote,
+  isWritingMarginNoteList,
+  isWritingMarginNoteRemoveResult,
   isWritingVersionCreateResult,
   isWritingVersionRestoreResult,
   type WritingBookCreateInput,
@@ -193,12 +199,24 @@ import {
   type WritingChapterRenameInput,
   type WritingChapterReorderInput,
   type WritingChapterSaveInput,
+  type WritingChapterSetSeparatorsInput,
+  type WritingChapterSetStatusInput,
   type WritingIdea,
   type WritingIdeaCreateInput,
   type WritingIdeaListInput,
   type WritingIdeaRemoveInput,
   type WritingIdeaSetStatusInput,
   type WritingIdeaUpdateInput,
+  type WritingLexiconCreateInput,
+  type WritingLexiconEntry,
+  type WritingLexiconListInput,
+  type WritingLexiconRemoveInput,
+  type WritingLexiconUpdateInput,
+  type WritingMarginNote,
+  type WritingMarginNoteCreateInput,
+  type WritingMarginNoteListInput,
+  type WritingMarginNoteRemoveInput,
+  type WritingMarginNoteUpdateInput,
   type WritingVersionCreateInput,
   type WritingVersionListInput,
   type WritingVersionRestoreInput,
@@ -450,6 +468,18 @@ function isNullableWritingChapterDetail(
 
 function isNullableWritingIdea(value: unknown): value is WritingIdea | null {
   return value === null || isWritingIdea(value);
+}
+
+function isNullableWritingMarginNote(
+  value: unknown,
+): value is WritingMarginNote | null {
+  return value === null || isWritingMarginNote(value);
+}
+
+function isNullableWritingLexiconEntry(
+  value: unknown,
+): value is WritingLexiconEntry | null {
+  return value === null || isWritingLexiconEntry(value);
 }
 
 /**
@@ -938,6 +968,66 @@ export function createWorldCraftApi(
         IPC_CHANNELS.writingIdeasRemove,
         input,
         isWritingIdeaRemoveResult,
+      ),
+    setChapterStatus: (input: WritingChapterSetStatusInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersSetStatus,
+        input,
+        isNullableWritingChapterDetail,
+      ),
+    setChapterSeparators: (input: WritingChapterSetSeparatorsInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersSetSeparators,
+        input,
+        isNullableWritingChapterDetail,
+      ),
+    listMarginNotes: (input: WritingMarginNoteListInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingMarginNotesList,
+        input,
+        isWritingMarginNoteList,
+      ),
+    createMarginNote: (input: WritingMarginNoteCreateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingMarginNotesCreate,
+        input,
+        isWritingMarginNote,
+      ),
+    updateMarginNote: (input: WritingMarginNoteUpdateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingMarginNotesUpdate,
+        input,
+        isNullableWritingMarginNote,
+      ),
+    removeMarginNote: (input: WritingMarginNoteRemoveInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingMarginNotesRemove,
+        input,
+        isWritingMarginNoteRemoveResult,
+      ),
+    listLexicon: (input: WritingLexiconListInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingLexiconList,
+        input,
+        isWritingLexiconEntryList,
+      ),
+    createLexiconEntry: (input: WritingLexiconCreateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingLexiconCreate,
+        input,
+        isWritingLexiconEntry,
+      ),
+    updateLexiconEntry: (input: WritingLexiconUpdateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingLexiconUpdate,
+        input,
+        isNullableWritingLexiconEntry,
+      ),
+    removeLexiconEntry: (input: WritingLexiconRemoveInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingLexiconRemove,
+        input,
+        isWritingLexiconRemoveResult,
       ),
   });
 

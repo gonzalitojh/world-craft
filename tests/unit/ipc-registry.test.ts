@@ -20,7 +20,29 @@ import { createUnavailableRelationsService } from '@/main/relations/service';
 import { createUnavailableSearchService } from '@/main/search/service';
 import { createUnavailableUpdatesService } from '@/main/updates/service';
 import { createUnavailableWorldsService } from '@/main/worlds/service';
-import { IPC_CHANNELS, IPC_CHANNEL_LIST } from '@/shared/contracts/channels';
+import {
+  IPC_CHANNELS,
+  IPC_CHANNEL_LIST,
+  type IpcChannel,
+} from '@/shared/contracts/channels';
+
+/**
+ * Canales de estado, notas y léxico ya declarados en la allowlist cuyos
+ * handlers IPC llegan en #390. Al implementarlos se retira esta exclusión y
+ * la comparación vuelve a hacerse contra IPC_CHANNEL_LIST completo.
+ */
+const PENDING_WRITING_LORE_HANDLER_CHANNELS: readonly IpcChannel[] = [
+  IPC_CHANNELS.writingChaptersSetStatus,
+  IPC_CHANNELS.writingChaptersSetSeparators,
+  IPC_CHANNELS.writingMarginNotesList,
+  IPC_CHANNELS.writingMarginNotesCreate,
+  IPC_CHANNELS.writingMarginNotesUpdate,
+  IPC_CHANNELS.writingMarginNotesRemove,
+  IPC_CHANNELS.writingLexiconList,
+  IPC_CHANNELS.writingLexiconCreate,
+  IPC_CHANNELS.writingLexiconUpdate,
+  IPC_CHANNELS.writingLexiconRemove,
+];
 
 const createHandlers = () =>
   createIpcHandlers({
@@ -167,10 +189,14 @@ describe('createIpcRouter', () => {
 });
 
 describe('createIpcHandlers', () => {
-  it('registra exactamente los canales de la allowlist', () => {
+  it('registra exactamente los canales con handler', () => {
     const handlers = createHandlers();
 
-    expect(Object.keys(handlers).sort()).toEqual([...IPC_CHANNEL_LIST].sort());
+    const expectedChannels = IPC_CHANNEL_LIST.filter(
+      (channel) => !PENDING_WRITING_LORE_HANDLER_CHANNELS.includes(channel),
+    );
+
+    expect(Object.keys(handlers).sort()).toEqual([...expectedChannels].sort());
   });
 
   it('enruta los canales de libros y valida sus payloads', async () => {
@@ -371,7 +397,9 @@ describe('registerIpcHandlers', () => {
 
     registerIpcHandlers(ipcMain, createHandlers());
 
-    // `registerIpcHandlers` recorre la allowlist completa, libros incluidos.
+    // `registerIpcHandlers` recorre la allowlist completa: también registra
+    // los canales pendientes de handler (#390), que responden UNKNOWN_CHANNEL
+    // hasta entonces.
     expect([...listeners.keys()].sort()).toEqual([...IPC_CHANNEL_LIST].sort());
   });
 
