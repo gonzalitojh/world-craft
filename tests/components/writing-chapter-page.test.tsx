@@ -28,6 +28,10 @@ import type {
   WritingChapterSetStatusInput,
   WritingChapterStatus,
   WritingChapterSummary,
+  WritingLexiconCreateInput,
+  WritingLexiconEntry,
+  WritingLexiconRemoveResult,
+  WritingLexiconUpdateInput,
   WritingMarginNote,
   WritingMarginNoteCreateInput,
   WritingMarginNoteListInput,
@@ -143,6 +147,19 @@ function makeNote(
 
 const formats = createFormatters('es');
 
+function makeLexiconEntry(
+  overrides: Partial<WritingLexiconEntry> = {},
+): WritingLexiconEntry {
+  return {
+    id: 'lex-1',
+    term: 'Mara',
+    category: 'proper-noun',
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    ...overrides,
+  };
+}
+
 /**
  * Texto del indicador enriquecido: la hora es el `updatedAt` del detalle
  * devuelto por el guardado ficticio (BASE_TIME en estas pruebas) y el
@@ -189,6 +206,10 @@ type ChapterPageApi = Pick<
   | 'createMarginNote'
   | 'updateMarginNote'
   | 'removeMarginNote'
+  | 'listLexicon'
+  | 'createLexiconEntry'
+  | 'updateLexiconEntry'
+  | 'removeLexiconEntry'
 >;
 
 function installWritingApi(
@@ -228,6 +249,28 @@ function installWritingApi(
       ),
     removeMarginNote: async () =>
       ipcOk<WritingMarginNoteRemoveResult>({ removed: true }),
+    listLexicon: async () => ipcOk<readonly WritingLexiconEntry[]>([]),
+    createLexiconEntry: async ({ term, category }: WritingLexiconCreateInput) =>
+      ipcOk(
+        makeLexiconEntry({
+          term,
+          ...(category === undefined ? {} : { category }),
+        }),
+      ),
+    updateLexiconEntry: async ({
+      entryId,
+      term,
+      category,
+    }: WritingLexiconUpdateInput) =>
+      ipcOk(
+        makeLexiconEntry({
+          id: entryId,
+          ...(term === undefined ? {} : { term }),
+          ...(category === undefined ? {} : { category }),
+        }),
+      ),
+    removeLexiconEntry: async () =>
+      ipcOk<WritingLexiconRemoveResult>({ removed: true }),
     ...overrides,
   };
 
@@ -1904,5 +1947,115 @@ describe('notas al margen del capítulo', () => {
     );
 
     expect(await screen.findByText('Nota recuperada')).toBeInTheDocument();
+  });
+});
+
+describe('léxico del mundo en el capítulo', () => {
+  function expandButton(): HTMLElement {
+    return screen.getByRole('button', {
+      name: messages.writing.lexicon.expand,
+    });
+  }
+
+  function collapseButton(): HTMLElement {
+    return screen.getByRole('button', {
+      name: messages.writing.lexicon.collapse,
+    });
+  }
+
+  it('carga el léxico del mundo solo al desplegar el panel', async () => {
+    const user = userEvent.setup();
+    const entry = makeLexiconEntry({ term: 'Aurelia' });
+    const listLexicon = vi.fn(async () =>
+      ipcOk<readonly WritingLexiconEntry[]>([entry]),
+    );
+
+    installWritingApi({ listLexicon });
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    // El panel arranca plegado: no pide nada hasta abrirse.
+    expect(listLexicon).not.toHaveBeenCalled();
+
+    await user.click(expandButton());
+
+    expect(await screen.findByText(entry.term)).toBeInTheDocument();
+    expect(listLexicon).toHaveBeenCalledWith({ worldId: WORLD_A });
+  });
+
+  it('plegar y desplegar el léxico no remonta ni altera el editor', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(editorContent()).toHaveTextContent('—');
+
+    await user.click(expandButton());
+    expect(
+      await screen.findByText(messages.writing.lexicon.emptyTitle),
+    ).toBeInTheDocument();
+    await user.click(collapseButton());
+
+    // El editor no se remonta: plegar solo oculta el panel del léxico.
+    expect(editorContent()).toHaveTextContent('—');
+    expect(expandButton()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('cambiar de capítulo no recarga el léxico del mundo', async () => {
+    const user = userEvent.setup();
+    const listLexicon = vi.fn(async () =>
+      ipcOk<readonly WritingLexiconEntry[]>([]),
+    );
+    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(
+        makeDetail(
+          makeChapter({ id: chapterId }),
+          richDocument(
+            chapterId === 'cap-2'
+              ? 'Contenido del capítulo dos'
+              : 'Contenido del capítulo uno',
+          ),
+        ),
+      ),
+    );
+
+    installWritingApi({ listLexicon, getChapter });
+
+    const view = renderPage('cap-1');
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Contenido del capítulo uno');
+    });
+
+    await user.click(expandButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
+
+    expect(listLexicon).toHaveBeenCalledTimes(1);
+
+    rerenderPage(view, 'cap-2');
+
+    // Espera a que el capítulo 2 esté realmente montado antes de contar.
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Contenido del capítulo dos');
+    });
+
+    // Deja correr cualquier carga diferida pendiente antes de afirmar.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    // El léxico pertenece al mundo: cambiar de capítulo no lo vuelve a pedir.
+    expect(listLexicon).toHaveBeenCalledTimes(1);
   });
 });

@@ -37,6 +37,7 @@ import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { cx } from '../lib/class-names';
 import { WritingEditor } from './writing-editor';
+import { WritingLexiconPanel } from './writing-lexicon-panel';
 import {
   WritingMarginNotes,
   type MarginNotesStatus,
@@ -638,6 +639,11 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   }>({ key: null, status: 'idle' });
   const [marginNotesToken, setMarginNotesToken] = useState(0);
 
+  // Léxico del mundo: el plegado es de la página y el panel es autocontenido
+  // (él hace su propia carga); al cambiar de mundo se remonta con su clave y
+  // descarta el estado anterior.
+  const [lexiconOpen, setLexiconOpen] = useState(false);
+
   // Reflejos de la clave del capítulo y de los metadatos vigentes: los
   // callbacks leen el valor actual sin depender del estado por closure y una
   // respuesta tardía de otro capítulo se descarta al comparar la clave.
@@ -805,6 +811,12 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 
   const toggleMarginNotes = useCallback((open: boolean): void => {
     setMarginNotesOpen(open);
+  }, []);
+
+  // El plegado del léxico tampoco toca el editor: solo cambia el ancho de la
+  // página y la visibilidad del panel.
+  const toggleLexicon = useCallback((open: boolean): void => {
+    setLexiconOpen(open);
   }, []);
 
   // Tras una mutación del panel solo se recargan las notas: el borrador del
@@ -1122,20 +1134,60 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     [reading],
   );
 
+  // El panel del léxico vive fuera del capítulo abierto: la workspace se
+  // mantiene montada durante la carga del siguiente capítulo para no recargar
+  // un léxico que pertenece al mundo.
+  const readyChapter =
+    current !== null && current.status === 'ready' ? current : null;
+
   return (
     <div
       className={cx(
         'wc-page',
         'wc-writing-chapter-page',
         marginNotesOpen && 'wc-writing-chapter-page--notes',
+        lexiconOpen && 'wc-writing-chapter-page--lexicon',
         reading.distractionFree && 'wc-writing-chapter-page--focus',
       )}
     >
+      {readyChapter !== null ? (
+        <header className="wc-writing-chapter-page__header">
+          <ChapterHeader
+            title={readyChapter.title}
+            reading={reading}
+            onToggleDistractionFree={toggleDistractionFree}
+            onUpdateReading={updateReading}
+          />
+          <div className="wc-writing-chapter-page__status-bar">
+            <AutosaveStatus
+              state={autosaveState}
+              lastSavedAt={lastSavedAt}
+              wordCount={wordCount}
+              onRetry={retryAutosave}
+            />
+            {activeGoal !== null && activeGoal > 0 ? (
+              <GoalProgress goal={activeGoal} wordCount={wordCount} />
+            ) : null}
+          </div>
+          <ChapterGoal goal={activeGoal} onChangeGoal={changeGoal} />
+          <ChapterMeta
+            status={chapterStatus}
+            statusPending={statusPending}
+            statusError={statusError}
+            separators={separators}
+            separatorsPending={separatorsPending}
+            separatorsError={separatorsError}
+            onChangeStatus={changeStatus}
+            onAddSeparator={addSeparator}
+            onRemoveSeparator={removeSeparator}
+          />
+        </header>
+      ) : null}
       {current === null ? (
         <p className="wc-page__status" role="status">
           {writing.editor.loading}
         </p>
-      ) : current.status === 'error' ? (
+      ) : readyChapter === null ? (
         <section className="wc-alert" role="alert">
           <h2 className="wc-alert__title">{writing.editor.errorTitle}</h2>
           <p>{writing.editor.errorDescription}</p>
@@ -1145,70 +1197,48 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             </Button>
           </div>
         </section>
-      ) : (
-        <>
-          <header className="wc-writing-chapter-page__header">
-            <ChapterHeader
-              title={current.title}
-              reading={reading}
-              onToggleDistractionFree={toggleDistractionFree}
-              onUpdateReading={updateReading}
-            />
-            <div className="wc-writing-chapter-page__status-bar">
-              <AutosaveStatus
-                state={autosaveState}
-                lastSavedAt={lastSavedAt}
-                wordCount={wordCount}
-                onRetry={retryAutosave}
+      ) : null}
+      {readyChapter !== null || current === null ? (
+        <div className="wc-writing-chapter-page__workspace">
+          {readyChapter !== null ? (
+            <>
+              <div
+                className="wc-writing-chapter-page__editor"
+                style={editorStyle}
+                onBlur={handleEditorBlur}
+              >
+                <WritingEditor
+                  document={readyChapter.draft}
+                  chapterTitle={readyChapter.title}
+                  candidates={candidates.candidates}
+                  candidatesState={candidates.state}
+                  onRetryCandidates={candidates.retry}
+                  onChange={handleChange}
+                  onOpenEntity={onOpenEntity}
+                  editorRef={editorRef}
+                />
+              </div>
+              <WritingMarginNotes
+                key={chapterKey}
+                worldId={worldId}
+                chapterId={chapterId}
+                open={marginNotesOpen}
+                onToggle={toggleMarginNotes}
+                notes={currentMarginNotes}
+                status={marginNotesStatus}
+                onRetry={retryMarginNotes}
+                onChanged={reloadMarginNotes}
               />
-              {activeGoal !== null && activeGoal > 0 ? (
-                <GoalProgress goal={activeGoal} wordCount={wordCount} />
-              ) : null}
-            </div>
-            <ChapterGoal goal={activeGoal} onChangeGoal={changeGoal} />
-            <ChapterMeta
-              status={chapterStatus}
-              statusPending={statusPending}
-              statusError={statusError}
-              separators={separators}
-              separatorsPending={separatorsPending}
-              separatorsError={separatorsError}
-              onChangeStatus={changeStatus}
-              onAddSeparator={addSeparator}
-              onRemoveSeparator={removeSeparator}
-            />
-          </header>
-          <div className="wc-writing-chapter-page__workspace">
-            <div
-              className="wc-writing-chapter-page__editor"
-              style={editorStyle}
-              onBlur={handleEditorBlur}
-            >
-              <WritingEditor
-                document={current.draft}
-                chapterTitle={current.title}
-                candidates={candidates.candidates}
-                candidatesState={candidates.state}
-                onRetryCandidates={candidates.retry}
-                onChange={handleChange}
-                onOpenEntity={onOpenEntity}
-                editorRef={editorRef}
-              />
-            </div>
-            <WritingMarginNotes
-              key={chapterKey}
-              worldId={worldId}
-              chapterId={chapterId}
-              open={marginNotesOpen}
-              onToggle={toggleMarginNotes}
-              notes={currentMarginNotes}
-              status={marginNotesStatus}
-              onRetry={retryMarginNotes}
-              onChanged={reloadMarginNotes}
-            />
-          </div>
-        </>
-      )}
+            </>
+          ) : null}
+          <WritingLexiconPanel
+            key={worldId}
+            worldId={worldId}
+            open={lexiconOpen}
+            onToggle={toggleLexicon}
+          />
+        </div>
+      ) : null}
     </div>
   );
 });

@@ -2487,6 +2487,66 @@ export const es = {
         error: 'No se pudo eliminar la nota. Vuelve a intentarlo.',
       },
     },
+    lexicon: {
+      title: 'Léxico del mundo',
+      listLabel: 'Términos del léxico del mundo',
+      groupLabel: (category: string): string => `${category}: términos`,
+      collapse: 'Plegar léxico',
+      expand: 'Desplegar léxico',
+      count: {
+        one: '{count} término',
+        other: '{count} términos',
+      },
+      loading: 'Cargando el léxico del mundo…',
+      loadError: 'No se pudo cargar el léxico del mundo.',
+      retry: 'Volver a intentar',
+      emptyTitle: 'Sin términos en el léxico',
+      emptyDescription:
+        'Añade nombres propios, lugares y términos del mundo para que el corrector los respete.',
+      categories: {
+        'proper-noun': 'Nombre propio',
+        place: 'Lugar',
+        term: 'Término',
+        other: 'Otro',
+      },
+      compose: {
+        label: 'Nuevo término',
+        categoryLabel: 'Categoría del nuevo término',
+        hint: (max: string): string =>
+          `Hasta ${max} caracteres. Enter añade el término.`,
+        submit: 'Añadir término',
+        required: 'Escribe un término.',
+        tooLong: (max: string): string =>
+          `El término no puede superar los ${max} caracteres.`,
+        duplicate: 'Ese término ya está en el léxico.',
+        limit: 'Has alcanzado el límite de términos del léxico.',
+        error: 'No se pudo añadir el término. El texto sigue en el campo.',
+      },
+      edit: {
+        action: 'Editar',
+        label: 'Término',
+        categoryLabel: 'Categoría del término',
+        save: 'Guardar',
+        cancel: 'Cancelar',
+        required: 'Escribe un término.',
+        tooLong: (max: string): string =>
+          `El término no puede superar los ${max} caracteres.`,
+        duplicate: 'Ya hay otro término igual en el léxico.',
+        error: 'No se pudo guardar el término. El texto sigue en el campo.',
+      },
+      editNamed: (term: string): string => `Editar el término «${term}»`,
+      remove: {
+        action: 'Eliminar',
+        named: (term: string): string => `Eliminar el término «${term}»`,
+        title: 'Eliminar término',
+        description: (term: string): string =>
+          `Se eliminará «${term}» del léxico y el corrector dejará de reconocerlo. Esta acción no se puede deshacer.`,
+        submit: 'Eliminar',
+        cancel: 'Cancelar',
+        error: 'No se pudo eliminar el término. Vuelve a intentarlo.',
+      },
+      missing: 'El término ya no existe. Actualiza la lista.',
+    },
     history: {
       title: 'Historial',
       listLabel: 'Versiones del capítulo',

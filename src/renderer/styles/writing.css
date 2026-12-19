@@ -729,3 +729,198 @@
     justify-content: flex-start;
   }
 }
+
+/* --- Léxico del mundo ----------------------------------------------------- */
+
+/*
+ * Panel lateral plegable del léxico compartido del mundo, montado desde la
+ * página del capítulo. Plegado solo muestra su cabecera y no roba ancho de
+ * lectura; desplegado acompaña al editor como las notas al margen.
+ */
+.wc-writing-lexicon-panel {
+  display: flex;
+  flex: 0 0 18rem;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+/* Plegado: solo la cabecera, sin reservar ancho de lectura. La cabecera se
+ * apila para que la franja plegada sea lo más estrecha posible. */
+.wc-writing-lexicon-panel[data-open='false'] {
+  flex: 0 0 auto;
+}
+
+.wc-writing-lexicon-panel[data-open='false'] .wc-writing-lexicon-panel__header {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.wc-writing-lexicon-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-panel__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-normal);
+}
+
+.wc-writing-lexicon-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* `hidden` es un estilo del navegador y pierde frente a `display: flex`: sin
+ * esta regla el cuerpo plegado seguiría pintándose. */
+.wc-writing-lexicon-panel__body[hidden] {
+  display: none;
+}
+
+.wc-writing-lexicon-panel__composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-panel__composer-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.wc-writing-lexicon-panel__loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-panel__count {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+/* Lista con scroll acotado: el panel nunca empuja la página hacia abajo. */
+.wc-writing-lexicon-panel__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  max-block-size: 24rem;
+  overflow-y: auto;
+}
+
+.wc-writing-lexicon-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-group__title {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-normal);
+}
+
+.wc-writing-lexicon-group__list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wc-writing-lexicon-term {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.wc-writing-lexicon-term + .wc-writing-lexicon-term {
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-writing-lexicon-term__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-term__text {
+  min-width: 0;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.wc-writing-lexicon-term__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-term__editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-lexicon-term__editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
+
+/* Igual que las notas: desplegar el léxico ensancha la página en vez de
+ * estrechar el editor, y en modo focus el panel se oculta. */
+.wc-writing-chapter-page--lexicon {
+  max-inline-size: 72rem;
+}
+
+.wc-writing-chapter-page--focus .wc-writing-lexicon-panel {
+  display: none;
+}
+
+@media (max-width: 72rem) {
+  .wc-writing-lexicon-panel[data-open='true'] {
+    flex-basis: auto;
+    inline-size: 100%;
+  }
+
+  .wc-writing-lexicon-panel__groups {
+    max-block-size: none;
+  }
+
+  .wc-writing-lexicon-term__actions,
+  .wc-writing-lexicon-term__editor-actions {
+    justify-content: flex-start;
+  }
+}
