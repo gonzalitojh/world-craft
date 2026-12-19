@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
@@ -16,6 +16,22 @@ import type {
 const BASE_TIME = 1_760_000_000_000;
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const BOOK_ID = '01900000-0000-7000-8000-0000000000b1';
+
+beforeAll(() => {
+  // jsdom no implementa los métodos modales del `<dialog>` nativo.
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = true;
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.open = false;
+    },
+  });
+});
 
 function makeBook(
   overrides: Partial<WritingBookSummary> = {},
@@ -200,5 +216,45 @@ describe('portada del libro', () => {
     expect(create).toBeDisabled();
     await user.click(create);
     expect(onCreateChapter).not.toHaveBeenCalled();
+  });
+
+  it('el botón Exportar abre el diálogo y Cancelar lo cierra', async () => {
+    const user = userEvent.setup();
+    renderBookView();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.export.action }),
+    );
+
+    const dialog = screen.getByRole('dialog', {
+      name: messages.writing.export.dialogTitle,
+    });
+
+    expect(
+      within(dialog).getByRole('textbox', {
+        name: messages.writing.export.nameLabel,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', {
+        name: messages.writing.export.submit,
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: messages.writing.export.cancel,
+      }),
+    );
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('con busy, Exportar está deshabilitado', () => {
+    renderBookView({ busy: true });
+
+    expect(
+      screen.getByRole('button', { name: messages.writing.export.action }),
+    ).toBeDisabled();
   });
 });

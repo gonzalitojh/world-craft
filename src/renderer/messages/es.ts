@@ -2296,6 +2296,33 @@ export const es = {
     bookView: {
       noDescription: 'Este libro todavía no tiene descripción.',
     },
+    export: {
+      action: 'Exportar',
+      dialogTitle: 'Exportar libro',
+      formatLegend: 'Formato',
+      formats: {
+        markdown: 'Markdown',
+        text: 'Texto plano',
+      },
+      nameLabel: 'Nombre del archivo',
+      nameHint: (max: string): string =>
+        `Sin extensión: se añade según el formato. Hasta ${max} caracteres.`,
+      nameRequired: 'Escribe un nombre para el archivo.',
+      nameTooLong: (max: string): string =>
+        `El nombre no puede superar los ${max} caracteres.`,
+      nameInvalid:
+        'El nombre no puede contener «/», «\\» ni caracteres de control.',
+      omitEmptyLabel: 'Omitir capítulos vacíos',
+      omitEmptyHint: 'Deja fuera los capítulos sin resumen ni contenido.',
+      submit: 'Exportar',
+      cancel: 'Cancelar',
+      pending: 'Preparando el manuscrito…',
+      error: 'No se pudo exportar el manuscrito. Vuelve a intentarlo.',
+      emptyError: 'El manuscrito no tiene contenido que exportar.',
+      tooLargeError:
+        'El manuscrito supera el tamaño máximo permitido para exportar.',
+      defaultName: 'manuscrito',
+    },
     books: {
       panelTitle: 'Libros',
       panelDescription:

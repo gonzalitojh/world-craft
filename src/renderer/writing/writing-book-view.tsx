@@ -2,21 +2,24 @@
  * Portada de un libro de la sección de Escritura.
  *
  * Es presentacional: recibe el libro activo, sus capítulos y los callbacks, y
- * posee solo el id del encabezado. Muestra el resumen y las métricas del libro
- * arriba y delega el listado y la gestión de capítulos en
- * `WritingChaptersPanel`, para no duplicar las acciones de renombrar, mover o
- * eliminar. No llama a la API ni decide qué capítulo queda activo; eso vive en
- * `WritingPage`.
+ * posee solo el id del encabezado y la apertura del diálogo de exportación.
+ * Muestra el resumen y las métricas del libro arriba y delega el listado y la
+ * gestión de capítulos en `WritingChaptersPanel`, para no duplicar las acciones
+ * de renombrar, mover o eliminar. El diálogo de exportación vive en
+ * `WritingExportDialog` y es el único que habla con la API; esta portada no la
+ * llama ni decide qué capítulo queda activo, eso vive en `WritingPage`.
  */
-import { useId } from 'react';
+import { useId, useState } from 'react';
 
 import type {
   WritingBookSummary,
   WritingChapterMoveDirection,
   WritingChapterSummary,
 } from '../../shared/contracts/writing';
+import { Button } from '../components/button';
 import { useI18n } from '../i18n/provider';
 import { WritingChaptersPanel } from './writing-chapters-panel';
+import { WritingExportDialog } from './writing-export-dialog';
 
 export interface WritingBookViewProps {
   readonly book: WritingBookSummary;
@@ -61,6 +64,7 @@ export function WritingBookView({
   const { messages, formats } = useI18n();
   const writing = messages.writing;
   const titleId = useId();
+  const [exportOpen, setExportOpen] = useState(false);
   const wordCount = chapters.reduce(
     (total, chapter) => total + chapter.wordCount,
     0,
@@ -83,6 +87,18 @@ export function WritingBookView({
           {' · '}
           {formats.plural(wordCount, writing.books.wordCount)}
         </p>
+        <div className="wc-writing-book-view__actions">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => {
+              setExportOpen(true);
+            }}
+          >
+            {writing.export.action}
+          </Button>
+        </div>
       </header>
 
       <WritingChaptersPanel
@@ -103,6 +119,16 @@ export function WritingBookView({
         onMove={onMoveChapter}
         onDelete={onDeleteChapter}
       />
+
+      {exportOpen ? (
+        <WritingExportDialog
+          book={book}
+          chapters={chapters}
+          onClose={() => {
+            setExportOpen(false);
+          }}
+        />
+      ) : null}
     </section>
   );
 }
