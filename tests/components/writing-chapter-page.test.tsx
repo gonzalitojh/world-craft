@@ -926,6 +926,9 @@ describe('página del capítulo', () => {
       { target: { value: '65' } },
     );
     await user.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+    );
+    await user.click(
       screen.getByRole('checkbox', {
         name: messages.writing.reading.distractionFree,
       }),
@@ -935,6 +938,205 @@ describe('página del capítulo', () => {
     expect(editorContent().innerHTML).toBe(before);
     expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+  });
+
+  it('el modo hoja alterna la clase de vista y conserva el texto', async () => {
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('La marea bajó al amanecer.'),
+          ),
+        ),
+    });
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('La marea bajó al amanecer.');
+    });
+
+    const user = userEvent.setup();
+    const page = view.container.firstElementChild as HTMLElement;
+    const sheet = screen.getByRole('checkbox', {
+      name: messages.writing.reading.sheet,
+    });
+    const before = editorContent().innerHTML;
+
+    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
+    expect(sheet).not.toBeChecked();
+
+    await user.click(sheet);
+
+    expect(sheet).toBeChecked();
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+    expect(editorContent()).toHaveTextContent('La marea bajó al amanecer.');
+    expect(editorContent().innerHTML).toBe(before);
+
+    await user.click(sheet);
+
+    expect(sheet).not.toBeChecked();
+    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
+    expect(editorContent().innerHTML).toBe(before);
+  });
+
+  it('el modo hoja no altera el documento ni autoguarda', async () => {
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({ saveChapter });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    // El montaje encola el guardado del documento cargado: se espera a que la
+    // cola quede en reposo para medir solo el efecto del modo hoja.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const savesAfterLoad = saveChapter.mock.calls.length;
+    const before = editorContent().innerHTML;
+    const sheet = screen.getByRole('checkbox', {
+      name: messages.writing.reading.sheet,
+    });
+
+    await user.click(sheet);
+    await user.click(sheet);
+
+    expect(editorContent().innerHTML).toBe(before);
+    expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+  });
+
+  it('sin distracciones apaga el modo hoja', async () => {
+    installWritingApi();
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const page = view.container.firstElementChild as HTMLElement;
+    const sheet = screen.getByRole('checkbox', {
+      name: messages.writing.reading.sheet,
+    });
+
+    await user.click(sheet);
+
+    expect(sheet).toBeChecked();
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: messages.writing.reading.distractionFree,
+      }),
+    );
+
+    expect(sheet).not.toBeChecked();
+    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).toHaveClass('wc-writing-chapter-page--focus');
+  });
+
+  it('en modo hoja los separadores se decoran sin tocar el documento', async () => {
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\n⁂\nDos'),
+          ),
+        ),
+      saveChapter,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Dos');
+    });
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const savesAfterLoad = saveChapter.mock.calls.length;
+    const textBefore = editorContent().textContent;
+    const separator = () =>
+      document.querySelector<HTMLElement>('.wc-writing-scene-separator');
+
+    // Sin modo hoja el marcador es un párrafo normal del documento.
+    expect(separator()).toBeNull();
+
+    const sheet = screen.getByRole('checkbox', {
+      name: messages.writing.reading.sheet,
+    });
+
+    await user.click(sheet);
+
+    await waitFor(() => {
+      expect(separator()).not.toBeNull();
+    });
+    expect(separator()).toHaveTextContent('⁂');
+    expect(editorContent().textContent).toBe(textBefore);
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+
+    await user.click(sheet);
+
+    await waitFor(() => {
+      expect(separator()).toBeNull();
+    });
+    expect(editorContent().textContent).toBe(textBefore);
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+    expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
+  });
+
+  it('no tiene violaciones críticas de axe con el modo hoja', async () => {
+    installWritingApi();
+
+    const { container } = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+    );
+
+    const results = await axeCore.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    const blocking = results.violations.filter(
+      (violation) =>
+        violation.impact === 'critical' || violation.impact === 'serious',
+    );
+
+    expect(blocking, JSON.stringify(blocking)).toEqual([]);
   });
 
   it('no tiene violaciones críticas de axe', async () => {

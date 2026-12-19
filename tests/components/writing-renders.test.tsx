@@ -274,6 +274,12 @@ describe('repintado de la vista de escritura', () => {
     );
 
     expect(counters.richTextRenders).toBe(afterLoad + 1);
+
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+    );
+
+    expect(counters.richTextRenders).toBe(afterLoad + 1);
   });
 
   it('escribir no repinta la cabecera de la página', async () => {

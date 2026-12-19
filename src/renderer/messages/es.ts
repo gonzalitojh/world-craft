@@ -2384,6 +2384,9 @@ export const es = {
       distractionFree: 'Sin distracciones',
       distractionFreeHint:
         'Oculta la cabecera y los adornos. Pulsa Escape para salir.',
+      sheet: 'Modo hoja',
+      sheetHint:
+        'Vista de página para revisar el capítulo antes de imprimirlo.',
       indent: 'Sangría',
       lineHeight: 'Interlineado',
       measure: 'Ancho de lectura',

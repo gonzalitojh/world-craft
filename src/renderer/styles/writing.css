@@ -438,6 +438,73 @@
 }
 
 /*
+ * Modo hoja: vista de imprenta sobre el mismo editor. La hoja añade superficie
+ * de papel, márgenes de página, tipografía de lectura y cortes de escena, sin
+ * cambiar el contenido ni el guardado. Su ancho se acota para seguir centrada
+ * en ventanas pequeñas y nunca compite con «Sin distracciones»: la página no
+ * aplica las dos clases a la vez.
+ */
+.wc-writing-chapter-page--sheet
+  .wc-writing-chapter-page__editor
+  .wc-editor__content {
+  max-inline-size: min(100%, 44rem);
+  padding: clamp(var(--space-5), 4vw, var(--space-10))
+    clamp(var(--space-4), 5vw, var(--space-9));
+  border-color: var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+}
+
+/* La barra de formato acompaña a la hoja con su mismo ancho. */
+.wc-writing-chapter-page--sheet
+  .wc-writing-chapter-page__editor
+  .wc-editor__toolbar {
+  max-inline-size: min(100%, 44rem);
+  margin-inline: auto;
+}
+
+/*
+ * Corte de escena: el glifo del separador entre dos filetes finos, como una
+ * guía de imprenta. La clase la aporta una decoración de ProseMirror solo en
+ * modo hoja; el documento no cambia.
+ */
+.wc-writing-chapter-page--sheet
+  .wc-editor__content
+  .wc-writing-scene-separator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block: var(--space-5);
+  color: var(--muted);
+  text-align: center;
+  text-indent: 0;
+}
+
+.wc-writing-chapter-page--sheet
+  .wc-editor__content
+  .wc-writing-scene-separator::before,
+.wc-writing-chapter-page--sheet
+  .wc-editor__content
+  .wc-writing-scene-separator::after {
+  flex: 1 1 0;
+  content: '';
+  border-block-start: 1px solid var(--border);
+}
+
+/* En ventanas estrechas el margen de página se reduce: la hoja nunca desborda
+ * en horizontal. */
+@media (max-width: 72rem) {
+  .wc-writing-chapter-page--sheet
+    .wc-writing-chapter-page__editor
+    .wc-editor__content {
+    padding: var(--space-5) clamp(var(--space-3), 4vw, var(--space-6));
+  }
+}
+
+/*
  * Sin distracciones: solo el editor. Se retiran cabecera, estado, acciones
  * rápidas y barra de formato; Escape lo desactiva desde la página.
  */
@@ -928,5 +995,118 @@
   .wc-writing-lexicon-term__actions,
   .wc-writing-lexicon-term__editor-actions {
     justify-content: flex-start;
+  }
+}
+
+/* --- Impresión de la hoja -------------------------------------------------- */
+
+/*
+ * Prueba de imprenta: con el modo hoja activo solo se imprime el capítulo, en
+ * formato de página. `@page` no se puede condicionar a una clase, así que los
+ * márgenes de papel se declaran dentro de `@media print` y el resto de reglas
+ * se limitan con `:has` a la hoja activa; imprimir otra vista conserva su
+ * comportamiento.
+ */
+@media print {
+  @page {
+    margin: 20mm 18mm;
+  }
+
+  /*
+   * Capa de visibilidad: todo lo que no sea la hoja (avisos, diálogos o
+   * cualquier adorno del shell) queda fuera del papel. La hoja y su contenido
+   * se restauran; el shell oculto se retira del flujo para que no reserve una
+   * página en blanco antes del capítulo.
+   */
+  body:has(.wc-writing-chapter-page--sheet) * {
+    visibility: hidden;
+  }
+
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page--sheet,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page--sheet * {
+    visibility: visible;
+  }
+
+  body:has(.wc-writing-chapter-page--sheet) .wc-skip-link,
+  body:has(.wc-writing-chapter-page--sheet) .wc-shell__rail,
+  body:has(.wc-writing-chapter-page--sheet) .wc-topbar,
+  body:has(.wc-writing-chapter-page--sheet) .wc-shell__tabs,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__header,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__actions,
+  body:has(.wc-writing-chapter-page--sheet) .wc-editor__toolbar,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__status,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-margin-notes,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-lexicon-panel {
+    display: none;
+  }
+
+  /* Sin rail no hay segunda columna: el capítulo ocupa la página completa. */
+  body:has(.wc-writing-chapter-page--sheet) .wc-shell {
+    display: block;
+    background: none;
+  }
+
+  body:has(.wc-writing-chapter-page--sheet) .wc-shell__main {
+    padding: 0;
+  }
+
+  /*
+   * En papel no hay viewport: las alturas mínimas del shell reservarían una
+   * segunda página en blanco antes o después del capítulo.
+   */
+  html:has(.wc-writing-chapter-page--sheet),
+  body:has(.wc-writing-chapter-page--sheet),
+  body:has(.wc-writing-chapter-page--sheet) #root,
+  body:has(.wc-writing-chapter-page--sheet) .wc-shell,
+  body:has(.wc-writing-chapter-page--sheet) .wc-shell__workspace {
+    block-size: auto;
+    min-block-size: 0;
+  }
+
+  /* Superpuestos del editor dentro de la hoja no forman parte del papel. */
+  body:has(.wc-writing-chapter-page--sheet) .wc-mention,
+  body:has(.wc-writing-chapter-page--sheet) .wc-menu,
+  body:has(.wc-writing-chapter-page--sheet) dialog {
+    display: none;
+  }
+
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page {
+    max-inline-size: none;
+    margin: 0;
+  }
+
+  /*
+   * La impresión es siempre sobre papel claro: con el tema Oscuro los roles
+   * imprimirían tinta clara sobre blanco. La hoja resuelve sus colores con el
+   * lienzo del sistema en esquema claro (CanvasText/GrayText), que no es un
+   * valor literal de la paleta sino el color semántico del medio impreso.
+   */
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page--sheet {
+    color-scheme: light;
+    --fg: CanvasText;
+    --muted: CanvasText;
+    --accent: CanvasText;
+    --accent-strong: CanvasText;
+    --border: GrayText;
+  }
+
+  html:has(.wc-writing-chapter-page--sheet),
+  body:has(.wc-writing-chapter-page--sheet) {
+    background: none;
+  }
+
+  /* En papel la hoja es el propio papel: sin superficie, borde ni sombra. */
+  body:has(.wc-writing-chapter-page--sheet)
+    .wc-writing-chapter-page__editor
+    .wc-editor__content {
+    max-inline-size: none;
+    min-block-size: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
   }
 }

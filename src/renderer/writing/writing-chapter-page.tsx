@@ -9,6 +9,8 @@
  */
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
 import {
   memo,
@@ -93,6 +95,16 @@ const READING_INDENT = '1.5em';
  */
 const SCENE_SEPARATOR_TEXT = '⁂';
 
+/**
+ * Clave del plugin de vista que marca los separadores en modo hoja.
+ *
+ * El plugin solo decora; nunca transforma el documento.
+ */
+const sceneSeparatorPluginKey = new PluginKey('wcWritingSceneSeparator');
+
+/** Clase de la decoración de un separador de escena en modo hoja. */
+const SCENE_SEPARATOR_CLASS = 'wc-writing-scene-separator';
+
 /** ID opaco de separador; `randomUUID` no existe en entornos antiguos. */
 function createSeparatorId(): string {
   const random = globalThis.crypto?.randomUUID?.();
@@ -126,6 +138,13 @@ interface ReadingPreferences {
   readonly lineHeight: number;
   /** Ancho de lectura en caracteres, entre los límites admitidos. */
   readonly measure: number;
+  /**
+   * Modo hoja: vista de imprenta sobre el mismo editor.
+   *
+   * No cambia el documento ni el guardado; se apaga al entrar en «Sin
+   * distracciones» porque ambas vistas compiten.
+   */
+  readonly sheet: boolean;
 }
 
 const DEFAULT_READING: ReadingPreferences = {
@@ -133,6 +152,7 @@ const DEFAULT_READING: ReadingPreferences = {
   indent: false,
   lineHeight: 1.6,
   measure: 70,
+  sheet: false,
 };
 
 export interface WritingChapterPageProps {
@@ -188,6 +208,14 @@ const ChapterHeader = memo(function ChapterHeader({
           checked={reading.distractionFree}
           onChange={(event) => {
             onToggleDistractionFree(event.target.checked);
+          }}
+        />
+        <Checkbox
+          label={readingText.sheet}
+          hint={readingText.sheetHint}
+          checked={reading.sheet}
+          onChange={(event) => {
+            onUpdateReading({ sheet: event.target.checked });
           }}
         />
         <Checkbox
@@ -1080,7 +1108,13 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 
   const toggleDistractionFree = useCallback(
     (enabled: boolean): void => {
-      updateReading({ distractionFree: enabled });
+      // El modo hoja y «Sin distracciones» compiten por la misma vista: al
+      // entrar en el modo enfocado la hoja se apaga.
+      updateReading(
+        enabled
+          ? { distractionFree: true, sheet: false }
+          : { distractionFree: false },
+      );
 
       if (enabled) {
         // El control que tenía el foco se oculta: el foco pasa al editor y
@@ -1140,6 +1174,71 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const readyChapter =
     current !== null && current.status === 'ready' ? current : null;
 
+  // Modo hoja: la clase solo se aplica si no compite con «Sin distracciones».
+  const sheetActive = reading.sheet && !reading.distractionFree;
+  const sheetReady = sheetActive && readyChapter !== null;
+
+  /*
+   * Los separadores de escena son párrafos con el glifo del marcador y nada en
+   * el documento los distingue: en modo hoja se decoran como cortes de
+   * imprenta con un plugin de vista. Las decoraciones no modifican el
+   * documento ni disparan `onChange`, y al apagar el modo se retira el plugin.
+   *
+   * Depende solo de valores estables: activar el modo o terminar la carga del
+   * capítulo. El snapshot cambia en cada pulsación y no debe re-registrar el
+   * plugin mientras se escribe.
+   */
+  useEffect(() => {
+    if (!sheetReady) {
+      return;
+    }
+
+    const editor = editorRef.current;
+
+    if (editor === null) {
+      return;
+    }
+
+    const plugin = new Plugin({
+      key: sceneSeparatorPluginKey,
+      props: {
+        decorations(state) {
+          const paragraph = state.schema.nodes.paragraph;
+
+          if (paragraph === undefined) {
+            return null;
+          }
+
+          const decorations: Decoration[] = [];
+
+          state.doc.forEach((node, offset) => {
+            if (
+              node.type === paragraph &&
+              node.textContent.trim() === SCENE_SEPARATOR_TEXT
+            ) {
+              decorations.push(
+                Decoration.node(offset, offset + node.nodeSize, {
+                  class: SCENE_SEPARATOR_CLASS,
+                }),
+              );
+            }
+          });
+
+          return DecorationSet.create(state.doc, decorations);
+        },
+      },
+    });
+
+    editor.registerPlugin(plugin);
+
+    return () => {
+      // Al cambiar de capítulo el editor puede haberse destruido ya.
+      if (!editor.isDestroyed) {
+        editor.unregisterPlugin(sceneSeparatorPluginKey);
+      }
+    };
+  }, [sheetReady]);
+
   return (
     <div
       className={cx(
@@ -1147,6 +1246,9 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         'wc-writing-chapter-page',
         marginNotesOpen && 'wc-writing-chapter-page--notes',
         lexiconOpen && 'wc-writing-chapter-page--lexicon',
+        // Solo con el capítulo listo: en carga o error no hay hoja ni cabecera
+        // desde la que apagarla.
+        sheetReady && 'wc-writing-chapter-page--sheet',
         reading.distractionFree && 'wc-writing-chapter-page--focus',
       )}
     >
