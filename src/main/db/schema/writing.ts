@@ -18,6 +18,11 @@
  * `writing_ideas` son notas sueltas del mundo: `open` mientras están
  * pendientes, `resolved` cuando se cumplen y `archived` cuando se retiran sin
  * borrarlas. Los límites replican el contrato compartido de escritura.
+ *
+ * Un capítulo guarda además su estado (`draft`, `in-review` o `done`) y sus
+ * separadores de escena como JSON acotado. `writing_margin_notes` cuelga del
+ * capítulo y `writing_lexicon` del mundo: ambos caen por cascada con su padre y
+ * el término del léxico es único dentro de su mundo.
  */
 import { desc, sql } from 'drizzle-orm';
 import {
@@ -92,6 +97,10 @@ export const writingChapters = sqliteTable(
     text: text('text').notNull().default(''),
     /** Recuento de palabras del texto plano. */
     wordCount: integer('word_count').notNull().default(0),
+    /** `draft`, `in-review` o `done`; nunca texto localizado. */
+    status: text('status').notNull().default('draft'),
+    /** Separadores de escena (JSON) acotados; `[]` = sin separadores. */
+    separators: text('separators').notNull().default('[]'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
@@ -123,6 +132,16 @@ export const writingChapters = sqliteTable(
     ),
     check('writing_chapters_text_check', sql`length(${table.text}) <= 1000000`),
     check('writing_chapters_word_count_check', sql`${table.wordCount} >= 0`),
+    check(
+      'writing_chapters_status_check',
+      sql`${table.status} in ('draft', 'in-review', 'done')`,
+    ),
+    // La base comprueba tipo, número de elementos y tamaño serializado; la
+    // forma de cada separador la valida el contrato compartido.
+    check(
+      'writing_chapters_separators_check',
+      sql`json_valid(${table.separators}) AND json_type(${table.separators}) = 'array' AND json_array_length(${table.separators}) <= 100 AND length(${table.separators}) <= 20000`,
+    ),
     check(
       'writing_chapters_timestamp_check',
       sql`${table.createdAt} >= 0 AND ${table.updatedAt} >= 0`,
@@ -213,6 +232,76 @@ export const writingIdeas = sqliteTable(
     ),
     check(
       'writing_ideas_timestamp_check',
+      sql`${table.createdAt} >= 0 AND ${table.updatedAt} >= 0`,
+    ),
+  ],
+);
+
+/** Notas al margen de un capítulo; caen con él por cascada. */
+export const writingMarginNotes = sqliteTable(
+  'writing_margin_notes',
+  {
+    id: text('id').primaryKey().notNull(),
+    chapterId: text('chapter_id')
+      .notNull()
+      .references(() => writingChapters.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    /** `0` = pendiente, `1` = resuelta. */
+    resolved: integer('resolved').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    index('writing_margin_notes_chapter_resolved_created_idx').on(
+      table.chapterId,
+      table.resolved,
+      desc(table.createdAt),
+    ),
+    check(
+      'writing_margin_notes_text_check',
+      sql`length(${table.text}) between 1 and 2000`,
+    ),
+    check(
+      'writing_margin_notes_resolved_check',
+      sql`${table.resolved} in (0, 1)`,
+    ),
+    check(
+      'writing_margin_notes_timestamp_check',
+      sql`${table.createdAt} >= 0 AND ${table.updatedAt} >= 0`,
+    ),
+  ],
+);
+
+/** Léxico de un mundo: nombres propios, lugares y términos únicos. */
+export const writingLexicon = sqliteTable(
+  'writing_lexicon',
+  {
+    id: text('id').primaryKey().notNull(),
+    worldId: text('world_id')
+      .notNull()
+      .references(() => worlds.id, { onDelete: 'cascade' }),
+    term: text('term').notNull(),
+    /** `proper-noun`, `place`, `term` u `other`; nunca texto localizado. */
+    category: text('category').notNull().default('other'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('writing_lexicon_world_term_uq').on(table.worldId, table.term),
+    index('writing_lexicon_world_category_idx').on(
+      table.worldId,
+      table.category,
+    ),
+    check(
+      'writing_lexicon_term_check',
+      sql`length(${table.term}) between 1 and 120`,
+    ),
+    check(
+      'writing_lexicon_category_check',
+      sql`${table.category} in ('proper-noun', 'place', 'term', 'other')`,
+    ),
+    check(
+      'writing_lexicon_timestamp_check',
       sql`${table.createdAt} >= 0 AND ${table.updatedAt} >= 0`,
     ),
   ],

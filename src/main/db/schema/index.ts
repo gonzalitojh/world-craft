@@ -22,6 +22,8 @@ import {
   writingChapterVersions,
   writingChapters,
   writingIdeas,
+  writingLexicon,
+  writingMarginNotes,
 } from './writing';
 
 export {
@@ -44,6 +46,8 @@ export {
   writingChapterVersions,
   writingChapters,
   writingIdeas,
+  writingLexicon,
+  writingMarginNotes,
 };
 
 /** Migraciones aplicadas sobre esta base. */
@@ -83,4 +87,6 @@ export const schema = {
   writingChapters,
   writingChapterVersions,
   writingIdeas,
+  writingLexicon,
+  writingMarginNotes,
 } as const;

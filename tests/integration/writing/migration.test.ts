@@ -18,6 +18,7 @@ import {
 
 const WRITING_MIGRATION = '0012_writing';
 const WRITING_BOOKS_MIGRATION = '0013_writing_books';
+const WRITING_LORE_MIGRATION = '0014_writing_lore';
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const CHAPTER_ID = '01900000-0000-7000-8000-000000000002';
 const CHAPTER2_ID = '01900000-0000-7000-8000-000000000003';
@@ -28,6 +29,10 @@ const WORLD2_ID = '01900000-0000-7000-8000-000000000020';
 const BOOK2_ID = '01900000-0000-7000-8000-000000000021';
 const CHAPTER3_ID = '01900000-0000-7000-8000-000000000022';
 const CHAPTER4_ID = '01900000-0000-7000-8000-000000000023';
+const NOTE_ID = '01900000-0000-7000-8000-000000000030';
+const NOTE2_ID = '01900000-0000-7000-8000-000000000033';
+const LEXICON_ID = '01900000-0000-7000-8000-000000000031';
+const BOOK_ID = '01900000-0000-7000-8000-000000000040';
 const AT = 1_760_000_000_000;
 
 type ReadyResult = Extract<DatabaseStartupResult, { status: 'ready' }>;
@@ -165,6 +170,23 @@ function insertChapterAtV14(
     );
 }
 
+/** Inserta un libro con la forma de `writing_books` en v14. */
+function insertBookAtV14(
+  sqlite: ReturnType<typeof openDatabase>,
+  book: {
+    readonly id: string;
+    readonly worldId: string;
+    readonly orderIndex?: number;
+  },
+): void {
+  sqlite
+    .prepare(
+      `INSERT INTO writing_books (id, world_id, title, description, order_index, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(book.id, book.worldId, 'Manuscrito', '', book.orderIndex ?? 0, AT, AT);
+}
+
 /** Identificador del libro inicial de un mundo o error si no existe. */
 function initialBookId(
   sqlite: ReturnType<typeof openDatabase>,
@@ -189,9 +211,11 @@ describe('migración 0012_writing', () => {
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_MIGRATION,
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
     const upgradeDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
 
     try {
@@ -280,9 +304,11 @@ describe('migración 0012_writing', () => {
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_MIGRATION,
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
     const upgradeDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
 
     try {
@@ -546,9 +572,11 @@ describe('migración 0012_writing', () => {
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_MIGRATION,
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
     const upgradeDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
 
     try {
@@ -631,6 +659,7 @@ describe('migración 0013_writing_books', () => {
     const test = await createTestDatabase();
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
 
     try {
@@ -710,8 +739,8 @@ describe('migración 0013_writing_books', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(14);
-        expect(upgraded.appliedMigrations).toBe(1);
+        expect(upgraded.schemaVersion).toBe(15);
+        expect(upgraded.appliedMigrations).toBe(2);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -722,7 +751,7 @@ describe('migración 0013_writing_books', () => {
 
         const migrated = upgraded.client.sqlite;
 
-        expect(migrated.pragma('user_version', { simple: true })).toBe(14);
+        expect(migrated.pragma('user_version', { simple: true })).toBe(15);
         expect(migrated.pragma('integrity_check', { simple: true })).toBe('ok');
         expect(migrated.pragma('foreign_key_check')).toEqual([]);
 
@@ -822,6 +851,7 @@ describe('migración 0013_writing_books', () => {
     const test = await createTestDatabase();
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
 
     try {
@@ -959,6 +989,7 @@ describe('migración 0013_writing_books', () => {
     const test = await createTestDatabase();
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
+      WRITING_LORE_MIGRATION,
     ]);
 
     try {
@@ -998,6 +1029,14 @@ describe('migración 0013_writing_books', () => {
       );
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackLoreSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          `${WRITING_LORE_MIGRATION}.down.sql`,
+        ),
+        'utf8',
+      );
       const rollbackSql = await readFile(
         join(
           REPOSITORY_MIGRATIONS_DIR,
@@ -1009,6 +1048,7 @@ describe('migración 0013_writing_books', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackLoreSql);
         database.exec(rollbackSql);
 
         expect(database.pragma('user_version', { simple: true })).toBe(13);
@@ -1067,8 +1107,8 @@ describe('migración 0013_writing_books', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(14);
-        expect(reapplied.appliedMigrations).toBe(1);
+        expect(reapplied.schemaVersion).toBe(15);
+        expect(reapplied.appliedMigrations).toBe(2);
         expect(reapplied.backup).not.toBeNull();
         const bookId = initialBookId(reapplied.client.sqlite, WORLD_ID);
 
@@ -1079,6 +1119,456 @@ describe('migración 0013_writing_books', () => {
             )
             .all(),
         ).toEqual([{ book_id: bookId }, { book_id: bookId }]);
+      } finally {
+        closeDatabase(reapplied.client.sqlite);
+      }
+    } finally {
+      await test.cleanup();
+    }
+  });
+});
+
+describe('migración 0014_writing_lore', () => {
+  it('añade estado y separadores por defecto y borra notas y léxico en cascada', async () => {
+    const test = await createTestDatabase();
+    const fixtureDir = await createPreviousFixture(test, [
+      WRITING_LORE_MIGRATION,
+    ]);
+
+    try {
+      const previous = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: fixtureDir,
+        }),
+      );
+
+      expect(previous.schemaVersion).toBe(14);
+
+      insertWorld(previous.client.sqlite);
+      insertWorld(previous.client.sqlite, {
+        id: WORLD2_ID,
+        name: 'El Faro Seco',
+        slug: 'el-faro-seco',
+      });
+      insertBookAtV14(previous.client.sqlite, {
+        id: BOOK_ID,
+        worldId: WORLD_ID,
+      });
+      insertBookAtV14(previous.client.sqlite, {
+        id: BOOK2_ID,
+        worldId: WORLD2_ID,
+      });
+      insertChapterAtV14(previous.client.sqlite, {
+        id: CHAPTER_ID,
+        worldId: WORLD_ID,
+        bookId: initialBookId(previous.client.sqlite, WORLD_ID),
+        orderIndex: 0,
+        text: 'Marea',
+        wordCount: 1,
+      });
+      insertChapterAtV14(previous.client.sqlite, {
+        id: CHAPTER2_ID,
+        worldId: WORLD2_ID,
+        bookId: initialBookId(previous.client.sqlite, WORLD2_ID),
+        orderIndex: 0,
+      });
+      closeDatabase(previous.client.sqlite);
+
+      const upgraded = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: test.migrationsDir,
+        }),
+      );
+
+      try {
+        expect(upgraded.schemaVersion).toBe(15);
+        expect(upgraded.appliedMigrations).toBe(1);
+        expect(upgraded.backup).not.toBeNull();
+
+        if (upgraded.backup !== null) {
+          await expect(
+            verifyBackup(upgraded.backup.directory),
+          ).resolves.toMatchObject({ schemaVersion: 14, integrity: 'ok' });
+        }
+
+        const sqlite = upgraded.client.sqlite;
+
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(15);
+        expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
+        expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+
+        // Las filas existentes conservan su contenido y reciben los valores
+        // por defecto de las columnas nuevas.
+        expect(
+          sqlite
+            .prepare(
+              'SELECT id, status, separators, text, word_count FROM writing_chapters ORDER BY id',
+            )
+            .all(),
+        ).toEqual([
+          {
+            id: CHAPTER_ID,
+            status: 'draft',
+            separators: '[]',
+            text: 'Marea',
+            word_count: 1,
+          },
+          {
+            id: CHAPTER2_ID,
+            status: 'draft',
+            separators: '[]',
+            text: '',
+            word_count: 0,
+          },
+        ]);
+
+        sqlite
+          .prepare(
+            `INSERT INTO writing_margin_notes (id, chapter_id, text, resolved, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(NOTE_ID, CHAPTER_ID, 'Revisar la marea', 0, AT, AT);
+        sqlite
+          .prepare(
+            `INSERT INTO writing_lexicon (id, world_id, term, category, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(LEXICON_ID, WORLD_ID, 'Marea', 'term', AT, AT);
+
+        // Borrar el capítulo se lleva sus notas.
+        sqlite
+          .prepare('DELETE FROM writing_chapters WHERE id = ?')
+          .run(CHAPTER_ID);
+        expect(
+          sqlite
+            .prepare('SELECT count(*) AS total FROM writing_margin_notes')
+            .get(),
+        ).toEqual({ total: 0 });
+
+        // Una nota viva cae al borrar el mundo de su capítulo, aunque el
+        // capítulo no se borre antes.
+        sqlite
+          .prepare(
+            `INSERT INTO writing_margin_notes (id, chapter_id, text, resolved, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .run(NOTE2_ID, CHAPTER2_ID, 'Otra nota', 0, AT, AT);
+        sqlite.prepare('DELETE FROM worlds WHERE id = ?').run(WORLD2_ID);
+        expect(
+          sqlite
+            .prepare('SELECT count(*) AS total FROM writing_margin_notes')
+            .get(),
+        ).toEqual({ total: 0 });
+        expect(
+          sqlite
+            .prepare(
+              'SELECT count(*) AS total FROM writing_chapters WHERE world_id = ?',
+            )
+            .get(WORLD2_ID),
+        ).toEqual({ total: 0 });
+
+        // Borrar el mundo se lleva su léxico y sus capítulos.
+        sqlite.prepare('DELETE FROM worlds WHERE id = ?').run(WORLD_ID);
+        expect(
+          sqlite.prepare('SELECT count(*) AS total FROM writing_lexicon').get(),
+        ).toEqual({ total: 0 });
+        expect(
+          sqlite
+            .prepare(
+              'SELECT count(*) AS total FROM writing_chapters WHERE world_id = ?',
+            )
+            .get(WORLD_ID),
+        ).toEqual({ total: 0 });
+      } finally {
+        closeDatabase(upgraded.client.sqlite);
+      }
+    } finally {
+      await test.cleanup();
+    }
+  });
+
+  it('aplica los CHECK del contrato y exige término único por mundo', async () => {
+    const test = await createTestDatabase();
+    const fixtureDir = await createPreviousFixture(test, [
+      WRITING_LORE_MIGRATION,
+    ]);
+
+    try {
+      const previous = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: fixtureDir,
+        }),
+      );
+
+      insertWorld(previous.client.sqlite);
+      insertWorld(previous.client.sqlite, {
+        id: WORLD2_ID,
+        name: 'El Faro Seco',
+        slug: 'el-faro-seco',
+      });
+      insertBookAtV14(previous.client.sqlite, {
+        id: BOOK_ID,
+        worldId: WORLD_ID,
+      });
+      insertChapterAtV14(previous.client.sqlite, {
+        id: CHAPTER_ID,
+        worldId: WORLD_ID,
+        bookId: initialBookId(previous.client.sqlite, WORLD_ID),
+        orderIndex: 0,
+      });
+      closeDatabase(previous.client.sqlite);
+
+      const upgraded = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: test.migrationsDir,
+        }),
+      );
+
+      try {
+        const sqlite = upgraded.client.sqlite;
+        const setStatus = sqlite.prepare(
+          'UPDATE writing_chapters SET status = ? WHERE id = ?',
+        );
+        const setSeparators = sqlite.prepare(
+          'UPDATE writing_chapters SET separators = ? WHERE id = ?',
+        );
+
+        // Estado y separadores del capítulo.
+        expect(() => setStatus.run('hecho', CHAPTER_ID)).toThrow();
+        expect(() => setSeparators.run('no-json', CHAPTER_ID)).toThrow();
+        expect(() => setSeparators.run('{}', CHAPTER_ID)).toThrow();
+        expect(() =>
+          setSeparators.run(
+            JSON.stringify(
+              Array.from({ length: 101 }, (_, index) => ({
+                id: `escena-${index}`,
+                blockIndex: index,
+              })),
+            ),
+            CHAPTER_ID,
+          ),
+        ).toThrow();
+        expect(() =>
+          setSeparators.run(
+            JSON.stringify(
+              Array.from({ length: 100 }, (_, index) => ({
+                id: 'x'.repeat(300),
+                blockIndex: index,
+              })),
+            ),
+            CHAPTER_ID,
+          ),
+        ).toThrow();
+
+        // Los valores válidos en el límite se aceptan.
+        setSeparators.run(
+          JSON.stringify([{ id: 'escena-1', blockIndex: 0 }]),
+          CHAPTER_ID,
+        );
+        setStatus.run('done', CHAPTER_ID);
+
+        const insertNote = sqlite.prepare(
+          `INSERT INTO writing_margin_notes (id, chapter_id, text, resolved, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+
+        // Texto, resuelta y timestamps de las notas.
+        expect(() =>
+          insertNote.run(NOTE_ID, CHAPTER_ID, '', 0, AT, AT),
+        ).toThrow();
+        expect(() =>
+          insertNote.run(NOTE_ID, CHAPTER_ID, 'x'.repeat(2001), 0, AT, AT),
+        ).toThrow();
+        expect(() =>
+          insertNote.run(NOTE_ID, CHAPTER_ID, 'nota', 2, AT, AT),
+        ).toThrow();
+        expect(() =>
+          insertNote.run(NOTE_ID, CHAPTER_ID, 'nota', 0, -1, AT),
+        ).toThrow();
+        insertNote.run(NOTE_ID, CHAPTER_ID, 'x'.repeat(2000), 1, AT, AT);
+
+        const insertTerm = sqlite.prepare(
+          `INSERT INTO writing_lexicon (id, world_id, term, category, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        );
+
+        // Término, categoría y timestamps del léxico.
+        expect(() =>
+          insertTerm.run(LEXICON_ID, WORLD_ID, '', 'other', AT, AT),
+        ).toThrow();
+        expect(() =>
+          insertTerm.run(
+            LEXICON_ID,
+            WORLD_ID,
+            'x'.repeat(121),
+            'other',
+            AT,
+            AT,
+          ),
+        ).toThrow();
+        expect(() =>
+          insertTerm.run(LEXICON_ID, WORLD_ID, 'Marea', 'otra', AT, AT),
+        ).toThrow();
+        expect(() =>
+          insertTerm.run(LEXICON_ID, WORLD_ID, 'Marea', 'other', -1, AT),
+        ).toThrow();
+
+        // El término es único dentro de un mundo, aunque cambie la categoría.
+        insertTerm.run(LEXICON_ID, WORLD_ID, 'Marea', 'proper-noun', AT, AT);
+        expect(() =>
+          insertTerm.run(
+            '01900000-0000-7000-8000-000000000032',
+            WORLD_ID,
+            'Marea',
+            'place',
+            AT,
+            AT,
+          ),
+        ).toThrow();
+        // El mismo término sí puede existir en otro mundo.
+        insertTerm.run(
+          '01900000-0000-7000-8000-000000000032',
+          WORLD2_ID,
+          'Marea',
+          'place',
+          AT,
+          AT,
+        );
+      } finally {
+        closeDatabase(upgraded.client.sqlite);
+      }
+    } finally {
+      await test.cleanup();
+    }
+  });
+
+  it('el rollback de referencia vuelve a v14, conserva los capítulos y se reaplica', async () => {
+    const test = await createTestDatabase();
+    const fixtureDir = await createPreviousFixture(test, [
+      WRITING_LORE_MIGRATION,
+    ]);
+
+    try {
+      const previous = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: fixtureDir,
+        }),
+      );
+
+      insertWorld(previous.client.sqlite);
+      insertBookAtV14(previous.client.sqlite, {
+        id: BOOK_ID,
+        worldId: WORLD_ID,
+      });
+
+      insertChapterAtV14(previous.client.sqlite, {
+        id: CHAPTER_ID,
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        orderIndex: 0,
+        text: 'Marea',
+        wordCount: 1,
+      });
+      closeDatabase(previous.client.sqlite);
+
+      const upgraded = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: test.migrationsDir,
+        }),
+      );
+
+      upgraded.client.sqlite
+        .prepare(
+          `INSERT INTO writing_margin_notes (id, chapter_id, text, resolved, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(NOTE_ID, CHAPTER_ID, 'Revisar la marea', 0, AT, AT);
+      upgraded.client.sqlite
+        .prepare(
+          `INSERT INTO writing_lexicon (id, world_id, term, category, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(LEXICON_ID, WORLD_ID, 'Marea', 'term', AT, AT);
+      closeDatabase(upgraded.client.sqlite);
+
+      const rollbackSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          `${WRITING_LORE_MIGRATION}.down.sql`,
+        ),
+        'utf8',
+      );
+      const database = openDatabase({ file: test.paths.databaseFile });
+
+      try {
+        database.exec(rollbackSql);
+
+        expect(database.pragma('user_version', { simple: true })).toBe(14);
+        expect(
+          database
+            .prepare(
+              "SELECT count(*) AS total FROM sqlite_master WHERE name IN ('writing_margin_notes', 'writing_lexicon')",
+            )
+            .get(),
+        ).toEqual({ total: 0 });
+        expect(
+          database
+            .prepare(
+              'SELECT count(*) AS total FROM schema_migrations WHERE id = ?',
+            )
+            .get(WRITING_LORE_MIGRATION),
+        ).toEqual({ total: 0 });
+
+        const columns = (
+          database.prepare('PRAGMA table_info(writing_chapters)').all() as {
+            readonly name: string;
+          }[]
+        ).map((column) => column.name);
+
+        expect(columns).not.toContain('status');
+        expect(columns).not.toContain('separators');
+        expect(
+          database
+            .prepare(
+              'SELECT id, world_id, book_id, text, word_count FROM writing_chapters',
+            )
+            .all(),
+        ).toEqual([
+          {
+            id: CHAPTER_ID,
+            world_id: WORLD_ID,
+            book_id: BOOK_ID,
+            text: 'Marea',
+            word_count: 1,
+          },
+        ]);
+      } finally {
+        closeDatabase(database);
+      }
+
+      const reapplied = expectReady(
+        await initializeDatabase({
+          userDataDir: test.userDataDir,
+          migrationsDir: test.migrationsDir,
+        }),
+      );
+
+      try {
+        expect(reapplied.schemaVersion).toBe(15);
+        expect(reapplied.appliedMigrations).toBe(1);
+        expect(reapplied.backup).not.toBeNull();
+        expect(
+          reapplied.client.sqlite
+            .prepare('SELECT status, separators FROM writing_chapters')
+            .all(),
+        ).toEqual([{ status: 'draft', separators: '[]' }]);
       } finally {
         closeDatabase(reapplied.client.sqlite);
       }
