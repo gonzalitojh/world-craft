@@ -15,6 +15,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import {
+  memo,
   useId,
   useRef,
   useState,
@@ -140,8 +141,13 @@ function splitDialogueLine(instance: Editor): void {
  * Las acciones trabajan sobre la selección actual: sin selección, «Diálogo»
  * solo abre el párrafo con la raya y «Poema» deja el cursor tras el salto de
  * verso; con selección, la entrecomillan o la conservan dentro de la cita.
+ *
+ * Está memoizado: el estado de autoguardado y las preferencias de lectura viven
+ * fuera de sus props, así que un cambio de estado no vuelve a renderizar Tiptap. La
+ * página debe entregarle callbacks estables (`useCallback`) para que el
+ * memoizado funcione.
  */
-export function WritingEditor({
+export const WritingEditor = memo(function WritingEditor({
   document,
   chapterTitle,
   candidates,
@@ -402,4 +408,4 @@ export function WritingEditor({
       )}
     </div>
   );
-}
+});

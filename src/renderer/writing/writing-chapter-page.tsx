@@ -9,7 +9,10 @@
  */
 import type { Editor } from '@tiptap/react';
 import {
+  memo,
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -24,7 +27,10 @@ import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { cx } from '../lib/class-names';
 import { WritingEditor } from './writing-editor';
-import { useWritingAutosave } from './use-writing-autosave';
+import {
+  useWritingAutosave,
+  type WritingAutosaveState,
+} from './use-writing-autosave';
 
 /** Identidad de una lectura del capítulo. */
 interface ChapterSnapshotIds {
@@ -98,6 +104,147 @@ export interface WritingChapterPageProps {
   readonly onOpenEntity?: ((entityId: string) => void) | undefined;
 }
 
+interface ChapterHeaderProps {
+  readonly title: string;
+  readonly reading: ReadingPreferences;
+  readonly onToggleDistractionFree: (enabled: boolean) => void;
+  readonly onUpdateReading: (patch: Partial<ReadingPreferences>) => void;
+}
+
+/**
+ * Título y preferencias de lectura del capítulo.
+ *
+ * Memoizado: escribir solo cambia el borrador, de modo que el título, las
+ * preferencias y los callbacks estables evitan repintar los controles en cada
+ * pulsación.
+ */
+const ChapterHeader = memo(function ChapterHeader({
+  title,
+  reading,
+  onToggleDistractionFree,
+  onUpdateReading,
+}: ChapterHeaderProps) {
+  const { messages, formats } = useI18n();
+  const readingText = messages.writing.reading;
+  const lineHeightLabel = formats.formatNumber(reading.lineHeight, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  const measureLabel = formats.formatNumber(reading.measure);
+
+  return (
+    <>
+      <h2 className="wc-page__section-title">{title}</h2>
+      <div
+        className="wc-writing-chapter-page__reading"
+        role="group"
+        aria-label={readingText.groupLabel}
+      >
+        <Checkbox
+          label={readingText.distractionFree}
+          hint={readingText.distractionFreeHint}
+          checked={reading.distractionFree}
+          onChange={(event) => {
+            onToggleDistractionFree(event.target.checked);
+          }}
+        />
+        <Checkbox
+          label={readingText.indent}
+          checked={reading.indent}
+          onChange={(event) => {
+            onUpdateReading({ indent: event.target.checked });
+          }}
+        />
+        <label className="wc-writing-chapter-page__reading-field">
+          <span>{readingText.lineHeight}</span>
+          <input
+            type="range"
+            min={READING_LINE_HEIGHT_MIN}
+            max={READING_LINE_HEIGHT_MAX}
+            step={READING_LINE_HEIGHT_STEP}
+            value={reading.lineHeight}
+            aria-valuetext={lineHeightLabel}
+            onChange={(event) => {
+              onUpdateReading({ lineHeight: Number(event.target.value) });
+            }}
+          />
+          <span
+            className="wc-writing-chapter-page__reading-value"
+            aria-hidden="true"
+          >
+            {lineHeightLabel}
+          </span>
+        </label>
+        <label className="wc-writing-chapter-page__reading-field">
+          <span>{readingText.measure}</span>
+          <input
+            type="range"
+            min={READING_MEASURE_MIN}
+            max={READING_MEASURE_MAX}
+            step={1}
+            value={reading.measure}
+            aria-valuetext={readingText.measureValue(measureLabel)}
+            onChange={(event) => {
+              onUpdateReading({ measure: Number(event.target.value) });
+            }}
+          />
+          <span
+            className="wc-writing-chapter-page__reading-value"
+            aria-hidden="true"
+          >
+            {readingText.measureUnit(measureLabel)}
+          </span>
+        </label>
+      </div>
+    </>
+  );
+});
+
+interface AutosaveStatusProps {
+  readonly state: WritingAutosaveState;
+  readonly onRetry: () => Promise<void>;
+}
+
+/**
+ * Estado visible del autoguardado.
+ *
+ * Es su propio subárbol memoizado: un cambio de estado solo repinta este
+ * bloque, nunca el editor ni los controles de lectura.
+ */
+const AutosaveStatus = memo(function AutosaveStatus({
+  state,
+  onRetry,
+}: AutosaveStatusProps) {
+  const { messages } = useI18n();
+  const autosave = messages.writing.autosave;
+
+  return (
+    <div
+      className="wc-writing-editor__status"
+      role="group"
+      aria-label={autosave.groupLabel}
+    >
+      <p
+        className={state === 'error' ? 'wc-form__error' : 'wc-page__note'}
+        role={state === 'error' ? 'alert' : 'status'}
+      >
+        {autosave[state]}
+      </p>
+      {state === 'error' ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            void onRetry();
+          }}
+        >
+          {autosave.retry}
+        </Button>
+      ) : null}
+    </div>
+  );
+});
+
 /**
  * Página de escritura de un capítulo.
  *
@@ -105,6 +252,9 @@ export interface WritingChapterPageProps {
  * efecto descarta la lectura en vuelo y la cola de autoguardado fuerza el
  * borrador pendiente del anterior con sus propios identificadores: los
  * borradores de dos capítulos nunca se mezclan.
+ *
+ * La cabecera, el estado del guardado y el editor son subárboles memoizados con
+ * props estables: escribir no repinta la cabecera y guardar no repinta Tiptap.
  */
 export function WritingChapterPage({
   world,
@@ -112,9 +262,8 @@ export function WritingChapterPage({
   chapterId,
   onOpenEntity,
 }: WritingChapterPageProps) {
-  const { messages, formats } = useI18n();
+  const { messages } = useI18n();
   const writing = messages.writing;
-  const readingText = writing.reading;
   const api = window.worldCraft.writing;
   const worldId = world.id;
   const candidates = useEntityCandidates(worldId);
@@ -131,7 +280,12 @@ export function WritingChapterPage({
     chapterId,
     save: api.saveChapter,
   });
-  const { flush } = autosave;
+  const {
+    flush,
+    schedule,
+    retry: retryAutosave,
+    state: autosaveState,
+  } = autosave;
 
   // Sin resultado para esta lectura se pinta «cargando»: el efecto no fija
   // estado de forma síncrona.
@@ -229,50 +383,68 @@ export function WritingChapterPage({
     };
   }, [reading.distractionFree]);
 
-  const updateReading = (patch: Partial<ReadingPreferences>): void => {
-    setReading((currentReading) => ({ ...currentReading, ...patch }));
-  };
+  const updateReading = useCallback(
+    (patch: Partial<ReadingPreferences>): void => {
+      setReading((currentReading) => ({ ...currentReading, ...patch }));
+    },
+    [],
+  );
 
-  const toggleDistractionFree = (enabled: boolean): void => {
-    updateReading({ distractionFree: enabled });
+  const toggleDistractionFree = useCallback(
+    (enabled: boolean): void => {
+      updateReading({ distractionFree: enabled });
 
-    if (enabled) {
-      // El control que tenía el foco se oculta: el foco pasa al editor y
-      // Escape devuelve la cabecera.
-      editorRef.current?.commands.focus();
-    }
-  };
-
-  const lineHeightLabel = formats.formatNumber(reading.lineHeight, {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  });
-  const measureLabel = formats.formatNumber(reading.measure);
+      if (enabled) {
+        // El control que tenía el foco se oculta: el foco pasa al editor y
+        // Escape devuelve la cabecera.
+        editorRef.current?.commands.focus();
+      }
+    },
+    [updateReading],
+  );
 
   // Solo se aceptan ediciones de la lectura vigente: una transición tardía de
-  // otro capítulo no puede pisar el borrador del nuevo.
-  const handleChange = (document: EntityRichTextDocument | null): void => {
-    if (current === null || current.status !== 'ready') {
-      return;
-    }
+  // otro capítulo no puede pisar el borrador del nuevo. Depende del snapshot
+  // vigente, no del estado del guardado: cambiar `dirty`/`saved` no recrea el
+  // callback ni repinta el editor.
+  const handleChange = useCallback(
+    (document: EntityRichTextDocument | null): void => {
+      if (current === null || current.status !== 'ready') {
+        return;
+      }
 
-    setSnapshot({ ...current, draft: document });
-    autosave.schedule(document);
-  };
+      setSnapshot({ ...current, draft: document });
+      schedule(document);
+    },
+    [current, schedule],
+  );
 
-  const handleEditorBlur = (event: FocusEvent<HTMLDivElement>): void => {
-    const next = event.relatedTarget;
+  const handleEditorBlur = useCallback(
+    (event: FocusEvent<HTMLDivElement>): void => {
+      const next = event.relatedTarget;
 
-    if (next instanceof Node && event.currentTarget.contains(next)) {
-      return;
-    }
+      if (next instanceof Node && event.currentTarget.contains(next)) {
+        return;
+      }
 
-    void flush();
-  };
+      void flush();
+    },
+    [flush],
+  );
 
-  const retry = (): void => {
+  const retry = useCallback((): void => {
     setRevision((currentRevision) => currentRevision + 1);
-  };
+  }, []);
+
+  const editorStyle = useMemo<CSSProperties>(
+    () =>
+      ({
+        '--wc-writing-measure': `${reading.measure}ch`,
+        '--wc-writing-line-height': String(reading.lineHeight),
+        '--wc-writing-indent': reading.indent ? READING_INDENT : '0',
+      }) as CSSProperties,
+    [reading],
+  );
 
   return (
     <div
@@ -299,105 +471,17 @@ export function WritingChapterPage({
       ) : (
         <>
           <header className="wc-writing-chapter-page__header">
-            <h2 className="wc-page__section-title">{current.title}</h2>
-            <div
-              className="wc-writing-chapter-page__reading"
-              role="group"
-              aria-label={readingText.groupLabel}
-            >
-              <Checkbox
-                label={readingText.distractionFree}
-                hint={readingText.distractionFreeHint}
-                checked={reading.distractionFree}
-                onChange={(event) => {
-                  toggleDistractionFree(event.target.checked);
-                }}
-              />
-              <Checkbox
-                label={readingText.indent}
-                checked={reading.indent}
-                onChange={(event) => {
-                  updateReading({ indent: event.target.checked });
-                }}
-              />
-              <label className="wc-writing-chapter-page__reading-field">
-                <span>{readingText.lineHeight}</span>
-                <input
-                  type="range"
-                  min={READING_LINE_HEIGHT_MIN}
-                  max={READING_LINE_HEIGHT_MAX}
-                  step={READING_LINE_HEIGHT_STEP}
-                  value={reading.lineHeight}
-                  aria-valuetext={lineHeightLabel}
-                  onChange={(event) => {
-                    updateReading({ lineHeight: Number(event.target.value) });
-                  }}
-                />
-                <span
-                  className="wc-writing-chapter-page__reading-value"
-                  aria-hidden="true"
-                >
-                  {lineHeightLabel}
-                </span>
-              </label>
-              <label className="wc-writing-chapter-page__reading-field">
-                <span>{readingText.measure}</span>
-                <input
-                  type="range"
-                  min={READING_MEASURE_MIN}
-                  max={READING_MEASURE_MAX}
-                  step={1}
-                  value={reading.measure}
-                  aria-valuetext={readingText.measureValue(measureLabel)}
-                  onChange={(event) => {
-                    updateReading({ measure: Number(event.target.value) });
-                  }}
-                />
-                <span
-                  className="wc-writing-chapter-page__reading-value"
-                  aria-hidden="true"
-                >
-                  {readingText.measureUnit(measureLabel)}
-                </span>
-              </label>
-            </div>
-            <div
-              className="wc-writing-editor__status"
-              role="group"
-              aria-label={writing.autosave.groupLabel}
-            >
-              <p
-                className={
-                  autosave.state === 'error'
-                    ? 'wc-form__error'
-                    : 'wc-page__note'
-                }
-                role={autosave.state === 'error' ? 'alert' : 'status'}
-              >
-                {writing.autosave[autosave.state]}
-              </p>
-              {autosave.state === 'error' ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void autosave.retry();
-                  }}
-                >
-                  {writing.autosave.retry}
-                </Button>
-              ) : null}
-            </div>
+            <ChapterHeader
+              title={current.title}
+              reading={reading}
+              onToggleDistractionFree={toggleDistractionFree}
+              onUpdateReading={updateReading}
+            />
+            <AutosaveStatus state={autosaveState} onRetry={retryAutosave} />
           </header>
           <div
             className="wc-writing-chapter-page__editor"
-            style={
-              {
-                '--wc-writing-measure': `${reading.measure}ch`,
-                '--wc-writing-line-height': String(reading.lineHeight),
-                '--wc-writing-indent': reading.indent ? READING_INDENT : '0',
-              } as CSSProperties
-            }
+            style={editorStyle}
             onBlur={handleEditorBlur}
           >
             <WritingEditor
