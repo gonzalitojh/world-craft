@@ -24,6 +24,13 @@ export interface MainMessages {
     readonly exportDialogTitle: string;
     readonly exportFilterName: string;
   };
+  readonly writing: {
+    readonly exportDialogTitle: string;
+    readonly exportFilterNames: {
+      readonly markdown: string;
+      readonly text: string;
+    };
+  };
   readonly maps: {
     readonly exportDialogTitle: string;
     readonly exportFilterName: string;
@@ -122,6 +129,13 @@ export const messages: MainMessages = {
   data: {
     exportDialogTitle: 'Exportar todos los datos',
     exportFilterName: 'Biblioteca de World Craft',
+  },
+  writing: {
+    exportDialogTitle: 'Exportar manuscrito',
+    exportFilterNames: {
+      markdown: 'Markdown',
+      text: 'Texto plano',
+    },
   },
   maps: {
     exportDialogTitle: 'Exportar mapa',

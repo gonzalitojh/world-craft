@@ -140,6 +140,31 @@ export const WRITING_EXPORT_FORMATS = ['markdown', 'text'] as const;
 
 export type WritingExportFormat = (typeof WRITING_EXPORT_FORMATS)[number];
 
+/** Longitud máxima del nombre sugerido de una exportación, sin extensión. */
+export const WRITING_EXPORT_FILE_NAME_MAX_LENGTH = 120;
+
+/** Tamaño máximo del contenido exportado: 8 MiB de texto UTF-8. */
+export const WRITING_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Entrada del canal `writing:export`.
+ *
+ * El renderer aporta el formato, un nombre sugerido **sin extensión ni rutas**
+ * y los bytes ya serializados. El proceso principal abre el diálogo nativo,
+ * sanea el nombre, valida el contenido, escribe y devuelve solo el basename.
+ */
+export interface WritingExportInput {
+  readonly format: WritingExportFormat;
+  /** Nombre visible sin extensión ni separadores; el main lo sanea. */
+  readonly suggestedName: string;
+  readonly content: Uint8Array;
+}
+
+/** Resultado de exportar el manuscrito a un archivo local. */
+export type WritingExportResult =
+  | { readonly status: 'saved'; readonly fileName: string }
+  | { readonly status: 'cancelled' };
+
 /**
  * Resumen de un libro para listas y paneles.
  *
@@ -636,6 +661,9 @@ export interface WorldCraftWritingApi {
   readonly removeLexiconEntry: (
     input: WritingLexiconRemoveInput,
   ) => Promise<IpcResult<WritingLexiconRemoveResult>>;
+  readonly export: (
+    input: WritingExportInput,
+  ) => Promise<IpcResult<WritingExportResult>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1007,4 +1035,31 @@ export function isWritingExportFormat(
     typeof value === 'string' &&
     (WRITING_EXPORT_FORMATS as readonly string[]).includes(value)
   );
+}
+
+/**
+ * Comprueba el resultado de exportación.
+ *
+ * Un nombre guardado debe ser un basename corto, nunca una ruta: si llega una
+ * respuesta manipulada o de otra versión, se descarta en lugar de propagarse
+ * como éxito.
+ */
+export function isWritingExportResult(
+  value: unknown,
+): value is WritingExportResult {
+  if (!isRecord(value) || typeof value.status !== 'string') {
+    return false;
+  }
+
+  if (value.status === 'saved') {
+    return (
+      typeof value.fileName === 'string' &&
+      value.fileName.length > 0 &&
+      value.fileName.length <= 255 &&
+      !value.fileName.includes('/') &&
+      !value.fileName.includes('\\')
+    );
+  }
+
+  return value.status === 'cancelled';
 }

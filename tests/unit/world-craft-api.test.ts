@@ -1159,6 +1159,7 @@ describe('world-craft-api', () => {
       'createLexiconEntry',
       'updateLexiconEntry',
       'removeLexiconEntry',
+      'export',
     ]);
     expect(Object.isFrozen(api.writing)).toBe(true);
 
@@ -1475,6 +1476,7 @@ describe('world-craft-api', () => {
       createdAt: 1_760_000_000_000,
       updatedAt: 1_760_000_001_000,
     };
+    const exportContent = new TextEncoder().encode('# El umbral');
     interface WritingGuardCase {
       readonly channel: string;
       readonly input: Record<string, unknown>;
@@ -1590,6 +1592,24 @@ describe('world-craft-api', () => {
         call: (api) =>
           api.writing.removeLexiconEntry({ worldId: world.id, entryId }),
         validResponses: [{ removed: false }],
+      },
+      {
+        channel: IPC_CHANNELS.writingExport,
+        input: {
+          format: 'markdown',
+          suggestedName: 'El umbral',
+          content: exportContent,
+        },
+        call: (api) =>
+          api.writing.export({
+            format: 'markdown',
+            suggestedName: 'El umbral',
+            content: exportContent,
+          }),
+        validResponses: [
+          { status: 'cancelled' },
+          { status: 'saved', fileName: 'El umbral.md' },
+        ],
       },
     ];
 

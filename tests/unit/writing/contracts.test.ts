@@ -35,6 +35,7 @@ import {
   isWritingChapterVersionList,
   isWritingChapterVersionSummary,
   isWritingExportFormat,
+  isWritingExportResult,
   isWritingIdea,
   isWritingIdeaList,
   isWritingIdeaRemoveResult,
@@ -57,6 +58,7 @@ import {
   type WritingChapterSetStatusInput,
   type WritingChapterSummary,
   type WritingChapterVersionSummary,
+  type WritingExportInput,
   type WritingIdea,
   type WritingLexiconCreateInput,
   type WritingLexiconEntry,
@@ -815,5 +817,49 @@ describe('contrato de exportación de capítulos', () => {
     expect(isWritingExportFormat('docx')).toBe(false);
     expect(isWritingExportFormat('pdf')).toBe(false);
     expect(isWritingExportFormat(undefined)).toBe(false);
+  });
+
+  it('acepta un resultado guardado con basename o cancelado', () => {
+    expect(isWritingExportResult({ status: 'cancelled' })).toBe(true);
+    expect(
+      isWritingExportResult({ status: 'saved', fileName: 'manuscrito.md' }),
+    ).toBe(true);
+    expect(
+      isWritingExportResult({ status: 'saved', fileName: 'Mi libro (v2).txt' }),
+    ).toBe(true);
+  });
+
+  it('rechaza resultados manipulados o con rutas', () => {
+    expect(isWritingExportResult(null)).toBe(false);
+    expect(isWritingExportResult({})).toBe(false);
+    expect(isWritingExportResult({ status: 'error' })).toBe(false);
+    expect(isWritingExportResult({ status: 'saved' })).toBe(false);
+    expect(isWritingExportResult({ status: 'saved', fileName: '' })).toBe(
+      false,
+    );
+    expect(
+      isWritingExportResult({
+        status: 'saved',
+        fileName: 'C:\\Users\\demo\\manuscrito.md',
+      }),
+    ).toBe(false);
+    expect(
+      isWritingExportResult({ status: 'saved', fileName: 'carpeta/libro.md' }),
+    ).toBe(false);
+    expect(
+      isWritingExportResult({ status: 'saved', fileName: 'x'.repeat(256) }),
+    ).toBe(false);
+  });
+
+  it('tipa la entrada de exportación sin extensión ni rutas', () => {
+    const input: WritingExportInput = {
+      format: 'markdown',
+      suggestedName: 'El umbral del norte',
+      content: new TextEncoder().encode('# El umbral'),
+    };
+
+    expect(isWritingExportFormat(input.format)).toBe(true);
+    expect(input.suggestedName).not.toMatch(/[\\/]/);
+    expect(input.content).toBeInstanceOf(Uint8Array);
   });
 });

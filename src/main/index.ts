@@ -99,6 +99,11 @@ import {
   createUnavailableWorldsService,
   createWorldsService,
 } from './worlds/service';
+import {
+  createUnavailableWritingExportService,
+  createWritingExportDialogPorts,
+  createWritingExportService,
+} from './writing/export';
 import { createWorldLexicon } from './writing/lexicon';
 import {
   createUnavailableWritingService,
@@ -396,7 +401,7 @@ if (!hasSingleInstanceLock) {
       // ventana principal. No tocan la base: la exportación escribe el archivo
       // elegido y la importación devuelve features validadas al renderer.
       const mapDialogs = createMapFileDialogPorts(getMainWindow);
-      const mapDocumentsDir = (() => {
+      const documentsDir = (() => {
         try {
           return app.getPath('documents');
         } catch {
@@ -408,13 +413,13 @@ if (!hasSingleInstanceLock) {
         }
       })();
       const mapExport =
-        mapDocumentsDir === null
+        documentsDir === null
           ? createUnavailableMapExportService()
           : (() => {
               try {
                 return createMapExportService({
                   showSaveDialog: mapDialogs.showSaveDialog,
-                  documentsDir: mapDocumentsDir,
+                  documentsDir,
                 });
               } catch {
                 return createUnavailableMapExportService();
@@ -427,6 +432,23 @@ if (!hasSingleInstanceLock) {
           });
         } catch {
           return createUnavailableMapImportService();
+        }
+      })();
+      // La exportación del manuscrito comparte el patrón de diálogo nativo:
+      // el renderer solo envía formato, nombre sugerido y bytes.
+      const writingDialogs = createWritingExportDialogPorts(getMainWindow);
+      const writingExport = (() => {
+        if (documentsDir === null) {
+          return createUnavailableWritingExportService();
+        }
+
+        try {
+          return createWritingExportService({
+            showSaveDialog: writingDialogs.showSaveDialog,
+            documentsDir,
+          });
+        } catch {
+          return createUnavailableWritingExportService();
         }
       })();
 
@@ -450,6 +472,7 @@ if (!hasSingleInstanceLock) {
           versions,
           writing,
           writingLexicon: createWorldLexicon(session.defaultSession),
+          writingExport,
           transfer: transferCoordinator,
           data,
           pickImages: pickImageFiles,

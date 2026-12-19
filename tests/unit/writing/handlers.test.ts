@@ -39,6 +39,7 @@ import {
   type ChapterCreatePayload,
   type ChapterListPayload,
 } from '@/main/ipc/schemas/writing';
+import { WritingExportError } from '@/main/writing/export';
 import type { WorldLexicon } from '@/main/writing/lexicon';
 import { WritingInputError, type WritingService } from '@/main/writing/service';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
@@ -1201,5 +1202,86 @@ describe('handlers IPC de escritura: léxico del mundo', () => {
       expect(lexicon.apply, channel).toHaveBeenCalledTimes(1);
       expect(lexicon.apply, channel).toHaveBeenCalledWith(WORLD_ID, ['Mara']);
     }
+  });
+});
+
+describe('handlers IPC de escritura: exportación', () => {
+  const payload = {
+    format: 'markdown' as const,
+    suggestedName: 'El umbral',
+    content: new TextEncoder().encode('# El umbral'),
+  };
+
+  it('delega en el servicio de exportación con el payload validado', async () => {
+    const exportService = {
+      export: vi.fn(async () => ({
+        status: 'saved' as const,
+        fileName: 'El umbral.md',
+      })),
+    };
+    const handlers = createWritingIpcHandlers(createService(), undefined, {
+      exportService,
+    });
+    const handler = handlers[IPC_CHANNELS.writingExport];
+    const parsed = handler.schema.parse(payload);
+
+    await expect(Promise.resolve(handler.handle(parsed))).resolves.toEqual({
+      status: 'saved',
+      fileName: 'El umbral.md',
+    });
+    expect(exportService.export).toHaveBeenCalledWith(parsed);
+  });
+
+  it('valida el nombre sin rutas y el contenido no vacío', () => {
+    const handler =
+      createWritingIpcHandlers(createService())[IPC_CHANNELS.writingExport];
+
+    expect(handler.schema.safeParse(payload).success).toBe(true);
+    expect(
+      handler.schema.safeParse({ ...payload, suggestedName: 'carpeta/libro' })
+        .success,
+    ).toBe(false);
+    expect(
+      handler.schema.safeParse({ ...payload, suggestedName: 'C:\\libro' })
+        .success,
+    ).toBe(false);
+    expect(
+      handler.schema.safeParse({ ...payload, format: 'pdf' }).success,
+    ).toBe(false);
+    expect(
+      handler.schema.safeParse({ ...payload, content: new Uint8Array() })
+        .success,
+    ).toBe(false);
+    expect(handler.schema.safeParse({ ...payload, extra: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('traduce un rechazo de entrada de exportación a IpcInputError', async () => {
+    const handlers = createWritingIpcHandlers(createService(), undefined, {
+      exportService: {
+        export: vi.fn(async () => {
+          throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
+        }),
+      },
+    });
+
+    await expect(
+      Promise.resolve(handlers[IPC_CHANNELS.writingExport].handle(payload)),
+    ).rejects.toThrow(IpcInputError);
+  });
+
+  it('propaga un fallo de escritura sin filtrar detalles', async () => {
+    const handlers = createWritingIpcHandlers(createService(), undefined, {
+      exportService: {
+        export: vi.fn(async () => {
+          throw new WritingExportError('WRITING_EXPORT_WRITE_FAILED');
+        }),
+      },
+    });
+
+    await expect(
+      Promise.resolve(handlers[IPC_CHANNELS.writingExport].handle(payload)),
+    ).rejects.toThrow('No se pudo exportar el manuscrito.');
   });
 });

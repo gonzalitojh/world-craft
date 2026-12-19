@@ -14,6 +14,11 @@
  * corrector nunca invalida la operación de escritura.
  */
 import { IPC_CHANNELS } from '../../../shared/contracts/channels';
+import {
+  createUnavailableWritingExportService,
+  isWritingExportInputError,
+  type WritingExportService,
+} from '../../writing/export';
 import type { WorldLexicon } from '../../writing/lexicon';
 import { WritingInputError, type WritingService } from '../../writing/service';
 import { IpcInputError } from '../errors';
@@ -33,6 +38,7 @@ import {
   chapterSavePayloadSchema,
   chapterSetSeparatorsPayloadSchema,
   chapterSetStatusPayloadSchema,
+  exportPayloadSchema,
   ideaCreatePayloadSchema,
   ideaListPayloadSchema,
   ideaRemovePayloadSchema,
@@ -63,6 +69,7 @@ import {
   type ChapterSavePayload,
   type ChapterSetSeparatorsPayload,
   type ChapterSetStatusPayload,
+  type ExportPayload,
   type IdeaCreatePayload,
   type IdeaListPayload,
   type IdeaRemovePayload,
@@ -114,7 +121,13 @@ export type WritingIpcHandlers = Pick<
   | typeof IPC_CHANNELS.writingLexiconCreate
   | typeof IPC_CHANNELS.writingLexiconUpdate
   | typeof IPC_CHANNELS.writingLexiconRemove
+  | typeof IPC_CHANNELS.writingExport
 >;
+
+/** Dependencias de archivos; si faltan, se usa un servicio inerte. */
+export interface WritingFileIpcDependencies {
+  readonly exportService: WritingExportService;
+}
 
 function runWritingOperation<T>(operation: () => T): T {
   try {
@@ -128,11 +141,26 @@ function runWritingOperation<T>(operation: () => T): T {
   }
 }
 
+async function runWritingExport<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (isWritingExportInputError(error)) {
+      throw new IpcInputError();
+    }
+
+    throw error;
+  }
+}
+
 /** Construye los handlers de los canales de la sección de escritura. */
 export function createWritingIpcHandlers(
   service: WritingService,
   lexicon?: WorldLexicon,
+  files: Partial<WritingFileIpcDependencies> = {},
 ): WritingIpcHandlers {
+  const exportService =
+    files.exportService ?? createUnavailableWritingExportService();
   /**
    * Sincroniza el léxico del mundo con el corrector tras una operación de
    * escritura. Un fallo aquí no invalida la operación: se registra y se sigue.
@@ -387,5 +415,11 @@ export function createWritingIpcHandlers(
         },
       },
     ),
+
+    [IPC_CHANNELS.writingExport]: defineIpcHandler<ExportPayload>({
+      schema: exportPayloadSchema,
+      handle: (payload) =>
+        runWritingExport(() => exportService.export(payload)),
+    }),
   };
 }

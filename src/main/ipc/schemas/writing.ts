@@ -16,6 +16,9 @@ import {
   WRITING_CHAPTER_STATUSES,
   WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
+  WRITING_EXPORT_FILE_NAME_MAX_LENGTH,
+  WRITING_EXPORT_FORMATS,
+  WRITING_EXPORT_MAX_BYTES,
   WRITING_IDEA_STATUSES,
   WRITING_IDEA_TEXT_MAX_LENGTH,
   WRITING_LEXICON_CATEGORIES,
@@ -84,6 +87,32 @@ const lexiconTermSchema = z
   .trim()
   .min(1)
   .max(WRITING_LEXICON_TERM_MAX_LENGTH);
+
+/**
+ * Payload de `writing:export`.
+ *
+ * El nombre va sin extensión ni rutas; el main lo sanea. El contenido debe ser
+ * texto no vacío dentro del tope del contrato: el servicio lo valida como UTF-8
+ * antes de abrir el diálogo nativo.
+ */
+export const exportPayloadSchema = z.strictObject({
+  format: z.enum(WRITING_EXPORT_FORMATS),
+  suggestedName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(WRITING_EXPORT_FILE_NAME_MAX_LENGTH)
+    .refine((name) => !/[\p{Cc}]/u.test(name))
+    .refine((name) => !name.includes('/') && !name.includes('\\')),
+  content: z
+    .instanceof(Uint8Array)
+    .refine(
+      (content) =>
+        content.byteLength > 0 &&
+        content.byteLength <= WRITING_EXPORT_MAX_BYTES,
+      { message: 'El contenido exportado no tiene un tamaño admitido.' },
+    ),
+});
 
 /** Payload de `writingBooks:list`. */
 export const bookListPayloadSchema = z.strictObject({
@@ -295,6 +324,7 @@ export const lexiconRemovePayloadSchema = z.strictObject({
   entryId: idSchema,
 });
 
+export type ExportPayload = z.infer<typeof exportPayloadSchema>;
 export type BookListPayload = z.infer<typeof bookListPayloadSchema>;
 export type BookCreatePayload = z.infer<typeof bookCreatePayloadSchema>;
 export type BookRenamePayload = z.infer<typeof bookRenamePayloadSchema>;

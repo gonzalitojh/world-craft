@@ -174,6 +174,7 @@ import {
   isWritingChapterDetail,
   isWritingChapterList,
   isWritingChapterVersionList,
+  isWritingExportResult,
   isWritingIdea,
   isWritingIdeaList,
   isWritingIdeaRemoveResult,
@@ -201,6 +202,7 @@ import {
   type WritingChapterSaveInput,
   type WritingChapterSetSeparatorsInput,
   type WritingChapterSetStatusInput,
+  type WritingExportInput,
   type WritingIdea,
   type WritingIdeaCreateInput,
   type WritingIdeaListInput,
@@ -1028,6 +1030,12 @@ export function createWorldCraftApi(
         IPC_CHANNELS.writingLexiconRemove,
         input,
         isWritingLexiconRemoveResult,
+      ),
+    export: (input: WritingExportInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingExport,
+        input,
+        isWritingExportResult,
       ),
   });
 

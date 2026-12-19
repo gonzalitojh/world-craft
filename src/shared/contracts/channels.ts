@@ -116,6 +116,7 @@ export const IPC_CHANNELS = {
   writingLexiconCreate: 'writingLexicon:create',
   writingLexiconUpdate: 'writingLexicon:update',
   writingLexiconRemove: 'writingLexicon:remove',
+  writingExport: 'writing:export',
 } as const;
 
 /** Unión de todos los canales admitidos. */
