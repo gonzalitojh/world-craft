@@ -50,9 +50,7 @@ function createExport(
     canceled: overrides.canceled ?? false,
     ...(overrides.filePath === undefined
       ? { filePath: join(DOCUMENTS_DIR, 'manuscrito.md') }
-      : overrides.filePath === ''
-        ? {}
-        : { filePath: overrides.filePath }),
+      : { filePath: overrides.filePath }),
   }));
   const service = createWritingExportService({
     showSaveDialog,
@@ -156,6 +154,15 @@ describe('exportación de escritura: validación de entrada', () => {
     }
   });
 
+  it('acepta el límite exacto de bytes', () => {
+    expect(() =>
+      assertValidWritingExportInput({
+        ...valid,
+        content: new Uint8Array(WRITING_EXPORT_MAX_BYTES),
+      }),
+    ).not.toThrow();
+  });
+
   it('rechaza contenido vacío, demasiado grande o que no es UTF-8', () => {
     expect(() =>
       assertValidWritingExportInput({
@@ -215,6 +222,7 @@ describe('exportación de escritura: servicio', () => {
       `${join(DOCUMENTS_DIR, 'manuscrito.md')}.token.tmp`,
       join(DOCUMENTS_DIR, 'manuscrito.md'),
     );
+    expect(fs.remove).not.toHaveBeenCalled();
   });
 
   it('añade la extensión del formato a la ruta elegida y devuelve el basename', async () => {
@@ -234,8 +242,26 @@ describe('exportación de escritura: servicio', () => {
     );
   });
 
+  it('no duplica la extensión si la ruta elegida ya la lleva', async () => {
+    const chosen = join(DOCUMENTS_DIR, 'Mi libro.md');
+    const { service, fs } = createExport({ filePath: chosen });
+
+    await expect(
+      service.export({
+        format: 'markdown',
+        suggestedName: 'Mi libro',
+        content: encode('#'),
+      }),
+    ).resolves.toEqual({ status: 'saved', fileName: 'Mi libro.md' });
+    expect(fs.rename).toHaveBeenCalledWith(`${chosen}.token.tmp`, chosen);
+  });
+
   it('devuelve cancelled sin escribir si se cancela o no hay ruta', async () => {
-    for (const overrides of [{ canceled: true }, { filePath: '' }]) {
+    for (const overrides of [
+      { canceled: true },
+      { filePath: '' },
+      { filePath: '   ' },
+    ]) {
       const { service, fs, showSaveDialog } = createExport(overrides);
 
       await expect(
@@ -261,6 +287,26 @@ describe('exportación de escritura: servicio', () => {
       }),
     ).rejects.toMatchObject({ code: 'WRITING_EXPORT_INVALID_INPUT' });
     expect(showSaveDialog).not.toHaveBeenCalled();
+  });
+
+  it('limpia el temporal si falla la escritura antes del renombrado', async () => {
+    const fs = createFileSystem();
+
+    fs.writeFile.mockRejectedValueOnce(new Error('permiso denegado'));
+
+    const { service } = createExport({ fs });
+
+    await expect(
+      service.export({
+        format: 'text',
+        suggestedName: 'El umbral',
+        content: encode('La nieve'),
+      }),
+    ).rejects.toMatchObject({ code: 'WRITING_EXPORT_WRITE_FAILED' });
+    expect(fs.remove).toHaveBeenCalledWith(
+      `${join(DOCUMENTS_DIR, 'manuscrito.md')}.txt.token.tmp`,
+    );
+    expect(fs.rename).not.toHaveBeenCalled();
   });
 
   it('traduce un fallo de escritura y limpia el temporal', async () => {

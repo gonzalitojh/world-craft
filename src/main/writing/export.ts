@@ -82,6 +82,7 @@ export interface WritingSaveDialogOptions {
 /** Resultado de un diálogo de guardado. */
 export interface WritingSaveDialogResult {
   readonly canceled: boolean;
+  /** Ruta elegida; ausente o vacía equivale a cancelar. */
   readonly filePath?: string;
 }
 
@@ -278,7 +279,11 @@ export function createWritingExportService(
         filters: writingExportDialogFilters(input.format),
       });
 
-      if (result.canceled || result.filePath === undefined) {
+      if (
+        result.canceled ||
+        result.filePath === undefined ||
+        result.filePath.trim().length === 0
+      ) {
         return { status: 'cancelled' };
       }
 
