@@ -2395,6 +2395,13 @@ export const es = {
       measureValue: (value: string): string => `${value} caracteres por línea`,
       measureUnit: (value: string): string => `${value} ch`,
     },
+    appearance: {
+      pillLabel: 'Estado y ajustes del capítulo',
+      settings: 'Apariencia y configuración',
+      panelLabel: 'Apariencia y configuración del capítulo',
+      textScale: 'Escala de texto',
+      textScaleValue: (value: string): string => `${value} %`,
+    },
     autosave: {
       groupLabel: 'Estado del guardado del capítulo',
       idle: 'Sin cambios',

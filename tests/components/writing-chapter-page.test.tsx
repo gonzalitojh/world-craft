@@ -200,6 +200,29 @@ function goalProgress(): HTMLElement | null {
   });
 }
 
+/** Botón de la píldora que abre el popover de ajustes del capítulo. */
+function settingsButton(): HTMLElement {
+  return screen.getByRole('button', {
+    name: messages.writing.appearance.settings,
+  });
+}
+
+/** Panel del popover de ajustes, o `null` si está cerrado. */
+function settingsPanel(): HTMLElement | null {
+  return screen.queryByRole('group', {
+    name: messages.writing.appearance.panelLabel,
+  });
+}
+
+/** Abre el popover de ajustes solo si no lo está ya. */
+async function openSettings(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  if (settingsPanel() === null) {
+    await user.click(settingsButton());
+  }
+}
+
 /** Subconjunto de la API de escritura que consume la página. */
 type ChapterPageApi = Pick<
   WorldCraftWritingApi,
@@ -841,6 +864,8 @@ describe('página del capítulo', () => {
     const user = userEvent.setup();
     const container = editorContainer();
 
+    await openSettings(user);
+
     expect(container.style.getPropertyValue('--wc-writing-measure')).toBe(
       '70ch',
     );
@@ -895,6 +920,8 @@ describe('página del capítulo', () => {
     const user = userEvent.setup();
     const page = view.container.firstElementChild as HTMLElement;
 
+    await openSettings(user);
+
     await user.click(
       screen.getByRole('checkbox', {
         name: messages.writing.reading.distractionFree,
@@ -938,6 +965,9 @@ describe('página del capítulo', () => {
     ).toBeInTheDocument();
 
     const user = userEvent.setup();
+
+    await openSettings(user);
+
     const savesAfterLoad = saveChapter.mock.calls.length;
     const before = editorContent().innerHTML;
 
@@ -984,6 +1014,9 @@ describe('página del capítulo', () => {
 
     const user = userEvent.setup();
     const page = view.container.firstElementChild as HTMLElement;
+
+    await openSettings(user);
+
     const sheet = screen.getByRole('checkbox', {
       name: messages.writing.reading.sheet,
     });
@@ -1031,6 +1064,9 @@ describe('página del capítulo', () => {
     ).toBeInTheDocument();
 
     const user = userEvent.setup();
+
+    await openSettings(user);
+
     const savesAfterLoad = saveChapter.mock.calls.length;
     const before = editorContent().innerHTML;
     const sheet = screen.getByRole('checkbox', {
@@ -1056,6 +1092,9 @@ describe('página del capítulo', () => {
 
     const user = userEvent.setup();
     const page = view.container.firstElementChild as HTMLElement;
+
+    await openSettings(user);
+
     const sheet = screen.getByRole('checkbox', {
       name: messages.writing.reading.sheet,
     });
@@ -1071,9 +1110,22 @@ describe('página del capítulo', () => {
       }),
     );
 
-    expect(sheet).not.toBeChecked();
+    // El popover se desmonta al entrar en el modo enfocado: no queda ningún
+    // control que consultar hasta salir con Escape.
+    expect(settingsPanel()).toBeNull();
     expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
     expect(page).toHaveClass('wc-writing-chapter-page--focus');
+
+    await user.keyboard('{Escape}');
+
+    expect(page).not.toHaveClass('wc-writing-chapter-page--focus');
+
+    // Al reabrir los ajustes, el modo hoja quedó desmarcado.
+    await openSettings(user);
+
+    expect(
+      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+    ).not.toBeChecked();
   });
 
   it('en modo hoja los separadores se decoran sin tocar el documento', async () => {
@@ -1107,6 +1159,9 @@ describe('página del capítulo', () => {
     ).toBeInTheDocument();
 
     const user = userEvent.setup();
+
+    await openSettings(user);
+
     const savesAfterLoad = saveChapter.mock.calls.length;
     const textBefore = editorContent().textContent;
     const separator = () =>
@@ -1149,9 +1204,13 @@ describe('página del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.click(
       screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
     );
+    // Se cierra el popover para revisar el modo hoja por sí solo.
+    await user.click(settingsButton());
 
     const results = await axeCore.run(container, {
       rules: { 'color-contrast': { enabled: false } },
@@ -1183,6 +1242,274 @@ describe('página del capítulo', () => {
 
     expect(blocking, JSON.stringify(blocking)).toEqual([]);
   });
+
+  it('no tiene violaciones críticas de axe con el popover de ajustes abierto', async () => {
+    installWritingApi();
+
+    const { container } = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await openSettings(user);
+
+    expect(settingsPanel()).not.toBeNull();
+
+    const results = await axeCore.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    const blocking = results.violations.filter(
+      (violation) =>
+        violation.impact === 'critical' || violation.impact === 'serious',
+    );
+
+    expect(blocking, JSON.stringify(blocking)).toEqual([]);
+  });
+
+  it('la píldora muestra el guardado y el popover reúne todos los ajustes', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    // El autoguardado se ve sin abrir nada.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    expect(settingsPanel()).toBeNull();
+    expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(settingsButton()).not.toHaveAttribute('aria-controls');
+
+    const user = userEvent.setup();
+
+    await user.click(settingsButton());
+
+    expect(settingsButton()).toHaveAttribute('aria-expanded', 'true');
+
+    const panel = settingsPanel();
+
+    if (panel === null) {
+      throw new Error('El popover de ajustes no se abrió.');
+    }
+
+    // El botón declara qué panel controla.
+    expect(settingsButton()).toHaveAttribute('aria-controls', panel.id);
+
+    const controls = within(panel);
+
+    expect(
+      controls.getByRole('checkbox', {
+        name: messages.writing.reading.distractionFree,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('checkbox', { name: messages.writing.reading.indent }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('checkbox', {
+        name: messages.writing.editor.spellCheck,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('slider', {
+        name: messages.writing.reading.lineHeight,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('slider', { name: messages.writing.reading.measure }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('slider', { name: messages.writing.appearance.textScale }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('spinbutton', { name: messages.writing.goal.label }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('combobox', {
+        name: messages.writing.chapterMeta.statusLabel,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('button', {
+        name: messages.writing.chapterMeta.addSeparator,
+      }),
+    ).toBeInTheDocument();
+
+    await user.click(settingsButton());
+
+    expect(settingsPanel()).toBeNull();
+    expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('Escape cierra el popover y devuelve el foco al botón de ajustes', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await openSettings(user);
+
+    const indent = screen.getByRole('checkbox', {
+      name: messages.writing.reading.indent,
+    });
+
+    indent.focus();
+    expect(indent).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+
+    expect(settingsPanel()).toBeNull();
+    expect(settingsButton()).toHaveFocus();
+  });
+
+  it('un clic fuera de la píldora cierra el popover', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await openSettings(user);
+
+    expect(settingsPanel()).not.toBeNull();
+
+    fireEvent.mouseDown(document.body);
+
+    expect(settingsPanel()).toBeNull();
+  });
+
+  it('entrar en Sin distracciones desde el popover lo cierra y Escape sale', async () => {
+    installWritingApi();
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const page = view.container.firstElementChild as HTMLElement;
+
+    await openSettings(user);
+
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: messages.writing.reading.distractionFree,
+      }),
+    );
+
+    expect(settingsPanel()).toBeNull();
+    expect(page).toHaveClass('wc-writing-chapter-page--focus');
+
+    await user.keyboard('{Escape}');
+
+    expect(page).not.toHaveClass('wc-writing-chapter-page--focus');
+  });
+
+  it('cambiar de capítulo cierra el popover', async () => {
+    installWritingApi();
+
+    const view = renderPage('cap-1');
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await openSettings(user);
+
+    expect(settingsPanel()).not.toBeNull();
+
+    rerenderPage(view, 'cap-2');
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    expect(settingsPanel()).toBeNull();
+    expect(settingsButton()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('la escala de texto se publica en el contenedor del editor', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const container = editorContainer();
+
+    expect(container.style.getPropertyValue('--wc-writing-text-scale')).toBe(
+      '1',
+    );
+
+    await openSettings(user);
+
+    fireEvent.change(
+      screen.getByRole('slider', { name: messages.writing.appearance.textScale }),
+      { target: { value: '130' } },
+    );
+
+    expect(container.style.getPropertyValue('--wc-writing-text-scale')).toBe(
+      '1.3',
+    );
+  });
+
+  it('el corrector del popover se aplica al área editable', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(settingsButton());
+
+    const spell = screen.getByRole('checkbox', {
+      name: messages.writing.editor.spellCheck,
+    });
+
+    expect(spell).toBeChecked();
+    await waitFor(() => {
+      expect(editorContent()).toHaveAttribute('spellcheck', 'true');
+    });
+
+    await user.click(spell);
+
+    expect(spell).not.toBeChecked();
+    await waitFor(() => {
+      expect(editorContent()).toHaveAttribute('spellcheck', 'false');
+    });
+  });
 });
 
 describe('objetivo del capítulo', () => {
@@ -1196,6 +1523,8 @@ describe('objetivo del capítulo', () => {
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     expect(goalProgress()).not.toBeInTheDocument();
 
@@ -1261,6 +1590,8 @@ describe('objetivo del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.type(goalInput(), '5');
     await user.click(
       screen.getByRole('button', { name: messages.writing.goal.apply }),
@@ -1273,6 +1604,7 @@ describe('objetivo del capítulo', () => {
     );
 
     wordCount = 7;
+    // Editar en el editor pulsa fuera de la píldora: el popover se cierra.
     await user.click(
       screen.getByRole('button', { name: messages.writing.editor.dialogue }),
     );
@@ -1284,6 +1616,8 @@ describe('objetivo del capítulo', () => {
         { timeout: 3_000 },
       ),
     ).toBeInTheDocument();
+
+    await openSettings(user);
 
     expect(goalProgress()).toHaveAttribute('aria-valuenow', '5');
     expect(goalProgress()).toHaveAttribute(
@@ -1318,6 +1652,8 @@ describe('objetivo del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.type(goalInput(), '2');
     await user.click(
       screen.getByRole('button', { name: messages.writing.goal.apply }),
@@ -1349,6 +1685,8 @@ describe('objetivo del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.type(goalInput(), '5');
     await user.click(
       screen.getByRole('button', { name: messages.writing.goal.apply }),
@@ -1371,6 +1709,8 @@ describe('objetivo del capítulo', () => {
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     expect(
       screen.getByRole('button', { name: messages.writing.goal.apply }),
@@ -1407,6 +1747,8 @@ describe('objetivo del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.type(goalInput(), '5');
     await user.click(
       screen.getByRole('button', { name: messages.writing.goal.apply }),
@@ -1419,7 +1761,14 @@ describe('objetivo del capítulo', () => {
     await waitFor(() => {
       expect(goalProgress()).not.toBeInTheDocument();
     });
-    // El campo también vuelve a estar vacío.
+
+    // El popover se cierra al cambiar de capítulo: se reabre para comprobar
+    // que el campo también vuelve a estar vacío.
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    await openSettings(user);
+
     expect((goalInput() as HTMLInputElement).value).toBe('');
   });
 
@@ -1448,6 +1797,9 @@ describe('objetivo del capítulo', () => {
     ).toBeInTheDocument();
 
     const user = userEvent.setup();
+
+    await openSettings(user);
+
     const savesAfterLoad = saveChapter.mock.calls.length;
     const before = editorContent().innerHTML;
     const input = goalInput();
@@ -1470,7 +1822,7 @@ describe('objetivo del capítulo', () => {
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
-  it('la franja reúne guardado y progreso, y un error conserva el último recuento', async () => {
+  it('la píldora reúne guardado y ajustes, y un error conserva el último recuento', async () => {
     const chapter = makeChapter();
     const saveChapter = vi.fn(
       async ({ chapterId, document }: WritingChapterSaveInput) =>
@@ -1493,21 +1845,24 @@ describe('objetivo del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.type(goalInput(), '5');
     await user.click(
       screen.getByRole('button', { name: messages.writing.goal.apply }),
     );
 
-    // Estado del guardado y progreso del objetivo comparten la misma franja.
-    const bar = document.querySelector<HTMLElement>(
-      '.wc-writing-chapter-page__status-bar',
-    );
+    // La píldora siempre muestra el guardado; el progreso vive en el panel.
+    const pill = screen.getByRole('group', {
+      name: messages.writing.appearance.pillLabel,
+    });
+    const panel = settingsPanel();
 
-    expect(bar).not.toBeNull();
-    expect(bar).toContainElement(goalProgress());
-    expect(bar).toContainElement(
+    expect(panel).not.toBeNull();
+    expect(pill).toContainElement(
       screen.getByRole('group', { name: messages.writing.autosave.groupLabel }),
     );
+    expect(panel).toContainElement(goalProgress());
     expect(goalProgress()).toHaveAttribute(
       'aria-valuetext',
       goalProgressText(4, 5, 80),
@@ -1515,6 +1870,7 @@ describe('objetivo del capítulo', () => {
 
     saveChapter.mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'));
 
+    // Editar en el editor pulsa fuera de la píldora: el popover se cierra.
     await user.click(
       screen.getByRole('button', { name: messages.writing.editor.dialogue }),
     );
@@ -1523,11 +1879,14 @@ describe('objetivo del capítulo', () => {
       await screen.findByRole('alert', {}, { timeout: 3_000 }),
     ).toHaveTextContent(messages.writing.autosave.error);
 
-    // El error sustituye al indicador, pero el progreso mantiene el último
-    // recuento válido en lugar de vaciarse.
+    // El error sustituye al indicador; al reabrir, el progreso mantiene el
+    // último recuento válido en lugar de vaciarse.
     expect(
       screen.queryByText(savedIndicator(BASE_TIME, 4)),
     ).not.toBeInTheDocument();
+
+    await openSettings(user);
+
     expect(goalProgress()).toHaveAttribute('aria-valuenow', '4');
     expect(goalProgress()).toHaveAttribute(
       'aria-valuetext',
@@ -1573,11 +1932,13 @@ describe('estado y separadores del capítulo', () => {
 
     const view = renderPage();
 
-    await screen.findByRole('combobox', {
-      name: messages.writing.chapterMeta.statusLabel,
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     await user.selectOptions(statusSelect(), 'in-review');
 
@@ -1592,6 +1953,11 @@ describe('estado y separadores del capítulo', () => {
     view.unmount();
 
     renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+    await openSettings(user);
 
     await waitFor(() => {
       expect(statusSelect()).toHaveValue('in-review');
@@ -1617,6 +1983,8 @@ describe('estado y separadores del capítulo', () => {
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     await user.click(addSeparatorButton());
 
@@ -1703,6 +2071,8 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     // Sin mover el cursor: la selección inicial está en el bloque 0, así que
     // el alta inserta en el índice 1.
     await user.click(addSeparatorButton());
@@ -1763,6 +2133,8 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.selectOptions(statusSelect(), 'in-review');
 
     await waitFor(() => {
@@ -1807,6 +2179,8 @@ describe('estado y separadores del capítulo', () => {
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     await user.click(
       screen.getByRole('button', {
@@ -1857,6 +2231,8 @@ describe('estado y separadores del capítulo', () => {
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     await user.click(
       screen.getByRole('button', {
@@ -1910,6 +2286,8 @@ describe('estado y separadores del capítulo', () => {
     const before = editorContent().innerHTML;
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.click(
       screen.getByRole('button', {
         name: messages.writing.chapterMeta.removeSeparatorNamed(
@@ -1941,6 +2319,8 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
+    await openSettings(user);
+
     await user.click(addSeparatorButton());
 
     const alert = await screen.findByRole('alert');
@@ -1958,11 +2338,13 @@ describe('estado y separadores del capítulo', () => {
 
     renderPage();
 
-    await screen.findByRole('combobox', {
-      name: messages.writing.chapterMeta.statusLabel,
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     await user.selectOptions(statusSelect(), 'in-review');
 
@@ -1984,6 +2366,8 @@ describe('estado y separadores del capítulo', () => {
     });
 
     const user = userEvent.setup();
+
+    await openSettings(user);
 
     await user.click(addSeparatorButton());
 

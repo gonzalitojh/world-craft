@@ -7,9 +7,10 @@
  * canción» activa la cita y añade un salto duro para escribir versos. Enter y
  * Shift+Enter se adaptan al contexto: dentro de un verso añaden otro verso o
  * salen de la cita, y en una línea de diálogo abren la siguiente con raya. El
- * control del corrector enciende o apaga la revisión ortográfica de la sesión
- * sin tocar el documento. No guarda: notifica cada cambio para que la vista
- * mantenga el borrador.
+ * corrector enciende o apaga la revisión ortográfica de la sesión sin tocar el
+ * documento; la página puede poseer su valor y entonces el control vive en sus
+ * ajustes. No guarda: notifica cada cambio para que la vista mantenga el
+ * borrador.
  */
 import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
@@ -49,6 +50,13 @@ export interface WritingEditorProps {
   readonly disabled?: boolean;
   /** Modo lectura: sin barra, sin acciones y sin atributos de formulario. */
   readonly readOnly?: boolean;
+  /**
+   * Corrector ortográfico controlado por la página.
+   *
+   * Con valor, la página posee el estado y el control se pinta en sus ajustes,
+   * no en la fila de acciones; sin él, el editor mantiene su propio control.
+   */
+  readonly spellCheck?: boolean | undefined;
   readonly onChange: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity?: ((entityId: string) => void) | undefined;
   readonly onRetryCandidates?: (() => void) | undefined;
@@ -147,6 +155,10 @@ function splitDialogueLine(instance: Editor): void {
  * fuera de sus props, así que un cambio de estado no vuelve a renderizar Tiptap. La
  * página debe entregarle callbacks estables (`useCallback`) para que el
  * memoizado funcione.
+ *
+ * El corrector admite dos dueños: sin `spellCheck` lo controla el propio editor
+ * desde su fila de acciones; con la prop, lo controla la página y esta solo lo
+ * aplica al área editable.
  */
 export const WritingEditor = memo(function WritingEditor({
   document,
@@ -155,6 +167,7 @@ export const WritingEditor = memo(function WritingEditor({
   candidatesState = 'ready',
   disabled = false,
   readOnly = false,
+  spellCheck,
   onChange,
   onOpenEntity,
   onRetryCandidates,
@@ -165,7 +178,8 @@ export const WritingEditor = memo(function WritingEditor({
   const statusId = useId();
   const localRef = useRef<Editor | null>(null);
   const editor = editorRef ?? localRef;
-  const [spellCheck, setSpellCheck] = useState(true);
+  const [localSpellCheck, setLocalSpellCheck] = useState(true);
+  const activeSpellCheck = spellCheck ?? localSpellCheck;
   // El resumen se deriva del documento que llega en cada cambio: insertar,
   // borrar o pegar texto con menciones actualiza el indicador sin efectos.
   const mentions = countMentions(document);
@@ -367,14 +381,16 @@ export const WritingEditor = memo(function WritingEditor({
           >
             {text.verse}
           </Button>
-          <Checkbox
-            label={text.spellCheck}
-            checked={spellCheck}
-            disabled={disabled}
-            onChange={(event) => {
-              setSpellCheck(event.target.checked);
-            }}
-          />
+          {spellCheck === undefined ? (
+            <Checkbox
+              label={text.spellCheck}
+              checked={localSpellCheck}
+              disabled={disabled}
+              onChange={(event) => {
+                setLocalSpellCheck(event.target.checked);
+              }}
+            />
+          ) : null}
           {mentions.total === 0 ? null : (
             <p className="wc-page__note wc-writing-editor__mentions">
               {[
@@ -396,7 +412,7 @@ export const WritingEditor = memo(function WritingEditor({
         candidates={candidates}
         disabled={disabled}
         readOnly={readOnly}
-        spellCheck={spellCheck}
+        spellCheck={activeSpellCheck}
         language={SPELLCHECK_LANGUAGE}
         entityLinks={candidatesState === 'ready' ? 'enabled' : 'disabled'}
         onChange={onChange}

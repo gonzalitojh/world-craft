@@ -268,6 +268,12 @@ describe('repintado de la vista de escritura', () => {
 
     expect(counters.richTextRenders).toBe(afterLoad + 1);
 
+    // El popover de ajustes reúne los controles de lectura. `fireEvent` no
+    // dispara `mousedown`, así que abrirlo no lo cierra el clic fuera.
+    fireEvent.click(
+      screen.getByRole('button', { name: messages.writing.appearance.settings }),
+    );
+
     // Las preferencias de lectura re-renderizan la cabecera y el contenedor,
     // pero no las props del editor.
     fireEvent.click(
@@ -288,9 +294,18 @@ describe('repintado de la vista de escritura', () => {
     renderPage();
 
     const type = await screen.findByRole('button', { name: 'type' });
+
+    // El popover se abre antes de contar: sus controles son los memoizados.
+    fireEvent.click(
+      screen.getByRole('button', { name: messages.writing.appearance.settings }),
+    );
+
     const headerCheckboxes = countCheckbox(messages.writing.reading.indent);
+    const spellCheckboxes = countCheckbox(messages.writing.editor.spellCheck);
+    const rendersBefore = counters.richTextRenders;
 
     expect(headerCheckboxes).toBeGreaterThan(0);
+    expect(spellCheckboxes).toBeGreaterThan(0);
 
     fireEvent.click(type);
 
@@ -300,13 +315,14 @@ describe('repintado de la vista de escritura', () => {
       { timeout: 3_000 },
     );
 
-    // La cabecera memoizada no se repintó; el editor sí (cambió el documento),
-    // y con él su propio checkbox del corrector.
+    // La cabecera memoizada no se repintó; el editor sí (cambió el documento).
     expect(countCheckbox(messages.writing.reading.indent)).toBe(
       headerCheckboxes,
     );
-    expect(countCheckbox(messages.writing.editor.spellCheck)).toBeGreaterThan(
-      0,
+    // El corrector vive ahora en el panel memoizado: escribir no lo repinta.
+    expect(countCheckbox(messages.writing.editor.spellCheck)).toBe(
+      spellCheckboxes,
     );
+    expect(counters.richTextRenders).toBeGreaterThan(rendersBefore);
   });
 });

@@ -4,9 +4,10 @@
  * Ocupa la pestaña del capítulo: carga su documento por IPC a partir del mundo,
  * el libro y el capítulo, mantiene el borrador en memoria y lo autoguarda con la
  * cola existente. Alrededor del editor, que es la vista de escritura con ancho
- * de lectura, monta una columna plegable con los capítulos del libro y el
- * estado del guardado. La columna solo declara la apertura de otro capítulo:
- * el shell la conecta a sus pestañas.
+ * de lectura, monta una columna plegable con los capítulos del libro y una
+ * píldora flotante con el estado del guardado y un popover de ajustes (lectura,
+ * objetivo, estado y separadores) que nunca desplaza el editor. La columna solo
+ * declara la apertura de otro capítulo: el shell la conecta a sus pestañas.
  */
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -25,6 +26,7 @@ import {
   type CSSProperties,
   type FocusEvent,
   type FormEvent,
+  type KeyboardEvent,
 } from 'react';
 
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
@@ -89,6 +91,10 @@ const READING_LINE_HEIGHT_MAX = 2;
 const READING_LINE_HEIGHT_STEP = 0.1;
 /** Sangría tipográfica de un párrafo, en `em`. */
 const READING_INDENT = '1.5em';
+/** Límites de la escala de texto de la hoja, en porcentaje entero. */
+const TEXT_SCALE_MIN = 90;
+const TEXT_SCALE_MAX = 130;
+const TEXT_SCALE_STEP = 5;
 
 /**
  * Ancho a partir del cual la columna de capítulos se pliega al abrirse la
@@ -169,6 +175,28 @@ function ExpandSupportIcon() {
   );
 }
 
+/** Icono de deslizadores para abrir la apariencia y configuración del capítulo. */
+function SettingsIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M3 6h5" />
+      <path d="M12 6h5" />
+      <circle cx="10" cy="6" r="2" />
+      <path d="M3 14h5" />
+      <path d="M12 14h5" />
+      <circle cx="10" cy="14" r="2" />
+    </svg>
+  );
+}
+
 /**
  * Marcador de un separador de escena dentro del documento.
  *
@@ -228,6 +256,8 @@ interface ReadingPreferences {
    * distracciones» porque ambas vistas compiten.
    */
   readonly sheet: boolean;
+  /** Escala del texto de la hoja, en porcentaje entero. */
+  readonly textScale: number;
 }
 
 const DEFAULT_READING: ReadingPreferences = {
@@ -236,6 +266,7 @@ const DEFAULT_READING: ReadingPreferences = {
   lineHeight: 1.6,
   measure: 70,
   sheet: false,
+  textScale: 100,
 };
 
 export interface WritingChapterPageProps {
@@ -257,107 +288,135 @@ export interface WritingChapterPageProps {
     ((chapter: WritingChapterSummary) => void) | undefined;
 }
 
-interface ChapterHeaderProps {
-  readonly title: string;
+interface ReadingControlsProps {
   readonly reading: ReadingPreferences;
+  readonly spellCheck: boolean;
+  readonly onToggleSpellCheck: (enabled: boolean) => void;
   readonly onToggleDistractionFree: (enabled: boolean) => void;
   readonly onUpdateReading: (patch: Partial<ReadingPreferences>) => void;
 }
 
 /**
- * Título y preferencias de lectura del capítulo.
+ * Preferencias de lectura y corrector del capítulo.
  *
- * Memoizado: escribir solo cambia el borrador, de modo que el título, las
- * preferencias y los callbacks estables evitan repintar los controles en cada
- * pulsación.
+ * Memoizado: escribir solo cambia el borrador, de modo que las preferencias y
+ * los callbacks estables evitan repintar los controles en cada pulsación. Vive
+ * dentro del popover de ajustes; el título del capítulo no forma parte de él.
  */
-const ChapterHeader = memo(function ChapterHeader({
-  title,
+const ReadingControls = memo(function ReadingControls({
   reading,
+  spellCheck,
+  onToggleSpellCheck,
   onToggleDistractionFree,
   onUpdateReading,
-}: ChapterHeaderProps) {
+}: ReadingControlsProps) {
   const { messages, formats } = useI18n();
   const readingText = messages.writing.reading;
+  const appearance = messages.writing.appearance;
   const lineHeightLabel = formats.formatNumber(reading.lineHeight, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
   const measureLabel = formats.formatNumber(reading.measure);
+  const textScaleLabel = formats.formatNumber(reading.textScale);
 
   return (
-    <>
-      <h2 className="wc-page__section-title">{title}</h2>
-      <div
-        className="wc-writing-chapter-page__reading"
-        role="group"
-        aria-label={readingText.groupLabel}
-      >
-        <Checkbox
-          label={readingText.distractionFree}
-          hint={readingText.distractionFreeHint}
-          checked={reading.distractionFree}
+    <div
+      className="wc-writing-chapter-page__reading"
+      role="group"
+      aria-label={readingText.groupLabel}
+    >
+      <Checkbox
+        label={readingText.distractionFree}
+        hint={readingText.distractionFreeHint}
+        checked={reading.distractionFree}
+        onChange={(event) => {
+          onToggleDistractionFree(event.target.checked);
+        }}
+      />
+      <Checkbox
+        label={readingText.sheet}
+        hint={readingText.sheetHint}
+        checked={reading.sheet}
+        onChange={(event) => {
+          onUpdateReading({ sheet: event.target.checked });
+        }}
+      />
+      <Checkbox
+        label={readingText.indent}
+        checked={reading.indent}
+        onChange={(event) => {
+          onUpdateReading({ indent: event.target.checked });
+        }}
+      />
+      <Checkbox
+        label={messages.writing.editor.spellCheck}
+        checked={spellCheck}
+        onChange={(event) => {
+          onToggleSpellCheck(event.target.checked);
+        }}
+      />
+      <label className="wc-writing-chapter-page__reading-field">
+        <span>{readingText.lineHeight}</span>
+        <input
+          type="range"
+          min={READING_LINE_HEIGHT_MIN}
+          max={READING_LINE_HEIGHT_MAX}
+          step={READING_LINE_HEIGHT_STEP}
+          value={reading.lineHeight}
+          aria-valuetext={lineHeightLabel}
           onChange={(event) => {
-            onToggleDistractionFree(event.target.checked);
+            onUpdateReading({ lineHeight: Number(event.target.value) });
           }}
         />
-        <Checkbox
-          label={readingText.sheet}
-          hint={readingText.sheetHint}
-          checked={reading.sheet}
+        <span
+          className="wc-writing-chapter-page__reading-value"
+          aria-hidden="true"
+        >
+          {lineHeightLabel}
+        </span>
+      </label>
+      <label className="wc-writing-chapter-page__reading-field">
+        <span>{readingText.measure}</span>
+        <input
+          type="range"
+          min={READING_MEASURE_MIN}
+          max={READING_MEASURE_MAX}
+          step={1}
+          value={reading.measure}
+          aria-valuetext={readingText.measureValue(measureLabel)}
           onChange={(event) => {
-            onUpdateReading({ sheet: event.target.checked });
+            onUpdateReading({ measure: Number(event.target.value) });
           }}
         />
-        <Checkbox
-          label={readingText.indent}
-          checked={reading.indent}
+        <span
+          className="wc-writing-chapter-page__reading-value"
+          aria-hidden="true"
+        >
+          {readingText.measureUnit(measureLabel)}
+        </span>
+      </label>
+      <label className="wc-writing-chapter-page__reading-field">
+        <span>{appearance.textScale}</span>
+        <input
+          type="range"
+          min={TEXT_SCALE_MIN}
+          max={TEXT_SCALE_MAX}
+          step={TEXT_SCALE_STEP}
+          value={reading.textScale}
+          aria-valuetext={appearance.textScaleValue(textScaleLabel)}
           onChange={(event) => {
-            onUpdateReading({ indent: event.target.checked });
+            onUpdateReading({ textScale: Number(event.target.value) });
           }}
         />
-        <label className="wc-writing-chapter-page__reading-field">
-          <span>{readingText.lineHeight}</span>
-          <input
-            type="range"
-            min={READING_LINE_HEIGHT_MIN}
-            max={READING_LINE_HEIGHT_MAX}
-            step={READING_LINE_HEIGHT_STEP}
-            value={reading.lineHeight}
-            aria-valuetext={lineHeightLabel}
-            onChange={(event) => {
-              onUpdateReading({ lineHeight: Number(event.target.value) });
-            }}
-          />
-          <span
-            className="wc-writing-chapter-page__reading-value"
-            aria-hidden="true"
-          >
-            {lineHeightLabel}
-          </span>
-        </label>
-        <label className="wc-writing-chapter-page__reading-field">
-          <span>{readingText.measure}</span>
-          <input
-            type="range"
-            min={READING_MEASURE_MIN}
-            max={READING_MEASURE_MAX}
-            step={1}
-            value={reading.measure}
-            aria-valuetext={readingText.measureValue(measureLabel)}
-            onChange={(event) => {
-              onUpdateReading({ measure: Number(event.target.value) });
-            }}
-          />
-          <span
-            className="wc-writing-chapter-page__reading-value"
-            aria-hidden="true"
-          >
-            {readingText.measureUnit(measureLabel)}
-          </span>
-        </label>
-      </div>
-    </>
+        <span
+          className="wc-writing-chapter-page__reading-value"
+          aria-hidden="true"
+        >
+          {appearance.textScaleValue(textScaleLabel)}
+        </span>
+      </label>
+    </div>
   );
 });
 
@@ -432,7 +491,7 @@ interface ChapterGoalProps {
  * Memoizado y con el borrador del input en estado local: teclear en el campo
  * solo repinta este bloque, nunca el editor ni el resto de la cabecera. El
  * objetivo es de sesión y no toca el autoguardado: cambiarlo no encola nada.
- * Su progreso se pinta en la franja de estado, junto al guardado.
+ * Su progreso se pinta en el panel de ajustes, bajo el control del objetivo.
  */
 const ChapterGoal = memo(function ChapterGoal({
   goal,
@@ -523,7 +582,7 @@ interface GoalProgressProps {
 }
 
 /**
- * Progreso del objetivo diario dentro de la franja de estado.
+ * Progreso del objetivo diario dentro del panel de ajustes.
  *
  * Reutiliza el recuento confirmado del autoguardado y la barra de progreso
  * existente: no guarda estado propio ni recalcula las palabras. Memoizado para
@@ -544,7 +603,7 @@ const GoalProgress = memo(function GoalProgress({
   );
 
   return (
-    <div className="wc-writing-chapter-page__status-progress">
+    <div className="wc-writing-chapter-page__goal-progress">
       <div
         className="wc-progress"
         role="progressbar"
@@ -712,6 +771,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 }: WritingChapterPageProps) {
   const { messages } = useI18n();
   const writing = messages.writing;
+  const appearance = writing.appearance;
   const api = window.worldCraft.writing;
   const candidates = useEntityCandidates(worldId);
   const [revision, setRevision] = useState(0);
@@ -738,6 +798,21 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 
   const activeGoal = goalChapterKey === chapterKey ? wordGoal : null;
   const editorRef = useRef<Editor | null>(null);
+
+  // Píldora de estado y popover de ajustes: el panel se ancla a la píldora y se
+  // cierra con Escape, con un clic fuera o al cambiar de capítulo. El foco se
+  // queda en el botón que lo abre (patrón disclosure, sin trampa de foco).
+  const [spellCheck, setSpellCheck] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsChapterKey, setSettingsChapterKey] = useState(chapterKey);
+  const settingsId = useId();
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  if (settingsChapterKey !== chapterKey) {
+    setSettingsChapterKey(chapterKey);
+    setSettingsOpen(false);
+  }
 
   // Estado y separadores viven fuera del snapshot a propósito: escribir solo
   // cambia el borrador, así que los callbacks de la cabecera pueden ser
@@ -1110,7 +1185,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       return;
     }
 
-    const handleKeyDown = (event: KeyboardEvent): void => {
+    const handleKeyDown = (event: globalThis.KeyboardEvent): void => {
       if (event.key !== 'Escape' || event.defaultPrevented) {
         return;
       }
@@ -1137,12 +1212,41 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     };
   }, [reading.distractionFree]);
 
+  // El popover de ajustes se cierra al pulsar fuera de la píldora; mismo patrón
+  // que el menú de acciones. Con el panel cerrado no hay listener.
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent): void => {
+      const target = event.target;
+
+      if (
+        target instanceof Node &&
+        pillRef.current?.contains(target) !== true
+      ) {
+        setSettingsOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [settingsOpen]);
+
   const updateReading = useCallback(
     (patch: Partial<ReadingPreferences>): void => {
       setReading((currentReading) => ({ ...currentReading, ...patch }));
     },
     [],
   );
+
+  const toggleSpellCheck = useCallback((enabled: boolean): void => {
+    setSpellCheck(enabled);
+  }, []);
 
   const changeGoal = useCallback((goal: number | null): void => {
     setWordGoal(goal);
@@ -1362,13 +1466,30 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       );
 
       if (enabled) {
-        // El control que tenía el foco se oculta: el foco pasa al editor y
-        // Escape devuelve la cabecera.
+        // La píldora se oculta y su popover se cierra: el control que tenía el
+        // foco desaparece, así que el foco pasa al editor y Escape devuelve la
+        // cabecera.
+        setSettingsOpen(false);
         editorRef.current?.commands.focus();
       }
     },
     [updateReading],
   );
+
+  /**
+   * Escape cierra el popover desde cualquier control de la píldora y devuelve
+   * el foco a su botón. Se detiene el evento para no cerrar también otras capas.
+   */
+  const handlePillKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!settingsOpen || event.key !== 'Escape') {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    setSettingsOpen(false);
+    settingsButtonRef.current?.focus();
+  };
 
   // Solo se aceptan ediciones de la lectura vigente: una transición tardía de
   // otro capítulo no puede pisar el borrador del nuevo. Depende del snapshot
@@ -1409,6 +1530,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         '--wc-writing-measure': `${reading.measure}ch`,
         '--wc-writing-line-height': String(reading.lineHeight),
         '--wc-writing-indent': reading.indent ? READING_INDENT : '0',
+        '--wc-writing-text-scale': String(reading.textScale / 100),
       }) as CSSProperties,
     [reading],
   );
@@ -1497,35 +1619,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     >
       {readyChapter !== null ? (
         <header className="wc-writing-chapter-page__header">
-          <ChapterHeader
-            title={readyChapter.title}
-            reading={reading}
-            onToggleDistractionFree={toggleDistractionFree}
-            onUpdateReading={updateReading}
-          />
-          <div className="wc-writing-chapter-page__status-bar">
-            <AutosaveStatus
-              state={autosaveState}
-              lastSavedAt={lastSavedAt}
-              wordCount={wordCount}
-              onRetry={retryAutosave}
-            />
-            {activeGoal !== null && activeGoal > 0 ? (
-              <GoalProgress goal={activeGoal} wordCount={wordCount} />
-            ) : null}
-          </div>
-          <ChapterGoal goal={activeGoal} onChangeGoal={changeGoal} />
-          <ChapterMeta
-            status={chapterStatus}
-            statusPending={statusPending}
-            statusError={statusError}
-            separators={separators}
-            separatorsPending={separatorsPending}
-            separatorsError={separatorsError}
-            onChangeStatus={changeStatus}
-            onAddSeparator={addSeparator}
-            onRemoveSeparator={removeSeparator}
-          />
+          <h2 className="wc-page__section-title">{readyChapter.title}</h2>
         </header>
       ) : null}
       {current === null ? (
@@ -1637,11 +1731,81 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   chapterTitle={readyChapter.title}
                   candidates={candidates.candidates}
                   candidatesState={candidates.state}
+                  spellCheck={spellCheck}
                   onRetryCandidates={candidates.retry}
                   onChange={handleChange}
                   onOpenEntity={onOpenEntity}
                   editorRef={editorRef}
                 />
+                {/*
+                 * Píldora flotante: guardado, recuento y ajustes del capítulo.
+                 * El panel se ancla a ella y flota sobre la hoja, así que
+                 * abrirlo nunca desplaza el editor. El popover va después del
+                 * botón para que Tab entre en él de forma natural; el foco se
+                 * queda en el botón (patrón disclosure, sin trampa de foco).
+                 */}
+                <div
+                  className="wc-writing-chapter-page__pill"
+                  role="group"
+                  aria-label={appearance.pillLabel}
+                  ref={pillRef}
+                  onKeyDown={handlePillKeyDown}
+                >
+                  <AutosaveStatus
+                    state={autosaveState}
+                    lastSavedAt={lastSavedAt}
+                    wordCount={wordCount}
+                    onRetry={retryAutosave}
+                  />
+                  <IconButton
+                    ref={settingsButtonRef}
+                    label={appearance.settings}
+                    icon={<SettingsIcon />}
+                    size="sm"
+                    aria-expanded={settingsOpen}
+                    aria-controls={settingsOpen ? settingsId : undefined}
+                    onClick={() => {
+                      setSettingsOpen((open) => !open);
+                    }}
+                  />
+                  {settingsOpen ? (
+                    <div
+                      className="wc-writing-chapter-page__settings"
+                      id={settingsId}
+                      role="group"
+                      aria-label={appearance.panelLabel}
+                    >
+                      <ReadingControls
+                        reading={reading}
+                        spellCheck={spellCheck}
+                        onToggleSpellCheck={toggleSpellCheck}
+                        onToggleDistractionFree={toggleDistractionFree}
+                        onUpdateReading={updateReading}
+                      />
+                      <ChapterGoal
+                        goal={activeGoal}
+                        onChangeGoal={changeGoal}
+                      />
+                      {activeGoal !== null && activeGoal > 0 ? (
+                        <GoalProgress
+                          goal={activeGoal}
+                          wordCount={wordCount}
+                        />
+                      ) : null}
+                      <ChapterMeta
+                        status={chapterStatus}
+                        statusPending={statusPending}
+                        statusError={statusError}
+                        separators={separators}
+                        separatorsPending={separatorsPending}
+                        separatorsError={separatorsError}
+                        onChangeStatus={changeStatus}
+                        onAddSeparator={addSeparator}
+                        onRemoveSeparator={removeSeparator}
+                      />
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </>
           ) : null}

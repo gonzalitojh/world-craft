@@ -133,6 +133,7 @@ interface HarnessOptions {
   readonly candidatesState?: 'loading' | 'ready' | 'error';
   readonly readOnly?: boolean;
   readonly disabled?: boolean;
+  readonly spellCheck?: boolean;
   readonly onChange?: (document: EntityRichTextDocument | null) => void;
   readonly onRetryCandidates?: () => void;
 }
@@ -150,6 +151,7 @@ function renderWritingEditor(options: HarnessOptions = {}) {
         candidatesState={options.candidatesState}
         readOnly={options.readOnly}
         disabled={options.disabled}
+        spellCheck={options.spellCheck}
         onChange={onChange}
         onRetryCandidates={onRetryCandidates}
         editorRef={editorRef}
@@ -954,6 +956,25 @@ describe('editor de novela', () => {
     expect(editorRef.current).toBe(editor);
     expect(editor.getJSON()).toEqual(before);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('con el corrector controlado por la página no pinta su casilla y aplica el valor', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+      spellCheck: false,
+    });
+
+    await ready(editorRef);
+
+    // La página posee el control en sus ajustes: el editor solo lo aplica.
+    expect(
+      screen.queryByRole('checkbox', {
+        name: messages.writing.editor.spellCheck,
+      }),
+    ).toBeNull();
+    await waitFor(() => {
+      expect(editorElement()).toHaveAttribute('spellcheck', 'false');
+    });
   });
 
   describe('indicador de menciones', () => {
