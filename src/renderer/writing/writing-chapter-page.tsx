@@ -1443,8 +1443,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       className={cx(
         'wc-page',
         'wc-writing-chapter-page',
-        marginNotesOpen && 'wc-writing-chapter-page--notes',
-        lexiconOpen && 'wc-writing-chapter-page--lexicon',
         // Solo con el capítulo listo: en carga o error no hay hoja ni cabecera
         // desde la que apagarla.
         sheetReady && 'wc-writing-chapter-page--sheet',
@@ -1500,7 +1498,11 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         </section>
       ) : null}
       {readyChapter !== null || current === null ? (
-        <div className="wc-writing-chapter-page__workspace">
+        <div
+          className="wc-writing-chapter-page__workspace"
+          data-chapters-open={chaptersOpen}
+          data-support-open={marginNotesOpen || lexiconOpen}
+        >
           {readyChapter !== null ? (
             <>
               <aside
@@ -1595,6 +1597,19 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   editorRef={editorRef}
                 />
               </div>
+            </>
+          ) : null}
+          {/*
+           * Columna de apoyo derecha: notas al margen y léxico apilados. El
+           * léxico se mantiene montado entre capítulos (pertenece al mundo);
+           * las notas solo existen con el capítulo listo y se remontan por
+           * capítulo con su clave.
+           */}
+          <div
+            className="wc-writing-chapter-page__support"
+            data-open={marginNotesOpen || lexiconOpen}
+          >
+            {readyChapter !== null ? (
               <WritingMarginNotes
                 key={chapterKey}
                 worldId={worldId}
@@ -1606,14 +1621,14 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                 onRetry={retryMarginNotes}
                 onChanged={reloadMarginNotes}
               />
-            </>
-          ) : null}
-          <WritingLexiconPanel
-            key={worldId}
-            worldId={worldId}
-            open={lexiconOpen}
-            onToggle={toggleLexicon}
-          />
+            ) : null}
+            <WritingLexiconPanel
+              key={worldId}
+              worldId={worldId}
+              open={lexiconOpen}
+              onToggle={toggleLexicon}
+            />
+          </div>
         </div>
       ) : null}
     </div>

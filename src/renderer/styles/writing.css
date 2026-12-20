@@ -249,24 +249,31 @@
 /* --- Página del capítulo -------------------------------------------------- */
 
 /*
- * La pestaña del capítulo es una sola columna de lectura centrada: el editor
- * manda y crece con el texto en vez de desplazarse dentro de una caja pequeña.
+ * Superficie de trabajo del capítulo: tres columnas (capítulos, hoja y paneles
+ * de apoyo) que ocupan el alto útil de la ventana. La hoja manda en el centro
+ * y los laterales se pliegan sin desplazarla.
  */
 .wc-writing-chapter-page {
-  max-inline-size: 52rem;
+  max-inline-size: 96rem;
+  min-block-size: max(
+    32rem,
+    calc(100dvh - var(--topbar-height) - var(--space-7) - var(--space-9))
+  );
 }
 
-/* Con las notas desplegadas la página se ensancha para no robar ancho de
- * lectura al editor: el panel acompaña, no lo empuja. */
-.wc-writing-chapter-page--notes {
-  max-inline-size: 72rem;
-}
-
-/* Editor y notas comparten fila; en ventanas estrechas las notas caen debajo. */
+/*
+ * Tres columnas con centro flexible. Las laterales miden lo que su panel
+ * abierto; plegadas se reducen a su cabecera y el editor conserva el ancho.
+ * Cada columna se asigna explícitamente para que un panel de apoyo siga a la
+ * derecha aunque la hoja aún no esté montada.
+ */
 .wc-writing-chapter-page__workspace {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
   gap: var(--space-4);
+  min-block-size: 0;
   min-width: 0;
 }
 
@@ -281,25 +288,32 @@
   margin: 0;
 }
 
-/* Columna de capítulos del libro abierto: plegable y, cerrada, sin ancho
- * propio más allá de su botón para no robárselo al editor. */
+/* Columna de capítulos del libro abierto: plegable, con scroll propio para no
+ * empujar la hoja hacia abajo en ventanas bajas y, cerrada, sin ancho propio
+ * más allá de su botón para no robárselo al editor. */
 .wc-writing-chapter-page__chapters {
   display: flex;
-  flex: 0 0 13rem;
+  grid-column: 1;
   flex-direction: column;
   gap: var(--space-3);
+  inline-size: 13rem;
   min-width: 0;
+  max-block-size: 100%;
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background-color: var(--surface);
+  box-shadow: var(--shadow-1);
+  overflow-y: auto;
 }
 
 .wc-writing-chapter-page__chapters[data-open='false'] {
-  flex: 0 0 auto;
+  inline-size: auto;
   padding: var(--space-1);
   border-color: transparent;
   background-color: transparent;
+  box-shadow: none;
+  overflow: visible;
 }
 
 .wc-writing-chapter-page__chapters[data-open='false']
@@ -332,6 +346,33 @@
 /* `hidden` debe ganar al `display: flex` del cuerpo. */
 .wc-writing-chapter-page__chapters-body[hidden] {
   display: none;
+}
+
+/*
+ * Paneles de apoyo de la derecha: notas al margen y léxico apilados en una
+ * sola columna plegable. La columna fija su ancho cuando algún panel está
+ * abierto; cerrada solo mide las cabeceras.
+ */
+.wc-writing-chapter-page__support {
+  display: flex;
+  grid-column: 3;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 19rem;
+  min-width: 0;
+  min-block-size: 0;
+}
+
+.wc-writing-chapter-page__support[data-open='false'] {
+  inline-size: auto;
+}
+
+/* Apilados en columna, los paneles no reservan ancho con `flex-basis`: su
+ * tamaño lo decide la columna y se separan de la hoja con una sombra tenue. */
+.wc-writing-chapter-page__support > .wc-writing-margin-notes,
+.wc-writing-chapter-page__support > .wc-writing-lexicon-panel {
+  flex: 0 1 auto;
+  box-shadow: var(--shadow-1);
 }
 
 /* Controles de sesión: alternan la lectura sin tocar el documento. */
@@ -506,9 +547,18 @@
  * Preferencias de lectura: la página las publica como custom properties en su
  * contenedor y aquí se consumen en el área editable (ancho e interlineado) y
  * en los párrafos (sangría).
+ *
+ * La hoja ocupa el alto útil: el área editable crece hasta el fondo de la
+ * ventana (descontando la cabecera de controles y el marco del shell) sin
+ * perder el ancho de lectura acotado y centrado.
  */
 .wc-writing-chapter-page__editor .wc-editor__content {
-  min-block-size: 60vh;
+  min-block-size: max(
+    24rem,
+    calc(
+      100dvh - var(--topbar-height) - var(--space-7) - var(--space-9) - 20rem
+    )
+  );
   max-block-size: none;
   max-inline-size: var(--wc-writing-measure, 70ch);
   margin-inline: auto;
@@ -517,6 +567,12 @@
 
 .wc-writing-chapter-page__editor .wc-editor__content > p {
   text-indent: var(--wc-writing-indent, 0);
+}
+
+/* Con los laterales abiertos el centro puede estrecharse: la barra de formato
+ * salta de línea en vez de desbordar en horizontal. */
+.wc-writing-chapter-page__editor .wc-editor__toolbar {
+  flex-wrap: wrap;
 }
 
 /*
@@ -595,6 +651,7 @@
 .wc-writing-chapter-page--focus .wc-writing-editor__actions,
 .wc-writing-chapter-page--focus .wc-editor__toolbar,
 .wc-writing-chapter-page--focus .wc-writing-chapter-page__chapters,
+.wc-writing-chapter-page--focus .wc-writing-chapter-page__support,
 .wc-writing-chapter-page--focus .wc-writing-margin-notes {
   display: none;
 }
@@ -612,14 +669,22 @@
  * con el manuscrito, lista con scroll acotado cuando hay muchas notas y texto
  * que nunca desborda en horizontal.
  */
+/*
+ * Hoja central: ocupa el alto de la fila y deja que el área de escritura crezca
+ * con el texto. El ancho de lectura lo acota el propio editor y se centra con
+ * el margen automático de su contenido.
+ */
 .wc-writing-chapter-page__editor {
-  flex: 1 1 24rem;
+  display: flex;
+  grid-column: 2;
+  flex-direction: column;
   min-width: 0;
+  min-block-size: 0;
 }
 
 .wc-writing-margin-notes {
   display: flex;
-  flex: 0 0 18rem;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
@@ -752,19 +817,30 @@
   gap: var(--space-1);
 }
 
+/*
+ * Ventanas estrechas: los laterales se pliegan bajo la hoja en una sola
+ * columna. Nada conserva un ancho fijo, así que el editor mantiene la
+ * prioridad y no aparece scroll horizontal.
+ */
 @media (max-width: 72rem) {
   .wc-writing-chapter-page__workspace {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .wc-writing-chapter-page__chapters[data-open='true'] {
-    flex-basis: auto;
+  .wc-writing-chapter-page__editor {
+    grid-column: 1;
+  }
+
+  .wc-writing-chapter-page__chapters,
+  .wc-writing-chapter-page__support {
+    grid-column: 1;
     inline-size: 100%;
   }
 
-  .wc-writing-margin-notes {
-    flex-basis: auto;
-    inline-size: 100%;
+  .wc-writing-chapter-page__chapters[data-open='false'],
+  .wc-writing-chapter-page__support[data-open='false'] {
+    justify-self: start;
+    inline-size: auto;
   }
 
   .wc-writing-margin-notes__list {
@@ -900,7 +976,7 @@
  */
 .wc-writing-lexicon-panel {
   display: flex;
-  flex: 0 0 18rem;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
@@ -1060,22 +1136,12 @@
   gap: var(--space-1);
 }
 
-/* Igual que las notas: desplegar el léxico ensancha la página en vez de
- * estrechar el editor, y en modo focus el panel se oculta. */
-.wc-writing-chapter-page--lexicon {
-  max-inline-size: 72rem;
-}
-
+/* En modo focus los paneles de apoyo se ocultan: solo queda la hoja. */
 .wc-writing-chapter-page--focus .wc-writing-lexicon-panel {
   display: none;
 }
 
 @media (max-width: 72rem) {
-  .wc-writing-lexicon-panel[data-open='true'] {
-    flex-basis: auto;
-    inline-size: 100%;
-  }
-
   .wc-writing-lexicon-panel__groups {
     max-block-size: none;
   }
@@ -1124,9 +1190,17 @@
   body:has(.wc-writing-chapter-page--sheet) .wc-editor__toolbar,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__status,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__chapters,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__support,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-margin-notes,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-lexicon-panel {
     display: none;
+  }
+
+  /* Sin laterales la rejilla no reserva columnas ni huecos: el capítulo se
+   * imprime como un único flujo de papel. */
+  body:has(.wc-writing-chapter-page--sheet)
+    .wc-writing-chapter-page__workspace {
+    display: block;
   }
 
   /* Sin rail no hay segunda columna: el capítulo ocupa la página completa. */
@@ -1161,6 +1235,7 @@
 
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page {
     max-inline-size: none;
+    min-block-size: 0;
     margin: 0;
   }
 
