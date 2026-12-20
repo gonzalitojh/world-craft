@@ -2183,6 +2183,7 @@ export function App({ initialPreferences }: AppProps) {
             bookId={chapterTab.bookId}
             chapterId={chapterTab.chapterId}
             onOpenEntity={openEntity}
+            onOpenChapter={openChapter}
           />
         ) : view === 'graph' && activeWorld !== null ? (
           <GraphPage

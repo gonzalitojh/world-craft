@@ -1089,28 +1089,45 @@ describe('conexión de la tira de pestañas con App', () => {
 
 describe('pestaña de capítulo', () => {
   /**
-   * Abre el mundo y entra en Escritura hasta pulsar el capítulo de prueba.
+   * Abre el mundo y entra en Escritura hasta pulsar el primer capítulo.
    *
-   * Deja la pestaña del capítulo activa, con `getChapter` devolviendo su
-   * detalle para que la página monte el editor.
+   * Deja la pestaña del capítulo activa, con `getChapter` devolviendo el
+   * detalle del capítulo pedido para que la página monte el editor. La lista
+   * de la columna muestra todos los capítulos recibidos.
    */
-  async function openChapterApp(): Promise<{
+  async function openChapterApp(
+    chapters: readonly WritingChapterSummary[] = [makeChapter()],
+  ): Promise<{
     readonly world: WorldDetail;
     readonly chapter: WritingChapterSummary;
     readonly user: ReturnType<typeof userEvent.setup>;
   }> {
     const world = makeWorld();
-    const chapter = makeChapter({ worldId: world.id });
+    const bookChapters = chapters.map((chapter) => ({
+      ...chapter,
+      worldId: world.id,
+      bookId: BOOK_ID,
+    }));
+    const [chapter] = bookChapters;
+
+    if (chapter === undefined) {
+      throw new Error('openChapterApp necesita al menos un capítulo');
+    }
 
     installApi([world]);
     window.worldCraft.writing.listChapters = vi.fn(async () => ({
       ok: true,
-      data: [chapter],
+      data: bookChapters,
     }));
-    window.worldCraft.writing.getChapter = vi.fn(async () => ({
-      ok: true,
-      data: makeChapterDetail(chapter),
-    }));
+    window.worldCraft.writing.getChapter = vi.fn(
+      async ({ chapterId }: WritingChapterGetInput) => {
+        const found = bookChapters.find((entry) => entry.id === chapterId);
+
+        return found === undefined
+          ? { ok: true, data: null }
+          : { ok: true, data: makeChapterDetail(found) };
+      },
+    );
 
     renderApp();
     await openWorldCard(world.name);
@@ -1307,6 +1324,158 @@ describe('pestaña de capítulo', () => {
     ).toHaveAttribute('aria-selected', 'false');
     expect(
       await screen.findByRole('heading', { level: 2, name: first.title }),
+    ).toBeInTheDocument();
+  });
+
+  it('abrir otro capítulo desde la columna del capítulo activa su pestaña', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+
+    const { user } = await openChapterApp([first, second]);
+
+    await within(strip()).findByRole('tab', { name: first.title });
+
+    const column = screen.getByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+    await user.click(
+      within(column).getByRole('button', {
+        name: new RegExp(`^${second.title}`),
+      }),
+    );
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(
+      within(strip()).getByRole('tab', { name: second.title }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(strip()).getByRole('tab', { name: first.title }),
+    ).toHaveAttribute('aria-selected', 'false');
+    expect(
+      await screen.findByRole('heading', { level: 2, name: second.title }),
+    ).toBeInTheDocument();
+  });
+
+  it('pulsar el capítulo ya activo no duplica la pestaña', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+
+    const { user } = await openChapterApp([first, second]);
+
+    await within(strip()).findByRole('tab', { name: first.title });
+
+    const column = screen.getByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+    const activeChapter = within(column).getByRole('button', {
+      name: new RegExp(`^${first.title}`),
+    });
+
+    expect(activeChapter).toHaveAttribute('aria-current', 'true');
+
+    await user.click(activeChapter);
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(1);
+    expect(
+      within(strip()).getByRole('tab', { name: first.title }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(
+      await screen.findByRole('heading', { level: 2, name: first.title }),
+    ).toBeInTheDocument();
+  });
+
+  it('crear un capítulo desde la columna lo abre en una pestaña nueva', async () => {
+    const created = makeChapter({
+      id: 'cap-new',
+      title: 'Capítulo nuevo',
+      orderIndex: 1,
+    });
+    const { chapter, user } = await openChapterApp();
+
+    await within(strip()).findByRole('tab', { name: chapter.title });
+
+    window.worldCraft.writing.createChapter = vi.fn(async () => ({
+      ok: true,
+      data: makeChapterDetail(created),
+    }));
+    window.worldCraft.writing.getChapter = vi.fn(
+      async ({ chapterId }: WritingChapterGetInput) => ({
+        ok: true,
+        data: makeChapterDetail(chapterId === created.id ? created : chapter),
+      }),
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.chapters.create }),
+    );
+
+    const tab = await within(strip()).findByRole('tab', {
+      name: created.title,
+    });
+
+    expect(tab).toHaveAttribute('aria-selected', 'true');
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(
+      await screen.findByRole('heading', { level: 2, name: created.title }),
+    ).toBeInTheDocument();
+  });
+
+  it('reabrir desde la columna un capítulo abierto e inactivo activa su pestaña sin duplicarla', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+
+    const { user } = await openChapterApp([first, second]);
+
+    await within(strip()).findByRole('tab', { name: first.title });
+
+    // B se abre desde la columna y queda activo…
+    await user.click(
+      within(
+        screen.getByRole('list', {
+          name: messages.writing.chapters.listLabel,
+        }),
+      ).getByRole('button', { name: new RegExp(`^${second.title}`) }),
+    );
+    await within(strip()).findByRole('tab', { name: second.title });
+
+    // …se vuelve a A por su pestaña…
+    await user.click(within(strip()).getByRole('tab', { name: first.title }));
+
+    expect(
+      within(strip()).getByRole('tab', { name: first.title }),
+    ).toHaveAttribute('aria-selected', 'true');
+
+    // …y pulsar B, que sigue abierto pero inactivo, activa el existente.
+    await user.click(
+      within(
+        screen.getByRole('list', {
+          name: messages.writing.chapters.listLabel,
+        }),
+      ).getByRole('button', { name: new RegExp(`^${second.title}`) }),
+    );
+
+    expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
+    expect(
+      within(strip()).getByRole('tab', { name: second.title }),
+    ).toHaveAttribute('aria-selected', 'true');
+    expect(
+      within(strip()).getByRole('tab', { name: first.title }),
+    ).toHaveAttribute('aria-selected', 'false');
+    expect(
+      await screen.findByRole('heading', { level: 2, name: second.title }),
     ).toBeInTheDocument();
   });
 });
