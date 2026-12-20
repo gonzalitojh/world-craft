@@ -2440,6 +2440,11 @@ export const es = {
       separatorsError:
         'No se pudieron guardar los separadores del capítulo. Vuelve a intentarlo.',
     },
+    support: {
+      title: 'Apoyo de escritura',
+      collapse: 'Plegar apoyo',
+      expand: 'Desplegar apoyo',
+    },
     marginNotes: {
       title: 'Notas al margen',
       listLabel: 'Notas del capítulo',

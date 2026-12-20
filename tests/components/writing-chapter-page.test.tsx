@@ -2287,6 +2287,164 @@ describe('léxico del mundo en el capítulo', () => {
   });
 });
 
+describe('columna de apoyo del capítulo', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'matchMedia');
+  });
+
+  function supportColumn(container: HTMLElement): HTMLElement {
+    const column = container.querySelector<HTMLElement>(
+      '.wc-writing-chapter-page__support',
+    );
+
+    if (column === null) {
+      throw new Error('No se montó la columna de apoyo.');
+    }
+
+    return column;
+  }
+
+  it('apila notas y léxico como tarjetas que se pliegan por separado', async () => {
+    installWritingApi();
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+    const column = supportColumn(view.container);
+
+    // La columna arranca abierta y cada tarjeta arranca plegada.
+    expect(column).toHaveAttribute('data-open', 'true');
+    expect(
+      screen.getByRole('button', { name: messages.writing.marginNotes.expand }),
+    ).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.getByRole('button', { name: messages.writing.lexicon.expand }),
+    ).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.marginNotes.expand }),
+    );
+
+    expect(
+      screen.getByRole('button', {
+        name: messages.writing.marginNotes.collapse,
+      }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(
+      screen.getByRole('button', { name: messages.writing.lexicon.expand }),
+    ).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.lexicon.expand }),
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.writing.marginNotes.collapse,
+      }),
+    );
+
+    // Plegar una tarjeta no toca la otra.
+    expect(
+      screen.getByRole('button', { name: messages.writing.lexicon.collapse }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    expect(column).toHaveAttribute('data-open', 'true');
+  });
+
+  it('plegar la columna devuelve el ancho y conserva el estado de las tarjetas', async () => {
+    installWritingApi();
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.marginNotes.expand }),
+    );
+    await screen.findByText(messages.writing.marginNotes.emptyTitle);
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.support.collapse }),
+    );
+
+    const column = supportColumn(view.container);
+
+    expect(column).toHaveAttribute('data-open', 'false');
+    // Plegada, la columna solo deja su botón de despliegue.
+    expect(
+      screen.getByRole('button', { name: messages.writing.support.expand }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: messages.writing.marginNotes.collapse,
+      }),
+    ).toBeNull();
+
+    const body = document.getElementById(
+      screen
+        .getByRole('button', { name: messages.writing.support.expand })
+        .getAttribute('aria-controls') ?? '',
+    );
+
+    // El cuerpo se oculta, no se desmonta: las tarjetas conservan su estado.
+    expect(body).toHaveAttribute('hidden');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.support.expand }),
+    );
+
+    expect(column).toHaveAttribute('data-open', 'true');
+    expect(
+      screen.getByRole('button', {
+        name: messages.writing.marginNotes.collapse,
+      }),
+    ).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('en ventanas estrechas arranca plegada', async () => {
+    const matchMedia = vi.fn(() => ({
+      matches: true,
+      media: '(max-width: 72rem)',
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: matchMedia,
+    });
+    installWritingApi();
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    expect(matchMedia).toHaveBeenCalledWith('(max-width: 72rem)');
+    expect(supportColumn(view.container)).toHaveAttribute('data-open', 'false');
+    expect(
+      screen.getByRole('button', { name: messages.writing.support.expand }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', {
+        name: messages.writing.marginNotes.expand,
+      }),
+    ).toBeNull();
+  });
+});
+
 describe('columna de capítulos del capítulo', () => {
   const chaptersOfBook = (): HTMLElement =>
     screen.getByRole('list', {

@@ -105,6 +105,23 @@ function initialChaptersColumnOpen(): boolean {
   return !window.matchMedia(CHAPTERS_COLUMN_MEDIA_QUERY).matches;
 }
 
+/**
+ * Ancho a partir del cual la columna de apoyo arranca plegada: la hoja
+ * conserva la prioridad en ventanas estrechas.
+ *
+ * Coincide con el corte responsive que apila las columnas bajo la hoja.
+ */
+const SUPPORT_COLUMN_MEDIA_QUERY = '(max-width: 72rem)';
+
+/** Estado inicial de la columna de apoyo según el ancho de la ventana. */
+function initialSupportColumnOpen(): boolean {
+  if (typeof window.matchMedia !== 'function') {
+    return true;
+  }
+
+  return !window.matchMedia(SUPPORT_COLUMN_MEDIA_QUERY).matches;
+}
+
 /** Lectura de la lista de capítulos del libro abierto. */
 interface BookChaptersState {
   /** Mundo y libro a los que pertenece la lectura; `null` antes de cargar. */
@@ -130,6 +147,24 @@ function ExpandChaptersIcon() {
     >
       <path d="M4 10h12" />
       <path d="M11.5 5.5L16 10l-4.5 4.5" />
+    </svg>
+  );
+}
+
+/** Icono de flecha para desplegar la columna de apoyo, que abre a la izquierda. */
+function ExpandSupportIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M16 10H4" />
+      <path d="M8.5 5.5L4 10l4.5 4.5" />
     </svg>
   );
 }
@@ -735,6 +770,13 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   // descarta el estado anterior.
   const [lexiconOpen, setLexiconOpen] = useState(false);
 
+  // Columna de apoyo: el plegado global es de la página y sobrevive al cambio
+  // de capítulo; cada tarjeta conserva además su propio estado. En ventanas
+  // estrechas arranca plegada para que la hoja conserve la prioridad.
+  const [supportOpen, setSupportOpen] = useState(initialSupportColumnOpen);
+  const supportTitleId = useId();
+  const supportBodyId = useId();
+
   // Capítulos del libro abierto: la columna compacta es de la página. La
   // lectura se identifica por mundo y libro para no aplicar respuestas tardías
   // de otro libro, y el alta se serializa con una ref síncrona.
@@ -959,6 +1001,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 
   const toggleMarginNotes = useCallback((open: boolean): void => {
     setMarginNotesOpen(open);
+  }, []);
+
+  const toggleSupport = useCallback((open: boolean): void => {
+    setSupportOpen(open);
   }, []);
 
   // El plegado del léxico tampoco toca el editor: solo cambia el ancho de la
@@ -1501,7 +1547,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         <div
           className="wc-writing-chapter-page__workspace"
           data-chapters-open={chaptersOpen}
-          data-support-open={marginNotesOpen || lexiconOpen}
+          data-support-open={supportOpen}
         >
           {readyChapter !== null ? (
             <>
@@ -1600,35 +1646,81 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             </>
           ) : null}
           {/*
-           * Columna de apoyo derecha: notas al margen y léxico apilados. El
-           * léxico se mantiene montado entre capítulos (pertenece al mundo);
-           * las notas solo existen con el capítulo listo y se remontan por
-           * capítulo con su clave.
+           * Columna de apoyo derecha: plegable desde su cabecera y con el
+           * estado de cada tarjeta independiente. El léxico se mantiene
+           * montado entre capítulos (pertenece al mundo); las notas solo
+           * existen con el capítulo listo y se remontan por capítulo con su
+           * clave. Plegada, solo mide su botón y devuelve el ancho a la hoja.
            */}
-          <div
+          <aside
             className="wc-writing-chapter-page__support"
-            data-open={marginNotesOpen || lexiconOpen}
+            data-open={supportOpen}
+            aria-labelledby={supportTitleId}
           >
-            {readyChapter !== null ? (
-              <WritingMarginNotes
-                key={chapterKey}
+            <header className="wc-writing-chapter-page__support-header">
+              <h3
+                className="wc-writing-chapter-page__support-title"
+                id={supportTitleId}
+              >
+                {writing.support.title}
+              </h3>
+              {supportOpen ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={true}
+                  aria-controls={supportBodyId}
+                  onClick={() => {
+                    toggleSupport(false);
+                  }}
+                >
+                  {writing.support.collapse}
+                </Button>
+              ) : (
+                <IconButton
+                  label={writing.support.expand}
+                  icon={<ExpandSupportIcon />}
+                  size="sm"
+                  aria-expanded={false}
+                  aria-controls={supportBodyId}
+                  onClick={() => {
+                    toggleSupport(true);
+                  }}
+                />
+              )}
+            </header>
+            {/*
+             * Tarjetas de apoyo apiladas: notas del capítulo y léxico del
+             * mundo. Las notas del libro o del proyecto todavía no tienen
+             * modelo de datos en el contrato de escritura: su hueco queda
+             * documentado aquí y no se simulan.
+             */}
+            <div
+              className="wc-writing-chapter-page__support-body"
+              id={supportBodyId}
+              hidden={!supportOpen}
+            >
+              {readyChapter !== null ? (
+                <WritingMarginNotes
+                  key={chapterKey}
+                  worldId={worldId}
+                  chapterId={chapterId}
+                  open={marginNotesOpen}
+                  onToggle={toggleMarginNotes}
+                  notes={currentMarginNotes}
+                  status={marginNotesStatus}
+                  onRetry={retryMarginNotes}
+                  onChanged={reloadMarginNotes}
+                />
+              ) : null}
+              <WritingLexiconPanel
+                key={worldId}
                 worldId={worldId}
-                chapterId={chapterId}
-                open={marginNotesOpen}
-                onToggle={toggleMarginNotes}
-                notes={currentMarginNotes}
-                status={marginNotesStatus}
-                onRetry={retryMarginNotes}
-                onChanged={reloadMarginNotes}
+                open={lexiconOpen}
+                onToggle={toggleLexicon}
               />
-            ) : null}
-            <WritingLexiconPanel
-              key={worldId}
-              worldId={worldId}
-              open={lexiconOpen}
-              onToggle={toggleLexicon}
-            />
-          </div>
+            </div>
+          </aside>
         </div>
       ) : null}
     </div>

@@ -349,30 +349,105 @@
 }
 
 /*
- * Paneles de apoyo de la derecha: notas al margen y léxico apilados en una
- * sola columna plegable. La columna fija su ancho cuando algún panel está
- * abierto; cerrada solo mide las cabeceras.
+ * Columna de apoyo de la derecha: notas al margen y léxico apilados como
+ * tarjetas independientes. La columna se pliega entera desde su cabecera y,
+ * plegada, solo mide su botón para devolver el ancho a la hoja.
  */
 .wc-writing-chapter-page__support {
   display: flex;
   grid-column: 3;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
   inline-size: 19rem;
   min-width: 0;
   min-block-size: 0;
+  /* Nunca crece más que la ventana útil: muchas notas o términos scrollean
+   * dentro y no empujan la página. */
+  max-block-size: calc(
+    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
+  );
 }
 
 .wc-writing-chapter-page__support[data-open='false'] {
   inline-size: auto;
 }
 
-/* Apilados en columna, los paneles no reservan ancho con `flex-basis`: su
- * tamaño lo decide la columna y se separan de la hoja con una sombra tenue. */
-.wc-writing-chapter-page__support > .wc-writing-margin-notes,
-.wc-writing-chapter-page__support > .wc-writing-lexicon-panel {
-  flex: 0 1 auto;
+.wc-writing-chapter-page__support-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__support-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-normal);
+}
+
+/* Plegada, la cabecera se reduce a su botón: el ancho vuelve a la hoja. */
+.wc-writing-chapter-page__support[data-open='false']
+  .wc-writing-chapter-page__support-title {
+  display: none;
+}
+
+/*
+ * Cuerpo de la columna: un único scroll para muchas notas o términos. Las
+ * tarjetas conservan su propia gestión y su plegado por tarjeta.
+ */
+.wc-writing-chapter-page__support-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+/* `hidden` es un estilo del navegador y pierde frente a `display: flex`. */
+.wc-writing-chapter-page__support-body[hidden] {
+  display: none;
+}
+
+/*
+ * Tarjetas apiladas: superficie elevada y sombra tenue para flotar sobre la
+ * página sin empujar la hoja. Dentro de la columna las listas no vuelven a
+ * scrollear: el scroll es único, el del cuerpo.
+ */
+.wc-writing-chapter-page__support-body > .wc-writing-margin-notes,
+.wc-writing-chapter-page__support-body > .wc-writing-lexicon-panel {
+  flex: 0 0 auto;
+  background-color: var(--surface-raised);
   box-shadow: var(--shadow-1);
+}
+
+.wc-writing-chapter-page__support .wc-writing-margin-notes__list,
+.wc-writing-chapter-page__support .wc-writing-lexicon-panel__groups {
+  max-block-size: none;
+}
+
+/* Una tarjeta plegada se queda en su cabecera: sin caja ni sombra que
+ * ensucie la columna. */
+.wc-writing-chapter-page__support-body
+  > .wc-writing-margin-notes[data-open='false'],
+.wc-writing-chapter-page__support-body
+  > .wc-writing-lexicon-panel[data-open='false'] {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+  padding-block: var(--space-2);
+}
+
+/* Dentro de la columna la cabecera plegada del léxico es una sola fila: hay
+ * ancho de sobra y así el panel no parece vacío. */
+.wc-writing-chapter-page__support
+  .wc-writing-lexicon-panel[data-open='false']
+  .wc-writing-lexicon-panel__header {
+  flex-direction: row;
+  align-items: center;
 }
 
 /* Controles de sesión: alternan la lectura sin tocar el documento. */
@@ -716,6 +791,12 @@
   min-width: 0;
 }
 
+/* `hidden` es un estilo del navegador y pierde frente a `display: flex`: sin
+ * esta regla el cuerpo plegado seguiría pintándose. */
+.wc-writing-margin-notes__body[hidden] {
+  display: none;
+}
+
 .wc-writing-margin-notes__composer {
   display: flex;
   flex-direction: column;
@@ -835,6 +916,12 @@
   .wc-writing-chapter-page__support {
     grid-column: 1;
     inline-size: 100%;
+    max-block-size: none;
+  }
+
+  /* Apilada bajo la hoja, la columna fluye con la página: sin scroll propio. */
+  .wc-writing-chapter-page__support-body {
+    overflow-y: visible;
   }
 
   .wc-writing-chapter-page__chapters[data-open='false'],
