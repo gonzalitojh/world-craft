@@ -190,6 +190,35 @@
   }
 }
 
+/* Variante compacta de la columna del capítulo: filas breves, sin acciones. */
+.wc-writing-chapters-compact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-chapter-list--compact {
+  max-block-size: 24rem;
+  overflow-y: auto;
+}
+
+.wc-writing-chapter-list--compact .wc-writing-chapter {
+  padding-block: 0;
+}
+
+.wc-writing-chapter-list--compact .wc-writing-chapter__select {
+  gap: 0;
+  padding: var(--space-1) var(--space-2);
+}
+
+.wc-writing-chapter-list--compact .wc-writing-chapter__title {
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* --- Portada del libro ---------------------------------------------------- */
 
 .wc-writing-book-view {
@@ -250,6 +279,59 @@
 
 .wc-writing-chapter-page__header > * {
   margin: 0;
+}
+
+/* Columna de capítulos del libro abierto: plegable y, cerrada, sin ancho
+ * propio más allá de su botón para no robárselo al editor. */
+.wc-writing-chapter-page__chapters {
+  display: flex;
+  flex: 0 0 13rem;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+}
+
+.wc-writing-chapter-page__chapters[data-open='false'] {
+  flex: 0 0 auto;
+  padding: var(--space-1);
+  border-color: transparent;
+  background-color: transparent;
+}
+
+.wc-writing-chapter-page__chapters[data-open='false']
+  .wc-writing-chapter-page__chapters-title {
+  display: none;
+}
+
+.wc-writing-chapter-page__chapters-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__chapters-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: var(--leading-normal);
+}
+
+.wc-writing-chapter-page__chapters-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* `hidden` debe ganar al `display: flex` del cuerpo. */
+.wc-writing-chapter-page__chapters-body[hidden] {
+  display: none;
 }
 
 /* Controles de sesión: alternan la lectura sin tocar el documento. */
@@ -512,6 +594,7 @@
 .wc-writing-chapter-page--focus .wc-writing-chapter-page__status-bar,
 .wc-writing-chapter-page--focus .wc-writing-editor__actions,
 .wc-writing-chapter-page--focus .wc-editor__toolbar,
+.wc-writing-chapter-page--focus .wc-writing-chapter-page__chapters,
 .wc-writing-chapter-page--focus .wc-writing-margin-notes {
   display: none;
 }
@@ -672,6 +755,11 @@
 @media (max-width: 72rem) {
   .wc-writing-chapter-page__workspace {
     flex-direction: column;
+  }
+
+  .wc-writing-chapter-page__chapters[data-open='true'] {
+    flex-basis: auto;
+    inline-size: 100%;
   }
 
   .wc-writing-margin-notes {
@@ -1035,6 +1123,7 @@
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__actions,
   body:has(.wc-writing-chapter-page--sheet) .wc-editor__toolbar,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__status,
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__chapters,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-margin-notes,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-lexicon-panel {
     display: none;

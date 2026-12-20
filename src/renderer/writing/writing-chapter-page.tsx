@@ -3,9 +3,10 @@
  *
  * Ocupa la pestaña del capítulo: carga su documento por IPC a partir del mundo,
  * el libro y el capítulo, mantiene el borrador en memoria y lo autoguarda con la
- * cola existente. Es una vista limpia de escritura: solo el editor en una
- * columna centrada con ancho de lectura y el estado del guardado. La lista de
- * capítulos y el historial viven fuera de esta página.
+ * cola existente. Alrededor del editor, que es la vista de escritura con ancho
+ * de lectura, monta una columna plegable con los capítulos del libro y el
+ * estado del guardado. La columna solo declara la apertura de otro capítulo:
+ * el shell la conecta a sus pestañas.
  */
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -29,15 +30,18 @@ import {
 import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type {
   WritingChapterStatus,
+  WritingChapterSummary,
   WritingMarginNote,
   WritingSceneSeparator,
 } from '../../shared/contracts/writing';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
+import { IconButton } from '../components/icon-button';
 import { SelectField } from '../components/select-field';
 import { useEntityCandidates } from '../hooks/use-entity-candidates';
 import { useI18n } from '../i18n/provider';
 import { cx } from '../lib/class-names';
+import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
 import { WritingLexiconPanel } from './writing-lexicon-panel';
 import {
@@ -85,6 +89,50 @@ const READING_LINE_HEIGHT_MAX = 2;
 const READING_LINE_HEIGHT_STEP = 0.1;
 /** Sangría tipográfica de un párrafo, en `em`. */
 const READING_INDENT = '1.5em';
+
+/**
+ * Ancho a partir del cual la columna de capítulos se pliega al abrirse la
+ * página: en ventanas estrechas el editor conserva la prioridad.
+ */
+const CHAPTERS_COLUMN_MEDIA_QUERY = '(max-width: 64rem)';
+
+/** Estado inicial de la columna de capítulos según el ancho de la ventana. */
+function initialChaptersColumnOpen(): boolean {
+  if (typeof window.matchMedia !== 'function') {
+    return true;
+  }
+
+  return !window.matchMedia(CHAPTERS_COLUMN_MEDIA_QUERY).matches;
+}
+
+/** Lectura de la lista de capítulos del libro abierto. */
+interface BookChaptersState {
+  /** Mundo y libro a los que pertenece la lectura; `null` antes de cargar. */
+  readonly key: string | null;
+  readonly status: 'loading' | 'ready' | 'error';
+  readonly chapters: readonly WritingChapterSummary[];
+}
+
+/** Lista vacía estable mientras no hay lectura del libro abierto. */
+const NO_CHAPTERS: readonly WritingChapterSummary[] = [];
+
+/** Icono de flecha para desplegar la columna de capítulos. */
+function ExpandChaptersIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M4 10h12" />
+      <path d="M11.5 5.5L16 10l-4.5 4.5" />
+    </svg>
+  );
+}
 
 /**
  * Marcador de un separador de escena dentro del documento.
@@ -164,6 +212,14 @@ export interface WritingChapterPageProps {
   readonly chapterId: string;
   /** Abre la pestaña de una ficha desde una mención del editor. */
   readonly onOpenEntity?: ((entityId: string) => void) | undefined;
+  /**
+   * Abre otro capítulo del libro en su pestaña.
+   *
+   * La columna compacta lo declara y lo invoca al seleccionar o crear; el shell
+   * decide cómo abrir o activar la pestaña. Sin callback no se navega.
+   */
+  readonly onOpenChapter?:
+    ((chapter: WritingChapterSummary) => void) | undefined;
 }
 
 interface ChapterHeaderProps {
@@ -617,6 +673,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   bookId,
   chapterId,
   onOpenEntity,
+  onOpenChapter,
 }: WritingChapterPageProps) {
   const { messages } = useI18n();
   const writing = messages.writing;
@@ -625,6 +682,12 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState<ChapterSnapshot | null>(null);
   const [reading, setReading] = useState<ReadingPreferences>(DEFAULT_READING);
+  // Columna de capítulos: el plegado es de la sesión de la página y sobrevive
+  // al cambio de capítulo (la pestaña reutiliza el componente). En ventanas
+  // estrechas arranca plegada.
+  const [chaptersOpen, setChaptersOpen] = useState(initialChaptersColumnOpen);
+  const chaptersTitleId = useId();
+  const chaptersBodyId = useId();
   // Objetivo diario de la sesión para el capítulo abierto: al cambiar de
   // mundo, libro o capítulo se descarta. Se ajusta durante el render (patrón
   // recomendado por React para derivar estado de un valor anterior) en lugar
@@ -672,6 +735,23 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   // descarta el estado anterior.
   const [lexiconOpen, setLexiconOpen] = useState(false);
 
+  // Capítulos del libro abierto: la columna compacta es de la página. La
+  // lectura se identifica por mundo y libro para no aplicar respuestas tardías
+  // de otro libro, y el alta se serializa con una ref síncrona.
+  const chaptersKey = `${worldId}\u0000${bookId}`;
+  const [bookChapters, setBookChapters] = useState<BookChaptersState>({
+    key: null,
+    status: 'loading',
+    chapters: [],
+  });
+  const [chaptersToken, setChaptersToken] = useState(0);
+  const [creatingChapter, setCreatingChapter] = useState(false);
+  const [createChapterErrorKey, setCreateChapterErrorKey] = useState<
+    string | null
+  >(null);
+  const chaptersKeyRef = useRef(chaptersKey);
+  const creatingChapterRef = useRef(false);
+
   // Reflejos de la clave del capítulo y de los metadatos vigentes: los
   // callbacks leen el valor actual sin depender del estado por closure y una
   // respuesta tardía de otro capítulo se descarta al comparar la clave.
@@ -684,6 +764,46 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   useLayoutEffect(() => {
     chapterKeyRef.current = chapterKey;
   }, [chapterKey]);
+
+  useLayoutEffect(() => {
+    chaptersKeyRef.current = chaptersKey;
+  }, [chaptersKey]);
+
+  // Sin resultado para el libro abierto se pinta «cargando»: el efecto no fija
+  // estado de forma síncrona.
+  const chaptersStatus: 'loading' | 'ready' | 'error' =
+    bookChapters.key === chaptersKey ? bookChapters.status : 'loading';
+  const currentBookChapters =
+    bookChapters.key === chaptersKey ? bookChapters.chapters : NO_CHAPTERS;
+
+  useEffect(() => {
+    let cancelled = false;
+    const key = chaptersKey;
+
+    void api
+      .listChapters({ worldId, bookId })
+      .then((result) => {
+        if (cancelled) {
+          return;
+        }
+
+        if (!result.ok) {
+          setBookChapters({ key, status: 'error', chapters: [] });
+          return;
+        }
+
+        setBookChapters({ key, status: 'ready', chapters: result.data });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setBookChapters({ key, status: 'error', chapters: [] });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [api, worldId, bookId, chaptersKey, chaptersToken]);
 
   // Al empezar cada carga (capítulo nuevo o reintento) se limpian pendientes y
   // errores de metadatos. Se deriva durante el render, como el objetivo,
@@ -846,6 +966,85 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const toggleLexicon = useCallback((open: boolean): void => {
     setLexiconOpen(open);
   }, []);
+
+  const toggleChapters = useCallback((open: boolean): void => {
+    setChaptersOpen(open);
+  }, []);
+
+  const retryBookChapters = useCallback((): void => {
+    setBookChapters({ key: chaptersKey, status: 'loading', chapters: [] });
+    setChaptersToken((token) => token + 1);
+  }, [chaptersKey]);
+
+  /** Selecciona otro capítulo: solo navega si difiere del abierto. */
+  const selectBookChapter = useCallback(
+    (selectedId: string): void => {
+      if (selectedId === chapterId) {
+        return;
+      }
+
+      const selected = currentBookChapters.find(
+        (chapter) => chapter.id === selectedId,
+      );
+
+      if (selected !== undefined) {
+        onOpenChapter?.(selected);
+      }
+    },
+    [chapterId, currentBookChapters, onOpenChapter],
+  );
+
+  /**
+   * Crea un capítulo al final del libro y lo añade a la columna.
+   *
+   * Si la pestaña puede abrirse, se pide justo después; sin callback el
+   * capítulo solo queda listado. Una respuesta tardía de otro libro no pisa la
+   * lista del nuevo.
+   */
+  const createBookChapter = useCallback((): void => {
+    if (creatingChapterRef.current) {
+      return;
+    }
+
+    creatingChapterRef.current = true;
+    setCreatingChapter(true);
+    setCreateChapterErrorKey(null);
+    const key = chaptersKeyRef.current;
+
+    const settle = (ok: boolean): void => {
+      creatingChapterRef.current = false;
+      setCreatingChapter(false);
+
+      if (!ok && chaptersKeyRef.current === key) {
+        setCreateChapterErrorKey(key);
+      }
+    };
+
+    void api
+      .createChapter({ worldId, bookId })
+      .then((result) => {
+        if (!result.ok) {
+          settle(false);
+          return;
+        }
+
+        const created = result.data;
+
+        setBookChapters((current) =>
+          current.key === key
+            ? { ...current, chapters: [...current.chapters, created] }
+            : current,
+        );
+        settle(true);
+
+        if (chaptersKeyRef.current === key) {
+          onOpenChapter?.(created);
+        }
+      })
+      .catch(() => {
+        settle(false);
+      });
+  }, [api, worldId, bookId, onOpenChapter]);
 
   // Tras una mutación del panel solo se recargan las notas: el borrador del
   // editor y su cola de autoguardado no se tocan.
@@ -1304,6 +1503,82 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         <div className="wc-writing-chapter-page__workspace">
           {readyChapter !== null ? (
             <>
+              <aside
+                className="wc-writing-chapter-page__chapters"
+                data-open={chaptersOpen}
+                aria-labelledby={chaptersTitleId}
+              >
+                <header className="wc-writing-chapter-page__chapters-header">
+                  <h3
+                    className="wc-writing-chapter-page__chapters-title"
+                    id={chaptersTitleId}
+                  >
+                    {writing.chapters.panelTitle}
+                  </h3>
+                  {chaptersOpen ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={true}
+                      aria-controls={chaptersBodyId}
+                      onClick={() => {
+                        toggleChapters(false);
+                      }}
+                    >
+                      {writing.chapters.collapse}
+                    </Button>
+                  ) : (
+                    <IconButton
+                      label={writing.chapters.expand}
+                      icon={<ExpandChaptersIcon />}
+                      size="sm"
+                      aria-expanded={false}
+                      aria-controls={chaptersBodyId}
+                      onClick={() => {
+                        toggleChapters(true);
+                      }}
+                    />
+                  )}
+                </header>
+                <div
+                  className="wc-writing-chapter-page__chapters-body"
+                  id={chaptersBodyId}
+                  hidden={!chaptersOpen}
+                >
+                  {chaptersStatus === 'loading' ? (
+                    <p className="wc-page__note" role="status">
+                      {writing.loading}
+                    </p>
+                  ) : chaptersStatus === 'error' ? (
+                    <div className="wc-alert wc-alert--inline" role="alert">
+                      <p>{writing.errorDescription}</p>
+                      <div className="wc-alert__actions">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={retryBookChapters}
+                        >
+                          {writing.retry}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <WritingChaptersPanel
+                      compact
+                      chapters={currentBookChapters}
+                      activeChapterId={chapterId}
+                      busy={creatingChapter}
+                      onSelect={selectBookChapter}
+                      onCreate={createBookChapter}
+                    />
+                  )}
+                  {createChapterErrorKey === chaptersKey ? (
+                    <p className="wc-form__error" role="alert">
+                      {writing.chapters.operationError}
+                    </p>
+                  ) : null}
+                </div>
+              </aside>
               <div
                 className="wc-writing-chapter-page__editor"
                 style={editorStyle}

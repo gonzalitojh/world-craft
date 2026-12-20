@@ -38,6 +38,7 @@ function makeChapter(
   return {
     id: 'cap-1',
     worldId: WORLD_ID,
+    bookId: 'book-1',
     title: 'Capítulo uno',
     orderIndex: 0,
     wordCount: 0,
@@ -525,5 +526,61 @@ describe('títulos al límite', () => {
     );
 
     expect(onRename).toHaveBeenCalledWith(longChapter.id, longTitle);
+  });
+});
+
+describe('variante compacta', () => {
+  it('pinta filas breves con título, palabras y activo, sin acciones', () => {
+    renderPanel({ compact: true });
+
+    const items = within(chapterList()).getAllByRole('listitem');
+
+    expect(items).toHaveLength(3);
+
+    const active = chapterButton(chapterTwo.title);
+
+    expect(active).toHaveAttribute('aria-current', 'true');
+    expect(active).toHaveTextContent('1 palabra');
+    expect(chapterButton(chapterThree.title)).toHaveTextContent('12 palabras');
+    expect(
+      screen.queryByRole('button', {
+        name: messages.writing.chapters.renameNamed(chapterTwo.title),
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: messages.writing.chapters.removeNamed(chapterTwo.title),
+      }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', {
+        name: messages.writing.chapters.moveUpNamed(chapterTwo.title),
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('selecciona y crea sin abrir diálogos', async () => {
+    const user = userEvent.setup();
+    const { onCreate, onSelect } = renderPanel({ compact: true });
+
+    await user.click(chapterButton(chapterOne.title));
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.chapters.create }),
+    );
+
+    expect(onSelect).toHaveBeenCalledWith(chapterOne.id);
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('con busy bloquea la lista y el alta', () => {
+    renderPanel({ compact: true, busy: true });
+
+    expect(chapterList()).toHaveAttribute('aria-busy', 'true');
+    expect(chapterButton(chapterOne.title)).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: messages.writing.chapters.create }),
+    ).toBeDisabled();
   });
 });

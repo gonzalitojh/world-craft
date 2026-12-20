@@ -144,7 +144,10 @@ function savedIndicator(at: number, wordCount: number): string {
 }
 
 /** Subconjunto de la API de escritura que consume la página. */
-type ChapterPageApi = Pick<WorldCraftWritingApi, 'getChapter' | 'saveChapter'>;
+type ChapterPageApi = Pick<
+  WorldCraftWritingApi,
+  'getChapter' | 'saveChapter' | 'listChapters'
+>;
 
 function installWritingApi(
   overrides: Partial<ChapterPageApi> = {},
@@ -154,6 +157,8 @@ function installWritingApi(
       ipcOk(makeDetail(makeChapter({ id: chapterId }))),
     saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
       ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    listChapters: async () =>
+      ipcOk<readonly WritingChapterSummary[]>([makeChapter()]),
     ...overrides,
   };
 
@@ -173,11 +178,7 @@ function installWritingApi(
 function renderPage() {
   return render(
     <I18nProvider locale="es">
-      <WritingChapterPage
-        worldId={WORLD_A}
-        bookId={BOOK_A}
-        chapterId="cap-1"
-      />
+      <WritingChapterPage worldId={WORLD_A} bookId={BOOK_A} chapterId="cap-1" />
     </I18nProvider>,
   );
 }

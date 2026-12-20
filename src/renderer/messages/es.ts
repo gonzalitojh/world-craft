@@ -2263,6 +2263,8 @@ export const es = {
       listLabel: 'Capítulos del manuscrito',
       empty: 'Todavía no hay capítulos. Crea el primero para empezar.',
       create: 'Crear capítulo',
+      collapse: 'Plegar capítulos',
+      expand: 'Desplegar capítulos',
       renameNamed: (title: string): string => `Renombrar «${title}»`,
       moveUpNamed: (title: string): string => `Subir «${title}»`,
       moveDownNamed: (title: string): string => `Bajar «${title}»`,

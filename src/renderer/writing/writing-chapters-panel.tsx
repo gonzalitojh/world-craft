@@ -18,6 +18,7 @@ import { IconButton } from '../components/icon-button';
 import { Panel } from '../components/panel';
 import { TextField } from '../components/text-field';
 import { useI18n } from '../i18n/provider';
+import { cx } from '../lib/class-names';
 
 /** Icono de lápiz para renombrar. */
 function RenameIcon() {
@@ -97,28 +98,38 @@ export interface WritingChaptersPanelProps {
   readonly activeChapterId: string | null;
   /** Deshabilita toda acción mientras hay una mutación pendiente. */
   readonly busy?: boolean;
+  /**
+   * Variante compacta para la columna del capítulo.
+   *
+   * Pinta filas breves (título, palabras y activo) con el alta de capítulos y
+   * sin las acciones ni los diálogos de renombrar o eliminar: esos viven en la
+   * portada del libro y no se duplican aquí.
+   */
+  readonly compact?: boolean;
   readonly onSelect: (chapterId: string) => void;
   readonly onCreate: () => void;
-  readonly onRename: (chapterId: string, title: string) => void;
-  readonly onMove: (
-    chapterId: string,
-    direction: WritingChapterMoveDirection,
-  ) => void;
-  readonly onDelete: (chapterId: string) => void;
+  readonly onRename?: ((chapterId: string, title: string) => void) | undefined;
+  readonly onMove?:
+    | ((chapterId: string, direction: WritingChapterMoveDirection) => void)
+    | undefined;
+  readonly onDelete?: ((chapterId: string) => void) | undefined;
 }
 
 /**
- * Lista ordenable de capítulos con sus acciones y diálogos.
+ * Lista de capítulos con sus acciones y diálogos, o su variante compacta.
  *
  * La selección se marca con `aria-current`; subir y bajar se deshabilitan en
  * los extremos y todas las acciones se bloquean con `busy`. El título se
  * valida al enviar (no vacío y dentro del máximo del contrato) y los errores
- * se enlazan al campo, no solo se pintan.
+ * se enlazan al campo, no solo se pintan. En la variante compacta solo se
+ * pinta la lista breve y el alta: las acciones llegan como callbacks opcionales
+ * y, sin ellas, no se montan sus botones ni sus diálogos.
  */
 export function WritingChaptersPanel({
   chapters,
   activeChapterId,
   busy = false,
+  compact = false,
   onSelect,
   onCreate,
   onRename,
@@ -151,7 +162,7 @@ export function WritingChaptersPanel({
   };
 
   const submitRename = (): void => {
-    if (renameTargetId === null || busy) {
+    if (renameTargetId === null || busy || onRename === undefined) {
       return;
     }
 
@@ -173,13 +184,142 @@ export function WritingChaptersPanel({
   };
 
   const confirmRemove = (): void => {
-    if (removeTarget === null || busy) {
+    if (removeTarget === null || busy || onDelete === undefined) {
       return;
     }
 
     onDelete(removeTarget.id);
     setRemoveTarget(null);
   };
+
+  const showActions =
+    onRename !== undefined || onMove !== undefined || onDelete !== undefined;
+
+  const list =
+    chapters.length === 0 ? (
+      <p className="wc-page__note">{writing.chapters.empty}</p>
+    ) : (
+      <ul
+        className={cx(
+          'wc-writing-chapter-list',
+          compact && 'wc-writing-chapter-list--compact',
+        )}
+        aria-label={writing.chapters.listLabel}
+        aria-busy={busy || undefined}
+      >
+        {chapters.map((chapter, index) => {
+          const isActive = chapter.id === activeChapterId;
+          const isFirst = index === 0;
+          const isLast = index === chapters.length - 1;
+
+          return (
+            <li className="wc-writing-chapter-list__item" key={chapter.id}>
+              <div className="wc-writing-chapter">
+                <button
+                  type="button"
+                  className="wc-writing-chapter__select"
+                  aria-current={isActive ? 'true' : undefined}
+                  disabled={busy}
+                  onClick={() => {
+                    onSelect(chapter.id);
+                  }}
+                >
+                  <span className="wc-writing-chapter__title">
+                    {chapter.title}
+                  </span>
+                  {compact ||
+                  chapter.summary === undefined ||
+                  chapter.summary.length === 0 ? null : (
+                    <span className="wc-writing-chapter__summary">
+                      {chapter.summary}
+                    </span>
+                  )}
+                  <span className="wc-writing-chapter__meta">
+                    {compact ? (
+                      formats.plural(
+                        chapter.wordCount,
+                        writing.chapters.wordCount,
+                      )
+                    ) : (
+                      <>
+                        {writing.chapters.position(
+                          formats.formatNumber(index + 1),
+                        )}
+                        {' · '}
+                        {formats.plural(
+                          chapter.wordCount,
+                          writing.chapters.wordCount,
+                        )}
+                      </>
+                    )}
+                  </span>
+                </button>
+                {compact || !showActions ? null : (
+                  <div className="wc-writing-chapter__actions">
+                    {onRename === undefined ? null : (
+                      <IconButton
+                        label={writing.chapters.renameNamed(chapter.title)}
+                        icon={<RenameIcon />}
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          openRename(chapter);
+                        }}
+                      />
+                    )}
+                    {onMove === undefined ? null : (
+                      <>
+                        <IconButton
+                          label={writing.chapters.moveUpNamed(chapter.title)}
+                          icon={<MoveUpIcon />}
+                          size="sm"
+                          disabled={busy || isFirst}
+                          onClick={() => {
+                            onMove(chapter.id, 'up');
+                          }}
+                        />
+                        <IconButton
+                          label={writing.chapters.moveDownNamed(chapter.title)}
+                          icon={<MoveDownIcon />}
+                          size="sm"
+                          disabled={busy || isLast}
+                          onClick={() => {
+                            onMove(chapter.id, 'down');
+                          }}
+                        />
+                      </>
+                    )}
+                    {onDelete === undefined ? null : (
+                      <IconButton
+                        label={writing.chapters.removeNamed(chapter.title)}
+                        icon={<RemoveIcon />}
+                        size="sm"
+                        variant="danger"
+                        disabled={busy}
+                        onClick={() => {
+                          setRemoveTarget(chapter);
+                        }}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+
+  if (compact) {
+    return (
+      <div className="wc-writing-chapters-compact">
+        {list}
+        <Button size="sm" disabled={busy} onClick={onCreate}>
+          {writing.chapters.create}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -193,168 +333,83 @@ export function WritingChaptersPanel({
           </Button>
         }
       >
-        {chapters.length === 0 ? (
-          <p className="wc-page__note">{writing.chapters.empty}</p>
-        ) : (
-          <ul
-            className="wc-writing-chapter-list"
-            aria-label={writing.chapters.listLabel}
-            aria-busy={busy || undefined}
-          >
-            {chapters.map((chapter, index) => {
-              const isActive = chapter.id === activeChapterId;
-              const isFirst = index === 0;
-              const isLast = index === chapters.length - 1;
-
-              return (
-                <li className="wc-writing-chapter-list__item" key={chapter.id}>
-                  <div className="wc-writing-chapter">
-                    <button
-                      type="button"
-                      className="wc-writing-chapter__select"
-                      aria-current={isActive ? 'true' : undefined}
-                      disabled={busy}
-                      onClick={() => {
-                        onSelect(chapter.id);
-                      }}
-                    >
-                      <span className="wc-writing-chapter__title">
-                        {chapter.title}
-                      </span>
-                      {chapter.summary === undefined ||
-                      chapter.summary.length === 0 ? null : (
-                        <span className="wc-writing-chapter__summary">
-                          {chapter.summary}
-                        </span>
-                      )}
-                      <span className="wc-writing-chapter__meta">
-                        {writing.chapters.position(
-                          formats.formatNumber(index + 1),
-                        )}
-                        {' · '}
-                        {formats.plural(
-                          chapter.wordCount,
-                          writing.chapters.wordCount,
-                        )}
-                      </span>
-                    </button>
-                    <div className="wc-writing-chapter__actions">
-                      <IconButton
-                        label={writing.chapters.renameNamed(chapter.title)}
-                        icon={<RenameIcon />}
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => {
-                          openRename(chapter);
-                        }}
-                      />
-                      <IconButton
-                        label={writing.chapters.moveUpNamed(chapter.title)}
-                        icon={<MoveUpIcon />}
-                        size="sm"
-                        disabled={busy || isFirst}
-                        onClick={() => {
-                          onMove(chapter.id, 'up');
-                        }}
-                      />
-                      <IconButton
-                        label={writing.chapters.moveDownNamed(chapter.title)}
-                        icon={<MoveDownIcon />}
-                        size="sm"
-                        disabled={busy || isLast}
-                        onClick={() => {
-                          onMove(chapter.id, 'down');
-                        }}
-                      />
-                      <IconButton
-                        label={writing.chapters.removeNamed(chapter.title)}
-                        icon={<RemoveIcon />}
-                        size="sm"
-                        variant="danger"
-                        disabled={busy}
-                        onClick={() => {
-                          setRemoveTarget(chapter);
-                        }}
-                      />
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {list}
       </Panel>
 
-      <Dialog
-        open={renameTargetId !== null}
-        onClose={closeRename}
-        title={writing.chapters.renameTitle}
-        dismissible={!busy}
-        busy={busy}
-        actions={
-          <>
-            <Button variant="ghost" disabled={busy} onClick={closeRename}>
-              {writing.chapters.cancel}
-            </Button>
-            <Button disabled={busy} onClick={submitRename}>
-              {writing.chapters.renameSubmit}
-            </Button>
-          </>
-        }
-      >
-        <TextField
-          label={writing.chapters.renameLabel}
-          hint={writing.chapters.renameHint(maxLength)}
-          error={renameError ?? undefined}
-          value={renameValue}
-          onChange={(event) => {
-            setRenameValue(event.target.value);
-            setRenameError(null);
-          }}
-          maxLength={WRITING_CHAPTER_TITLE_MAX_LENGTH}
-          autoFocusOnOpen
-          disabled={busy}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              submitRename();
+      {onRename === undefined ? null : (
+        <Dialog
+          open={renameTargetId !== null}
+          onClose={closeRename}
+          title={writing.chapters.renameTitle}
+          dismissible={!busy}
+          busy={busy}
+          actions={
+            <>
+              <Button variant="ghost" disabled={busy} onClick={closeRename}>
+                {writing.chapters.cancel}
+              </Button>
+              <Button disabled={busy} onClick={submitRename}>
+                {writing.chapters.renameSubmit}
+              </Button>
+            </>
+          }
+        >
+          <TextField
+            label={writing.chapters.renameLabel}
+            hint={writing.chapters.renameHint(maxLength)}
+            error={renameError ?? undefined}
+            value={renameValue}
+            onChange={(event) => {
+              setRenameValue(event.target.value);
+              setRenameError(null);
+            }}
+            maxLength={WRITING_CHAPTER_TITLE_MAX_LENGTH}
+            autoFocusOnOpen
+            disabled={busy}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                submitRename();
+              }
+            }}
+          />
+        </Dialog>
+      )}
+
+      {onDelete === undefined ? null : (
+        <Dialog
+          open={removeTarget !== null}
+          onClose={() => {
+            if (!busy) {
+              setRemoveTarget(null);
             }
           }}
-        />
-      </Dialog>
-
-      <Dialog
-        open={removeTarget !== null}
-        onClose={() => {
-          if (!busy) {
-            setRemoveTarget(null);
+          title={writing.chapters.removeTitle}
+          dismissible={!busy}
+          busy={busy}
+          actions={
+            <>
+              <Button
+                variant="ghost"
+                data-autofocus
+                disabled={busy}
+                onClick={() => {
+                  setRemoveTarget(null);
+                }}
+              >
+                {writing.chapters.cancel}
+              </Button>
+              <Button variant="danger" disabled={busy} onClick={confirmRemove}>
+                {writing.chapters.removeSubmit}
+              </Button>
+            </>
           }
-        }}
-        title={writing.chapters.removeTitle}
-        dismissible={!busy}
-        busy={busy}
-        actions={
-          <>
-            <Button
-              variant="ghost"
-              data-autofocus
-              disabled={busy}
-              onClick={() => {
-                setRemoveTarget(null);
-              }}
-            >
-              {writing.chapters.cancel}
-            </Button>
-            <Button variant="danger" disabled={busy} onClick={confirmRemove}>
-              {writing.chapters.removeSubmit}
-            </Button>
-          </>
-        }
-      >
-        {removeTarget === null ? null : (
-          <p>{writing.chapters.removeDescription(removeTarget.title)}</p>
-        )}
-      </Dialog>
+        >
+          {removeTarget === null ? null : (
+            <p>{writing.chapters.removeDescription(removeTarget.title)}</p>
+          )}
+        </Dialog>
+      )}
     </>
   );
 }

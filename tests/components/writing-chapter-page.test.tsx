@@ -4,15 +4,17 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import { WritingChapterPage } from '@/renderer/writing/writing-chapter-page';
+import type { WritingChapterPageProps } from '@/renderer/writing/writing-chapter-page';
 import {
   ENTITY_LIST_LIMIT_DEFAULT,
   type EntityRichTextDocument,
@@ -21,8 +23,10 @@ import {
 import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
 import type {
   WorldCraftWritingApi,
+  WritingChapterCreateInput,
   WritingChapterDetail,
   WritingChapterGetInput,
+  WritingChapterListInput,
   WritingChapterSaveInput,
   WritingChapterSetSeparatorsInput,
   WritingChapterSetStatusInput,
@@ -44,6 +48,7 @@ import { plainTextToRichTextDocument } from '@/shared/entities/description';
 const BASE_TIME = 1_760_000_000_000;
 const WORLD_A = '01900000-0000-7000-8000-00000000000a';
 const BOOK_A = '01900000-0000-7000-8000-0000000000ba';
+const BOOK_B = '01900000-0000-7000-8000-0000000000bb';
 
 beforeAll(() => {
   // jsdom no implementa los métodos modales del `<dialog>` nativo.
@@ -200,6 +205,8 @@ type ChapterPageApi = Pick<
   WorldCraftWritingApi,
   | 'getChapter'
   | 'saveChapter'
+  | 'listChapters'
+  | 'createChapter'
   | 'setChapterStatus'
   | 'setChapterSeparators'
   | 'listMarginNotes'
@@ -232,6 +239,20 @@ function installWritingApi(
       separators,
     }: WritingChapterSetSeparatorsInput) =>
       ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    listChapters: async ({ bookId }: WritingChapterListInput) =>
+      ipcOk<readonly WritingChapterSummary[]>([
+        makeChapter({ bookId, id: 'cap-1' }),
+      ]),
+    createChapter: async ({ bookId, title }: WritingChapterCreateInput) =>
+      ipcOk(
+        makeDetail(
+          makeChapter({
+            bookId,
+            id: 'cap-new',
+            title: title ?? 'Capítulo nuevo',
+          }),
+        ),
+      ),
     listMarginNotes: async () => ipcOk<readonly WritingMarginNote[]>([]),
     createMarginNote: async ({ text }: WritingMarginNoteCreateInput) =>
       ipcOk(makeNote({ text })),
@@ -336,13 +357,17 @@ function editorContainer(): HTMLElement {
   return container;
 }
 
-function renderPage(chapterId = 'cap-1') {
+function renderPage(
+  chapterId = 'cap-1',
+  overrides: Partial<WritingChapterPageProps> = {},
+) {
   return render(
     <I18nProvider locale="es">
       <WritingChapterPage
         worldId={WORLD_A}
         bookId={BOOK_A}
         chapterId={chapterId}
+        {...overrides}
       />
     </I18nProvider>,
   );
@@ -2259,5 +2284,284 @@ describe('léxico del mundo en el capítulo', () => {
 
     // El léxico pertenece al mundo: cambiar de capítulo no lo vuelve a pedir.
     expect(listLexicon).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('columna de capítulos del capítulo', () => {
+  const chaptersOfBook = (): HTMLElement =>
+    screen.getByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+  it('lista los capítulos del libro y marca el activo', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+      wordCount: 7,
+    });
+    const listChapters = vi.fn(async () =>
+      ipcOk<readonly WritingChapterSummary[]>([first, second]),
+    );
+
+    installWritingApi({ listChapters });
+
+    renderPage('cap-2');
+
+    const list = await screen.findByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    const active = within(list).getByRole('button', { name: /^Capítulo dos/ });
+
+    expect(active).toHaveAttribute('aria-current', 'true');
+    expect(active).toHaveTextContent('7 palabras');
+    expect(
+      within(list).getByRole('button', { name: /^Capítulo uno/ }),
+    ).not.toHaveAttribute('aria-current');
+    expect(listChapters).toHaveBeenCalledWith({
+      worldId: WORLD_A,
+      bookId: BOOK_A,
+    });
+  });
+
+  it('crea un capítulo, lo añade a la columna y lo abre si hay callback', async () => {
+    const onOpenChapter = vi.fn();
+    const createChapter = vi.fn(async () =>
+      ipcOk(
+        makeDetail(makeChapter({ id: 'cap-new', title: 'Capítulo nuevo' })),
+      ),
+    );
+
+    installWritingApi({ createChapter });
+
+    renderPage('cap-1', { onOpenChapter });
+
+    await screen.findByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.chapters.create }),
+    );
+
+    await waitFor(() => {
+      expect(createChapter).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+      });
+    });
+    expect(
+      await within(chaptersOfBook()).findByText('Capítulo nuevo'),
+    ).toBeInTheDocument();
+    expect(onOpenChapter).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'cap-new' }),
+    );
+  });
+
+  it('sin callback crear solo añade el capítulo a la columna', async () => {
+    installWritingApi();
+
+    renderPage();
+
+    await screen.findByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.chapters.create }),
+    );
+
+    expect(
+      await within(chaptersOfBook()).findByText('Capítulo nuevo'),
+    ).toBeInTheDocument();
+  });
+
+  it('seleccionar otro capítulo pide su apertura y el activo no navega', async () => {
+    const first = makeChapter({ id: 'cap-1', title: 'Capítulo uno' });
+    const second = makeChapter({
+      id: 'cap-2',
+      title: 'Capítulo dos',
+      orderIndex: 1,
+    });
+    const onOpenChapter = vi.fn();
+
+    installWritingApi({
+      listChapters: async () =>
+        ipcOk<readonly WritingChapterSummary[]>([first, second]),
+    });
+
+    renderPage('cap-1', { onOpenChapter });
+
+    const list = await screen.findByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+    const user = userEvent.setup();
+
+    await user.click(
+      within(list).getByRole('button', { name: /^Capítulo uno/ }),
+    );
+
+    expect(onOpenChapter).not.toHaveBeenCalled();
+
+    await user.click(
+      within(list).getByRole('button', { name: /^Capítulo dos/ }),
+    );
+
+    expect(onOpenChapter).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'cap-2' }),
+    );
+  });
+
+  it('pliega la columna y recuerda el estado al cambiar de capítulo', async () => {
+    installWritingApi();
+
+    const view = renderPage('cap-1');
+
+    await screen.findByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.chapters.collapse }),
+    );
+
+    expect(
+      screen.queryByRole('list', {
+        name: messages.writing.chapters.listLabel,
+      }),
+    ).toBeNull();
+
+    rerenderPage(view, 'cap-2');
+
+    // La columna desaparece mientras carga el nuevo capítulo, pero al volver
+    // lo hace con el plegado recordado por la página.
+    expect(
+      await screen.findByRole('button', {
+        name: messages.writing.chapters.expand,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('list', {
+        name: messages.writing.chapters.listLabel,
+      }),
+    ).toBeNull();
+  });
+
+  it('un error de carga de la columna se anuncia y se reintenta', async () => {
+    let failing = true;
+    const listChapters = vi.fn(async () =>
+      failing
+        ? ipcErr('INTERNAL_ERROR')
+        : ipcOk<readonly WritingChapterSummary[]>([makeChapter()]),
+    );
+
+    installWritingApi({ listChapters });
+
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent(messages.writing.errorDescription);
+
+    failing = false;
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.retry }),
+    );
+
+    expect(
+      await screen.findByRole('list', {
+        name: messages.writing.chapters.listLabel,
+      }),
+    ).toBeInTheDocument();
+    expect(listChapters).toHaveBeenCalledTimes(2);
+  });
+
+  it('cambiar de libro recarga la columna', async () => {
+    const listChapters = vi.fn(async ({ bookId }: WritingChapterListInput) =>
+      ipcOk<readonly WritingChapterSummary[]>([makeChapter({ bookId })]),
+    );
+
+    installWritingApi({ listChapters });
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(listChapters).toHaveBeenCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_A,
+      });
+    });
+
+    view.rerender(
+      <I18nProvider locale="es">
+        <WritingChapterPage
+          worldId={WORLD_A}
+          bookId={BOOK_B}
+          chapterId="cap-1"
+        />
+      </I18nProvider>,
+    );
+
+    await waitFor(() => {
+      expect(listChapters).toHaveBeenLastCalledWith({
+        worldId: WORLD_A,
+        bookId: BOOK_B,
+      });
+    });
+  });
+
+  describe('ventanas estrechas', () => {
+    afterEach(() => {
+      Reflect.deleteProperty(window, 'matchMedia');
+    });
+
+    it('en 1024 px la columna arranca plegada', async () => {
+      const matchMedia = vi.fn(() => ({
+        matches: true,
+        media: '(max-width: 64rem)',
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }));
+
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        value: matchMedia,
+      });
+      installWritingApi();
+
+      renderPage();
+
+      await waitFor(() => {
+        expect(editorContent()).toBeInTheDocument();
+      });
+
+      expect(matchMedia).toHaveBeenCalledWith('(max-width: 64rem)');
+      expect(
+        screen.queryByRole('list', {
+          name: messages.writing.chapters.listLabel,
+        }),
+      ).toBeNull();
+      expect(
+        screen.getByRole('button', {
+          name: messages.writing.chapters.expand,
+        }),
+      ).toBeInTheDocument();
+    });
   });
 });
