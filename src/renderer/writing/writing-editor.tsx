@@ -9,8 +9,9 @@
  * salen de la cita, y en una línea de diálogo abren la siguiente con raya. El
  * corrector enciende o apaga la revisión ortográfica de la sesión sin tocar el
  * documento; la página puede poseer su valor y entonces el control vive en sus
- * ajustes. No guarda: notifica cada cambio para que la vista mantenga el
- * borrador.
+ * ajustes. El menú de la barra inserta el separador de escena cuando la página
+ * aporta la acción. No guarda: notifica cada cambio para que la vista mantenga
+ * el borrador.
  */
 import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
@@ -60,6 +61,8 @@ export interface WritingEditorProps {
   readonly onChange: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity?: ((entityId: string) => void) | undefined;
   readonly onRetryCandidates?: (() => void) | undefined;
+  /** Inserta un separador de escena desde el menú de la barra. */
+  readonly onAddSeparator?: (() => void) | undefined;
   /** Referencia al editor para foco programático o pruebas. */
   readonly editorRef?: RefObject<Editor | null> | undefined;
 }
@@ -171,6 +174,7 @@ export const WritingEditor = memo(function WritingEditor({
   onChange,
   onOpenEntity,
   onRetryCandidates,
+  onAddSeparator,
   editorRef,
 }: WritingEditorProps) {
   const { messages, formats } = useI18n();
@@ -401,6 +405,7 @@ export const WritingEditor = memo(function WritingEditor({
         language={SPELLCHECK_LANGUAGE}
         entityLinks={candidatesState === 'ready' ? 'enabled' : 'disabled'}
         toolbarVariant="novel"
+        onInsertSceneSeparator={onAddSeparator}
         toolbarExtraControls={
           <>
             <Button

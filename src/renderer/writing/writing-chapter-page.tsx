@@ -11,7 +11,7 @@
  */
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
 import {
@@ -221,6 +221,55 @@ function createSeparatorId(): string {
   const random = globalThis.crypto?.randomUUID?.();
 
   return random ?? `separator-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Índices de bloque de primer nivel que solo contienen el marcador. */
+function separatorBlockIndexes(
+  document: EntityRichTextDocument | null,
+): number[] {
+  if (document === null) {
+    return [];
+  }
+
+  return (document.content ?? []).flatMap((node, index) => {
+    const text = (node.content ?? [])
+      .map((child) => (child.type === 'text' ? (child.text ?? '') : ''))
+      .join('');
+
+    return node.type === 'paragraph' && text.trim() === SCENE_SEPARATOR_TEXT
+      ? [index]
+      : [];
+  });
+}
+
+/**
+ * Ajusta la lista de separadores al documento: conserva los identificadores
+ * de los bloques que siguen siendo marcador y asigna uno nuevo a los que
+ * aparecen (redo, ↵ manual). Devuelve null si no hay cambios.
+ */
+function reconcileSeparators(
+  document: EntityRichTextDocument | null,
+  previous: readonly WritingSceneSeparator[],
+): readonly WritingSceneSeparator[] | null {
+  const indexes = separatorBlockIndexes(document);
+  const idsByIndex = new Map(
+    previous.map((separator) => [separator.blockIndex, separator.id] as const),
+  );
+  const next = indexes.map((blockIndex) => ({
+    id: idsByIndex.get(blockIndex) ?? createSeparatorId(),
+    blockIndex,
+  }));
+  const unchanged =
+    next.length === previous.length &&
+    next.every((separator) =>
+      previous.some(
+        (candidate) =>
+          candidate.id === separator.id &&
+          candidate.blockIndex === separator.blockIndex,
+      ),
+    );
+
+  return unchanged ? null : next;
 }
 
 /** Posición inicial de un bloque de primer nivel dentro del documento. */
@@ -633,7 +682,6 @@ interface ChapterMetaProps {
   readonly separatorsPending: boolean;
   readonly separatorsError: boolean;
   readonly onChangeStatus: (status: WritingChapterStatus) => void;
-  readonly onAddSeparator: () => void;
   readonly onRemoveSeparator: (id: string) => void;
 }
 
@@ -652,15 +700,11 @@ const ChapterMeta = memo(function ChapterMeta({
   separatorsPending,
   separatorsError,
   onChangeStatus,
-  onAddSeparator,
   onRemoveSeparator,
 }: ChapterMetaProps) {
   const { messages, formats } = useI18n();
   const meta = messages.writing.chapterMeta;
   const labelId = useId();
-  // El botón de quitar desaparece con su elemento: el foco se refugia en el
-  // alta para no caer en <body>.
-  const addButtonRef = useRef<HTMLButtonElement | null>(null);
   const sortedSeparators = useMemo(
     () => [...separators].sort((a, b) => a.blockIndex - b.blockIndex),
     [separators],
@@ -713,7 +757,6 @@ const ChapterMeta = memo(function ChapterMeta({
                   aria-label={meta.removeSeparatorNamed(position)}
                   onClick={() => {
                     onRemoveSeparator(separator.id);
-                    addButtonRef.current?.focus();
                   }}
                 >
                   {meta.removeSeparator}
@@ -725,15 +768,6 @@ const ChapterMeta = memo(function ChapterMeta({
         {sortedSeparators.length === 0 ? (
           <p className="wc-page__note">{meta.separatorsEmpty}</p>
         ) : null}
-        <Button
-          ref={addButtonRef}
-          variant="secondary"
-          size="sm"
-          disabled={separatorsPending}
-          onClick={onAddSeparator}
-        >
-          {meta.addSeparator}
-        </Button>
         {separatorsError ? (
           <p className="wc-form__error" role="alert">
             {meta.separatorsError}
@@ -1337,8 +1371,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   /**
    * Inserta un separador tras el bloque de primer nivel de la selección.
    *
-   * No mueve el foco: el botón conserva el suyo y el cursor del editor no se
-   * altera. La lista se actualiza de forma optimista y luego se persiste.
+   * Lo invoca el menú de la barra del editor: la página sigue siendo dueña del
+   * documento y de la lista de metadatos. No mueve el foco por sí mismo; el
+   * cursor del editor no se altera y la lista se actualiza de forma optimista
+   * antes de persistirse.
    */
   const addSeparator = useCallback((): void => {
     const editor = editorRef.current;
@@ -1360,16 +1396,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     );
     const position = blockPosition(state.doc, index);
 
-    const transaction = state.tr.insert(
-      position,
-      paragraph.create(null, state.schema.text(SCENE_SEPARATOR_TEXT)),
-    );
-
-    // El separador es su propio paso de deshacer: Ctrl+Z no deshace a la vez
-    // texto y separador dejando la lista de metadatos desincronizada.
-    closeHistory(transaction);
-    editor.view.dispatch(transaction);
-
     const next: readonly WritingSceneSeparator[] = [
       // Lo insertado desplaza un bloque a los separadores que estaban en esa
       // posición o después.
@@ -1381,8 +1407,20 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       { id: createSeparatorId(), blockIndex: index },
     ];
 
+    // La lista se actualiza antes del despacho: la reconciliación que dispara
+    // el cambio del documento no debe ver el estado anterior.
     separatorsRef.current = next;
     setSeparators(next);
+
+    const transaction = state.tr.insert(
+      position,
+      paragraph.create(null, state.schema.text(SCENE_SEPARATOR_TEXT)),
+    );
+
+    // El separador es su propio paso de deshacer: Ctrl+Z no deshace a la vez
+    // texto y separador dejando la lista de metadatos desincronizada.
+    closeHistory(transaction);
+    editor.view.dispatch(transaction);
     persistSeparators(next);
   }, [persistSeparators]);
 
@@ -1404,6 +1442,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       const index = target.blockIndex;
       const editor = editorRef.current;
       let removedBlock = false;
+      let transaction: Transaction | null = null;
 
       if (editor !== null) {
         const { state } = editor;
@@ -1417,7 +1456,8 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             node.textContent.trim() === SCENE_SEPARATOR_TEXT
           ) {
             const position = blockPosition(state.doc, index);
-            const transaction = state.tr;
+
+            transaction = state.tr;
 
             if (state.doc.childCount === 1) {
               // Un documento sin bloques es inválido: se deja uno vacío.
@@ -1433,7 +1473,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             // Igual que al insertar: el borrado no se funde con la edición
             // anterior en el historial.
             closeHistory(transaction);
-            editor.view.dispatch(transaction);
             removedBlock = true;
           }
         }
@@ -1448,9 +1487,19 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             : separator,
         );
 
+      // La lista se actualiza antes del despacho: la reconciliación que dispara
+      // el cambio del documento no debe reañadir el separador quitado.
       separatorsRef.current = next;
       setSeparators(next);
+
+      if (editor !== null && transaction !== null) {
+        editor.view.dispatch(transaction);
+      }
+
       persistSeparators(next);
+      // El botón de quitar desaparece con su elemento: el foco se refugia en
+      // el disparador del popover para no caer en <body>.
+      settingsButtonRef.current?.focus();
     },
     [persistSeparators],
   );
@@ -1501,10 +1550,20 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         return;
       }
 
+      const reconciled = reconcileSeparators(document, separatorsRef.current);
+
+      if (reconciled !== null) {
+        // El documento manda: deshacer/rehacer o editar el marcador a mano no
+        // puede dejar separadores fantasma en los metadatos.
+        separatorsRef.current = reconciled;
+        setSeparators(reconciled);
+        persistSeparators(reconciled);
+      }
+
       setSnapshot({ ...current, draft: document });
       schedule(document);
     },
-    [current, schedule],
+    [current, schedule, persistSeparators],
   );
 
   const handleEditorBlur = useCallback(
@@ -1735,6 +1794,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   onRetryCandidates={candidates.retry}
                   onChange={handleChange}
                   onOpenEntity={onOpenEntity}
+                  onAddSeparator={addSeparator}
                   editorRef={editorRef}
                 />
                 {/*
@@ -1800,7 +1860,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                         separatorsPending={separatorsPending}
                         separatorsError={separatorsError}
                         onChangeStatus={changeStatus}
-                        onAddSeparator={addSeparator}
                         onRemoveSeparator={removeSeparator}
                       />
                     </div>

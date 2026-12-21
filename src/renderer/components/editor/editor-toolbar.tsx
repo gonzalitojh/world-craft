@@ -383,10 +383,10 @@ export function EditorToolbar({
     {
       id: 'scene-separator',
       label: messages.entities.editor.sceneSeparator,
-      // La página aún no pasa el callback (#416): se muestra deshabilitado.
       disabled: onInsertSceneSeparator === undefined,
       onSelect: () => {
         onInsertSceneSeparator?.();
+        editor?.commands.focus();
       },
     },
     {

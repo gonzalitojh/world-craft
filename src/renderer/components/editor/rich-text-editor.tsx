@@ -89,6 +89,11 @@ export interface RichTextEditorProps {
   readonly toolbarVariant?: EditorToolbarVariant;
   /** Controles propios de la página que se suman a la barra compacta. */
   readonly toolbarExtraControls?: ReactNode;
+  /**
+   * Inserta un separador de escena desde el menú de la barra de novela; sin
+   * callback el ítem se deshabilita.
+   */
+  readonly onInsertSceneSeparator?: (() => void) | undefined;
   readonly onChange: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity?: (entityId: string) => void;
   /** Referencia al editor para foco o desplazamiento programático. */
@@ -349,6 +354,7 @@ export function RichTextEditor({
   navigateLinks = true,
   toolbarVariant,
   toolbarExtraControls,
+  onInsertSceneSeparator,
   onChange,
   onOpenEntity,
   editorRef,
@@ -1102,6 +1108,7 @@ export function RichTextEditor({
           entityLinks={entityLinks}
           variant={toolbarVariant ?? 'default'}
           extraControls={toolbarExtraControls}
+          onInsertSceneSeparator={onInsertSceneSeparator}
           onOpenLink={handleOpenLink}
           onInsertMention={handleInsertMention}
           onMenuOpen={() => {

@@ -1342,11 +1342,12 @@ describe('página del capítulo', () => {
         name: messages.writing.chapterMeta.statusLabel,
       }),
     ).toBeInTheDocument();
+    // El alta de separadores vive en la barra del editor, no en el popover.
     expect(
-      controls.getByRole('button', {
+      controls.queryByRole('button', {
         name: messages.writing.chapterMeta.addSeparator,
       }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
 
     await user.click(settingsButton());
 
@@ -1902,15 +1903,82 @@ describe('estado y separadores del capítulo', () => {
     });
   }
 
-  function addSeparatorButton(): HTMLElement {
-    return screen.getByRole('button', {
-      name: messages.writing.chapterMeta.addSeparator,
+  /** Abre el menú «⋯» de la barra de novela. */
+  async function openMoreOptions(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.entities.editor.moreOptions,
+      }),
+    );
+  }
+
+  /** Ítem del menú «⋯» que inserta un separador de escena. */
+  function sceneSeparatorItem(): HTMLElement {
+    return screen.getByRole('menuitem', {
+      name: messages.entities.editor.sceneSeparator,
     });
+  }
+
+  /** Inserta un separador desde el menú «⋯» de la barra de novela. */
+  async function addSeparatorFromToolbar(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await openMoreOptions(user);
+    await user.click(sceneSeparatorItem());
   }
 
   /** Cantidad de marcadores de separador visibles en el editor. */
   function markerCount(): number {
     return (editorContent().textContent?.match(/⁂/g) ?? []).length;
+  }
+
+  /** Texto de cada bloque de primer nivel del documento del editor. */
+  function blockTexts(): string[] {
+    return Array.from(editorContent().children).map(
+      (block) => block.textContent ?? '',
+    );
+  }
+
+  /** Botones «Quitar» de la lista de separadores del popover. */
+  function removeButtons(): HTMLElement[] {
+    return screen.queryAllByRole('button', {
+      name: new RegExp(
+        `^${messages.writing.chapterMeta.removeSeparatorNamed('').trim()}`,
+      ),
+    });
+  }
+
+  /**
+   * Coloca el cursor, o una selección, en un bloque de primer nivel.
+   *
+   * ProseMirror sincroniza su estado desde la selección del DOM al recibir
+   * `selectionchange`, el mismo camino que recorre un clic real.
+   */
+  function placeSelection(blockIndex: number, from = 0, to = from): void {
+    const block = editorContent().children[blockIndex];
+    const text = block?.firstChild;
+
+    if (!(text instanceof Text)) {
+      throw new Error(`El bloque ${blockIndex} no tiene nodo de texto.`);
+    }
+
+    const range = document.createRange();
+
+    range.setStart(text, from);
+    range.setEnd(text, to);
+
+    const selection = window.getSelection();
+
+    if (selection === null) {
+      throw new Error('jsdom no expone la selección del documento.');
+    }
+
+    editorContent().focus();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event('selectionchange'));
   }
 
   it('cambia el estado y lo conserva al reabrir el capítulo', async () => {
@@ -1984,9 +2052,7 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
-    await openSettings(user);
-
-    await user.click(addSeparatorButton());
+    await addSeparatorFromToolbar(user);
 
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('⁂');
@@ -2008,6 +2074,16 @@ describe('estado y separadores del capítulo', () => {
       },
       { timeout: 3_000 },
     );
+
+    // La lista de separadores vive en el popover; el alta ya no se duplica
+    // allí.
+    await openSettings(user);
+
+    expect(
+      screen.queryByRole('button', {
+        name: messages.writing.chapterMeta.addSeparator,
+      }),
+    ).not.toBeInTheDocument();
 
     const blockIndex = added[0]?.blockIndex ?? 0;
     const remove = screen.getByRole('button', {
@@ -2039,9 +2115,9 @@ describe('estado y separadores del capítulo', () => {
       { timeout: 3_000 },
     );
 
-    // El botón de quitar desaparece: el foco pasa al alta de separadores.
+    // El botón de quitar desaparece: el foco vuelve al disparador del popover.
     await waitFor(() => {
-      expect(addSeparatorButton()).toHaveFocus();
+      expect(settingsButton()).toHaveFocus();
     });
   });
 
@@ -2071,11 +2147,9 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
-    await openSettings(user);
-
     // Sin mover el cursor: la selección inicial está en el bloque 0, así que
     // el alta inserta en el índice 1.
-    await user.click(addSeparatorButton());
+    await addSeparatorFromToolbar(user);
 
     await waitFor(() => {
       expect(setChapterSeparators).toHaveBeenCalled();
@@ -2145,12 +2219,12 @@ describe('estado y separadores del capítulo', () => {
     expect(editorContent()).toHaveTextContent('Texto original');
     expect(editorContent()).not.toHaveTextContent('Texto pisado');
 
-    await user.click(addSeparatorButton());
+    await addSeparatorFromToolbar(user);
 
     await waitFor(() => {
       expect(setChapterSeparators).toHaveBeenCalled();
-      expect(addSeparatorButton()).toBeEnabled();
     });
+    expect(markerCount()).toBe(1);
 
     expect(editorContent()).toHaveTextContent('Texto original');
     expect(editorContent()).not.toHaveTextContent('Texto pisado');
@@ -2199,6 +2273,11 @@ describe('estado y separadores del capítulo', () => {
     // Un documento sin bloques es inválido: queda un único párrafo vacío.
     expect(editorContent().querySelectorAll('p')).toHaveLength(1);
     expect(editorContent()).not.toHaveTextContent('⁂');
+
+    // Tras quitar el último separador el foco vuelve al disparador del popover.
+    await waitFor(() => {
+      expect(settingsButton()).toHaveFocus();
+    });
   });
 
   it('quitar un separador intermedio reindexa los posteriores', async () => {
@@ -2259,7 +2338,7 @@ describe('estado y separadores del capítulo', () => {
     expect(markerCount()).toBe(1);
   });
 
-  it('un separador cuyo bloque ya no es el marcador solo se retira de la lista', async () => {
+  it('un separador cuyo bloque ya no es el marcador se retira de la lista al cargar', async () => {
     const setChapterSeparators = vi.fn(
       async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
         ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
@@ -2284,18 +2363,9 @@ describe('estado y separadores del capítulo', () => {
     });
 
     const before = editorContent().innerHTML;
-    const user = userEvent.setup();
 
-    await openSettings(user);
-
-    await user.click(
-      screen.getByRole('button', {
-        name: messages.writing.chapterMeta.removeSeparatorNamed(
-          formats.formatNumber(2),
-        ),
-      }),
-    );
-
+    // La reconciliación con el documento descarta el metadato huérfano sin
+    // esperar a que el usuario pulse «Quitar».
     await waitFor(() => {
       expect(setChapterSeparators.mock.calls.at(-1)?.[0]?.separators).toEqual(
         [],
@@ -2304,6 +2374,15 @@ describe('estado y separadores del capítulo', () => {
 
     expect(editorContent().innerHTML).toBe(before);
     expect(editorContent()).toHaveTextContent('Dos');
+
+    const user = userEvent.setup();
+
+    await openSettings(user);
+
+    expect(
+      screen.getByText(messages.writing.chapterMeta.separatorsEmpty),
+    ).toBeInTheDocument();
+    expect(removeButtons()).toHaveLength(0);
   });
 
   it('un error al guardar los separadores avisa y conserva el marcador', async () => {
@@ -2319,9 +2398,10 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
-    await openSettings(user);
+    await addSeparatorFromToolbar(user);
 
-    await user.click(addSeparatorButton());
+    // El aviso de la lista de separadores vive en el popover de ajustes.
+    await openSettings(user);
 
     const alert = await screen.findByRole('alert');
 
@@ -2356,7 +2436,7 @@ describe('estado y separadores del capítulo', () => {
     ).toBeInTheDocument();
   });
 
-  it('añadir un separador no roba el foco al editor', async () => {
+  it('añadir un separador desde la barra devuelve el foco al editor', async () => {
     installWritingApi();
 
     renderPage();
@@ -2367,14 +2447,205 @@ describe('estado y separadores del capítulo', () => {
 
     const user = userEvent.setup();
 
-    await openSettings(user);
-
-    await user.click(addSeparatorButton());
+    await addSeparatorFromToolbar(user);
 
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('⁂');
     });
-    expect(editorContent()).not.toHaveFocus();
+    // El menú se cierra con el foco en su disparador y la acción lo devuelve
+    // al área editable.
+    await waitFor(() => {
+      expect(editorContent()).toHaveFocus();
+    });
+  });
+
+  it('deshacer tras insertar dos separadores revierte solo el último y rehacer lo restaura', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({ setChapterSeparators });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await addSeparatorFromToolbar(user);
+    await waitFor(() => {
+      expect(markerCount()).toBe(1);
+    });
+
+    await addSeparatorFromToolbar(user);
+    await waitFor(() => {
+      expect(markerCount()).toBe(2);
+    });
+    await waitFor(() => {
+      expect(editorContent()).toHaveFocus();
+    });
+
+    // Cada separador cierra el historial: Ctrl+Z deshace solo el segundo.
+    await user.keyboard('{Control>}z{/Control}');
+
+    await waitFor(() => {
+      expect(markerCount()).toBe(1);
+    });
+    // La reconciliación con el documento persiste la lista real, no la de dos.
+    await waitFor(() => {
+      expect(
+        setChapterSeparators.mock.calls.at(-1)?.[0]?.separators,
+      ).toHaveLength(1);
+    });
+
+    await openSettings(user);
+
+    expect(removeButtons()).toHaveLength(1);
+
+    // Rehacer: el popover sigue abierto y el atajo vuelve al editor.
+    act(() => {
+      editorContent().focus();
+    });
+    await user.keyboard('{Control>}y{/Control}');
+
+    await waitFor(() => {
+      expect(markerCount()).toBe(2);
+    });
+    await waitFor(() => {
+      expect(
+        setChapterSeparators.mock.calls.at(-1)?.[0]?.separators,
+      ).toHaveLength(2);
+    });
+    expect(removeButtons()).toHaveLength(2);
+  });
+
+  it('inserta el separador tras el bloque del cursor en medio del documento', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\nDos\n⁂\nTres'),
+            { separators: [{ id: 'sep-1', blockIndex: 2 }] },
+          ),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Tres');
+    });
+
+    const user = userEvent.setup();
+
+    // Cursor en «Dos» (bloque 1): el alta cae en el índice 2 y desplaza el
+    // separador que ya estaba ahí.
+    placeSelection(1, 1);
+
+    await addSeparatorFromToolbar(user);
+
+    await waitFor(() => {
+      expect(setChapterSeparators).toHaveBeenCalled();
+    });
+
+    const saved = setChapterSeparators.mock.calls.at(-1)?.[0]?.separators ?? [];
+    const added = saved.find((separator) => separator.id !== 'sep-1');
+
+    expect(saved).toHaveLength(2);
+    expect(saved).toContainEqual({ id: 'sep-1', blockIndex: 3 });
+    expect(added?.blockIndex).toBe(2);
+    expect(blockTexts()).toEqual(['Uno', 'Dos', '⁂', '⁂', 'Tres']);
+  });
+
+  it('inserta el separador al final cuando el cursor está en el último bloque', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\nDos\nTres'),
+          ),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Tres');
+    });
+
+    const user = userEvent.setup();
+
+    placeSelection(2, 1);
+
+    await addSeparatorFromToolbar(user);
+
+    await waitFor(() => {
+      expect(setChapterSeparators).toHaveBeenCalled();
+    });
+
+    const saved = setChapterSeparators.mock.calls.at(-1)?.[0]?.separators ?? [];
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.blockIndex).toBe(3);
+    expect(blockTexts()).toEqual(['Uno', 'Dos', 'Tres', '⁂']);
+  });
+
+  it('con texto seleccionado inserta tras el bloque de la selección', async () => {
+    const setChapterSeparators = vi.fn(
+      async ({ chapterId, separators }: WritingChapterSetSeparatorsInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), null, { separators })),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\nDos\nTres'),
+          ),
+        ),
+      setChapterSeparators,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Tres');
+    });
+
+    const user = userEvent.setup();
+
+    // «os» seleccionado dentro de «Dos»: el separador cae tras el bloque 1.
+    placeSelection(1, 1, 3);
+
+    await addSeparatorFromToolbar(user);
+
+    await waitFor(() => {
+      expect(setChapterSeparators).toHaveBeenCalled();
+    });
+
+    const saved = setChapterSeparators.mock.calls.at(-1)?.[0]?.separators ?? [];
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.blockIndex).toBe(2);
+    expect(blockTexts()).toEqual(['Uno', 'Dos', '⁂', 'Tres']);
   });
 });
 

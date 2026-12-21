@@ -140,6 +140,7 @@ interface HarnessOptions {
   readonly spellCheck?: boolean;
   readonly onChange?: (document: EntityRichTextDocument | null) => void;
   readonly onRetryCandidates?: () => void;
+  readonly onAddSeparator?: () => void;
 }
 
 function renderWritingEditor(options: HarnessOptions = {}) {
@@ -158,6 +159,7 @@ function renderWritingEditor(options: HarnessOptions = {}) {
         spellCheck={options.spellCheck}
         onChange={onChange}
         onRetryCandidates={onRetryCandidates}
+        onAddSeparator={options.onAddSeparator}
         editorRef={editorRef}
       />
     </I18nProvider>,
@@ -1245,6 +1247,41 @@ describe('editor de novela', () => {
           name: messages.entities.editor.clearFormat,
         }),
       ).toBeEnabled();
+    });
+
+    it('el menú «⋯» habilita el separador de escena cuando la página aporta la acción', async () => {
+      const onAddSeparator = vi.fn();
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+        onAddSeparator,
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+
+      const item = screen.getByRole('menuitem', {
+        name: messages.entities.editor.sceneSeparator,
+      });
+
+      expect(item).toBeEnabled();
+
+      await user.click(item);
+
+      expect(onAddSeparator).toHaveBeenCalledTimes(1);
+      // El menú devuelve el foco a su disparador y la acción lo lleva al área
+      // editable para que el cursor siga donde estaba.
+      await waitFor(() => {
+        expect(editorElement()).toHaveFocus();
+      });
     });
 
     it('las comillas angulares envuelven la selección y no duplican signos', async () => {
