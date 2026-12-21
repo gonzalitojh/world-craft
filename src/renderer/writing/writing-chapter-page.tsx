@@ -191,6 +191,24 @@ function CollapseSupportIcon() {
   );
 }
 
+/** Icono de libro abierto para desplegar el léxico del mundo. */
+function BookOpenIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M10 5.5C8.5 4.3 6.6 3.8 4 4v11c2.6-.2 4.5.3 6 1.5 1.5-1.2 3.4-1.7 6-1.5V4c-2.6-.2-4.5.3-6 1.5Z" />
+      <path d="M10 5.5v11" />
+    </svg>
+  );
+}
+
 /** Icono de deslizadores para abrir la apariencia y configuración del capítulo. */
 function SettingsIcon() {
   return (
@@ -879,9 +897,9 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const pillRef = useRef<HTMLDivElement | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  // Léxico del mundo: acceso secundario en un popover anclado a su botón, no
-  // una tarjeta apilada. Se cierra con Escape, con un clic fuera o al cambiar
-  // de capítulo; el panel es autocontenido y hace su propia carga.
+  // Léxico del mundo: se abre desde la píldora y se apila en la columna de
+  // apoyo, bajo las notas. Se cierra con Escape, con un clic fuera o al
+  // cambiar de capítulo; el panel es autocontenido y hace su propia carga.
   const [lexiconOpen, setLexiconOpen] = useState(false);
   const lexiconId = useId();
   const lexiconRef = useRef<HTMLDivElement | null>(null);
@@ -1109,9 +1127,15 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 
   const toggleSupport = useCallback((open: boolean): void => {
     setSupportOpen(open);
+
+    // El léxico vive dentro del lateral: si se pliega, no puede seguir
+    // anunciándose como expandido con el panel oculto.
+    if (!open) {
+      setLexiconOpen(false);
+    }
   }, []);
 
-  // Cerrar el léxico no toca el editor: solo oculta el popover anclado.
+  // Cerrar el léxico no toca el editor: solo oculta el panel del lateral.
   const closeLexicon = useCallback((): void => {
     setLexiconOpen(false);
   }, []);
@@ -1254,8 +1278,8 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     };
   }, [settingsOpen]);
 
-  // El popover del léxico se cierra al pulsar fuera de su anclaje; con el
-  // panel cerrado no hay listener.
+  // El léxico se cierra al pulsar fuera de su panel o de su botón en la
+  // píldora; con el panel cerrado no hay listener.
   useEffect(() => {
     if (!lexiconOpen) {
       return;
@@ -1264,9 +1288,15 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     const handlePointerDown = (event: MouseEvent): void => {
       const target = event.target;
 
+      if (!(target instanceof Node)) {
+        return;
+      }
+
+      // El botón de la píldora alterna el panel: si contara como «fuera», el
+      // clic lo cerraría y el toggle lo volvería a abrir.
       if (
-        target instanceof Node &&
-        lexiconRef.current?.contains(target) !== true
+        lexiconRef.current?.contains(target) !== true &&
+        lexiconButtonRef.current?.contains(target) !== true
       ) {
         setLexiconOpen(false);
       }
@@ -1534,18 +1564,30 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   );
 
   /**
-   * Escape cierra el popover desde cualquier control de la píldora y devuelve
-   * el foco a su botón. Se detiene el evento para no cerrar también otras capas.
+   * Escape cierra el panel abierto desde cualquier control de la píldora y
+   * devuelve el foco a su botón. Los ajustes mandan sobre el léxico cuando
+   * ambos están abiertos. Se detiene el evento para no cerrar también otras
+   * capas.
    */
   const handlePillKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (!settingsOpen || event.key !== 'Escape') {
+    if (event.key !== 'Escape') {
       return;
     }
 
-    event.preventDefault();
-    event.stopPropagation();
-    setSettingsOpen(false);
-    settingsButtonRef.current?.focus();
+    if (settingsOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSettingsOpen(false);
+      settingsButtonRef.current?.focus();
+      return;
+    }
+
+    if (lexiconOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      setLexiconOpen(false);
+      lexiconButtonRef.current?.focus();
+    }
   };
 
   /** Escape cierra el léxico y devuelve el foco a su botón. */
@@ -1850,6 +1892,25 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                     aria-hidden="true"
                   />
                   <IconButton
+                    ref={lexiconButtonRef}
+                    className="wc-writing-chapter-page__pill-lexicon"
+                    label={writing.support.lexicon}
+                    icon={<BookOpenIcon />}
+                    size="sm"
+                    aria-expanded={lexiconOpen}
+                    aria-controls={lexiconOpen ? lexiconId : undefined}
+                    onClick={() => {
+                      // El panel vive en el lateral derecho: si está plegado
+                      // se despliega primero para que el léxico sea visible.
+                      // El foco se queda en este botón.
+                      if (!supportOpen) {
+                        toggleSupport(true);
+                      }
+
+                      setLexiconOpen((open) => !open);
+                    }}
+                  />
+                  <IconButton
                     ref={settingsButtonRef}
                     label={appearance.settings}
                     icon={<SettingsIcon />}
@@ -1898,11 +1959,11 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             </>
           ) : null}
           {/*
-           * Columna de apoyo derecha: plegable desde su cabecera. Solo monta
-           * la tarjeta de nota del capítulo, remontada por capítulo con su
-           * clave. El léxico vive en un popover anclado a su botón, no
-           * apilado como tarjeta permanente. Plegada, solo mide su cabecera y
-           * devuelve el ancho a la hoja.
+           * Columna de apoyo derecha: plegable desde su cabecera. Monta la
+           * tarjeta de nota del capítulo, remontada por capítulo con su
+           * clave, y el léxico del mundo cuando se abre desde la píldora. Se
+           * apilan en el mismo cuerpo con scroll. Plegada, solo mide su
+           * cabecera y devuelve el ancho a la hoja.
            */}
           <aside
             className="wc-writing-chapter-page__support"
@@ -1910,39 +1971,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
           >
             <header className="wc-writing-chapter-page__support-header">
               <div className="wc-writing-chapter-page__support-actions">
-                <div
-                  className="wc-writing-chapter-page__lexicon"
-                  ref={lexiconRef}
-                  onKeyDown={handleLexiconKeyDown}
-                >
-                  <Button
-                    ref={lexiconButtonRef}
-                    variant="ghost"
-                    size="sm"
-                    aria-expanded={lexiconOpen}
-                    aria-controls={lexiconOpen ? lexiconId : undefined}
-                    onClick={() => {
-                      setLexiconOpen((open) => !open);
-                    }}
-                  >
-                    {writing.support.lexicon}
-                  </Button>
-                  {lexiconOpen ? (
-                    <div
-                      className="wc-writing-chapter-page__lexicon-panel"
-                      id={lexiconId}
-                      role="group"
-                      aria-label={writing.lexicon.title}
-                    >
-                      <WritingLexiconPanel
-                        key={worldId}
-                        worldId={worldId}
-                        open={true}
-                        onToggle={closeLexicon}
-                      />
-                    </div>
-                  ) : null}
-                </div>
                 {supportOpen ? (
                   <IconButton
                     label={writing.support.collapse}
@@ -1981,6 +2009,23 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   chapterId={chapterId}
                   note={readyChapter.note}
                 />
+              ) : null}
+              {lexiconOpen ? (
+                <div
+                  className="wc-writing-chapter-page__lexicon"
+                  id={lexiconId}
+                  ref={lexiconRef}
+                  role="group"
+                  aria-label={writing.lexicon.title}
+                  onKeyDown={handleLexiconKeyDown}
+                >
+                  <WritingLexiconPanel
+                    key={worldId}
+                    worldId={worldId}
+                    open={true}
+                    onToggle={closeLexicon}
+                  />
+                </div>
               ) : null}
             </div>
           </aside>

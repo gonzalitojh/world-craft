@@ -1941,7 +1941,12 @@ describe('objetivo del capítulo', () => {
       screen.getByRole('group', { name: messages.writing.autosave.groupLabel })
         .nextElementSibling,
     ).toBe(divider);
-    expect(divider?.nextElementSibling).toBe(settingsButton());
+    const lexiconButton = screen.getByRole('button', {
+      name: messages.writing.support.lexicon,
+    });
+
+    expect(divider?.nextElementSibling).toBe(lexiconButton);
+    expect(lexiconButton.nextElementSibling).toBe(settingsButton());
     expect(panel).toContainElement(goalProgress());
     expect(goalProgress()).toHaveAttribute(
       'aria-valuetext',
@@ -2911,7 +2916,38 @@ describe('léxico del mundo en el capítulo', () => {
     });
   }
 
-  it('abre el léxico en un popover anclado solo al pulsarlo', async () => {
+  /** Panel del léxico montado en la columna de apoyo, o `null` si está cerrado. */
+  function lexiconPanel(): HTMLElement | null {
+    return screen.queryByRole('group', {
+      name: messages.writing.lexicon.title,
+    });
+  }
+
+  function supportColumn(): HTMLElement {
+    const column = document.querySelector<HTMLElement>(
+      '.wc-writing-chapter-page__support',
+    );
+
+    if (column === null) {
+      throw new Error('No se montó la columna de apoyo.');
+    }
+
+    return column;
+  }
+
+  function supportBody(): HTMLElement {
+    const body = document.querySelector<HTMLElement>(
+      '.wc-writing-chapter-page__support-body',
+    );
+
+    if (body === null) {
+      throw new Error('No se montó el cuerpo de la columna de apoyo.');
+    }
+
+    return body;
+  }
+
+  it('abre el léxico apilado bajo las notas solo al pulsarlo', async () => {
     const user = userEvent.setup();
     const entry = makeLexiconEntry({ term: 'Aurelia' });
     const listLexicon = vi.fn(async () =>
@@ -2928,15 +2964,81 @@ describe('léxico del mundo en el capítulo', () => {
     // El acceso es secundario: nada se pide hasta abrirlo.
     expect(listLexicon).not.toHaveBeenCalled();
     expect(lexiconButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(lexiconPanel()).toBeNull();
 
     await user.click(lexiconButton());
 
     expect(await screen.findByText(entry.term)).toBeInTheDocument();
     expect(listLexicon).toHaveBeenCalledWith({ worldId: WORLD_A });
     expect(lexiconButton()).toHaveAttribute('aria-expanded', 'true');
+
+    const panel = lexiconPanel();
+
+    if (panel === null) {
+      throw new Error('El léxico no se abrió en la columna de apoyo.');
+    }
+
+    // Vive en el cuerpo del lateral, justo después de la tarjeta de notas.
+    expect(supportBody()).toContainElement(panel);
+    expect(panel.previousElementSibling).toHaveClass('wc-writing-margin-notes');
   });
 
-  it('Escape cierra el popover y devuelve el foco al botón', async () => {
+  it('el botón alterna el panel y expone aria-expanded y aria-controls', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    expect(lexiconButton()).not.toHaveAttribute('aria-controls');
+
+    await user.click(lexiconButton());
+
+    const panel = lexiconPanel();
+
+    if (panel === null) {
+      throw new Error('El léxico no se abrió.');
+    }
+
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'true');
+    expect(lexiconButton()).toHaveAttribute('aria-controls', panel.id);
+
+    await user.click(lexiconButton());
+
+    expect(lexiconPanel()).toBeNull();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(lexiconButton()).not.toHaveAttribute('aria-controls');
+  });
+
+  it('con el lateral plegado, el botón lo despliega y muestra el léxico', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.support.collapse }),
+    );
+
+    expect(supportColumn()).toHaveAttribute('data-open', 'false');
+    expect(supportBody()).toHaveAttribute('hidden');
+
+    await user.click(lexiconButton());
+
+    expect(supportColumn()).toHaveAttribute('data-open', 'true');
+    expect(supportBody()).not.toHaveAttribute('hidden');
+    expect(lexiconPanel()).not.toBeNull();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('plegar el lateral cierra el léxico y lo deja reabrible al desplegarlo', async () => {
     installWritingApi();
     renderPage();
 
@@ -2949,13 +3051,79 @@ describe('léxico del mundo en el capítulo', () => {
     await user.click(lexiconButton());
     await screen.findByText(messages.writing.lexicon.emptyTitle);
 
+    // El plegado por teclado del lateral no puede dejar el botón anunciando
+    // un panel expandido que ya no está montado.
+    const collapse = screen.getByRole('button', {
+      name: messages.writing.support.collapse,
+    });
+
+    collapse.focus();
+    await user.keyboard('{Enter}');
+
+    expect(supportColumn()).toHaveAttribute('data-open', 'false');
+    expect(lexiconPanel()).toBeNull();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.support.expand }),
+    );
+    await user.click(lexiconButton());
+
+    expect(
+      await screen.findByText(messages.writing.lexicon.emptyTitle),
+    ).toBeInTheDocument();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('Escape desde el botón de la píldora cierra el léxico sin mover el foco', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(lexiconButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
+
+    // El clic no mueve el foco: sigue en el botón de la píldora.
+    expect(lexiconButton()).toHaveFocus();
+
     await user.keyboard('{Escape}');
 
-    expect(screen.queryByText(messages.writing.lexicon.emptyTitle)).toBeNull();
+    expect(lexiconPanel()).toBeNull();
     expect(lexiconButton()).toHaveFocus();
   });
 
-  it('un clic fuera cierra el popover', async () => {
+  it('Escape dentro del panel lo cierra y devuelve el foco al botón de la píldora', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(lexiconButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
+
+    const composer = screen.getByRole('textbox', {
+      name: messages.writing.lexicon.compose.label,
+    });
+
+    composer.focus();
+    expect(composer).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+
+    expect(lexiconPanel()).toBeNull();
+    expect(lexiconButton()).toHaveFocus();
+  });
+
+  it('un clic fuera del panel y del botón lo cierra', async () => {
     installWritingApi();
     renderPage();
 
@@ -2970,10 +3138,10 @@ describe('léxico del mundo en el capítulo', () => {
 
     fireEvent.mouseDown(document.body);
 
-    expect(screen.queryByText(messages.writing.lexicon.emptyTitle)).toBeNull();
+    expect(lexiconPanel()).toBeNull();
   });
 
-  it('cambiar de capítulo cierra el popover', async () => {
+  it('cambiar de capítulo cierra el léxico', async () => {
     installWritingApi();
 
     const view = renderPage('cap-1');
@@ -2993,7 +3161,30 @@ describe('léxico del mundo en el capítulo', () => {
       expect(editorContent()).toBeInTheDocument();
     });
 
-    expect(screen.queryByText(messages.writing.lexicon.emptyTitle)).toBeNull();
+    expect(lexiconPanel()).toBeNull();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('plegar el léxico desde el propio panel lo cierra y actualiza la píldora', async () => {
+    installWritingApi();
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(lexiconButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
+
+    // La gestión interna del panel sigue disponible desde la página.
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.lexicon.collapse }),
+    );
+
+    expect(lexiconPanel()).toBeNull();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'false');
   });
 });
 
@@ -3014,7 +3205,7 @@ describe('columna de apoyo del capítulo', () => {
     return column;
   }
 
-  it('monta la tarjeta de nota y el acceso al léxico en la cabecera', async () => {
+  it('monta la tarjeta de nota en la cabecera y el acceso al léxico en la píldora', async () => {
     installWritingApi();
 
     const view = renderPage();
@@ -3029,9 +3220,37 @@ describe('columna de apoyo del capítulo', () => {
     expect(
       screen.getByRole('textbox', { name: messages.writing.marginNotes.label }),
     ).toBeInTheDocument();
+
+    // La cabecera del apoyo solo pliega/despliega la columna: el léxico ya no
+    // vive ahí.
+    const actions = column.querySelector<HTMLElement>(
+      '.wc-writing-chapter-page__support-actions',
+    );
+
+    if (actions === null) {
+      throw new Error('No se montó la cabecera de la columna de apoyo.');
+    }
+
     expect(
-      screen.getByRole('button', { name: messages.writing.support.lexicon }),
-    ).toHaveAttribute('aria-expanded', 'false');
+      within(actions).queryByRole('button', {
+        name: messages.writing.support.lexicon,
+      }),
+    ).toBeNull();
+
+    const pill = view.container.querySelector<HTMLElement>(
+      '.wc-writing-chapter-page__pill',
+    );
+
+    if (pill === null) {
+      throw new Error('No se montó la píldora de herramientas.');
+    }
+
+    const lexiconButton = within(pill).getByRole('button', {
+      name: messages.writing.support.lexicon,
+    });
+
+    expect(lexiconButton).toHaveClass('wc-writing-chapter-page__pill-lexicon');
+    expect(lexiconButton).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('plegar la columna devuelve el ancho y conserva la nota escrita', async () => {
@@ -3123,6 +3342,11 @@ describe('columna de apoyo del capítulo', () => {
         name: messages.writing.marginNotes.label,
       }),
     ).toBeNull();
+    // El acceso al léxico sigue en la píldora aunque el lateral arranque
+    // plegado: abrirlo despliega la columna.
+    expect(
+      screen.getByRole('button', { name: messages.writing.support.lexicon }),
+    ).toHaveAttribute('aria-expanded', 'false');
   });
 });
 

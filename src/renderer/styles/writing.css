@@ -447,30 +447,12 @@
 }
 
 /*
- * Léxico como acceso secundario: el botón ancla un popover que flota sobre la
- * hoja y nunca la desplaza. El panel conserva toda su gestión dentro.
+ * Léxico en la columna de apoyo: se apila bajo las notas y conserva toda su
+ * gestión dentro. Su superficie la define el propio panel.
  */
-.wc-writing-chapter-page__lexicon {
-  position: relative;
+.wc-writing-chapter-page__support-body > .wc-writing-chapter-page__lexicon {
+  flex: 0 0 auto;
   min-width: 0;
-}
-
-.wc-writing-chapter-page__lexicon-panel {
-  position: absolute;
-  inset-block-start: calc(100% + var(--space-2));
-  inset-inline-end: 0;
-  z-index: var(--z-overlay);
-  inline-size: min(22rem, calc(100vw - var(--space-6) - var(--space-3)));
-  max-block-size: min(
-    32rem,
-    calc(100dvh - var(--topbar-height) - var(--space-9))
-  );
-  padding: var(--space-3);
-  overflow-y: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background-color: var(--surface-raised);
-  box-shadow: var(--shadow-2);
 }
 
 /* Controles de sesión: alternan la lectura sin tocar el documento. */
@@ -569,6 +551,11 @@
 /* Los ajustes nunca se comprimen ni parten de línea. */
 .wc-writing-chapter-page__pill > .wc-icon-button {
   flex: 0 0 auto;
+}
+
+/* El acceso al léxico abierto se marca como los demás disparadores de panel. */
+.wc-writing-chapter-page__pill-lexicon[aria-expanded='true'] {
+  background-color: var(--surface-sunken);
 }
 
 /* Panel de ajustes: flota sobre la hoja y no desplaza el editor. */
