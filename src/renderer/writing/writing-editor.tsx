@@ -183,6 +183,9 @@ export const WritingEditor = memo(function WritingEditor({
   // El resumen se deriva del documento que llega en cada cambio: insertar,
   // borrar o pegar texto con menciones actualiza el indicador sin efectos.
   const mentions = countMentions(document);
+  // La fila de acciones ya no lleva los botones de novela: solo se pinta si
+  // queda el corrector propio o el recuento de menciones.
+  const showActionsRow = spellCheck === undefined || mentions.total > 0;
 
   const insertDialogue = (): void => {
     const instance = editor.current;
@@ -357,30 +360,12 @@ export const WritingEditor = memo(function WritingEditor({
 
   return (
     <div className="wc-writing-editor" onKeyDownCapture={handleKeyDownCapture}>
-      {readOnly ? null : (
+      {readOnly || !showActionsRow ? null : (
         <div
           className="wc-writing-editor__actions"
           role="group"
           aria-label={text.actionsLabel}
         >
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={disabled}
-            title={text.dialogueHint}
-            onClick={insertDialogue}
-          >
-            {text.dialogue}
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={disabled}
-            title={text.verseHint}
-            onClick={insertVerse}
-          >
-            {text.verse}
-          </Button>
           {spellCheck === undefined ? (
             <Checkbox
               label={text.spellCheck}
@@ -415,6 +400,32 @@ export const WritingEditor = memo(function WritingEditor({
         spellCheck={activeSpellCheck}
         language={SPELLCHECK_LANGUAGE}
         entityLinks={candidatesState === 'ready' ? 'enabled' : 'disabled'}
+        toolbarVariant="novel"
+        toolbarExtraControls={
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              title={text.dialogueHint}
+              onClick={insertDialogue}
+            >
+              {text.dialogue}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              title={text.verseHint}
+              // La barra fina muestra la etiqueta corta; el nombre accesible
+              // conserva la acción completa.
+              aria-label={text.verse}
+              onClick={insertVerse}
+            >
+              <span aria-hidden="true">{text.verseShort}</span>
+            </Button>
+          </>
+        }
         onChange={onChange}
         {...(onOpenEntity === undefined ? {} : { onOpenEntity })}
         editorRef={editor}

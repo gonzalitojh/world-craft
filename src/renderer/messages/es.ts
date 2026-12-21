@@ -1895,6 +1895,9 @@ export const es = {
       quote: 'Cita',
       format: 'Formato',
       formatMenu: 'Formato del texto',
+      styleMenu: 'Estilo del texto',
+      moreOptions: 'Más opciones de formato',
+      clearFormat: 'Quitar formato',
       paragraph: 'Párrafo',
       mention: 'Mención',
       mentionListLabel: 'Fichas para mencionar',
@@ -2365,6 +2368,7 @@ export const es = {
       dialogueHint:
         'Inserta una raya al inicio del párrafo si falta y entrecomilla la selección con comillas angulares si no lo está. Enter abre una nueva línea de diálogo; Shift+Enter mantiene un salto normal.',
       verse: 'Poema o canción',
+      verseShort: 'Poema',
       verseHint:
         'Activa la cita y añade un salto de verso. Enter añade otro verso; Shift+Enter sale de la cita.',
       spellCheck: 'Corrector ortográfico',

@@ -1,5 +1,6 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
 import { createRef, useState } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -1082,6 +1083,310 @@ describe('editor de novela', () => {
           document.querySelector('.wc-writing-editor__mentions'),
         ).toBeNull();
       });
+    });
+  });
+
+  describe('barra de novela', () => {
+    it('muestra la variante de novela con todos los controles en una fila', async () => {
+      const { editorRef } = renderWritingEditor();
+
+      await ready(editorRef);
+
+      const toolbar = screen.getByRole('toolbar', {
+        name: messages.entities.editor.label,
+      });
+
+      expect(toolbar).toHaveAttribute('data-variant', 'novel');
+
+      for (const name of [
+        messages.entities.editor.styleMenu,
+        messages.entities.editor.bold,
+        messages.entities.editor.italic,
+        messages.entities.editor.bulletList,
+        messages.entities.editor.orderedList,
+        messages.writing.editor.dialogue,
+        messages.writing.editor.verse,
+        messages.entities.editor.link,
+        messages.entities.editor.mention,
+        messages.entities.editor.moreOptions,
+      ]) {
+        expect(within(toolbar).getByRole('button', { name })).toBeVisible();
+      }
+
+      // Las acciones de novela viven en la barra, no duplicadas en la fila.
+      expect(
+        within(toolbar).getAllByRole('button', {
+          name: messages.writing.editor.dialogue,
+        }),
+      ).toHaveLength(1);
+    });
+
+    it('el menú de estilo aplica un título', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.styleMenu,
+        }),
+      );
+      await user.click(
+        screen.getByRole('menuitemradio', {
+          name: messages.entities.editor.heading1,
+        }),
+      );
+
+      expect(editor.isActive('heading', { level: 1 })).toBe(true);
+    });
+
+    it('el menú «⋯» quita el formato y conmuta la cita', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+      });
+
+      await user.click(
+        screen.getByRole('button', { name: messages.entities.editor.bold }),
+      );
+      expect(editor.isActive('bold')).toBe(true);
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.clearFormat,
+        }),
+      );
+
+      expect(editor.isActive('bold')).toBe(false);
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+      await user.click(
+        screen.getByRole('menuitemcheckbox', {
+          name: messages.entities.editor.quote,
+        }),
+      );
+
+      expect(editor.isActive('blockquote')).toBe(true);
+    });
+
+    it('con la selección vacía prepara la marca para lo siguiente que se escriba', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(1);
+      });
+
+      const bold = screen.getByRole('button', {
+        name: messages.entities.editor.bold,
+      });
+
+      expect(bold).toHaveAttribute('aria-pressed', 'false');
+
+      await user.click(bold);
+
+      // Sin texto seleccionado la marca queda almacenada, no aplicada.
+      expect(bold).toHaveAttribute('aria-pressed', 'true');
+
+      await act(async () => {
+        editor.commands.insertContent('X');
+      });
+
+      expect(editor.getHTML()).toContain('<strong>X</strong>');
+    });
+
+    it('con marcas combinadas marca ambos conmutadores y los apaga por separado', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+      });
+
+      const bold = screen.getByRole('button', {
+        name: messages.entities.editor.bold,
+      });
+      const italic = screen.getByRole('button', {
+        name: messages.entities.editor.italic,
+      });
+
+      await user.click(bold);
+      await user.click(italic);
+
+      expect(bold).toHaveAttribute('aria-pressed', 'true');
+      expect(italic).toHaveAttribute('aria-pressed', 'true');
+      expect(editor.isActive('bold')).toBe(true);
+      expect(editor.isActive('italic')).toBe(true);
+
+      await user.click(bold);
+
+      expect(bold).toHaveAttribute('aria-pressed', 'false');
+      expect(italic).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('el disparador de estilo sigue al bloque bajo el cursor', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(1);
+        editor.commands.setHeading({ level: 2 });
+      });
+
+      const trigger = screen.getByRole('button', {
+        name: messages.entities.editor.styleMenu,
+      });
+
+      expect(trigger.querySelector('[data-glyph]')).toHaveAttribute(
+        'data-glyph',
+        'H2',
+      );
+
+      await user.click(trigger);
+
+      expect(
+        screen.getByRole('menuitemradio', {
+          name: messages.entities.editor.heading2,
+        }),
+      ).toHaveAttribute('aria-checked', 'true');
+
+      await user.click(
+        screen.getByRole('menuitemradio', {
+          name: messages.entities.editor.paragraph,
+        }),
+      );
+
+      expect(editor.isActive('heading')).toBe(false);
+      expect(trigger.querySelector('[data-glyph]')).toHaveAttribute(
+        'data-glyph',
+        '¶',
+      );
+    });
+
+    it('las listas de la barra conmutan y exponen su estado', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Uno'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(1);
+      });
+
+      const bullet = screen.getByRole('button', {
+        name: messages.entities.editor.bulletList,
+      });
+
+      await user.click(bullet);
+
+      expect(editor.isActive('bulletList')).toBe(true);
+      expect(bullet).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(bullet);
+
+      expect(editor.isActive('bulletList')).toBe(false);
+      expect(bullet).toHaveAttribute('aria-pressed', 'false');
+
+      const ordered = screen.getByRole('button', {
+        name: messages.entities.editor.orderedList,
+      });
+
+      await user.click(ordered);
+
+      expect(editor.isActive('orderedList')).toBe(true);
+      expect(ordered).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('en ventana estrecha la barra de novela no envuelve y se desplaza', () => {
+      // jsdom no calcula layout: se fija el contrato CSS que evita que la fila
+      // se rompa cuando el centro de la página se estrecha. La revisión visual
+      // a distintos anchos pertenece al arnés de e2e.
+      const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
+      const blockBody = (selector: string): string => {
+        const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+        return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+      };
+      const novel = blockBody(
+        ".wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel']",
+      );
+
+      expect(novel).toMatch(/flex-wrap:\s*nowrap/);
+      expect(novel).toMatch(/overflow-x:\s*auto/);
+    });
+
+    it('con el corrector controlado y sin menciones no pinta la fila de acciones', async () => {
+      const { editorRef, container } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+        spellCheck: false,
+      });
+
+      await ready(editorRef);
+
+      expect(container.querySelector('.wc-writing-editor__actions')).toBeNull();
+    });
+
+    it('con menciones la fila de acciones sobrevive al corrector controlado', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: mentionDocument(mentionNode(PUERTO_ID, 'Puerto Sal')),
+        spellCheck: false,
+      });
+
+      await ready(editorRef);
+
+      expect(screen.getByText(mentionLabel(1, 1))).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+
+    it('con el editor deshabilitado la barra de novela no permite acciones', async () => {
+      const { editorRef } = renderWritingEditor({ disabled: true });
+
+      await ready(editorRef);
+
+      const toolbar = screen.getByRole('toolbar', {
+        name: messages.entities.editor.label,
+      });
+
+      for (const name of [
+        messages.entities.editor.styleMenu,
+        messages.entities.editor.bold,
+        messages.entities.editor.italic,
+        messages.entities.editor.bulletList,
+        messages.entities.editor.orderedList,
+        messages.writing.editor.dialogue,
+        messages.writing.editor.verse,
+        messages.entities.editor.link,
+        messages.entities.editor.mention,
+        messages.entities.editor.moreOptions,
+      ]) {
+        expect(within(toolbar).getByRole('button', { name })).toBeDisabled();
+      }
     });
   });
 });

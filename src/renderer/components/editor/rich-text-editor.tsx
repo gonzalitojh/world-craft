@@ -26,6 +26,7 @@ import {
   useState,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react';
 
@@ -37,7 +38,7 @@ import {
 import { UUID_V7_PATTERN } from '../../../shared/entities/uuid';
 import { useMessages } from '../../i18n/provider';
 import type { FloatingAnchor } from '../../lib/floating-panel';
-import { EditorToolbar } from './editor-toolbar';
+import { EditorToolbar, type EditorToolbarVariant } from './editor-toolbar';
 import {
   EMPTY_MENTION_STATE,
   Mention,
@@ -80,6 +81,10 @@ export interface RichTextEditorProps {
   readonly entityLinks?: EntityLinkMode;
   /** Con `false`, Ctrl/Cmd+clic y «Abrir enlace» no navegan. */
   readonly navigateLinks?: boolean;
+  /** Variante de la barra: completa o fila compacta del capítulo. */
+  readonly toolbarVariant?: EditorToolbarVariant;
+  /** Controles propios de la página que se suman a la barra compacta. */
+  readonly toolbarExtraControls?: ReactNode;
   readonly onChange: (document: EntityRichTextDocument | null) => void;
   readonly onOpenEntity?: (entityId: string) => void;
   /** Referencia al editor para foco o desplazamiento programático. */
@@ -235,6 +240,8 @@ export function RichTextEditor({
   language,
   entityLinks = 'enabled',
   navigateLinks = true,
+  toolbarVariant,
+  toolbarExtraControls,
   onChange,
   onOpenEntity,
   editorRef,
@@ -983,9 +990,11 @@ export function RichTextEditor({
           editor={editor}
           disabled={disabled}
           entityLinks={entityLinks}
+          variant={toolbarVariant ?? 'default'}
+          extraControls={toolbarExtraControls}
           onOpenLink={handleOpenLink}
           onInsertMention={handleInsertMention}
-          onFormatOpen={() => {
+          onMenuOpen={() => {
             if (editor !== null) {
               closeMention(editor);
             }

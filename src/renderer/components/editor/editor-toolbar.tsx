@@ -1,12 +1,19 @@
 /**
- * Barra mínima del editor: negrita, cursiva, menú «Formato», enlace y mención.
+ * Barra del editor enriquecido con dos variantes.
  *
- * Las acciones avanzadas (párrafos, títulos, listas y cita) viven solo en el
- * menú «Formato», que reutiliza el primitivo `Menu` con disparador etiquetado e
- * ítems marcables. Los enlaces internos no se gestionan aquí: el menú
- * contextual del editor los abre o los quita sobre el texto enlazado.
+ * La variante por defecto es la barra mínima de las descripciones de ficha:
+ * negrita, cursiva, menú «Formato», enlace y mención. La variante de novela
+ * concentra en una sola fila los controles primarios (estilo de bloque, marcas
+ * y listas), admite controles extra de la página (las acciones de diálogo y
+ * verso del capítulo) y deja los secundarios (cita y quitar formato) en un menú
+ * «⋯».
+ *
+ * Las acciones avanzadas reutilizan el primitivo `Menu` con disparador
+ * etiquetado e ítems marcables. Los enlaces internos no se gestionan aquí: el
+ * menú contextual del editor los abre o los quita sobre el texto enlazado.
  */
 import type { Editor } from '@tiptap/core';
+import type { ReactNode } from 'react';
 
 import { useMessages } from '../../i18n/provider';
 import { IconButton } from '../icon-button';
@@ -14,14 +21,21 @@ import { Menu, type MenuItem } from '../menu';
 
 export type EntityLinkMode = 'enabled' | 'disabled' | 'off';
 
+/** Variante visual de la barra: completa o fila fina del capítulo. */
+export type EditorToolbarVariant = 'default' | 'novel';
+
 export interface EditorToolbarProps {
   readonly editor: Editor | null;
   readonly disabled: boolean;
   readonly entityLinks: EntityLinkMode;
   readonly onOpenLink: () => void;
   readonly onInsertMention: () => void;
-  /** Se llama al abrir «Formato» para cerrar el selector de menciones. */
-  readonly onFormatOpen: () => void;
+  /** Se llama al abrir cualquier menú para cerrar el selector de menciones. */
+  readonly onMenuOpen: () => void;
+  /** `default`, la barra de las descripciones; `novel`, la fila del capítulo. */
+  readonly variant?: EditorToolbarVariant;
+  /** Controles propios de la página, solo en la variante de novela. */
+  readonly extraControls?: ReactNode;
 }
 
 function ChevronIcon() {
@@ -60,6 +74,75 @@ function LinkIcon() {
   );
 }
 
+/** Icono de lista con viñetas: puntos y líneas de texto. */
+function BulletListIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="4.5" cy="5.5" r="1" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="10" r="1" fill="currentColor" stroke="none" />
+      <circle cx="4.5" cy="14.5" r="1" fill="currentColor" stroke="none" />
+      <path d="M8.5 5.5h7M8.5 10h7M8.5 14.5h7" />
+    </svg>
+  );
+}
+
+/** Icono de lista numerada: cifras pequeñas y líneas de texto. */
+function OrderedListIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M9 5.5h6.5M9 10h6.5M9 14.5h6.5" />
+      <text
+        x="4.5"
+        y="7"
+        textAnchor="middle"
+        fill="currentColor"
+        stroke="none"
+        fontSize="5.5"
+      >
+        1
+      </text>
+      <text
+        x="4.5"
+        y="11.5"
+        textAnchor="middle"
+        fill="currentColor"
+        stroke="none"
+        fontSize="5.5"
+      >
+        2
+      </text>
+      <text
+        x="4.5"
+        y="16"
+        textAnchor="middle"
+        fill="currentColor"
+        stroke="none"
+        fontSize="5.5"
+      >
+        3
+      </text>
+    </svg>
+  );
+}
+
 /** Barra de herramientas del editor enriquecido. */
 export function EditorToolbar({
   editor,
@@ -67,13 +150,26 @@ export function EditorToolbar({
   entityLinks,
   onOpenLink,
   onInsertMention,
-  onFormatOpen,
+  onMenuOpen,
+  variant = 'default',
+  extraControls,
 }: EditorToolbarProps) {
   const messages = useMessages();
   const controlsDisabled = disabled || editor === null;
   const linksDisabled = controlsDisabled || entityLinks === 'disabled';
+  const headingLevel = ([1, 2, 3] as const).find(
+    (level) => editor?.isActive('heading', { level }) === true,
+  );
 
-  const formatItems: readonly MenuItem[] = [
+  /** Cierra el selector de menciones cuando cualquier menú se abre. */
+  const handleMenuOpenChange = (open: boolean): void => {
+    if (open) {
+      onMenuOpen();
+    }
+  };
+
+  /** Estilos de bloque: los comparten el menú «Formato» y el de estilo. */
+  const blockStyleItems: readonly MenuItem[] = [
     {
       id: 'paragraph',
       label: messages.entities.editor.paragraph,
@@ -110,6 +206,11 @@ export function EditorToolbar({
         editor?.chain().focus().setHeading({ level: 3 }).run();
       },
     },
+  ];
+
+  /** Menú completo de la variante por defecto. */
+  const formatItems: readonly MenuItem[] = [
+    ...blockStyleItems,
     {
       id: 'bullet-list',
       label: messages.entities.editor.bulletList,
@@ -140,85 +241,182 @@ export function EditorToolbar({
     },
   ];
 
+  /** Acciones secundarias del menú «⋯» de la variante de novela. */
+  const moreItems: readonly MenuItem[] = [
+    {
+      id: 'quote',
+      label: messages.entities.editor.quote,
+      role: 'menuitemcheckbox',
+      checked: editor?.isActive('blockquote') ?? false,
+      onSelect: () => {
+        editor?.chain().focus().toggleBlockquote().run();
+      },
+    },
+    {
+      id: 'clear-format',
+      label: messages.entities.editor.clearFormat,
+      separatorBefore: true,
+      onSelect: () => {
+        editor?.chain().focus().unsetAllMarks().clearNodes().run();
+      },
+    },
+  ];
+
+  /** Marcas compartidas por las dos variantes. */
+  const boldButton = (
+    <IconButton
+      label={messages.entities.editor.bold}
+      icon={
+        <span
+          className="wc-editor__glyph wc-editor__glyph--bold"
+          data-glyph={messages.entities.editor.boldShort}
+          aria-hidden="true"
+        />
+      }
+      pressed={editor?.isActive('bold') ?? false}
+      disabled={controlsDisabled}
+      onClick={() => {
+        editor?.chain().focus().toggleBold().run();
+      }}
+    />
+  );
+  const italicButton = (
+    <IconButton
+      label={messages.entities.editor.italic}
+      icon={
+        <span
+          className="wc-editor__glyph wc-editor__glyph--italic"
+          data-glyph={messages.entities.editor.italicShort}
+          aria-hidden="true"
+        />
+      }
+      pressed={editor?.isActive('italic') ?? false}
+      disabled={controlsDisabled}
+      onClick={() => {
+        editor?.chain().focus().toggleItalic().run();
+      }}
+    />
+  );
+  /** Enlace y mención: el mismo par en ambas variantes, ausente con `off`. */
+  const linkControls =
+    entityLinks === 'off' ? null : (
+      <>
+        <IconButton
+          label={messages.entities.editor.link}
+          icon={<LinkIcon />}
+          disabled={linksDisabled}
+          onClick={onOpenLink}
+        />
+        <IconButton
+          label={messages.entities.editor.mention}
+          tooltip={messages.entities.editor.mentionHint}
+          icon={
+            // El glifo `@` es un símbolo tipográfico decorativo, no texto de
+            // interfaz: el nombre accesible lo aporta `mention`.
+            <span
+              className="wc-editor__glyph"
+              data-glyph="@"
+              aria-hidden="true"
+            />
+          }
+          disabled={linksDisabled}
+          onClick={onInsertMention}
+        />
+      </>
+    );
+
   return (
     <div
       className="wc-editor__toolbar"
       role="toolbar"
       aria-label={messages.entities.editor.label}
+      data-variant={variant}
     >
-      <IconButton
-        label={messages.entities.editor.bold}
-        icon={
-          <span
-            className="wc-editor__glyph wc-editor__glyph--bold"
-            data-glyph={messages.entities.editor.boldShort}
-            aria-hidden="true"
-          />
-        }
-        pressed={editor?.isActive('bold') ?? false}
-        disabled={controlsDisabled}
-        onClick={() => {
-          editor?.chain().focus().toggleBold().run();
-        }}
-      />
-      <IconButton
-        label={messages.entities.editor.italic}
-        icon={
-          <span
-            className="wc-editor__glyph wc-editor__glyph--italic"
-            data-glyph={messages.entities.editor.italicShort}
-            aria-hidden="true"
-          />
-        }
-        pressed={editor?.isActive('italic') ?? false}
-        disabled={controlsDisabled}
-        onClick={() => {
-          editor?.chain().focus().toggleItalic().run();
-        }}
-      />
-      <span className="wc-editor__divider" aria-hidden="true" />
-      <Menu
-        label={messages.entities.editor.formatMenu}
-        className="wc-editor__format"
-        triggerContent={
-          <>
-            <span>{messages.entities.editor.format}</span>
-            <ChevronIcon />
-          </>
-        }
-        triggerClassName="wc-editor__format-trigger"
-        disabled={controlsDisabled}
-        checkable
-        onOpenChange={(open) => {
-          if (open) {
-            onFormatOpen();
-          }
-        }}
-        items={formatItems}
-      />
-      {entityLinks === 'off' ? null : (
+      {variant === 'novel' ? (
         <>
-          <IconButton
-            label={messages.entities.editor.link}
-            icon={<LinkIcon />}
-            disabled={linksDisabled}
-            onClick={onOpenLink}
-          />
-          <IconButton
-            label={messages.entities.editor.mention}
-            tooltip={messages.entities.editor.mentionHint}
-            icon={
-              // El glifo `@` es un símbolo tipográfico decorativo, no texto de
-              // interfaz: el nombre accesible lo aporta `mention`.
+          <Menu
+            label={messages.entities.editor.styleMenu}
+            triggerIcon={
               <span
                 className="wc-editor__glyph"
-                data-glyph="@"
+                data-glyph={
+                  headingLevel === undefined
+                    ? '¶'
+                    : messages.entities.editor.headingShort(headingLevel)
+                }
                 aria-hidden="true"
               />
             }
-            disabled={linksDisabled}
-            onClick={onInsertMention}
+            triggerClassName="wc-editor__format-trigger"
+            disabled={controlsDisabled}
+            checkable
+            onOpenChange={handleMenuOpenChange}
+            items={blockStyleItems}
           />
+          <span className="wc-editor__divider" aria-hidden="true" />
+          {boldButton}
+          {italicButton}
+          <span className="wc-editor__divider" aria-hidden="true" />
+          <IconButton
+            label={messages.entities.editor.bulletList}
+            icon={<BulletListIcon />}
+            pressed={editor?.isActive('bulletList') ?? false}
+            disabled={controlsDisabled}
+            onClick={() => {
+              editor?.chain().focus().toggleBulletList().run();
+            }}
+          />
+          <IconButton
+            label={messages.entities.editor.orderedList}
+            icon={<OrderedListIcon />}
+            pressed={editor?.isActive('orderedList') ?? false}
+            disabled={controlsDisabled}
+            onClick={() => {
+              editor?.chain().focus().toggleOrderedList().run();
+            }}
+          />
+          {extraControls === undefined ? null : (
+            <>
+              <span className="wc-editor__divider" aria-hidden="true" />
+              {extraControls}
+            </>
+          )}
+          {linkControls === null ? null : (
+            <>
+              <span className="wc-editor__divider" aria-hidden="true" />
+              {linkControls}
+            </>
+          )}
+          <span className="wc-editor__divider" aria-hidden="true" />
+          <Menu
+            label={messages.entities.editor.moreOptions}
+            disabled={controlsDisabled}
+            checkable
+            onOpenChange={handleMenuOpenChange}
+            items={moreItems}
+          />
+        </>
+      ) : (
+        <>
+          {boldButton}
+          {italicButton}
+          <span className="wc-editor__divider" aria-hidden="true" />
+          <Menu
+            label={messages.entities.editor.formatMenu}
+            className="wc-editor__format"
+            triggerContent={
+              <>
+                <span>{messages.entities.editor.format}</span>
+                <ChevronIcon />
+              </>
+            }
+            triggerClassName="wc-editor__format-trigger"
+            disabled={controlsDisabled}
+            checkable
+            onOpenChange={handleMenuOpenChange}
+            items={formatItems}
+          />
+          {linkControls}
         </>
       )}
     </div>

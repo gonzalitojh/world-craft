@@ -711,10 +711,22 @@
   text-indent: var(--wc-writing-indent, 0);
 }
 
-/* Con los laterales abiertos el centro puede estrecharse: la barra de formato
- * salta de línea en vez de desbordar en horizontal. */
-.wc-writing-chapter-page__editor .wc-editor__toolbar {
-  flex-wrap: wrap;
+/*
+ * Barra de novela: una sola fila fina. Los controles primarios quedan a la
+ * vista y los secundarios viven en el menú «⋯»; si aun así no cabe (por
+ * ejemplo, con controles extra), la barra desplaza en horizontal en vez de
+ * romper la fila. Sus controles no se comprimen al desplazar.
+ */
+.wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel'] {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel'] > * {
+  flex: 0 0 auto;
 }
 
 /*
