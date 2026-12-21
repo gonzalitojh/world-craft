@@ -3755,6 +3755,18 @@
   font-weight: var(--weight-semibold);
 }
 
+.wc-editor__glyph--underline {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+/* Agrupación visual de controles afines (alineación) dentro de la barra. */
+.wc-editor__group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 /* C6: en la barra el borde de un control deshabilitado es transparente para no
  * competir con el marco de la propia barra. Es un ajuste local: el primitivo
  * `--disabled-border` sigue vigente en el resto de la aplicación. */

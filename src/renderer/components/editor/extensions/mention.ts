@@ -9,6 +9,7 @@
  * transacciones de ProseMirror, nunca con HTML.
  */
 import { Extension, getMarkRange, type Editor } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import type { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
@@ -208,11 +209,13 @@ export function insertMention(
   const nodes = needsSpace ? [mention, space] : [mention];
 
   try {
-    const transaction = state.tr.replaceWith(
-      mentionState.from,
-      mentionState.to,
-      nodes,
-    );
+    const transaction = state.tr;
+
+    // La mención es su propio paso de deshacer: no se funde con la escritura
+    // del disparador ni con la edición siguiente.
+    closeHistory(transaction);
+    transaction.replaceWith(mentionState.from, mentionState.to, nodes);
+
     const cursor =
       mentionState.from + entity.name.length + (needsSpace ? 1 : 0);
 

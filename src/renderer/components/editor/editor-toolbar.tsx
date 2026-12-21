@@ -16,6 +16,10 @@ import type { Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import type { ReactNode } from 'react';
 
+import {
+  isEntityTextAlign,
+  type EntityTextAlign,
+} from '../../../shared/contracts/entities';
 import { useMessages } from '../../i18n/provider';
 import { IconButton } from '../icon-button';
 import { Menu, type MenuItem } from '../menu';
@@ -149,6 +153,45 @@ function OrderedListIcon() {
   );
 }
 
+/** Variantes del icono de alineación. */
+type AlignIconVariant = 'left' | 'center' | 'right' | 'justify';
+
+/** Líneas de texto de cada alineación en un lienzo de 20 × 20. */
+const ALIGN_LINES: Record<AlignIconVariant, readonly string[]> = {
+  left: ['M3 5h14', 'M3 10h8', 'M3 15h11'],
+  center: ['M3 5h14', 'M6 10h8', 'M5 15h10'],
+  right: ['M3 5h14', 'M9 10h8', 'M6 15h11'],
+  justify: ['M3 5h14', 'M3 10h14', 'M3 15h14'],
+};
+
+/** Icono de alineación: líneas de texto con la distribución indicada. */
+function AlignIcon({ variant }: { readonly variant: AlignIconVariant }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {ALIGN_LINES[variant].map((line) => (
+        <path key={line} d={line} />
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * Alineación del bloque bajo el cursor; ausente equivale a izquierda.
+ */
+function currentAlignment(editor: Editor | null): EntityTextAlign {
+  const value = editor?.state.selection.$from.parent.attrs.textAlign;
+
+  return isEntityTextAlign(value) ? value : 'left';
+}
+
 /**
  * Envuelve la selección con comillas angulares («»), sin duplicar las que ya
  * estén presentes en el texto o en sus bordes. La inserción es un paso propio
@@ -214,6 +257,17 @@ export function EditorToolbar({
     !selection.empty &&
     selection.$from.parent.inlineContent &&
     selection.$to.parent.inlineContent;
+  // La alineación del bloque bajo el cursor decide qué botón se pinta pulsado.
+  const alignment = currentAlignment(editor);
+  const alignmentControls: readonly {
+    readonly value: EntityTextAlign;
+    readonly label: string;
+  }[] = [
+    { value: 'left', label: messages.entities.editor.alignLeft },
+    { value: 'center', label: messages.entities.editor.alignCenter },
+    { value: 'right', label: messages.entities.editor.alignRight },
+    { value: 'justify', label: messages.entities.editor.alignJustify },
+  ];
 
   /** Cierra el selector de menciones cuando cualquier menú se abre. */
   const handleMenuOpenChange = (open: boolean): void => {
@@ -311,17 +365,8 @@ export function EditorToolbar({
       label: messages.entities.editor.strike,
       role: 'menuitemcheckbox',
       checked: editor?.isActive('strike') ?? false,
-      // Hasta que el esquema declare la marca (#414/#415) el ítem se pinta
-      // deshabilitado en lugar de romper el menú.
-      disabled: editor?.schema.marks.strike === undefined,
       onSelect: () => {
-        // Además del estado deshabilitado, la acción se protege por si el
-        // esquema pierde la marca entre el render y la pulsación.
-        if (editor?.schema.marks.strike === undefined) {
-          return;
-        }
-
-        editor.chain().focus().toggleStrike().run();
+        editor?.chain().focus().toggleStrike().run();
       },
     },
     {
@@ -389,6 +434,24 @@ export function EditorToolbar({
       }}
     />
   );
+  /** Subrayado: solo la variante de novela lo lleva en la barra. */
+  const underlineButton = (
+    <IconButton
+      label={messages.entities.editor.underline}
+      icon={
+        <span
+          className="wc-editor__glyph wc-editor__glyph--underline"
+          data-glyph={messages.entities.editor.underlineShort}
+          aria-hidden="true"
+        />
+      }
+      pressed={editor?.isActive('underline') ?? false}
+      disabled={controlsDisabled}
+      onClick={() => {
+        editor?.chain().focus().toggleUnderline().run();
+      }}
+    />
+  );
   /** Enlace y mención: el mismo par en ambas variantes, ausente con `off`. */
   const linkControls =
     entityLinks === 'off' ? null : (
@@ -448,6 +511,26 @@ export function EditorToolbar({
           <span className="wc-editor__divider" aria-hidden="true" />
           {boldButton}
           {italicButton}
+          {underlineButton}
+          <span className="wc-editor__divider" aria-hidden="true" />
+          <div
+            className="wc-editor__group"
+            role="group"
+            aria-label={messages.entities.editor.alignGroup}
+          >
+            {alignmentControls.map(({ value, label }) => (
+              <IconButton
+                key={value}
+                label={label}
+                icon={<AlignIcon variant={value} />}
+                pressed={editor !== null && alignment === value}
+                disabled={controlsDisabled}
+                onClick={() => {
+                  editor?.chain().focus().setTextAlign(value).run();
+                }}
+              />
+            ))}
+          </div>
           <span className="wc-editor__divider" aria-hidden="true" />
           <IconButton
             label={messages.entities.editor.bulletList}

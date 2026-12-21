@@ -7,6 +7,7 @@
  * candidatas y notifica los cambios y las aperturas de enlaces internos. El
  * manuscrito de M3 podrá usarlo con la misma API.
  */
+import { Extension } from '@tiptap/core';
 import Link from '@tiptap/extension-link';
 import type { MarkType, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
@@ -32,8 +33,11 @@ import {
 
 import {
   ENTITY_LINK_PREFIX,
+  isEntityTextAlign,
   type EntityRichTextDocument,
+  type EntityRichTextNode,
   type EntitySummary,
+  type EntityTextAlign,
 } from '../../../shared/contracts/entities';
 import { UUID_V7_PATTERN } from '../../../shared/entities/uuid';
 import { useMessages } from '../../i18n/provider';
@@ -108,6 +112,109 @@ export const SPELLCHECK_DEBOUNCE_MS = 300;
  * ms, cuando el navegador no queda ocioso.
  */
 export const SPELLCHECK_IDLE_TIMEOUT_MS = 1000;
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    entityTextAlign: {
+      /** Aplica una alineación a los párrafos y títulos de la selección. */
+      setTextAlign: (alignment: EntityTextAlign) => ReturnType;
+      /** Devuelve la alineación por defecto a los bloques de la selección. */
+      unsetTextAlign: () => ReturnType;
+    };
+  }
+}
+
+/**
+ * Documento serializable a partir del JSON del editor.
+ *
+ * Al declarar `textAlign`, ProseMirror serializa `attrs` en cada párrafo y
+ * título aunque la alineación no se haya fijado. Se retiran los atributos sin
+ * valor (y el `attrs` vacío) para que lo emitido sea idéntico a lo guardado y
+ * no ensucie borradores ni dispare sincronizaciones.
+ */
+function toEntityDocument(
+  document: EntityRichTextDocument,
+): EntityRichTextDocument {
+  const clean = (node: EntityRichTextNode): EntityRichTextNode => {
+    const { attrs: rawAttrs, ...rest } = node;
+    const attrs = Object.entries(rawAttrs ?? {}).filter(
+      ([, value]) => value !== undefined,
+    );
+
+    return {
+      ...rest,
+      ...(attrs.length === 0 ? {} : { attrs: Object.fromEntries(attrs) }),
+      ...(node.content === undefined
+        ? {}
+        : { content: node.content.map(clean) }),
+    };
+  };
+
+  return { type: 'doc', content: (document.content ?? []).map(clean) };
+}
+
+/**
+ * Alineación de párrafos y títulos con los valores del contrato compartido.
+ *
+ * Extensión local mínima, sin paquete externo: declara `textAlign` como
+ * atributo global de los bloques de texto, lo refleja en el DOM con
+ * `text-align` y expone `setTextAlign`/`unsetTextAlign`. La alineación ausente
+ * equivale a izquierda y no se guarda, así el JSON del documento queda limpio.
+ */
+const alignmentExtension = Extension.create({
+  name: 'entityTextAlign',
+  addGlobalAttributes() {
+    return [
+      {
+        types: ['paragraph', 'heading'],
+        attributes: {
+          textAlign: {
+            // Sin valor por defecto explícito el esquema de ProseMirror
+            // rechazaría crear bloques sin el atributo; `undefined` lo deja
+            // ausente y el contrato lo interpreta como izquierda.
+            default: undefined,
+            parseHTML: (element) => {
+              const value = element.style.textAlign;
+
+              return isEntityTextAlign(value) ? value : undefined;
+            },
+            renderHTML: (attributes) => {
+              const value = attributes.textAlign;
+
+              return isEntityTextAlign(value) && value !== 'left'
+                ? { style: `text-align: ${value}` }
+                : {};
+            },
+          },
+        },
+      },
+    ];
+  },
+  addCommands() {
+    return {
+      setTextAlign:
+        (alignment) =>
+        ({ commands }) => {
+          const value = alignment === 'left' ? undefined : alignment;
+
+          // Ambos tipos comparten la transacción de la cadena: un solo paso de
+          // historial aunque la selección mezcle párrafos y títulos.
+          commands.updateAttributes('paragraph', { textAlign: value });
+          commands.updateAttributes('heading', { textAlign: value });
+
+          return true;
+        },
+      unsetTextAlign:
+        () =>
+        ({ commands }) => {
+          commands.updateAttributes('paragraph', { textAlign: undefined });
+          commands.updateAttributes('heading', { textAlign: undefined });
+
+          return true;
+        },
+    };
+  },
+});
 
 /** Rango de un enlace resuelto sobre el documento. */
 interface LinkRange {
@@ -267,12 +374,11 @@ export function RichTextEditor({
         heading: { levels: [1, 2, 3] },
         code: false,
         codeBlock: false,
-        strike: false,
-        underline: false,
         horizontalRule: false,
         trailingNode: false,
         link: false,
       }),
+      alignmentExtension,
       Link.configure({
         openOnClick: false,
         autolink: false,
@@ -304,7 +410,9 @@ export function RichTextEditor({
       },
     },
     onUpdate: ({ editor: current }) => {
-      onChangeRef.current(current.getJSON() as EntityRichTextDocument);
+      onChangeRef.current(
+        toEntityDocument(current.getJSON() as EntityRichTextDocument),
+      );
     },
   });
 
@@ -572,8 +680,10 @@ export function RichTextEditor({
       return;
     }
 
-    const current = JSON.stringify(editor.getJSON());
-    const next = JSON.stringify(document ?? EMPTY_DOCUMENT);
+    const current = JSON.stringify(
+      toEntityDocument(editor.getJSON() as EntityRichTextDocument),
+    );
+    const next = JSON.stringify(toEntityDocument(document ?? EMPTY_DOCUMENT));
 
     if (current !== next) {
       editor.commands.setContent((document ?? EMPTY_DOCUMENT) as never, {

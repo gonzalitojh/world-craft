@@ -14,7 +14,10 @@ import {
   type EntityRichTextNode,
   type EntitySummary,
 } from '@/shared/contracts/entities';
-import { plainTextToRichTextDocument } from '@/shared/entities/description';
+import {
+  plainTextToRichTextDocument,
+  validateEntityDescription,
+} from '@/shared/entities/description';
 import type { Editor } from '@tiptap/react';
 
 const formats = createFormatters('es');
@@ -1102,6 +1105,11 @@ describe('editor de novela', () => {
         messages.entities.editor.styleMenu,
         messages.entities.editor.bold,
         messages.entities.editor.italic,
+        messages.entities.editor.underline,
+        messages.entities.editor.alignLeft,
+        messages.entities.editor.alignCenter,
+        messages.entities.editor.alignRight,
+        messages.entities.editor.alignJustify,
         messages.entities.editor.bulletList,
         messages.entities.editor.orderedList,
         messages.writing.editor.dialogue,
@@ -1112,6 +1120,12 @@ describe('editor de novela', () => {
       ]) {
         expect(within(toolbar).getByRole('button', { name })).toBeVisible();
       }
+
+      expect(
+        within(toolbar).getByRole('group', {
+          name: messages.entities.editor.alignGroup,
+        }),
+      ).toBeVisible();
 
       // Las acciones de novela viven en la barra, no duplicadas en la fila.
       expect(
@@ -1202,13 +1216,13 @@ describe('editor de novela', () => {
         }),
       );
 
-      // El esquema del editor aún no declara `strike` y la página no pasa el
-      // callback del separador; sin selección tampoco hay nada que entrecomillar.
+      // La página no pasa el callback del separador y sin selección tampoco
+      // hay nada que entrecomillar; las marcas del esquema ya están activas.
       expect(
         screen.getByRole('menuitemcheckbox', {
           name: messages.entities.editor.strike,
         }),
-      ).toBeDisabled();
+      ).toBeEnabled();
       expect(
         screen.getByRole('menuitem', {
           name: messages.entities.editor.sceneSeparator,
@@ -1496,6 +1510,214 @@ describe('editor de novela', () => {
       expect(ordered).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it('subraya y tacha la selección, expone su estado y guarda un documento válido', async () => {
+      const { editorRef, onChange } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+      });
+
+      const underline = screen.getByRole('button', {
+        name: messages.entities.editor.underline,
+      });
+
+      expect(underline).toHaveAttribute('aria-pressed', 'false');
+
+      await user.click(underline);
+
+      expect(underline).toHaveAttribute('aria-pressed', 'true');
+      expect(editor.isActive('underline')).toBe(true);
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+      await user.click(
+        screen.getByRole('menuitemcheckbox', {
+          name: messages.entities.editor.strike,
+        }),
+      );
+
+      expect(editor.isActive('strike')).toBe(true);
+      expect(
+        validateEntityDescription(vi.mocked(onChange).mock.calls.at(-1)?.[0])
+          .ok,
+      ).toBe(true);
+    });
+
+    it('aplica las cuatro alineaciones, marca la activa y las guarda', async () => {
+      const { editorRef, onChange } = renderWritingEditor({
+        document: richDocument('Hola'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(1);
+      });
+
+      const button = (label: string): HTMLElement =>
+        screen.getByRole('button', { name: label });
+      const paragraph = (): HTMLElement => {
+        const element = editorElement().querySelector('p');
+
+        if (element === null) {
+          throw new Error('No se encontró el párrafo.');
+        }
+
+        return element;
+      };
+
+      expect(button(messages.entities.editor.alignLeft)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      for (const [value, label] of [
+        ['center', messages.entities.editor.alignCenter],
+        ['right', messages.entities.editor.alignRight],
+        ['justify', messages.entities.editor.alignJustify],
+      ] as const) {
+        await user.click(button(label));
+
+        expect(editor.getAttributes('paragraph').textAlign).toBe(value);
+        expect(button(label)).toHaveAttribute('aria-pressed', 'true');
+        expect(button(messages.entities.editor.alignLeft)).toHaveAttribute(
+          'aria-pressed',
+          'false',
+        );
+        expect(paragraph()).toHaveStyle({ textAlign: value });
+      }
+
+      // Izquierda es la alineación por defecto: se retira el atributo.
+      await user.click(button(messages.entities.editor.alignLeft));
+
+      expect(editor.getAttributes('paragraph').textAlign).toBeUndefined();
+      expect(button(messages.entities.editor.alignLeft)).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(paragraph().getAttribute('style')).toBeNull();
+
+      expect(
+        validateEntityDescription(vi.mocked(onChange).mock.calls.at(-1)?.[0])
+          .ok,
+      ).toBe(true);
+    });
+
+    it('alinear varios bloques ocupa un solo paso de historial', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola\nmundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection({
+          from: 1,
+          to: editor.state.doc.content.size - 1,
+        });
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.alignCenter,
+        }),
+      );
+
+      expect(editor.state.doc.childCount).toBe(2);
+      editor.state.doc.forEach((node) => {
+        expect(node.attrs.textAlign).toBe('center');
+      });
+
+      // Un solo undo revierte los dos bloques: la alineación es un paso.
+      await act(async () => {
+        editor.commands.undo();
+      });
+
+      editor.state.doc.forEach((node) => {
+        expect(node.attrs.textAlign).toBeUndefined();
+      });
+    });
+
+    it('alinea también los párrafos dentro de listas', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Uno'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(1);
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.bulletList,
+        }),
+      );
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.alignRight,
+        }),
+      );
+
+      let textAlign: unknown;
+
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === 'paragraph') {
+          textAlign = node.attrs.textAlign;
+        }
+      });
+
+      expect(textAlign).toBe('right');
+      expect(
+        screen.getByRole('button', {
+          name: messages.entities.editor.alignRight,
+        }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('conserva marcas y alineación de un documento heredado', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: {
+          type: 'doc',
+          content: [
+            {
+              type: 'paragraph',
+              attrs: { textAlign: 'justify' },
+              content: [
+                {
+                  type: 'text',
+                  text: 'Hola',
+                  marks: [{ type: 'underline' }, { type: 'strike' }],
+                },
+              ],
+            },
+          ],
+        },
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(2);
+      });
+
+      expect(editor.getJSON().content?.[0]?.attrs?.textAlign).toBe('justify');
+      expect(editor.isActive('underline')).toBe(true);
+      expect(editor.isActive('strike')).toBe(true);
+      expect(
+        screen.getByRole('button', {
+          name: messages.entities.editor.alignJustify,
+        }),
+      ).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('en ventana estrecha la barra de novela no envuelve y se desplaza', () => {
       // jsdom no calcula layout: se fija el contrato CSS que evita que la fila
       // se rompa cuando el centro de la página se estrecha. La revisión visual
@@ -1550,6 +1772,11 @@ describe('editor de novela', () => {
         messages.entities.editor.styleMenu,
         messages.entities.editor.bold,
         messages.entities.editor.italic,
+        messages.entities.editor.underline,
+        messages.entities.editor.alignLeft,
+        messages.entities.editor.alignCenter,
+        messages.entities.editor.alignRight,
+        messages.entities.editor.alignJustify,
         messages.entities.editor.bulletList,
         messages.entities.editor.orderedList,
         messages.writing.editor.dialogue,
