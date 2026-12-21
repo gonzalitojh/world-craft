@@ -33,7 +33,6 @@ import type { EntityRichTextDocument } from '../../shared/contracts/entities';
 import type {
   WritingChapterStatus,
   WritingChapterSummary,
-  WritingMarginNote,
   WritingSceneSeparator,
 } from '../../shared/contracts/writing';
 import { Button } from '../components/button';
@@ -46,10 +45,7 @@ import { cx } from '../lib/class-names';
 import { WritingChaptersPanel } from './writing-chapters-panel';
 import { WritingEditor } from './writing-editor';
 import { WritingLexiconPanel } from './writing-lexicon-panel';
-import {
-  WritingMarginNotes,
-  type MarginNotesStatus,
-} from './writing-margin-notes';
+import { WritingMarginNotes } from './writing-margin-notes';
 import {
   useWritingAutosave,
   type WritingAutosaveState,
@@ -80,6 +76,8 @@ type ChapterSnapshot =
       readonly status: 'ready';
       readonly title: string;
       readonly draft: EntityRichTextDocument | null;
+      /** Nota de autor única del capítulo; se edita en el lateral. */
+      readonly note: string | null;
     })
   | (ChapterSnapshotIds & { readonly status: 'error' });
 
@@ -843,9 +841,18 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const pillRef = useRef<HTMLDivElement | null>(null);
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  // Léxico del mundo: acceso secundario en un popover anclado a su botón, no
+  // una tarjeta apilada. Se cierra con Escape, con un clic fuera o al cambiar
+  // de capítulo; el panel es autocontenido y hace su propia carga.
+  const [lexiconOpen, setLexiconOpen] = useState(false);
+  const lexiconId = useId();
+  const lexiconRef = useRef<HTMLDivElement | null>(null);
+  const lexiconButtonRef = useRef<HTMLButtonElement | null>(null);
+
   if (settingsChapterKey !== chapterKey) {
     setSettingsChapterKey(chapterKey);
     setSettingsOpen(false);
+    setLexiconOpen(false);
   }
 
   // Estado y separadores viven fuera del snapshot a propósito: escribir solo
@@ -861,27 +868,9 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const [separatorsPending, setSeparatorsPending] = useState(false);
   const [separatorsError, setSeparatorsError] = useState(false);
 
-  // Notas al margen: el plegado es de la página y sobrevive al cambio de
-  // capítulo; la lista y su lectura pertenecen al capítulo activo, así que se
-  // identifican por la misma clave y una respuesta tardía no pisa a otro.
-  const [marginNotesOpen, setMarginNotesOpen] = useState(false);
-  const [marginNotes, setMarginNotes] = useState<readonly WritingMarginNote[]>(
-    [],
-  );
-  const [marginNotesState, setMarginNotesState] = useState<{
-    readonly key: string | null;
-    readonly status: MarginNotesStatus;
-  }>({ key: null, status: 'idle' });
-  const [marginNotesToken, setMarginNotesToken] = useState(0);
-
-  // Léxico del mundo: el plegado es de la página y el panel es autocontenido
-  // (él hace su propia carga); al cambiar de mundo se remonta con su clave y
-  // descarta el estado anterior.
-  const [lexiconOpen, setLexiconOpen] = useState(false);
-
   // Columna de apoyo: el plegado global es de la página y sobrevive al cambio
-  // de capítulo; cada tarjeta conserva además su propio estado. En ventanas
-  // estrechas arranca plegada para que la hoja conserve la prioridad.
+  // de capítulo. En ventanas estrechas arranca plegada para que la hoja
+  // conserve la prioridad.
   const [supportOpen, setSupportOpen] = useState(initialSupportColumnOpen);
   const supportTitleId = useId();
   const supportBodyId = useId();
@@ -1062,6 +1051,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         status: 'ready',
         title: result.data.title,
         draft: result.data.document,
+        note: result.data.authorNote ?? null,
       });
     };
 
@@ -1080,67 +1070,13 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     };
   }, [api, flush, worldId, bookId, chapterId, revision]);
 
-  // Sin resultado para la clave abierta se pinta «cargando»: el efecto no fija
-  // estado de forma síncrona.
-  const marginNotesStatus: MarginNotesStatus = !marginNotesOpen
-    ? 'idle'
-    : marginNotesState.key === chapterKey
-      ? marginNotesState.status
-      : 'loading';
-  // Las notas de otro capítulo nunca se pintan con la clave nueva.
-  const currentMarginNotes =
-    marginNotesState.key === chapterKey ? marginNotes : [];
-
-  useEffect(() => {
-    if (!marginNotesOpen) {
-      return;
-    }
-
-    const key = chapterKey;
-    let cancelled = false;
-
-    // Carga diferida para no fijar estado de forma síncrona en el efecto.
-    const timer = window.setTimeout(() => {
-      void api
-        .listMarginNotes({ worldId, chapterId })
-        .then((result) => {
-          if (cancelled) {
-            return;
-          }
-
-          if (!result.ok) {
-            setMarginNotesState({ key, status: 'error' });
-            return;
-          }
-
-          setMarginNotes(result.data);
-          setMarginNotesState({ key, status: 'ready' });
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setMarginNotesState({ key, status: 'error' });
-          }
-        });
-    }, 0);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [api, chapterKey, chapterId, marginNotesOpen, marginNotesToken, worldId]);
-
-  const toggleMarginNotes = useCallback((open: boolean): void => {
-    setMarginNotesOpen(open);
-  }, []);
-
   const toggleSupport = useCallback((open: boolean): void => {
     setSupportOpen(open);
   }, []);
 
-  // El plegado del léxico tampoco toca el editor: solo cambia el ancho de la
-  // página y la visibilidad del panel.
-  const toggleLexicon = useCallback((open: boolean): void => {
-    setLexiconOpen(open);
+  // Cerrar el léxico no toca el editor: solo oculta el popover anclado.
+  const closeLexicon = useCallback((): void => {
+    setLexiconOpen(false);
   }, []);
 
   const toggleChapters = useCallback((open: boolean): void => {
@@ -1222,17 +1158,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       });
   }, [api, worldId, bookId, onOpenChapter]);
 
-  // Tras una mutación del panel solo se recargan las notas: el borrador del
-  // editor y su cola de autoguardado no se tocan.
-  const reloadMarginNotes = useCallback((): void => {
-    setMarginNotesToken((token) => token + 1);
-  }, []);
-
-  const retryMarginNotes = useCallback((): void => {
-    setMarginNotesState({ key: chapterKey, status: 'loading' });
-    setMarginNotesToken((token) => token + 1);
-  }, [chapterKey]);
-
   // Sin distracciones se sale con Escape. Se respeta el Escape que ya consumió
   // un menú o diálogo abierto para no cerrar dos capas de golpe.
   useEffect(() => {
@@ -1291,6 +1216,31 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       document.removeEventListener('mousedown', handlePointerDown);
     };
   }, [settingsOpen]);
+
+  // El popover del léxico se cierra al pulsar fuera de su anclaje; con el
+  // panel cerrado no hay listener.
+  useEffect(() => {
+    if (!lexiconOpen) {
+      return;
+    }
+
+    const handlePointerDown = (event: MouseEvent): void => {
+      const target = event.target;
+
+      if (
+        target instanceof Node &&
+        lexiconRef.current?.contains(target) !== true
+      ) {
+        setLexiconOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [lexiconOpen]);
 
   const updateReading = useCallback(
     (patch: Partial<ReadingPreferences>): void => {
@@ -1559,6 +1509,18 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     event.stopPropagation();
     setSettingsOpen(false);
     settingsButtonRef.current?.focus();
+  };
+
+  /** Escape cierra el léxico y devuelve el foco a su botón. */
+  const handleLexiconKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (!lexiconOpen || event.key !== 'Escape') {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    setLexiconOpen(false);
+    lexiconButtonRef.current?.focus();
   };
 
   // Solo se aceptan ediciones de la lectura vigente: una transición tardía de
@@ -1878,10 +1840,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                         onChangeGoal={changeGoal}
                       />
                       {activeGoal !== null && activeGoal > 0 ? (
-                        <GoalProgress
-                          goal={activeGoal}
-                          wordCount={wordCount}
-                        />
+                        <GoalProgress goal={activeGoal} wordCount={wordCount} />
                       ) : null}
                       <ChapterMeta
                         status={chapterStatus}
@@ -1900,11 +1859,11 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             </>
           ) : null}
           {/*
-           * Columna de apoyo derecha: plegable desde su cabecera y con el
-           * estado de cada tarjeta independiente. El léxico se mantiene
-           * montado entre capítulos (pertenece al mundo); las notas solo
-           * existen con el capítulo listo y se remontan por capítulo con su
-           * clave. Plegada, solo mide su botón y devuelve el ancho a la hoja.
+           * Columna de apoyo derecha: plegable desde su cabecera. Solo monta
+           * la tarjeta de nota del capítulo, remontada por capítulo con su
+           * clave. El léxico vive en un popover anclado a su botón, no
+           * apilado como tarjeta permanente. Plegada, solo mide su cabecera y
+           * devuelve el ancho a la hoja.
            */}
           <aside
             className="wc-writing-chapter-page__support"
@@ -1918,37 +1877,66 @@ export const WritingChapterPage = memo(function WritingChapterPage({
               >
                 {writing.support.title}
               </h3>
-              {supportOpen ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-expanded={true}
-                  aria-controls={supportBodyId}
-                  onClick={() => {
-                    toggleSupport(false);
-                  }}
+              <div className="wc-writing-chapter-page__support-actions">
+                <div
+                  className="wc-writing-chapter-page__lexicon"
+                  ref={lexiconRef}
+                  onKeyDown={handleLexiconKeyDown}
                 >
-                  {writing.support.collapse}
-                </Button>
-              ) : (
-                <IconButton
-                  label={writing.support.expand}
-                  icon={<ExpandSupportIcon />}
-                  size="sm"
-                  aria-expanded={false}
-                  aria-controls={supportBodyId}
-                  onClick={() => {
-                    toggleSupport(true);
-                  }}
-                />
-              )}
+                  <Button
+                    ref={lexiconButtonRef}
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={lexiconOpen}
+                    aria-controls={lexiconOpen ? lexiconId : undefined}
+                    onClick={() => {
+                      setLexiconOpen((open) => !open);
+                    }}
+                  >
+                    {writing.support.lexicon}
+                  </Button>
+                  {lexiconOpen ? (
+                    <div
+                      className="wc-writing-chapter-page__lexicon-panel"
+                      id={lexiconId}
+                      role="group"
+                      aria-label={writing.lexicon.title}
+                    >
+                      <WritingLexiconPanel
+                        key={worldId}
+                        worldId={worldId}
+                        open={true}
+                        onToggle={closeLexicon}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                {supportOpen ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={true}
+                    aria-controls={supportBodyId}
+                    onClick={() => {
+                      toggleSupport(false);
+                    }}
+                  >
+                    {writing.support.collapse}
+                  </Button>
+                ) : (
+                  <IconButton
+                    label={writing.support.expand}
+                    icon={<ExpandSupportIcon />}
+                    size="sm"
+                    aria-expanded={false}
+                    aria-controls={supportBodyId}
+                    onClick={() => {
+                      toggleSupport(true);
+                    }}
+                  />
+                )}
+              </div>
             </header>
-            {/*
-             * Tarjetas de apoyo apiladas: notas del capítulo y léxico del
-             * mundo. Las notas del libro o del proyecto todavía no tienen
-             * modelo de datos en el contrato de escritura: su hueco queda
-             * documentado aquí y no se simulan.
-             */}
             <div
               className="wc-writing-chapter-page__support-body"
               id={supportBodyId}
@@ -1958,21 +1946,11 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                 <WritingMarginNotes
                   key={chapterKey}
                   worldId={worldId}
+                  bookId={bookId}
                   chapterId={chapterId}
-                  open={marginNotesOpen}
-                  onToggle={toggleMarginNotes}
-                  notes={currentMarginNotes}
-                  status={marginNotesStatus}
-                  onRetry={retryMarginNotes}
-                  onChanged={reloadMarginNotes}
+                  note={readyChapter.note}
                 />
               ) : null}
-              <WritingLexiconPanel
-                key={worldId}
-                worldId={worldId}
-                open={lexiconOpen}
-                onToggle={toggleLexicon}
-              />
             </div>
           </aside>
         </div>

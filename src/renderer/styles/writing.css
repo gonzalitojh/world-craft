@@ -439,41 +439,48 @@
 }
 
 /*
- * Tarjetas apiladas: superficie elevada y sombra tenue para flotar sobre la
- * página sin empujar la hoja. Dentro de la columna las listas no vuelven a
- * scrollear: el scroll es único, el del cuerpo.
+ * La tarjeta de nota flota sobre la página con superficie elevada y sombra
+ * tenue, sin empujar la hoja.
  */
-.wc-writing-chapter-page__support-body > .wc-writing-margin-notes,
-.wc-writing-chapter-page__support-body > .wc-writing-lexicon-panel {
+.wc-writing-chapter-page__support-body > .wc-writing-margin-notes {
   flex: 0 0 auto;
   background-color: var(--surface-raised);
   box-shadow: var(--shadow-1);
 }
 
-.wc-writing-chapter-page__support .wc-writing-margin-notes__list,
-.wc-writing-chapter-page__support .wc-writing-lexicon-panel__groups {
-  max-block-size: none;
-}
-
-/* Una tarjeta plegada se queda en su cabecera: sin caja ni sombra que
- * ensucie la columna. */
-.wc-writing-chapter-page__support-body
-  > .wc-writing-margin-notes[data-open='false'],
-.wc-writing-chapter-page__support-body
-  > .wc-writing-lexicon-panel[data-open='false'] {
-  border-color: transparent;
-  background-color: transparent;
-  box-shadow: none;
-  padding-block: var(--space-2);
-}
-
-/* Dentro de la columna la cabecera plegada del léxico es una sola fila: hay
- * ancho de sobra y así el panel no parece vacío. */
-.wc-writing-chapter-page__support
-  .wc-writing-lexicon-panel[data-open='false']
-  .wc-writing-lexicon-panel__header {
-  flex-direction: row;
+/* Cabecera de la columna: las acciones se agrupan sin robar ancho al título. */
+.wc-writing-chapter-page__support-actions {
+  display: flex;
   align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/*
+ * Léxico como acceso secundario: el botón ancla un popover que flota sobre la
+ * hoja y nunca la desplaza. El panel conserva toda su gestión dentro.
+ */
+.wc-writing-chapter-page__lexicon {
+  position: relative;
+  min-width: 0;
+}
+
+.wc-writing-chapter-page__lexicon-panel {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  z-index: var(--z-overlay);
+  inline-size: min(22rem, calc(100vw - var(--space-6) - var(--space-3)));
+  max-block-size: min(
+    32rem,
+    calc(100dvh - var(--topbar-height) - var(--space-9))
+  );
+  padding: var(--space-3);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-2);
 }
 
 /* Controles de sesión: alternan la lectura sin tocar el documento. */
@@ -831,8 +838,7 @@
 .wc-writing-chapter-page--focus .wc-writing-editor__actions,
 .wc-writing-chapter-page--focus .wc-editor__toolbar,
 .wc-writing-chapter-page--focus .wc-writing-chapter-page__chapters,
-.wc-writing-chapter-page--focus .wc-writing-chapter-page__support,
-.wc-writing-chapter-page--focus .wc-writing-margin-notes {
+.wc-writing-chapter-page--focus .wc-writing-chapter-page__support {
   display: none;
 }
 
@@ -844,11 +850,6 @@
 
 /* --- Notas al margen ------------------------------------------------------ */
 
-/*
- * Panel lateral plegable del capítulo: superficie propia para no confundirse
- * con el manuscrito, lista con scroll acotado cuando hay muchas notas y texto
- * que nunca desborda en horizontal.
- */
 /*
  * Hoja central: ocupa el alto de la fila y deja que el área de escritura crezca
  * con el texto. El ancho de lectura lo acota el propio editor y se centra con
@@ -862,6 +863,12 @@
   min-block-size: 0;
 }
 
+/* --- Nota del capítulo ---------------------------------------------------- */
+
+/*
+ * Tarjeta de nota única: superficie propia para no confundirse con el
+ * manuscrito y un textarea que nunca desborda en horizontal.
+ */
 .wc-writing-margin-notes {
   display: flex;
   flex: 0 1 auto;
@@ -876,9 +883,10 @@
 
 .wc-writing-margin-notes__header {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 
@@ -889,118 +897,24 @@
   line-height: var(--leading-normal);
 }
 
+/* Estado del guardado: discreto, junto al título y sin mover el textarea. */
+.wc-writing-margin-notes__state {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-snug);
+}
+
 .wc-writing-margin-notes__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-/* `hidden` es un estilo del navegador y pierde frente a `display: flex`: sin
- * esta regla el cuerpo plegado seguiría pintándose. */
-.wc-writing-margin-notes__body[hidden] {
-  display: none;
-}
-
-.wc-writing-margin-notes__composer {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.wc-writing-margin-notes__composer-actions {
+.wc-writing-margin-notes__retry {
   display: flex;
   justify-content: flex-end;
-}
-
-.wc-writing-margin-notes__loading {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.wc-writing-margin-notes__count {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-}
-
-.wc-writing-margin-notes__list {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  max-block-size: 24rem;
-  padding: 0;
-  margin: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.wc-writing-margin-note {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-  padding-block: var(--space-3);
-  overflow-wrap: anywhere;
-}
-
-.wc-writing-margin-note + .wc-writing-margin-note {
-  border-block-start: 1px solid var(--border);
-}
-
-.wc-writing-margin-note__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.wc-writing-margin-note__date {
-  margin-inline-start: auto;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-
-.wc-writing-margin-note__text {
-  margin: 0;
-  color: var(--fg);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-/* Una nota resuelta se distingue por la insignia y se atenúa sin ocultarse. */
-.wc-writing-margin-note--resolved .wc-writing-margin-note__text {
-  color: var(--muted);
-}
-
-.wc-writing-margin-note__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  min-width: 0;
-}
-
-.wc-writing-margin-note__editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.wc-writing-margin-note__editor-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-1);
 }
 
 /*
@@ -1041,15 +955,6 @@
   .wc-writing-chapter-page__support[data-open='false'] {
     justify-self: start;
     inline-size: auto;
-  }
-
-  .wc-writing-margin-notes__list {
-    max-block-size: none;
-  }
-
-  .wc-writing-margin-note__actions,
-  .wc-writing-margin-note__editor-actions {
-    justify-content: flex-start;
   }
 }
 
@@ -1391,9 +1296,7 @@
   body:has(.wc-writing-chapter-page--sheet) .wc-editor__toolbar,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__status,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__chapters,
-  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__support,
-  body:has(.wc-writing-chapter-page--sheet) .wc-writing-margin-notes,
-  body:has(.wc-writing-chapter-page--sheet) .wc-writing-lexicon-panel {
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__support {
     display: none;
   }
 

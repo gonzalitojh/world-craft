@@ -21,12 +21,14 @@ import {
   type EntitySummary,
 } from '@/shared/contracts/entities';
 import { ipcErr, ipcOk, type IpcResult } from '@/shared/contracts/result';
-import type {
-  WorldCraftWritingApi,
+import {
+  WRITING_CHAPTER_NOTE_MAX_LENGTH,
+  type WorldCraftWritingApi,
   WritingChapterCreateInput,
   WritingChapterDetail,
   WritingChapterGetInput,
   WritingChapterListInput,
+  WritingChapterNoteInput,
   WritingChapterSaveInput,
   WritingChapterSetSeparatorsInput,
   WritingChapterSetStatusInput,
@@ -36,11 +38,6 @@ import type {
   WritingLexiconEntry,
   WritingLexiconRemoveResult,
   WritingLexiconUpdateInput,
-  WritingMarginNote,
-  WritingMarginNoteCreateInput,
-  WritingMarginNoteListInput,
-  WritingMarginNoteRemoveResult,
-  WritingMarginNoteUpdateInput,
   WritingSceneSeparator,
 } from '@/shared/contracts/writing';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
@@ -137,19 +134,6 @@ function richDocument(text: string): EntityRichTextDocument {
   return document;
 }
 
-function makeNote(
-  overrides: Partial<WritingMarginNote> = {},
-): WritingMarginNote {
-  return {
-    id: 'note-1',
-    text: 'Revisar la escena del faro.',
-    resolved: false,
-    createdAt: BASE_TIME,
-    updatedAt: BASE_TIME,
-    ...overrides,
-  };
-}
-
 const formats = createFormatters('es');
 
 function makeLexiconEntry(
@@ -232,10 +216,7 @@ type ChapterPageApi = Pick<
   | 'createChapter'
   | 'setChapterStatus'
   | 'setChapterSeparators'
-  | 'listMarginNotes'
-  | 'createMarginNote'
-  | 'updateMarginNote'
-  | 'removeMarginNote'
+  | 'setChapterNote'
   | 'listLexicon'
   | 'createLexiconEntry'
   | 'updateLexiconEntry'
@@ -276,23 +257,10 @@ function installWritingApi(
           }),
         ),
       ),
-    listMarginNotes: async () => ipcOk<readonly WritingMarginNote[]>([]),
-    createMarginNote: async ({ text }: WritingMarginNoteCreateInput) =>
-      ipcOk(makeNote({ text })),
-    updateMarginNote: async ({
-      noteId,
-      text,
-      resolved,
-    }: WritingMarginNoteUpdateInput) =>
+    setChapterNote: async ({ chapterId, note }: WritingChapterNoteInput) =>
       ipcOk(
-        makeNote({
-          id: noteId,
-          ...(text === undefined ? {} : { text }),
-          ...(resolved === undefined ? {} : { resolved }),
-        }),
+        makeDetail(makeChapter({ id: chapterId }), null, { authorNote: note }),
       ),
-    removeMarginNote: async () =>
-      ipcOk<WritingMarginNoteRemoveResult>({ removed: true }),
     listLexicon: async () => ipcOk<readonly WritingLexiconEntry[]>([]),
     createLexiconEntry: async ({ term, category }: WritingLexiconCreateInput) =>
       ipcOk(
@@ -1332,7 +1300,9 @@ describe('página del capítulo', () => {
       controls.getByRole('slider', { name: messages.writing.reading.measure }),
     ).toBeInTheDocument();
     expect(
-      controls.getByRole('slider', { name: messages.writing.appearance.textScale }),
+      controls.getByRole('slider', {
+        name: messages.writing.appearance.textScale,
+      }),
     ).toBeInTheDocument();
     expect(
       controls.getByRole('spinbutton', { name: messages.writing.goal.label }),
@@ -1473,7 +1443,9 @@ describe('página del capítulo', () => {
     await openSettings(user);
 
     fireEvent.change(
-      screen.getByRole('slider', { name: messages.writing.appearance.textScale }),
+      screen.getByRole('slider', {
+        name: messages.writing.appearance.textScale,
+      }),
       { target: { value: '130' } },
     );
 
@@ -2649,203 +2621,190 @@ describe('estado y separadores del capítulo', () => {
   });
 });
 
-describe('notas al margen del capítulo', () => {
-  function notesToggle(): HTMLElement {
-    return screen.getByRole('button', {
-      name: messages.writing.marginNotes.expand,
+describe('nota del capítulo', () => {
+  function noteField(): HTMLElement {
+    return screen.getByRole('textbox', {
+      name: messages.writing.marginNotes.label,
     });
   }
 
-  function collapseButton(): HTMLElement {
-    return screen.getByRole('button', {
-      name: messages.writing.marginNotes.collapse,
+  it('carga la nota guardada del capítulo en el lateral', async () => {
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId }), null, {
+            authorNote: 'Mara duda antes de cruzar.',
+          }),
+        ),
     });
-  }
 
-  it('carga las notas del capítulo activo solo al desplegar el panel', async () => {
-    const user = userEvent.setup();
-    const note = makeNote({ text: 'Revisar el faro.' });
-    const listMarginNotes = vi.fn(async () => ipcOk([note]));
-
-    installWritingApi({ listMarginNotes });
-    renderPage();
-
-    await waitFor(() => {
-      expect(editorContent()).toBeInTheDocument();
-    });
-    // El panel arranca plegado: no pide nada hasta abrirse.
-    expect(listMarginNotes).not.toHaveBeenCalled();
-
-    await user.click(notesToggle());
-
-    expect(await screen.findByText(note.text)).toBeInTheDocument();
-    expect(listMarginNotes).toHaveBeenCalledWith({
-      worldId: WORLD_A,
-      chapterId: 'cap-1',
-    });
-  });
-
-  it('plegar y desplegar no pierde el texto en edición', async () => {
-    installWritingApi();
     renderPage();
 
     await waitFor(() => {
       expect(editorContent()).toBeInTheDocument();
     });
 
-    const user = userEvent.setup();
-
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    expect(noteField()).toHaveValue('Mara duda antes de cruzar.');
+    expect(noteField()).toHaveAttribute(
+      'maxlength',
+      String(WRITING_CHAPTER_NOTE_MAX_LENGTH),
     );
-
-    expect(editorContent()).toHaveTextContent('—');
-
-    await user.click(notesToggle());
-    await user.click(collapseButton());
-
-    // El editor no se remonta: plegar solo oculta el panel de notas.
-    expect(editorContent()).toHaveTextContent('—');
-    expect(notesToggle()).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('una mutación de notas recarga solo las notas sin tocar el borrador', async () => {
-    const user = userEvent.setup();
-    let stored: readonly WritingMarginNote[] = [];
+  it('guarda la nota editada y la conserva al reabrir el capítulo', async () => {
+    let stored: string | null = null;
+    const setChapterNote = vi.fn(
+      async ({ chapterId, note }: WritingChapterNoteInput) => {
+        stored = note;
+
+        return ipcOk(
+          makeDetail(makeChapter({ id: chapterId }), null, {
+            authorNote: note,
+          }),
+        );
+      },
+    );
     const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
       ipcOk(
         makeDetail(
           makeChapter({ id: chapterId }),
           richDocument('Texto estable'),
+          { authorNote: stored },
         ),
       ),
     );
-    const listMarginNotes = vi.fn(async () => ipcOk(stored));
-    const createMarginNote = vi.fn(
-      async ({ text }: WritingMarginNoteCreateInput) => {
-        const created = makeNote({ id: 'note-new', text });
 
-        stored = [created];
+    installWritingApi({ getChapter, setChapterNote });
 
-        return ipcOk(created);
-      },
-    );
-
-    installWritingApi({ getChapter, listMarginNotes, createMarginNote });
-    renderPage();
+    const view = renderPage();
+    const user = userEvent.setup();
 
     await waitFor(() => {
       expect(editorContent()).toHaveTextContent('Texto estable');
     });
 
-    const chapterCalls = getChapter.mock.calls.length;
-    const editorBefore = editorContent().innerHTML;
+    await user.type(noteField(), 'Apuntar el faro');
 
-    await user.click(notesToggle());
-    await screen.findByText(messages.writing.marginNotes.emptyTitle);
+    await waitFor(
+      () => {
+        expect(setChapterNote).toHaveBeenCalledWith({
+          worldId: WORLD_A,
+          bookId: BOOK_A,
+          chapterId: 'cap-1',
+          note: 'Apuntar el faro',
+        });
+      },
+      { timeout: 3_000 },
+    );
+    expect(
+      await screen.findByText(messages.writing.marginNotes.saved),
+    ).toBeInTheDocument();
 
-    await user.type(
-      screen.getByRole('textbox', {
-        name: messages.writing.marginNotes.compose.label,
-      }),
-      'Apuntar el faro',
-    );
-    await user.click(
-      screen.getByRole('button', {
-        name: messages.writing.marginNotes.compose.submit,
-      }),
-    );
+    view.unmount();
+    renderPage();
 
     await waitFor(() => {
-      expect(listMarginNotes).toHaveBeenCalledTimes(2);
+      expect(noteField()).toHaveValue('Apuntar el faro');
     });
-    expect(await screen.findByText('Apuntar el faro')).toBeInTheDocument();
-    // Solo se recargan las notas: el capítulo y el borrador no se vuelven a pedir.
-    expect(getChapter).toHaveBeenCalledTimes(chapterCalls);
-    expect(editorContent().innerHTML).toBe(editorBefore);
+    // La nota es metadato: el documento del capítulo no se toca.
+    expect(editorContent()).toHaveTextContent('Texto estable');
   });
 
-  it('cambiar de capítulo recarga las notas del nuevo y descarta las del anterior', async () => {
+  it('un error de IPC en la nota avisa y permite reintentar', async () => {
     const user = userEvent.setup();
-    const listMarginNotes = vi.fn(
-      async ({ chapterId }: WritingMarginNoteListInput) =>
-        ipcOk(
-          chapterId === 'cap-1'
-            ? [makeNote({ id: 'note-1', text: 'Nota uno' })]
-            : [makeNote({ id: 'note-2', text: 'Nota dos' })],
-        ),
-    );
+    const setChapterNote = vi
+      .fn()
+      .mockResolvedValueOnce(ipcErr('INTERNAL_ERROR'))
+      .mockImplementation(
+        async ({ chapterId, note }: WritingChapterNoteInput) =>
+          ipcOk(
+            makeDetail(makeChapter({ id: chapterId }), null, {
+              authorNote: note,
+            }),
+          ),
+      );
 
-    installWritingApi({ listMarginNotes });
-
-    const view = renderPage('cap-1');
-
-    await waitFor(() => {
-      expect(editorContent()).toBeInTheDocument();
-    });
-
-    await user.click(notesToggle());
-
-    expect(await screen.findByText('Nota uno')).toBeInTheDocument();
-
-    rerenderPage(view, 'cap-2');
-
-    await waitFor(() => {
-      expect(listMarginNotes).toHaveBeenLastCalledWith({
-        worldId: WORLD_A,
-        chapterId: 'cap-2',
-      });
-    });
-    expect(await screen.findByText('Nota dos')).toBeInTheDocument();
-    expect(screen.queryByText('Nota uno')).not.toBeInTheDocument();
-  });
-
-  it('un error de IPC en las notas avisa y reintenta', async () => {
-    const user = userEvent.setup();
-    let failing = true;
-    const listMarginNotes = vi.fn(async () =>
-      failing
-        ? ipcErr('INTERNAL_ERROR')
-        : ipcOk([makeNote({ text: 'Nota recuperada' })]),
-    );
-
-    installWritingApi({ listMarginNotes });
+    installWritingApi({ setChapterNote });
     renderPage();
 
     await waitFor(() => {
       expect(editorContent()).toBeInTheDocument();
     });
 
-    await user.click(notesToggle());
+    await user.type(noteField(), 'Una duda');
 
     expect(
-      await screen.findByText(messages.writing.marginNotes.loadError),
+      await screen.findByText(messages.writing.marginNotes.error),
     ).toBeInTheDocument();
-
-    failing = false;
+    expect(noteField()).toHaveValue('Una duda');
 
     await user.click(
       screen.getByRole('button', { name: messages.writing.marginNotes.retry }),
     );
 
-    expect(await screen.findByText('Nota recuperada')).toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(setChapterNote).toHaveBeenCalledTimes(2);
+      },
+      { timeout: 3_000 },
+    );
+  });
+
+  it('cambiar de capítulo guarda el borrador anterior y carga la nota del nuevo', async () => {
+    const setChapterNote = vi.fn(
+      async ({ chapterId, note }: WritingChapterNoteInput) =>
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId }), null, {
+            authorNote: note,
+          }),
+        ),
+    );
+    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
+      ipcOk(
+        makeDetail(makeChapter({ id: chapterId }), null, {
+          authorNote:
+            chapterId === 'cap-2' ? 'Nota del capítulo dos' : 'Nota del uno',
+        }),
+      ),
+    );
+
+    installWritingApi({ getChapter, setChapterNote });
+
+    const view = renderPage('cap-1');
+
+    await waitFor(() => {
+      expect(noteField()).toHaveValue('Nota del uno');
+    });
+
+    const user = userEvent.setup();
+
+    await user.type(noteField(), ' y algo más');
+
+    // Sin esperar al debounce: el desmontaje del cambio de capítulo lo fuerza.
+    rerenderPage(view, 'cap-2');
+
+    await waitFor(() => {
+      expect(setChapterNote).toHaveBeenCalledWith(
+        expect.objectContaining({
+          chapterId: 'cap-1',
+          note: 'Nota del uno y algo más',
+        }),
+      );
+    });
+    await waitFor(() => {
+      expect(noteField()).toHaveValue('Nota del capítulo dos');
+    });
   });
 });
 
 describe('léxico del mundo en el capítulo', () => {
-  function expandButton(): HTMLElement {
+  function lexiconButton(): HTMLElement {
     return screen.getByRole('button', {
-      name: messages.writing.lexicon.expand,
+      name: messages.writing.support.lexicon,
     });
   }
 
-  function collapseButton(): HTMLElement {
-    return screen.getByRole('button', {
-      name: messages.writing.lexicon.collapse,
-    });
-  }
-
-  it('carga el léxico del mundo solo al desplegar el panel', async () => {
+  it('abre el léxico en un popover anclado solo al pulsarlo', async () => {
     const user = userEvent.setup();
     const entry = makeLexiconEntry({ term: 'Aurelia' });
     const listLexicon = vi.fn(async () =>
@@ -2858,16 +2817,19 @@ describe('léxico del mundo en el capítulo', () => {
     await waitFor(() => {
       expect(editorContent()).toBeInTheDocument();
     });
-    // El panel arranca plegado: no pide nada hasta abrirse.
-    expect(listLexicon).not.toHaveBeenCalled();
 
-    await user.click(expandButton());
+    // El acceso es secundario: nada se pide hasta abrirlo.
+    expect(listLexicon).not.toHaveBeenCalled();
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'false');
+
+    await user.click(lexiconButton());
 
     expect(await screen.findByText(entry.term)).toBeInTheDocument();
     expect(listLexicon).toHaveBeenCalledWith({ worldId: WORLD_A });
+    expect(lexiconButton()).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('plegar y desplegar el léxico no remonta ni altera el editor', async () => {
+  it('Escape cierra el popover y devuelve el foco al botón', async () => {
     installWritingApi();
     renderPage();
 
@@ -2877,68 +2839,54 @@ describe('léxico del mundo en el capítulo', () => {
 
     const user = userEvent.setup();
 
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
-    );
+    await user.click(lexiconButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
 
-    expect(editorContent()).toHaveTextContent('—');
+    await user.keyboard('{Escape}');
 
-    await user.click(expandButton());
-    expect(
-      await screen.findByText(messages.writing.lexicon.emptyTitle),
-    ).toBeInTheDocument();
-    await user.click(collapseButton());
-
-    // El editor no se remonta: plegar solo oculta el panel del léxico.
-    expect(editorContent()).toHaveTextContent('—');
-    expect(expandButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(messages.writing.lexicon.emptyTitle)).toBeNull();
+    expect(lexiconButton()).toHaveFocus();
   });
 
-  it('cambiar de capítulo no recarga el léxico del mundo', async () => {
-    const user = userEvent.setup();
-    const listLexicon = vi.fn(async () =>
-      ipcOk<readonly WritingLexiconEntry[]>([]),
-    );
-    const getChapter = vi.fn(async ({ chapterId }: WritingChapterGetInput) =>
-      ipcOk(
-        makeDetail(
-          makeChapter({ id: chapterId }),
-          richDocument(
-            chapterId === 'cap-2'
-              ? 'Contenido del capítulo dos'
-              : 'Contenido del capítulo uno',
-          ),
-        ),
-      ),
-    );
+  it('un clic fuera cierra el popover', async () => {
+    installWritingApi();
+    renderPage();
 
-    installWritingApi({ listLexicon, getChapter });
+    await waitFor(() => {
+      expect(editorContent()).toBeInTheDocument();
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(lexiconButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
+
+    fireEvent.mouseDown(document.body);
+
+    expect(screen.queryByText(messages.writing.lexicon.emptyTitle)).toBeNull();
+  });
+
+  it('cambiar de capítulo cierra el popover', async () => {
+    installWritingApi();
 
     const view = renderPage('cap-1');
 
     await waitFor(() => {
-      expect(editorContent()).toHaveTextContent('Contenido del capítulo uno');
+      expect(editorContent()).toBeInTheDocument();
     });
 
-    await user.click(expandButton());
-    await screen.findByText(messages.writing.lexicon.emptyTitle);
+    const user = userEvent.setup();
 
-    expect(listLexicon).toHaveBeenCalledTimes(1);
+    await user.click(lexiconButton());
+    await screen.findByText(messages.writing.lexicon.emptyTitle);
 
     rerenderPage(view, 'cap-2');
 
-    // Espera a que el capítulo 2 esté realmente montado antes de contar.
     await waitFor(() => {
-      expect(editorContent()).toHaveTextContent('Contenido del capítulo dos');
+      expect(editorContent()).toBeInTheDocument();
     });
 
-    // Deja correr cualquier carga diferida pendiente antes de afirmar.
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    // El léxico pertenece al mundo: cambiar de capítulo no lo vuelve a pedir.
-    expect(listLexicon).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(messages.writing.lexicon.emptyTitle)).toBeNull();
   });
 });
 
@@ -2959,7 +2907,7 @@ describe('columna de apoyo del capítulo', () => {
     return column;
   }
 
-  it('apila notas y léxico como tarjetas que se pliegan por separado', async () => {
+  it('monta la tarjeta de nota y el acceso al léxico en la cabecera', async () => {
     installWritingApi();
 
     const view = renderPage();
@@ -2968,48 +2916,18 @@ describe('columna de apoyo del capítulo', () => {
       expect(editorContent()).toBeInTheDocument();
     });
 
-    const user = userEvent.setup();
     const column = supportColumn(view.container);
 
-    // La columna arranca abierta y cada tarjeta arranca plegada.
     expect(column).toHaveAttribute('data-open', 'true');
     expect(
-      screen.getByRole('button', { name: messages.writing.marginNotes.expand }),
+      screen.getByRole('textbox', { name: messages.writing.marginNotes.label }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: messages.writing.support.lexicon }),
     ).toHaveAttribute('aria-expanded', 'false');
-    expect(
-      screen.getByRole('button', { name: messages.writing.lexicon.expand }),
-    ).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.marginNotes.expand }),
-    );
-
-    expect(
-      screen.getByRole('button', {
-        name: messages.writing.marginNotes.collapse,
-      }),
-    ).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      screen.getByRole('button', { name: messages.writing.lexicon.expand }),
-    ).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.lexicon.expand }),
-    );
-    await user.click(
-      screen.getByRole('button', {
-        name: messages.writing.marginNotes.collapse,
-      }),
-    );
-
-    // Plegar una tarjeta no toca la otra.
-    expect(
-      screen.getByRole('button', { name: messages.writing.lexicon.collapse }),
-    ).toHaveAttribute('aria-expanded', 'true');
-    expect(column).toHaveAttribute('data-open', 'true');
   });
 
-  it('plegar la columna devuelve el ancho y conserva el estado de las tarjetas', async () => {
+  it('plegar la columna devuelve el ancho y conserva la nota escrita', async () => {
     installWritingApi();
 
     const view = renderPage();
@@ -3019,11 +2937,11 @@ describe('columna de apoyo del capítulo', () => {
     });
 
     const user = userEvent.setup();
+    const field = screen.getByRole('textbox', {
+      name: messages.writing.marginNotes.label,
+    });
 
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.marginNotes.expand }),
-    );
-    await screen.findByText(messages.writing.marginNotes.emptyTitle);
+    await user.type(field, 'Una nota sin guardar');
 
     await user.click(
       screen.getByRole('button', { name: messages.writing.support.collapse }),
@@ -3032,13 +2950,13 @@ describe('columna de apoyo del capítulo', () => {
     const column = supportColumn(view.container);
 
     expect(column).toHaveAttribute('data-open', 'false');
-    // Plegada, la columna solo deja su botón de despliegue.
+    // Plegada, la columna solo deja su cabecera y el botón de despliegue.
     expect(
       screen.getByRole('button', { name: messages.writing.support.expand }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', {
-        name: messages.writing.marginNotes.collapse,
+      screen.queryByRole('textbox', {
+        name: messages.writing.marginNotes.label,
       }),
     ).toBeNull();
 
@@ -3048,7 +2966,7 @@ describe('columna de apoyo del capítulo', () => {
         .getAttribute('aria-controls') ?? '',
     );
 
-    // El cuerpo se oculta, no se desmonta: las tarjetas conservan su estado.
+    // El cuerpo se oculta, no se desmonta: la tarjeta conserva su estado.
     expect(body).toHaveAttribute('hidden');
 
     await user.click(
@@ -3057,10 +2975,10 @@ describe('columna de apoyo del capítulo', () => {
 
     expect(column).toHaveAttribute('data-open', 'true');
     expect(
-      screen.getByRole('button', {
-        name: messages.writing.marginNotes.collapse,
+      screen.getByRole('textbox', {
+        name: messages.writing.marginNotes.label,
       }),
-    ).toHaveAttribute('aria-expanded', 'true');
+    ).toHaveValue('Una nota sin guardar');
   });
 
   it('en ventanas estrechas arranca plegada', async () => {
@@ -3092,9 +3010,10 @@ describe('columna de apoyo del capítulo', () => {
     expect(
       screen.getByRole('button', { name: messages.writing.support.expand }),
     ).toBeInTheDocument();
+    // La tarjeta no es accesible mientras el cuerpo está plegado.
     expect(
-      screen.queryByRole('button', {
-        name: messages.writing.marginNotes.expand,
+      screen.queryByRole('textbox', {
+        name: messages.writing.marginNotes.label,
       }),
     ).toBeNull();
   });
@@ -3145,7 +3064,9 @@ describe('columna de capítulos del capítulo', () => {
       // El recuento confirmado del capítulo activo coincide con su fila: el
       // pie suma la lista sin duplicar ni perder palabras.
       saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId, wordCount: 3 }), document)),
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId, wordCount: 3 }), document),
+        ),
       listChapters: async () =>
         ipcOk<readonly WritingChapterSummary[]>([
           makeChapter({ id: 'cap-1', wordCount: 3 }),
@@ -3178,7 +3099,9 @@ describe('columna de capítulos del capítulo', () => {
   it('sin la lista cargada el pie usa las palabras del capítulo activo', async () => {
     installWritingApi({
       saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
-        ipcOk(makeDetail(makeChapter({ id: chapterId, wordCount: 4 }), document)),
+        ipcOk(
+          makeDetail(makeChapter({ id: chapterId, wordCount: 4 }), document),
+        ),
       listChapters: async () => ipcErr('INTERNAL_ERROR'),
     });
 
