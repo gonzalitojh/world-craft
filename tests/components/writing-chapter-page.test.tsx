@@ -1051,6 +1051,99 @@ describe('página del capítulo', () => {
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
+  it('las páginas solo se activan sobre la hoja y no tocan el documento', async () => {
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('La marea bajó al amanecer.'),
+          ),
+        ),
+      saveChapter,
+    });
+
+    const view = renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('La marea bajó al amanecer.');
+    });
+
+    // El montaje encola el guardado del documento cargado: se espera a que la
+    // cola quede en reposo para medir solo el efecto de las preferencias.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    const page = view.container.firstElementChild as HTMLElement;
+
+    await openSettings(user);
+
+    const sheet = screen.getByRole('checkbox', {
+      name: messages.writing.reading.sheet,
+    });
+    const pages = screen.getByRole('checkbox', {
+      name: messages.writing.reading.pages,
+    });
+
+    // Sin hoja montada no hay guías que dibujar: la casilla está deshabilitada.
+    expect(pages).toBeDisabled();
+    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
+
+    const savesAfterLoad = saveChapter.mock.calls.length;
+    const before = editorContent().innerHTML;
+
+    await user.click(sheet);
+
+    // La hoja habilita la casilla, pero el modo sigue en lectura continua
+    // hasta marcarla.
+    expect(pages).toBeEnabled();
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
+
+    await user.click(pages);
+
+    expect(pages).toBeChecked();
+    expect(page).toHaveClass('wc-writing-chapter-page--pages');
+    // Las guías son presentación: ni el documento ni el guardado cambian.
+    expect(editorContent().innerHTML).toBe(before);
+    expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+
+    await user.click(pages);
+
+    expect(pages).not.toBeChecked();
+    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
+    expect(editorContent().innerHTML).toBe(before);
+
+    // La presentación depende de la hoja montada: apagarla retira también las
+    // guías aunque la preferencia siga marcada.
+    await user.click(pages);
+    await user.click(sheet);
+
+    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
+    expect(pages).toBeChecked();
+
+    // Al volver a la hoja, el modo marcado se conserva.
+    await user.click(sheet);
+
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).toHaveClass('wc-writing-chapter-page--pages');
+    expect(editorContent().innerHTML).toBe(before);
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+  });
+
   it('sin distracciones apaga el modo hoja', async () => {
     installWritingApi();
 

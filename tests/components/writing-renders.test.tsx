@@ -271,7 +271,9 @@ describe('repintado de la vista de escritura', () => {
     // El popover de ajustes reúne los controles de lectura. `fireEvent` no
     // dispara `mousedown`, así que abrirlo no lo cierra el clic fuera.
     fireEvent.click(
-      screen.getByRole('button', { name: messages.writing.appearance.settings }),
+      screen.getByRole('button', {
+        name: messages.writing.appearance.settings,
+      }),
     );
 
     // Las preferencias de lectura re-renderizan la cabecera y el contenedor,
@@ -287,6 +289,14 @@ describe('repintado de la vista de escritura', () => {
     );
 
     expect(counters.richTextRenders).toBe(afterLoad + 1);
+
+    // Las guías de página también son presentación: con la hoja activa la
+    // casilla está habilitada y marcarla no repinta el editor.
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
+    );
+
+    expect(counters.richTextRenders).toBe(afterLoad + 1);
   });
 
   it('escribir no repinta la cabecera de la página', async () => {
@@ -297,7 +307,9 @@ describe('repintado de la vista de escritura', () => {
 
     // El popover se abre antes de contar: sus controles son los memoizados.
     fireEvent.click(
-      screen.getByRole('button', { name: messages.writing.appearance.settings }),
+      screen.getByRole('button', {
+        name: messages.writing.appearance.settings,
+      }),
     );
 
     const headerCheckboxes = countCheckbox(messages.writing.reading.indent);

@@ -281,6 +281,9 @@ function blockPosition(doc: ProseMirrorNode, index: number): number {
   return position;
 }
 
+/** Presentación de la hoja: lectura continua o guías de página A4. */
+type SheetPageMode = 'continuous' | 'pages';
+
 /**
  * Preferencias de lectura del capítulo.
  *
@@ -303,6 +306,11 @@ interface ReadingPreferences {
    * distracciones» porque ambas vistas compiten.
    */
   readonly sheet: boolean;
+  /**
+   * Modo de la hoja: en `pages` se dibujan guías de corte A4 sin partir ni
+   * transformar el documento; no afecta al guardado.
+   */
+  readonly sheetMode: SheetPageMode;
   /** Escala del texto de la hoja, en porcentaje entero. */
   readonly textScale: number;
 }
@@ -313,6 +321,7 @@ const DEFAULT_READING: ReadingPreferences = {
   lineHeight: 1.6,
   measure: 70,
   sheet: false,
+  sheetMode: 'continuous',
   textScale: 100,
 };
 
@@ -387,6 +396,17 @@ const ReadingControls = memo(function ReadingControls({
         checked={reading.sheet}
         onChange={(event) => {
           onUpdateReading({ sheet: event.target.checked });
+        }}
+      />
+      <Checkbox
+        label={readingText.pages}
+        hint={readingText.pagesHint}
+        checked={reading.sheetMode === 'pages'}
+        disabled={!reading.sheet}
+        onChange={(event) => {
+          onUpdateReading({
+            sheetMode: event.target.checked ? 'pages' : 'continuous',
+          });
         }}
       />
       <Checkbox
@@ -1655,6 +1675,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         'wc-writing-chapter-page',
         // Solo con el capítulo listo: en carga o error no hay hoja que apagar.
         sheetReady && 'wc-writing-chapter-page--sheet',
+        // Las guías de página A4 solo tienen sentido sobre la hoja montada.
+        sheetReady &&
+          reading.sheetMode === 'pages' &&
+          'wc-writing-chapter-page--pages',
         reading.distractionFree && 'wc-writing-chapter-page--focus',
       )}
     >

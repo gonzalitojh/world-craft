@@ -737,10 +737,9 @@
  * contenedor y aquí se consumen en el área editable (ancho e interlineado) y
  * en los párrafos (sangría).
  *
- * La hoja llena el alto de su columna: el área editable es el único bloque
- * que scrollea cuando el texto desborda, así que la barra de formato y la
- * píldora quedan siempre fuera del scroll. El ancho de lectura sigue acotado
- * y centrado.
+ * El documento fluye con el scroll de la página: el área editable no scrollea
+ * por su cuenta, así que la barra de formato y la píldora siguen ancladas con
+ * sticky. El ancho de lectura sigue acotado y centrado.
  */
 .wc-writing-chapter-page__editor .wc-editor__content {
   flex: 1 1 auto;
@@ -748,6 +747,7 @@
   max-block-size: none;
   max-inline-size: var(--wc-writing-measure, 70ch);
   margin-inline: auto;
+  overflow: visible;
   font-size: calc(1em * var(--wc-writing-text-scale, 1));
   line-height: var(--wc-writing-line-height, var(--leading-normal));
 }
@@ -795,8 +795,10 @@
  * aplica las dos clases a la vez.
  */
 .wc-writing-chapter-page--sheet {
-  /* Ancho de la hoja, compartido por el papel y su barra de formato. */
-  --wc-writing-sheet-inline-size: min(100%, 46rem);
+  /* Ancho A4 de la hoja, compartido por el papel y su barra de formato. */
+  --wc-writing-sheet-inline-size: min(100%, 21cm);
+  /* Alto de una página A4: espaciado de las guías del modo páginas. */
+  --wc-writing-page-block-size: 29.7cm;
 }
 
 .wc-writing-chapter-page--sheet
@@ -871,6 +873,26 @@
 }
 
 /*
+ * Modo páginas: guías de corte con la proporción A4 sobre la hoja. Son solo
+ * fondo decorativo: el documento no se parte ni se transforma y el espaciado
+ * entre guías es el alto de una página A4.
+ */
+.wc-writing-chapter-page--pages
+  .wc-writing-chapter-page__editor
+  .wc-editor__content {
+  /* Al menos una página A4: con un capítulo corto la primera guía sigue a la
+   * vista y el papel conserva la proporción. Es solo presentación. */
+  min-block-size: var(--wc-writing-page-block-size);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--wc-writing-page-block-size) - 1px),
+    var(--border) calc(var(--wc-writing-page-block-size) - 1px),
+    var(--border) var(--wc-writing-page-block-size)
+  );
+}
+
+/*
  * Sin distracciones: solo el editor. Se retiran estado, acciones rápidas y
  * barra de formato; Escape lo desactiva desde la página.
  */
@@ -902,16 +924,16 @@
   gap: var(--space-2);
   min-width: 0;
   min-block-size: 0;
-  /* Acotada a la ventana útil: el texto largo nunca estira la columna ni
-   * queda debajo de la píldora. */
-  max-block-size: var(--wc-writing-viewport-block-size);
+  /* El documento fluye con el scroll de la página; la barra y la píldora
+   * siguen ancladas con sticky. */
+  max-block-size: none;
 }
 
 /*
  * Cadena flexible hasta el área editable: la hoja llena la columna y el texto
- * largo scrollea dentro de ella, nunca bajo la barra ni la píldora. El wrapper
- * sin clase que monta `EditorContent` también entra en la cadena: el área
- * editable es su primer hijo.
+ * largo fluye con el scroll de la página. El wrapper sin clase que monta
+ * `EditorContent` también entra en la cadena: el área editable es su primer
+ * hijo.
  */
 .wc-writing-chapter-page__editor > .wc-writing-editor {
   flex: 1 1 auto;
@@ -1383,8 +1405,7 @@
   }
 
   /* En papel no hay ventana que acotar: la hoja fluye con el texto. */
-  body:has(.wc-writing-chapter-page--sheet)
-    .wc-writing-chapter-page__editor {
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__editor {
     max-block-size: none;
   }
 
