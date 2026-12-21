@@ -288,23 +288,27 @@
   margin: 0;
 }
 
-/* Columna de capítulos del libro abierto: plegable, con scroll propio para no
- * empujar la hoja hacia abajo en ventanas bajas y, cerrada, sin ancho propio
- * más allá de su botón para no robárselo al editor. */
+/* Columna de capítulos del libro abierto: tarjeta flotante que mide su
+ * contenido. `align-self` la libera del estirado de la fila y el alto se acota
+ * al útil de la ventana: solo scrollea su lista si supera ese espacio, sin
+ * empujar la hoja. Cerrada, se reduce a su cabecera. */
 .wc-writing-chapter-page__chapters {
   display: flex;
   grid-column: 1;
+  align-self: start;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
   inline-size: 13rem;
   min-width: 0;
-  max-block-size: 100%;
-  padding: var(--space-3);
+  max-block-size: calc(
+    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
+  );
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-  box-shadow: var(--shadow-1);
-  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
 }
 
 .wc-writing-chapter-page__chapters[data-open='false'] {
@@ -336,16 +340,38 @@
   line-height: var(--leading-normal);
 }
 
+/* La lista es lo único que scrollea: la cabecera y el pie quedan a la vista
+ * aunque haya muchos capítulos. */
 .wc-writing-chapter-page__chapters-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-3);
   min-width: 0;
+  min-block-size: 0;
+  overflow-y: auto;
 }
 
 /* `hidden` debe ganar al `display: flex` del cuerpo. */
 .wc-writing-chapter-page__chapters-body[hidden] {
   display: none;
+}
+
+/* Pie de la tarjeta: resumen de palabras del libro o del capítulo activo. */
+.wc-writing-chapter-page__chapters-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.wc-writing-chapter-page__chapters-total {
+  margin: 0;
 }
 
 /*
@@ -1004,7 +1030,9 @@
     max-block-size: none;
   }
 
-  /* Apilada bajo la hoja, la columna fluye con la página: sin scroll propio. */
+  /* Apiladas bajo la hoja, las columnas fluyen con la página: sin scroll
+   * propio ni alto acotado. */
+  .wc-writing-chapter-page__chapters-body,
   .wc-writing-chapter-page__support-body {
     overflow-y: visible;
   }

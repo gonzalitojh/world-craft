@@ -3140,6 +3140,53 @@ describe('columna de capítulos del capítulo', () => {
     });
   });
 
+  it('el pie resume las palabras del libro y se oculta al plegar', async () => {
+    installWritingApi({
+      // El recuento confirmado del capítulo activo coincide con su fila: el
+      // pie suma la lista sin duplicar ni perder palabras.
+      saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId, wordCount: 3 }), document)),
+      listChapters: async () =>
+        ipcOk<readonly WritingChapterSummary[]>([
+          makeChapter({ id: 'cap-1', wordCount: 3 }),
+          makeChapter({
+            id: 'cap-2',
+            title: 'Capítulo dos',
+            orderIndex: 1,
+            wordCount: 7,
+          }),
+        ]),
+    });
+
+    renderPage('cap-1');
+
+    await screen.findByRole('list', {
+      name: messages.writing.chapters.listLabel,
+    });
+
+    expect(await screen.findByText('10 palabras')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.chapters.collapse }),
+    );
+
+    expect(screen.queryByText('10 palabras')).toBeNull();
+  });
+
+  it('sin la lista cargada el pie usa las palabras del capítulo activo', async () => {
+    installWritingApi({
+      saveChapter: async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId, wordCount: 4 }), document)),
+      listChapters: async () => ipcErr('INTERNAL_ERROR'),
+    });
+
+    renderPage('cap-1');
+
+    expect(await screen.findByText('4 palabras')).toBeInTheDocument();
+  });
+
   it('crea un capítulo, lo añade a la columna y lo abre si hay callback', async () => {
     const onOpenChapter = vi.fn();
     const createChapter = vi.fn(async () =>

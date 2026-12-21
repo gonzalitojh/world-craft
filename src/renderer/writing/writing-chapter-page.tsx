@@ -803,7 +803,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   onOpenEntity,
   onOpenChapter,
 }: WritingChapterPageProps) {
-  const { messages } = useI18n();
+  const { messages, formats } = useI18n();
   const writing = messages.writing;
   const appearance = writing.appearance;
   const api = window.worldCraft.writing;
@@ -987,6 +987,27 @@ export const WritingChapterPage = memo(function WritingChapterPage({
     state: autosaveState,
     wordCount,
   } = autosave;
+
+  /*
+   * Palabras del pie de la columna: el total del libro ya cargado, con el
+   * recuento confirmado del capítulo activo en lugar de su cifra de la lista
+   * (que es de cuando se cargó). Mientras la lista no está, se muestra lo que
+   * haya del capítulo activo; sin nada cargado, el pie no se pinta.
+   */
+  const chaptersWordCount = useMemo<number | null>(() => {
+    if (chaptersStatus !== 'ready') {
+      return wordCount;
+    }
+
+    return currentBookChapters.reduce(
+      (total, chapter) =>
+        total +
+        (chapter.id === chapterId && wordCount !== null
+          ? wordCount
+          : chapter.wordCount),
+      0,
+    );
+  }, [chaptersStatus, currentBookChapters, chapterId, wordCount]);
 
   // Sin resultado para esta lectura se pinta «cargando»: el efecto no fija
   // estado de forma síncrona.
@@ -1779,6 +1800,16 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                     </p>
                   ) : null}
                 </div>
+                {chaptersOpen && chaptersWordCount !== null ? (
+                  <footer className="wc-writing-chapter-page__chapters-footer">
+                    <p className="wc-writing-chapter-page__chapters-total">
+                      {formats.plural(
+                        chaptersWordCount,
+                        writing.chapters.wordCount,
+                      )}
+                    </p>
+                  </footer>
+                ) : null}
               </aside>
               <div
                 className="wc-writing-chapter-page__editor"
