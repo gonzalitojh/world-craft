@@ -947,6 +947,13 @@ describe('esquemas IPC de escritura', () => {
     );
     expect(setNote(7)).toBe(false);
     expect(setNote(undefined)).toBe(false);
+    expect(
+      chapterSetNotePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        chapterId: CHAPTER_ID,
+        note: null,
+      }).success,
+    ).toBe(false);
   });
 
   it('acota el texto de una nota al margen', () => {
@@ -1097,6 +1104,40 @@ describe('handlers IPC de escritura', () => {
         term: 'Mara',
       }),
     ).toThrow(IpcInputError);
+  });
+
+  it('traduce un rechazo de dominio de la nota del capítulo a IpcInputError', () => {
+    const handlers = createWritingIpcHandlers(
+      createService({
+        setChapterNote: vi.fn(() => {
+          throw new WritingInputError('WRITING_CHAPTER_NOTE_INVALID');
+        }),
+      }),
+    );
+
+    expect(() =>
+      handlers[IPC_CHANNELS.writingChaptersSetNote].handle({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        note: 'Revisar el arco de Mara.',
+      }),
+    ).toThrow(IpcInputError);
+  });
+
+  it('devuelve null al anotar un capítulo inexistente', () => {
+    const handlers = createWritingIpcHandlers(
+      createService({ setChapterNote: vi.fn(() => null) }),
+    );
+
+    expect(
+      handlers[IPC_CHANNELS.writingChaptersSetNote].handle({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        note: null,
+      }),
+    ).toBeNull();
   });
 
   it('traduce un rechazo de dominio de libros a IpcInputError', () => {
