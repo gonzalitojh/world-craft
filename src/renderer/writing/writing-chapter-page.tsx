@@ -173,6 +173,24 @@ function ExpandSupportIcon() {
   );
 }
 
+/** Icono de flecha para plegar la columna de apoyo, que se retira a la derecha. */
+function CollapseSupportIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d="M4 10h12" />
+      <path d="M11.5 5.5L16 10l-4.5 4.5" />
+    </svg>
+  );
+}
+
 /** Icono de deslizadores para abrir la apariencia y configuración del capítulo. */
 function SettingsIcon() {
   return (
@@ -892,7 +910,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   // de capítulo. En ventanas estrechas arranca plegada para que la hoja
   // conserve la prioridad.
   const [supportOpen, setSupportOpen] = useState(initialSupportColumnOpen);
-  const supportTitleId = useId();
   const supportBodyId = useId();
 
   // Capítulos del libro abierto: la columna compacta es de la página. La
@@ -1890,15 +1907,8 @@ export const WritingChapterPage = memo(function WritingChapterPage({
           <aside
             className="wc-writing-chapter-page__support"
             data-open={supportOpen}
-            aria-labelledby={supportTitleId}
           >
             <header className="wc-writing-chapter-page__support-header">
-              <h3
-                className="wc-writing-chapter-page__support-title"
-                id={supportTitleId}
-              >
-                {writing.support.title}
-              </h3>
               <div className="wc-writing-chapter-page__support-actions">
                 <div
                   className="wc-writing-chapter-page__lexicon"
@@ -1934,17 +1944,16 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   ) : null}
                 </div>
                 {supportOpen ? (
-                  <Button
-                    variant="ghost"
+                  <IconButton
+                    label={writing.support.collapse}
+                    icon={<CollapseSupportIcon />}
                     size="sm"
                     aria-expanded={true}
                     aria-controls={supportBodyId}
                     onClick={() => {
                       toggleSupport(false);
                     }}
-                  >
-                    {writing.support.collapse}
-                  </Button>
+                  />
                 ) : (
                   <IconButton
                     label={writing.support.expand}

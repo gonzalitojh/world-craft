@@ -2464,7 +2464,6 @@ export const es = {
         'No se pudieron guardar los separadores del capítulo. Vuelve a intentarlo.',
     },
     support: {
-      title: 'Apoyo de escritura',
       collapse: 'Plegar apoyo',
       expand: 'Desplegar apoyo',
       lexicon: 'Léxico',
