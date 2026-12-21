@@ -5,7 +5,11 @@ param(
     [int[]]$Issues,
 
     [string]$Agent = "tech-lead",
-    [string]$Model = "opencode/subq-savant-1.4-free"
+    [string]$Model = "opencode/subq-savant-1.4-free",
+    [int]$MaxRetries = 4,
+    [int]$BaseRetrySeconds = 20,
+    [int]$PauseBetweenIssuesSeconds = 5,
+    [switch]$ContinueOnError
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,7 +24,11 @@ if (-not (Test-Path -Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir | Out-Null
 }
 
-foreach ($issue in $Issues) {
+$failedIssues = New-Object System.Collections.Generic.List[int]
+
+for ($i = 0; $i -lt $Issues.Count; $i++) {
+    $issue = $Issues[$i]
+
     $prompt = @"
 Resuelve la issue #$issue siguiendo AGENTS.md.
 Reglas obligatorias para esta ejecución automatizada:
@@ -47,35 +55,58 @@ Reglas obligatorias para esta ejecución automatizada:
     }
     $opencodeArgs += $prompt
 
-    $prevErrorAction = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
+    $attempt = 0
+    $succeeded = $false
 
-    $outputLines = New-Object System.Collections.Generic.List[string]
+    while (-not $succeeded) {
+        $attempt++
 
-    & opencode @opencodeArgs 2>&1 | ForEach-Object {
-        $line = $_.ToString()
-        $outputLines.Add($line)
-        $line | Out-File -FilePath $logFile -Append -Encoding utf8BOM
-
-        if ($_ -is [System.Management.Automation.ErrorRecord]) {
-            Write-Host $line -ForegroundColor Red
+        if ($attempt -gt 1) {
+            "--- Reintento $($attempt - 1)/$MaxRetries para issue #$issue ---" | Out-File -FilePath $logFile -Append -Encoding utf8BOM
         }
-        else {
-            Write-Host $line
+
+        $prevErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+
+        $outputLines = New-Object System.Collections.Generic.List[string]
+
+        & opencode @opencodeArgs 2>&1 | ForEach-Object {
+            $line = $_.ToString()
+            $outputLines.Add($line)
+            $line | Out-File -FilePath $logFile -Append -Encoding utf8BOM
+
+            if ($_ -is [System.Management.Automation.ErrorRecord]) {
+                Write-Host $line -ForegroundColor Red
+            }
+            else {
+                Write-Host $line
+            }
         }
-    }
 
-    $exitCode = $LASTEXITCODE
-    $ErrorActionPreference = $prevErrorAction
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevErrorAction
 
-    $fullOutput = $outputLines -join "`n"
-    $quotaError = $fullOutput -match "(?i)(free limit exceeded|rate limit|quota exceeded|insufficient_quota|too many requests|\b429\b)"
+        $fullOutput = $outputLines -join "`n"
+        $quotaError = $fullOutput -match "(?i)(free limit exceeded|rate limit|quota exceeded|insufficient_quota|too many requests|\b429\b)"
 
-    if ($quotaError -or $exitCode -ne 0) {
+        if (-not $quotaError -and $exitCode -eq 0) {
+            $succeeded = $true
+            Write-Host "Finalizada la ejecución de la issue #$issue." -ForegroundColor Green
+            Write-Host ""
+            break
+        }
+
+        if ($quotaError -and $attempt -le $MaxRetries) {
+            $sleepSec = [Math]::Min(300, $BaseRetrySeconds * [Math]::Pow(2, $attempt - 1))
+            Write-Warning "Cuota/límite transitorio en issue #$issue (reintento $attempt/$MaxRetries). Esperando ${sleepSec}s..."
+            Start-Sleep -Seconds $sleepSec
+            continue
+        }
+
         Write-Host ""
         Write-Host "==========================================" -ForegroundColor Red
         if ($quotaError) {
-            Write-Host "ERROR DE CUOTA / LÍMITE DETECTADO en la issue #$issue" -ForegroundColor Red
+            Write-Host "ERROR DE CUOTA / LÍMITE en la issue #$issue (tras $attempt intentos)" -ForegroundColor Red
         }
         else {
             Write-Host "ERROR EN OPENCODE (código de salida: $exitCode) en la issue #$issue" -ForegroundColor Red
@@ -89,11 +120,23 @@ Reglas obligatorias para esta ejecución automatizada:
             $tail | ForEach-Object { Write-Host $_ -ForegroundColor Red }
         }
 
-        exit 1
+        $failedIssues.Add($issue)
+
+        if (-not $ContinueOnError) {
+            exit 1
+        }
+        break
     }
 
-    Write-Host "Finalizada la ejecución de la issue #$issue." -ForegroundColor Green
-    Write-Host ""
+    if ($PauseBetweenIssuesSeconds -gt 0 -and $i -lt ($Issues.Count - 1)) {
+        Write-Host "Pausa de ${PauseBetweenIssuesSeconds}s antes de la siguiente issue..." -ForegroundColor DarkGray
+        Start-Sleep -Seconds $PauseBetweenIssuesSeconds
+    }
 }
 
-Write-Host "Todas las issues de la lista han finalizado (sin push ni cierre)." -ForegroundColor Green
+if ($failedIssues.Count -gt 0) {
+    Write-Host "Lote finalizado con fallos en las issues: $($failedIssues -join ', ')" -ForegroundColor Yellow
+    exit 1
+}
+
+Write-Host "Todas las issues de la lista han finalizado correctamente (sin push ni cierre)." -ForegroundColor Green
