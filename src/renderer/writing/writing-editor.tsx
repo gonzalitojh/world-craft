@@ -5,13 +5,12 @@
  * mundo y dos acciones rápidas de novela: «Diálogo» inserta una raya en la
  * posición del cursor y entrecomilla la selección con comillas angulares, y
  * «Poema o canción» activa la cita y añade un salto duro para escribir versos.
- * Enter y Shift+Enter se adaptan al contexto: dentro de un verso añaden otro
- * verso o salen de la cita, y en una línea de diálogo abren la siguiente con
- * raya. El corrector enciende o apaga la revisión ortográfica de la sesión sin
- * tocar el documento; la página puede poseer su valor y entonces el control vive
- * en sus ajustes. El menú de la barra inserta el separador de escena cuando la
- * página aporta la acción. No guarda: notifica cada cambio para que la vista
- * mantenga el borrador.
+ * Enter y Shift+Enter se adaptan dentro de un verso: añaden otro verso o salen
+ * de la cita. El corrector enciende o apaga la revisión ortográfica de la
+ * sesión sin tocar el documento; la página puede poseer su valor y entonces el
+ * control vive en sus ajustes. El menú de la barra inserta el separador de
+ * escena cuando la página aporta la acción. No guarda: notifica cada cambio
+ * para que la vista mantenga el borrador.
  */
 import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
@@ -104,44 +103,6 @@ function insertHardBreak(instance: Editor): void {
       // Se recoloca la selección tras el salto en vez de confiar en el mapeo
       // de la transacción, que la dejaría antes del nodo.
       tr.setSelection(TextSelection.near(tr.doc.resolve(from + node.nodeSize)));
-      return true;
-    })
-    .run();
-}
-
-/** Divide la línea de diálogo y abre la siguiente con raya. */
-function splitDialogueLine(instance: Editor): void {
-  instance
-    .chain()
-    .focus()
-    .splitBlock()
-    .command(({ tr }) => {
-      // La división y la raya forman un único paso de historial.
-      closeHistory(tr);
-
-      const { $from } = tr.selection;
-
-      if (!$from.parent.inlineContent) {
-        return false;
-      }
-
-      const paragraphText = $from.parent.textContent;
-
-      if (paragraphText.startsWith(DIALOGUE_MARK)) {
-        return true;
-      }
-
-      // Si el resto de la línea ya empieza por espacio, basta la raya para no
-      // dejar un doble espacio tras ella.
-      const dash = instance.schema.text(
-        paragraphText.startsWith(' ') ? DIALOGUE_MARK : DIALOGUE_DASH,
-      );
-
-      tr.insert($from.start(), dash);
-      // El cursor queda tras la raya, listo para el texto del nuevo diálogo.
-      tr.setSelection(
-        TextSelection.near(tr.doc.resolve($from.start() + dash.nodeSize)),
-      );
       return true;
     })
     .run();
@@ -296,7 +257,7 @@ export const WritingEditor = memo(function WritingEditor({
   };
 
   /**
-   * Enter y Shift+Enter contextuales del editor de novela.
+   * Enter y Shift+Enter dentro de la cita del editor de novela.
    *
    * Solo se intercepta la tecla cuando el foco está en el área editable, el
    * editor es editable y el selector de menciones está cerrado; así los
@@ -360,15 +321,6 @@ export const WritingEditor = memo(function WritingEditor({
       }
 
       insertHardBreak(instance);
-      return;
-    }
-
-    // En una línea de diálogo, Enter abre la siguiente con raya. Shift+Enter
-    // no se intercepta: mantiene el salto duro normal.
-    if (!event.shiftKey && $from.parent.textContent.startsWith(DIALOGUE_MARK)) {
-      event.preventDefault();
-      event.stopPropagation();
-      splitDialogueLine(instance);
     }
   };
 

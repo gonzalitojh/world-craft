@@ -734,7 +734,7 @@ describe('editor de novela', () => {
   });
 
   describe('atajos de teclado', () => {
-    it('Enter al final de una línea de diálogo abre otra con raya', async () => {
+    it('Enter al final de una línea de diálogo parte el párrafo sin añadir raya', async () => {
       const { editorRef } = renderWritingEditor({
         document: richDocument('— Hola'),
       });
@@ -749,12 +749,41 @@ describe('editor de novela', () => {
 
       await user.keyboard('{Enter}');
 
-      expect(blockTexts(editor)).toEqual(['— Hola', '— ']);
+      expect(blockTexts(editor)).toEqual(['— Hola', '']);
 
-      // El cursor queda tras la raya: se puede seguir escribiendo.
+      // El cursor queda en el párrafo nuevo: se sigue escribiendo sin raya.
       await user.keyboard('Adiós');
 
-      expect(blockTexts(editor)).toEqual(['— Hola', '— Adiós']);
+      expect(blockTexts(editor)).toEqual(['— Hola', 'Adiós']);
+    });
+
+    it('Enter en una línea de diálogo no añade raya ni crea listas', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('— Hola'),
+      });
+      const editor = await ready(editorRef);
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+      await focusEditor(editor);
+
+      const user = userEvent.setup();
+
+      await user.keyboard('{Enter}');
+
+      const blocks: string[] = [];
+
+      editor.state.doc.forEach((node) => {
+        blocks.push(node.type.name);
+      });
+
+      expect(blocks).toEqual(['paragraph', 'paragraph']);
+      expect(editor.state.doc.firstChild?.type.name).toBe('paragraph');
+      expect(blockTexts(editor)).toEqual(['— Hola', '']);
+      expect(JSON.stringify(editor.getJSON())).not.toMatch(
+        /bulletList|orderedList|listItem/,
+      );
     });
 
     it('Shift+Enter en diálogo mantiene un párrafo con salto duro', async () => {
@@ -830,7 +859,7 @@ describe('editor de novela', () => {
       expect(documentText(editor)).toBe('Hola');
     });
 
-    it('Enter a mitad de una línea de diálogo parte y la nueva línea lleva raya', async () => {
+    it('Enter a mitad de una línea de diálogo parte el párrafo sin añadir raya', async () => {
       const { editorRef } = renderWritingEditor({
         document: richDocument('— Hola mundo'),
       });
@@ -847,7 +876,7 @@ describe('editor de novela', () => {
       await user.keyboard('{Enter}');
 
       expect(editor.state.doc.childCount).toBe(2);
-      expect(blockTexts(editor)).toEqual(['— Hola', '— mundo']);
+      expect(blockTexts(editor)).toEqual(['— Hola', ' mundo']);
     });
 
     it('Enter con el selector de menciones abierto inserta la mención sin partir el diálogo', async () => {
@@ -905,31 +934,6 @@ describe('editor de novela', () => {
       expect(quote?.firstChild?.type.name).toBe('paragraph');
       expect(countHardBreaks(editor)).toBe(4);
       expect(documentText(editor)).toBe('');
-    });
-
-    it('un solo undo deshace el Enter del diálogo sin arrastrar el texto previo', async () => {
-      const { editorRef } = renderWritingEditor({
-        document: richDocument('— Hola'),
-      });
-      const editor = await ready(editorRef);
-
-      await act(async () => {
-        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
-      });
-      await focusEditor(editor);
-
-      const user = userEvent.setup();
-
-      await user.keyboard('X');
-      await user.keyboard('{Enter}');
-
-      expect(blockTexts(editor)).toEqual(['— HolaX', '— ']);
-
-      await act(async () => {
-        editor.commands.undo();
-      });
-
-      expect(blockTexts(editor)).toEqual(['— HolaX']);
     });
 
     it('un solo undo deshace el Enter del verso y mantiene la cita', async () => {
