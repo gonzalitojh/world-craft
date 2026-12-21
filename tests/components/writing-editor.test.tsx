@@ -1185,6 +1185,179 @@ describe('editor de novela', () => {
       expect(editor.isActive('blockquote')).toBe(true);
     });
 
+    it('el menú «⋯» muestra los ítems nuevos y deshabilita lo que falta', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+
+      // El esquema del editor aún no declara `strike` y la página no pasa el
+      // callback del separador; sin selección tampoco hay nada que entrecomillar.
+      expect(
+        screen.getByRole('menuitemcheckbox', {
+          name: messages.entities.editor.strike,
+        }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.sceneSeparator,
+        }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.guillemets,
+        }),
+      ).toBeDisabled();
+
+      // Las acciones secundarias previas siguen disponibles en el menú.
+      expect(
+        screen.getByRole('menuitemcheckbox', {
+          name: messages.entities.editor.quote,
+        }),
+      ).toBeEnabled();
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.clearFormat,
+        }),
+      ).toBeEnabled();
+    });
+
+    it('las comillas angulares envuelven la selección y no duplican signos', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      const applyGuillemets = async (): Promise<void> => {
+        await user.click(
+          screen.getByRole('button', {
+            name: messages.entities.editor.moreOptions,
+          }),
+        );
+        await user.click(
+          screen.getByRole('menuitem', {
+            name: messages.entities.editor.guillemets,
+          }),
+        );
+      };
+
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+
+      // Con una selección de texto válida el ítem se habilita.
+      expect(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.guillemets,
+        }),
+      ).toBeEnabled();
+
+      await user.click(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.guillemets,
+        }),
+      );
+
+      expect(documentText(editor)).toBe('«Hola» mundo');
+
+      // Los bordes ya entrecomillados no reciben signos nuevos.
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 2, to: 6 });
+      });
+      await applyGuillemets();
+
+      expect(documentText(editor)).toBe('«Hola» mundo');
+
+      // La selección que ya incluye las comillas tampoco las duplica.
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 7 });
+      });
+      await applyGuillemets();
+
+      expect(documentText(editor)).toBe('«Hola» mundo');
+    });
+
+    it('el entrecomillado es un paso propio de deshacer', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola mundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection({ from: 1, to: 5 });
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.guillemets,
+        }),
+      );
+
+      expect(documentText(editor)).toBe('«Hola» mundo');
+
+      // `closeHistory` aísla la inserción: un solo undo la retira entera.
+      await act(async () => {
+        editor.commands.undo();
+      });
+
+      expect(documentText(editor)).toBe('Hola mundo');
+    });
+
+    it('las comillas angulares abarcan una selección de varios párrafos', async () => {
+      const { editorRef } = renderWritingEditor({
+        document: richDocument('Hola\nmundo'),
+      });
+      const editor = await ready(editorRef);
+      const user = userEvent.setup();
+
+      await act(async () => {
+        editor.commands.setTextSelection({
+          from: 1,
+          to: editor.state.doc.content.size - 1,
+        });
+      });
+
+      await user.click(
+        screen.getByRole('button', {
+          name: messages.entities.editor.moreOptions,
+        }),
+      );
+      await user.click(
+        screen.getByRole('menuitem', {
+          name: messages.entities.editor.guillemets,
+        }),
+      );
+
+      // Las comillas abren al inicio del primer párrafo y cierran al final del
+      // segundo, sin cambiar la estructura del documento.
+      expect(editor.state.doc.childCount).toBe(2);
+      expect(documentText(editor)).toBe('«Holamundo»');
+    });
+
     it('con la selección vacía prepara la marca para lo siguiente que se escriba', async () => {
       const { editorRef } = renderWritingEditor({
         document: richDocument('Hola mundo'),

@@ -13,6 +13,7 @@
  * menú contextual del editor los abre o los quita sobre el texto enlazado.
  */
 import type { Editor } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import type { ReactNode } from 'react';
 
 import { useMessages } from '../../i18n/provider';
@@ -36,6 +37,11 @@ export interface EditorToolbarProps {
   readonly variant?: EditorToolbarVariant;
   /** Controles propios de la página, solo en la variante de novela. */
   readonly extraControls?: ReactNode;
+  /**
+   * Inserta un separador de escena en el capítulo; lo aporta `WritingEditor` o
+   * la página del capítulo. Sin él, el ítem del menú se deshabilita.
+   */
+  readonly onInsertSceneSeparator?: (() => void) | undefined;
 }
 
 function ChevronIcon() {
@@ -143,6 +149,46 @@ function OrderedListIcon() {
   );
 }
 
+/**
+ * Envuelve la selección con comillas angulares («»), sin duplicar las que ya
+ * estén presentes en el texto o en sus bordes. La inserción es un paso propio
+ * del historial de deshacer.
+ */
+function insertGuillemets(editor: Editor): void {
+  const { from, to, empty, $from, $to } = editor.state.selection;
+
+  if (empty || !$from.parent.inlineContent || !$to.parent.inlineContent) {
+    return;
+  }
+
+  const { doc, schema } = editor.state;
+  const selected = doc.textBetween(from, to);
+  const before = from > 0 ? doc.textBetween(from - 1, from) : '';
+  const after = to < doc.content.size ? doc.textBetween(to, to + 1) : '';
+  const transaction = editor.state.tr;
+
+  // Cada acción es su propio paso de deshacer: no se funde con la edición
+  // anterior ni con la siguiente pulsación del botón.
+  closeHistory(transaction);
+
+  // De atrás hacia delante: las posiciones menores no se desplazan. Cada
+  // comilla solo se añade si ni el texto ni su borde ya la tienen.
+  if (!selected.endsWith('»') && after !== '»') {
+    transaction.insert(to, schema.text('»'));
+  }
+
+  if (!selected.startsWith('«') && before !== '«') {
+    transaction.insert(from, schema.text('«'));
+  }
+
+  // Sin cambios no se despacha: un paso vacío ensuciaría el historial.
+  if (transaction.docChanged) {
+    editor.view.dispatch(transaction);
+  }
+
+  editor.view.focus();
+}
+
 /** Barra de herramientas del editor enriquecido. */
 export function EditorToolbar({
   editor,
@@ -153,6 +199,7 @@ export function EditorToolbar({
   onMenuOpen,
   variant = 'default',
   extraControls,
+  onInsertSceneSeparator,
 }: EditorToolbarProps) {
   const messages = useMessages();
   const controlsDisabled = disabled || editor === null;
@@ -160,6 +207,13 @@ export function EditorToolbar({
   const headingLevel = ([1, 2, 3] as const).find(
     (level) => editor?.isActive('heading', { level }) === true,
   );
+  // Las comillas angulares solo tienen sentido sobre texto seleccionado.
+  const selection = editor?.state.selection;
+  const canQuote =
+    selection !== undefined &&
+    !selection.empty &&
+    selection.$from.parent.inlineContent &&
+    selection.$to.parent.inlineContent;
 
   /** Cierra el selector de menciones cuando cualquier menú se abre. */
   const handleMenuOpenChange = (open: boolean): void => {
@@ -250,6 +304,44 @@ export function EditorToolbar({
       checked: editor?.isActive('blockquote') ?? false,
       onSelect: () => {
         editor?.chain().focus().toggleBlockquote().run();
+      },
+    },
+    {
+      id: 'strike',
+      label: messages.entities.editor.strike,
+      role: 'menuitemcheckbox',
+      checked: editor?.isActive('strike') ?? false,
+      // Hasta que el esquema declare la marca (#414/#415) el ítem se pinta
+      // deshabilitado en lugar de romper el menú.
+      disabled: editor?.schema.marks.strike === undefined,
+      onSelect: () => {
+        // Además del estado deshabilitado, la acción se protege por si el
+        // esquema pierde la marca entre el render y la pulsación.
+        if (editor?.schema.marks.strike === undefined) {
+          return;
+        }
+
+        editor.chain().focus().toggleStrike().run();
+      },
+    },
+    {
+      id: 'guillemets',
+      label: messages.entities.editor.guillemets,
+      separatorBefore: true,
+      disabled: !canQuote,
+      onSelect: () => {
+        if (editor !== null) {
+          insertGuillemets(editor);
+        }
+      },
+    },
+    {
+      id: 'scene-separator',
+      label: messages.entities.editor.sceneSeparator,
+      // La página aún no pasa el callback (#416): se muestra deshabilitado.
+      disabled: onInsertSceneSeparator === undefined,
+      onSelect: () => {
+        onInsertSceneSeparator?.();
       },
     },
     {
