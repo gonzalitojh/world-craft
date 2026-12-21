@@ -591,7 +591,7 @@ describe('editor de novela', () => {
     expect(documentText(editor)).toBe('Hola— ');
   });
 
-  it('Poema activa la cita y añade un salto de verso', async () => {
+  it('Cita activa el bloque de cita sobre el párrafo', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola'),
     });
@@ -604,15 +604,15 @@ describe('editor de novela', () => {
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole('button', { name: messages.writing.editor.verse }),
+      screen.getByRole('button', { name: messages.writing.editor.quote }),
     );
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(hasHardBreak(editor)).toBe(true);
+    expect(hasHardBreak(editor)).toBe(false);
     expect(documentText(editor)).toBe('Hola');
   });
 
-  it('Poema con selección conserva el texto y deja el salto al final', async () => {
+  it('Cita con selección conserva el texto y lo envuelve', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola mundo'),
     });
@@ -625,15 +625,15 @@ describe('editor de novela', () => {
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole('button', { name: messages.writing.editor.verse }),
+      screen.getByRole('button', { name: messages.writing.editor.quote }),
     );
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(hasHardBreak(editor)).toBe(true);
+    expect(hasHardBreak(editor)).toBe(false);
     expect(documentText(editor)).toBe('Hola mundo');
   });
 
-  it('Poema ocupa un solo paso de historial', async () => {
+  it('Cita ocupa un solo paso de historial', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola mundo'),
     });
@@ -646,18 +646,16 @@ describe('editor de novela', () => {
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole('button', { name: messages.writing.editor.verse }),
+      screen.getByRole('button', { name: messages.writing.editor.quote }),
     );
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(hasHardBreak(editor)).toBe(true);
 
     await act(async () => {
       editor.commands.undo();
     });
 
     expect(editor.isActive('blockquote')).toBe(false);
-    expect(hasHardBreak(editor)).toBe(false);
     expect(documentText(editor)).toBe('Hola mundo');
 
     await act(async () => {
@@ -665,10 +663,9 @@ describe('editor de novela', () => {
     });
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(hasHardBreak(editor)).toBe(true);
   });
 
-  it('Poema sin selección ocupa un solo paso de historial', async () => {
+  it('Cita sin selección ocupa un solo paso de historial', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola'),
     });
@@ -681,22 +678,20 @@ describe('editor de novela', () => {
     const user = userEvent.setup();
 
     await user.click(
-      screen.getByRole('button', { name: messages.writing.editor.verse }),
+      screen.getByRole('button', { name: messages.writing.editor.quote }),
     );
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(hasHardBreak(editor)).toBe(true);
 
     await act(async () => {
       editor.commands.undo();
     });
 
     expect(editor.isActive('blockquote')).toBe(false);
-    expect(hasHardBreak(editor)).toBe(false);
     expect(documentText(editor)).toBe('Hola');
   });
 
-  it('repetir Poema añade otro verso sin quitar la cita', async () => {
+  it('repetir Cita quita la cita y cada pulsación es un paso', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola'),
     });
@@ -708,29 +703,28 @@ describe('editor de novela', () => {
 
     const user = userEvent.setup();
     const button = screen.getByRole('button', {
-      name: messages.writing.editor.verse,
+      name: messages.writing.editor.quote,
     });
 
     await user.click(button);
-    await user.click(button);
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(countHardBreaks(editor)).toBe(2);
 
-    // Cada pulsación es su propio paso: el primer deshacer deja un verso.
+    await user.click(button);
+
+    expect(editor.isActive('blockquote')).toBe(false);
+
     await act(async () => {
       editor.commands.undo();
     });
 
     expect(editor.isActive('blockquote')).toBe(true);
-    expect(countHardBreaks(editor)).toBe(1);
 
     await act(async () => {
       editor.commands.undo();
     });
 
     expect(editor.isActive('blockquote')).toBe(false);
-    expect(countHardBreaks(editor)).toBe(0);
   });
 
   describe('atajos de teclado', () => {
@@ -806,7 +800,7 @@ describe('editor de novela', () => {
       expect(documentText(editor)).toBe('— Hola');
     });
 
-    it('Enter dentro del verso añade un salto sin crear párrafos en la cita', async () => {
+    it('Enter dentro de la cita crea un párrafo nuevo sin verso forzado', async () => {
       const { editorRef } = renderWritingEditor({
         document: richDocument('Hola'),
       });
@@ -819,7 +813,7 @@ describe('editor de novela', () => {
       const user = userEvent.setup();
 
       await user.click(
-        screen.getByRole('button', { name: messages.writing.editor.verse }),
+        screen.getByRole('button', { name: messages.writing.editor.quote }),
       );
       await focusEditor(editor);
 
@@ -829,13 +823,16 @@ describe('editor de novela', () => {
 
       expect(editor.isActive('blockquote')).toBe(true);
       expect(quote?.type.name).toBe('blockquote');
-      expect(quote?.childCount).toBe(1);
+      expect(quote?.childCount).toBe(2);
       expect(quote?.firstChild?.type.name).toBe('paragraph');
-      expect(countHardBreaks(editor)).toBe(2);
+      expect(hasHardBreak(editor)).toBe(false);
       expect(documentText(editor)).toBe('Hola');
+      expect(JSON.stringify(editor.getJSON())).not.toMatch(
+        /bulletList|orderedList|listItem/,
+      );
     });
 
-    it('Shift+Enter dentro del verso sale de la cita', async () => {
+    it('Shift+Enter dentro de la cita mantiene la cita e inserta un salto duro', async () => {
       const { editorRef } = renderWritingEditor({
         document: richDocument('Hola'),
       });
@@ -848,14 +845,15 @@ describe('editor de novela', () => {
       const user = userEvent.setup();
 
       await user.click(
-        screen.getByRole('button', { name: messages.writing.editor.verse }),
+        screen.getByRole('button', { name: messages.writing.editor.quote }),
       );
       await focusEditor(editor);
 
       await user.keyboard('{Shift>}{Enter}{/Shift}');
 
-      expect(editor.isActive('blockquote')).toBe(false);
-      expect(editor.state.doc.firstChild?.type.name).toBe('paragraph');
+      expect(editor.isActive('blockquote')).toBe(true);
+      expect(editor.state.doc.firstChild?.type.name).toBe('blockquote');
+      expect(hasHardBreak(editor)).toBe(true);
       expect(documentText(editor)).toBe('Hola');
     });
 
@@ -912,31 +910,29 @@ describe('editor de novela', () => {
       );
     });
 
-    it('Poema en un documento vacío y varios Enter quedan en una sola cita', async () => {
+    it('Cita en un documento vacío no inserta versos forzados', async () => {
       const { editorRef } = renderWritingEditor();
       const editor = await ready(editorRef);
 
       const user = userEvent.setup();
 
       await user.click(
-        screen.getByRole('button', { name: messages.writing.editor.verse }),
+        screen.getByRole('button', { name: messages.writing.editor.quote }),
       );
+
+      expect(editor.isActive('blockquote')).toBe(true);
+
       await focusEditor(editor);
 
       await user.keyboard('{Enter}{Enter}{Enter}');
 
-      const quote = editor.state.doc.firstChild;
-
-      expect(editor.isActive('blockquote')).toBe(true);
-      expect(editor.state.doc.childCount).toBe(1);
-      expect(quote?.type.name).toBe('blockquote');
-      expect(quote?.childCount).toBe(1);
-      expect(quote?.firstChild?.type.name).toBe('paragraph');
-      expect(countHardBreaks(editor)).toBe(4);
-      expect(documentText(editor)).toBe('');
+      expect(hasHardBreak(editor)).toBe(false);
+      expect(JSON.stringify(editor.getJSON())).not.toMatch(
+        /bulletList|orderedList|listItem/,
+      );
     });
 
-    it('un solo undo deshace el Enter del verso y mantiene la cita', async () => {
+    it('un solo undo deshace el Enter dentro de la cita y mantiene la cita', async () => {
       const { editorRef } = renderWritingEditor({
         document: richDocument('Hola'),
       });
@@ -949,20 +945,20 @@ describe('editor de novela', () => {
       const user = userEvent.setup();
 
       await user.click(
-        screen.getByRole('button', { name: messages.writing.editor.verse }),
+        screen.getByRole('button', { name: messages.writing.editor.quote }),
       );
       await focusEditor(editor);
 
       await user.keyboard('{Enter}');
 
-      expect(countHardBreaks(editor)).toBe(2);
+      expect(editor.state.doc.firstChild?.childCount).toBe(2);
 
       await act(async () => {
         editor.commands.undo();
       });
 
       expect(editor.isActive('blockquote')).toBe(true);
-      expect(countHardBreaks(editor)).toBe(1);
+      expect(editor.state.doc.firstChild?.childCount).toBe(1);
     });
 
     it('Enter al inicio de una línea de diálogo deja el primer párrafo vacío sin duplicar la raya', async () => {
@@ -1230,7 +1226,7 @@ describe('editor de novela', () => {
         messages.entities.editor.bulletList,
         messages.entities.editor.orderedList,
         messages.writing.editor.dialogue,
-        messages.writing.editor.verse,
+        messages.writing.editor.quote,
         messages.entities.editor.link,
         messages.entities.editor.mention,
         messages.entities.editor.moreOptions,
@@ -1948,7 +1944,7 @@ describe('editor de novela', () => {
         messages.entities.editor.bulletList,
         messages.entities.editor.orderedList,
         messages.writing.editor.dialogue,
-        messages.writing.editor.verse,
+        messages.writing.editor.quote,
         messages.entities.editor.link,
         messages.entities.editor.mention,
         messages.entities.editor.moreOptions,

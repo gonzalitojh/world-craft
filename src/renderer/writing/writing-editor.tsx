@@ -4,10 +4,9 @@
  * Envuelve `RichTextEditor` con la etiqueta del capítulo, las menciones del
  * mundo y dos acciones rápidas de novela: «Diálogo» inserta una raya en la
  * posición del cursor y entrecomilla la selección con comillas angulares, y
- * «Poema o canción» activa la cita y añade un salto duro para escribir versos.
- * Enter y Shift+Enter se adaptan dentro de un verso: añaden otro verso o salen
- * de la cita. El corrector enciende o apaga la revisión ortográfica de la
- * sesión sin tocar el documento; la página puede poseer su valor y entonces el
+ * «Cita» aplica o quita el bloque de cita sobre la selección o el párrafo
+ * actual. El corrector enciende o apaga la revisión ortográfica de la sesión
+ * sin tocar el documento; la página puede poseer su valor y entonces el
  * control vive en sus ajustes. El menú de la barra inserta el separador de
  * escena cuando la página aporta la acción. No guarda: notifica cada cambio
  * para que la vista mantenga el borrador.
@@ -15,14 +14,7 @@
 import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
-import {
-  memo,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type RefObject,
-} from 'react';
+import { memo, useId, useRef, useState, type RefObject } from 'react';
 
 import type {
   EntityRichTextDocument,
@@ -30,7 +22,6 @@ import type {
 } from '../../shared/contracts/entities';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
-import { getMentionState } from '../components/editor/extensions/mention';
 import { RichTextEditor } from '../components/editor/rich-text-editor';
 import { useI18n } from '../i18n/provider';
 import { countMentions } from './mention-count';
@@ -74,46 +65,12 @@ const CLOSE_QUOTE = '»';
 /** Idioma inicial del corrector; admite cualquier código BCP 47. */
 const SPELLCHECK_LANGUAGE = 'es';
 
-/** Inserta un salto duro en el cursor y deja la selección tras el nodo. */
-function insertHardBreak(instance: Editor): void {
-  const hardBreak = instance.schema.nodes.hardBreak;
-
-  if (hardBreak === undefined) {
-    return;
-  }
-
-  const node = hardBreak.create();
-
-  instance
-    .chain()
-    .focus()
-    .command(({ tr }) => {
-      // El salto es su propio paso de historial, aislado de la edición previa.
-      closeHistory(tr);
-
-      // Con selección se sustituye: lo que se escriba tras el salto no debe
-      // caer delante del texto seleccionado.
-      if (!tr.selection.empty) {
-        tr.deleteSelection();
-      }
-
-      const { from } = tr.selection;
-
-      tr.insert(from, node);
-      // Se recoloca la selección tras el salto en vez de confiar en el mapeo
-      // de la transacción, que la dejaría antes del nodo.
-      tr.setSelection(TextSelection.near(tr.doc.resolve(from + node.nodeSize)));
-      return true;
-    })
-    .run();
-}
-
 /**
  * Editor enriquecido del capítulo con las acciones rápidas de novela.
  *
  * Las acciones trabajan sobre la selección actual: «Diálogo» inserta la raya
- * en el cursor y entrecomilla la selección si hacía falta, y «Poema» deja el
- * cursor tras el salto de verso.
+ * en el cursor y entrecomilla la selección si hacía falta, y «Cita» alterna el
+ * bloque de cita sobre la selección o el párrafo actual.
  *
  * Está memoizado: el estado de autoguardado y las preferencias de lectura viven
  * fuera de sus props, así que un cambio de estado no vuelve a renderizar Tiptap. La
@@ -211,121 +168,32 @@ export const WritingEditor = memo(function WritingEditor({
     instance.view.focus();
   };
 
-  const insertVerse = (): void => {
+  /**
+   * Alterna el bloque de cita sobre la selección o el párrafo actual.
+   *
+   * La cita ocupa un solo paso de historial: `closeHistory` la aísla de la
+   * edición anterior y de la siguiente pulsación.
+   */
+  const toggleQuote = (): void => {
     const instance = editor.current;
 
     if (instance === null || !instance.isEditable) {
       return;
     }
 
-    const hardBreak = instance.schema.nodes.hardBreak;
-
-    if (hardBreak === undefined) {
-      return;
-    }
-
-    const node = hardBreak.create();
-    const chain = instance.chain().focus();
-
-    // Dentro de la cita otra pulsación no la quita: solo añade otro verso.
-    if (!instance.isActive('blockquote')) {
-      chain.setBlockquote();
-    }
-
-    chain
+    instance
+      .chain()
+      .focus()
       .command(({ tr }) => {
-        // Un solo paso de historial para la cita y el salto, aislado de la
-        // edición anterior y de la siguiente pulsación.
         closeHistory(tr);
-
-        // La selección ya viene desplazada por la cita: el salto cae al final
-        // de lo seleccionado sin borrar el texto.
-        const { $to } = tr.selection;
-        const position = $to.parent.inlineContent ? $to.pos : $to.pos - 1;
-
-        if (position < 0) {
-          return false;
-        }
-
-        tr.insert(position, node);
-        tr.setSelection(
-          TextSelection.near(tr.doc.resolve(position + node.nodeSize)),
-        );
         return true;
       })
+      .toggleBlockquote()
       .run();
   };
 
-  /**
-   * Enter y Shift+Enter dentro de la cita del editor de novela.
-   *
-   * Solo se intercepta la tecla cuando el foco está en el área editable, el
-   * editor es editable y el selector de menciones está cerrado; así los
-   * botones, los menús y la elección de menciones conservan su comportamiento.
-   */
-  const handleKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const instance = editor.current;
-
-    if (
-      instance === null ||
-      !instance.isEditable ||
-      instance.view.composing ||
-      event.key !== 'Enter' ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.nativeEvent.isComposing
-    ) {
-      return;
-    }
-
-    const target = event.target;
-
-    if (!(target instanceof Node) || !instance.view.dom.contains(target)) {
-      return;
-    }
-
-    // Con el selector de menciones abierto, Enter elige la mención.
-    if (getMentionState(instance.state).open) {
-      return;
-    }
-
-    const { $from } = instance.state.selection;
-
-    if (!$from.parent.inlineContent) {
-      return;
-    }
-
-    // En listas Enter conserva su comportamiento: crear un elemento nuevo.
-    if (instance.isActive('listItem')) {
-      return;
-    }
-
-    if (instance.isActive('blockquote')) {
-      event.preventDefault();
-      event.stopPropagation();
-
-      // Enter añade otro verso dentro de la cita; Shift+Enter sale de ella.
-      if (event.shiftKey) {
-        instance
-          .chain()
-          .focus()
-          .command(({ tr }) => {
-            // La salida de la cita es su propio paso de historial.
-            closeHistory(tr);
-            return true;
-          })
-          .toggleBlockquote()
-          .run();
-        return;
-      }
-
-      insertHardBreak(instance);
-    }
-  };
-
   return (
-    <div className="wc-writing-editor" onKeyDownCapture={handleKeyDownCapture}>
+    <div className="wc-writing-editor">
       {readOnly || !showActionsRow ? null : (
         <div
           className="wc-writing-editor__actions"
@@ -383,13 +251,17 @@ export const WritingEditor = memo(function WritingEditor({
               variant="ghost"
               size="sm"
               disabled={disabled}
-              title={text.verseHint}
-              // La barra fina muestra la etiqueta corta; el nombre accesible
-              // conserva la acción completa.
-              aria-label={text.verse}
-              onClick={insertVerse}
+              title={text.quoteHint}
+              // La barra fina muestra el glifo; el nombre accesible conserva la
+              // acción completa.
+              aria-label={text.quote}
+              onClick={toggleQuote}
             >
-              <span aria-hidden="true">{text.verseShort}</span>
+              <span
+                className="wc-editor__glyph"
+                data-glyph="“"
+                aria-hidden="true"
+              />
             </Button>
           </>
         }

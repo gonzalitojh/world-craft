@@ -2377,10 +2377,9 @@ export const es = {
       dialogue: 'Diálogo',
       dialogueHint:
         'Inserta una raya en el cursor y entrecomilla la selección con comillas angulares si no lo está.',
-      verse: 'Poema o canción',
-      verseShort: 'Poema',
-      verseHint:
-        'Activa la cita y añade un salto de verso. Enter añade otro verso; Shift+Enter sale de la cita.',
+      quote: 'Cita',
+      quoteHint:
+        'Aplica o quita la cita sobre la selección o el párrafo actual.',
       spellCheck: 'Corrector ortográfico',
       mentions: {
         total: { one: '{count} mención', other: '{count} menciones' },
