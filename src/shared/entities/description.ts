@@ -2,9 +2,10 @@
  * Validación y texto plano de la descripción enriquecida de una ficha.
  *
  * La descripción se guarda como JSON de ProseMirror, no como HTML. El esquema
- * es una lista cerrada de nodos y marcas: párrafos, títulos de nivel 1–3,
- * listas, citas, texto, saltos y enlaces internos a otra ficha. Cualquier otro
- * nodo, atributo o protocolo se rechaza antes de escribir en la base.
+ * es una lista cerrada de nodos y marcas: párrafos y títulos de nivel 1–3 con
+ * alineación opcional, listas, citas, texto con negrita, cursiva, subrayado,
+ * tachado y enlaces internos a otra ficha, y saltos. Cualquier otro nodo,
+ * atributo o protocolo se rechaza antes de escribir en la base.
  *
  * El texto plano se calcula con el mismo documento y se guarda aparte para la
  * búsqueda; no se usa para renderizar.
@@ -28,9 +29,13 @@ const entityLinkPattern = new RegExp(
   `^${ENTITY_LINK_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${UUID_V7_SOURCE}$`,
 );
 
+const textAlignSchema = z.enum(['left', 'center', 'right', 'justify']);
+
 const markSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bold') }),
   z.strictObject({ type: z.literal('italic') }),
+  z.strictObject({ type: z.literal('underline') }),
+  z.strictObject({ type: z.literal('strike') }),
   z
     .strictObject({
       type: z.literal('link'),
@@ -67,12 +72,17 @@ const blockNodeSchema: z.ZodType<unknown> = z.lazy(() =>
   z.discriminatedUnion('type', [
     z.strictObject({
       type: z.literal('paragraph'),
+      // La alineación es opcional: ausente equivale a `left`.
+      attrs: z
+        .strictObject({ textAlign: textAlignSchema.optional() })
+        .optional(),
       content: z.array(inlineNodeSchema).max(MAX_INLINE_CONTENT).optional(),
     }),
     z.strictObject({
       type: z.literal('heading'),
       attrs: z.strictObject({
         level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+        textAlign: textAlignSchema.optional(),
       }),
       content: z.array(inlineNodeSchema).max(MAX_INLINE_CONTENT).optional(),
     }),

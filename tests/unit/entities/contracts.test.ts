@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ENTITY_TEXT_ALIGNMENTS,
   isEntityCustomField,
   isEntityCustomFieldList,
   isEntityCustomSection,
   isEntityCustomSectionList,
   isEntityDetail,
   isEntityRichTextDocument,
+  isEntityTextAlign,
   normalizeEntityCustomFieldLabel,
   normalizeEntityCustomFieldValue,
   normalizeEntityCustomSectionTitle,
@@ -157,6 +159,24 @@ describe('contrato de secciones y campos propios', () => {
     expect(isEntityRichTextDocument({ type: 'doc', content: [] })).toBe(true);
     expect(isEntityRichTextDocument({ type: 'paragraph' })).toBe(false);
     expect(isEntityRichTextDocument('<p>HTML</p>')).toBe(false);
+  });
+
+  it('acota las alineaciones de bloque a la lista cerrada', () => {
+    expect(ENTITY_TEXT_ALIGNMENTS).toEqual([
+      'left',
+      'center',
+      'right',
+      'justify',
+    ]);
+
+    for (const value of ENTITY_TEXT_ALIGNMENTS) {
+      expect(isEntityTextAlign(value)).toBe(true);
+    }
+
+    expect(isEntityTextAlign('middle')).toBe(false);
+    expect(isEntityTextAlign('')).toBe(false);
+    expect(isEntityTextAlign(null)).toBe(false);
+    expect(isEntityTextAlign(undefined)).toBe(false);
   });
 
   it('normaliza títulos y etiquetas a una sola línea', () => {

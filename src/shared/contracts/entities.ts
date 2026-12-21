@@ -52,6 +52,22 @@ export const ENTITY_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 /** Prefijo de los enlaces internos entre fichas dentro del editor. */
 export const ENTITY_LINK_PREFIX = 'wc-entity://';
 
+/**
+ * Alineaciones admitidas en un párrafo o título.
+ *
+ * La lista es cerrada: un valor desconocido se rechaza al validar. Si el
+ * atributo falta, el bloque se alinea a la izquierda.
+ */
+export const ENTITY_TEXT_ALIGNMENTS = [
+  'left',
+  'center',
+  'right',
+  'justify',
+] as const;
+
+/** Alineación de un bloque de texto; ausente equivale a `left`. */
+export type EntityTextAlign = (typeof ENTITY_TEXT_ALIGNMENTS)[number];
+
 /** Etiqueta de color de un mundo. */
 export interface EntityTag {
   readonly id: string;
@@ -69,7 +85,29 @@ export interface EntityGalleryItem {
   readonly alt: string | null;
 }
 
-/** Documento de ProseMirror que representa la descripción enriquecida. */
+/** Atributos de un párrafo; la alineación ausente equivale a `left`. */
+export interface EntityRichTextParagraphAttrs {
+  readonly textAlign?: EntityTextAlign | undefined;
+}
+
+/** Atributos de un título: el nivel es obligatorio y la alineación opcional. */
+export interface EntityRichTextHeadingAttrs {
+  readonly level: 1 | 2 | 3;
+  readonly textAlign?: EntityTextAlign | undefined;
+}
+
+/** Atributos conocidos de una marca de enlace interno entre fichas. */
+export interface EntityRichTextLinkAttrs {
+  readonly href: string;
+}
+
+/**
+ * Marca inline de la descripción enriquecida.
+ *
+ * El conjunto real (negrita, cursiva, subrayado, tachado y enlace) lo cierra el
+ * esquema del proceso principal; aquí la forma se mantiene abierta porque el
+ * mismo contrato describe documentos de escritura con otras marcas.
+ */
 export interface EntityRichTextMark {
   readonly type: string;
   readonly attrs?: Readonly<Record<string, unknown>> | undefined;
@@ -378,6 +416,14 @@ export function normalizeEntityCustomFieldLabel(raw: string): string {
  */
 export function normalizeEntityCustomFieldValue(raw: string): string {
   return raw.replace(/\r\n?/g, '\n').trim();
+}
+
+/** Indica si un valor es una alineación de bloque admitida. */
+export function isEntityTextAlign(value: unknown): value is EntityTextAlign {
+  return (
+    typeof value === 'string' &&
+    (ENTITY_TEXT_ALIGNMENTS as readonly string[]).includes(value)
+  );
 }
 
 /** Indica si un valor es un estado de ficha admitido. */

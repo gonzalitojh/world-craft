@@ -74,6 +74,86 @@ describe('descripción enriquecida de una ficha', () => {
     expect(extractEntityDescriptionText(document)).toBe(result.text);
   });
 
+  it('acepta subrayado, tachado y alineación sin cambiar el texto plano', () => {
+    const document: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 1, textAlign: 'center' },
+          content: [{ type: 'text', text: 'Crónica' }],
+        },
+        {
+          type: 'paragraph',
+          attrs: { textAlign: 'justify' },
+          content: [
+            {
+              type: 'text',
+              text: 'Marcas combinadas',
+              marks: [
+                { type: 'bold' },
+                { type: 'italic' },
+                { type: 'underline' },
+                { type: 'strike' },
+              ],
+            },
+          ],
+        },
+        {
+          type: 'bulletList',
+          content: [
+            {
+              type: 'listItem',
+              content: [
+                {
+                  type: 'paragraph',
+                  attrs: { textAlign: 'right' },
+                  content: [{ type: 'text', text: 'Elemento' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = validateEntityDescription(document);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+
+    expect(result.text).toBe('Crónica\nMarcas combinadas\n• Elemento');
+    expect(result.json).toContain('"textAlign":"center"');
+    expect(result.json).toContain('"textAlign":"justify"');
+    expect(result.json).toContain('"textAlign":"right"');
+    expect(result.json).toContain('"underline"');
+    expect(result.json).toContain('"strike"');
+  });
+
+  it('mantiene válido un documento heredado sin atributos ni marcas nuevas', () => {
+    const legacy: EntityRichTextDocument = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Texto antiguo' }],
+        },
+      ],
+    };
+
+    const result = validateEntityDescription(legacy);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+
+    expect(result.text).toBe('Texto antiguo');
+    expect(result.json).not.toContain('textAlign');
+  });
+
   it('normaliza una descripción vacía a null', () => {
     expect(
       validateEntityDescription({
@@ -140,6 +220,61 @@ describe('descripción enriquecida de una ficha', () => {
                 marks: [{ type: 'bold', attrs: { color: 'red' } }],
               },
             ],
+          },
+        ],
+      },
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            attrs: { textAlign: 'middle' },
+            content: [{ type: 'text', text: 'Alineación desconocida' }],
+          },
+        ],
+      },
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            attrs: { textAlign: 'left', color: 'red' },
+            content: [{ type: 'text', text: 'Atributo extra' }],
+          },
+        ],
+      },
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 2, textAlign: 'justify', id: 'titulo' },
+            content: [{ type: 'text', text: 'Título' }],
+          },
+        ],
+      },
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: 'Subrayado con atributos',
+                marks: [{ type: 'underline', attrs: { color: 'red' } }],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'doc',
+        content: [
+          {
+            type: 'bulletList',
+            attrs: { textAlign: 'center' },
+            content: [],
           },
         ],
       },
