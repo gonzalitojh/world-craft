@@ -32,6 +32,9 @@ export const WRITING_CHAPTER_PREVIEW_MAX_LENGTH = 280;
 /** Longitud máxima del resumen breve de un capítulo. */
 export const WRITING_CHAPTER_SUMMARY_MAX_LENGTH = 280;
 
+/** Longitud máxima de la nota de autor de un capítulo. */
+export const WRITING_CHAPTER_NOTE_MAX_LENGTH = 2_000;
+
 /** Máximo de capítulos por mundo. */
 export const WRITING_CHAPTERS_MAX_PER_WORLD = 1_000;
 
@@ -286,6 +289,11 @@ export interface WritingChapterDetail extends WritingChapterSummary {
   readonly separators?: readonly WritingSceneSeparator[] | undefined;
   /** Notas al margen del capítulo. */
   readonly marginNotes?: readonly WritingMarginNote[] | undefined;
+  /**
+   * Nota de autor única del capítulo; `null` o ausente equivale a sin nota.
+   * No comparte datos con las notas al margen.
+   */
+  readonly authorNote?: string | null | undefined;
 }
 
 /** Datos para listar los capítulos de un libro. */
@@ -376,6 +384,20 @@ export interface WritingChapterSetSeparatorsInput {
   readonly bookId: string;
   readonly chapterId: string;
   readonly separators: readonly WritingSceneSeparator[];
+}
+
+/**
+ * Datos para guardar la nota de autor única de un capítulo.
+ *
+ * El proceso principal normaliza los saltos de línea, recorta extremos y
+ * guarda la cadena vacía como `null`: una nota vacía borra la anterior.
+ */
+export interface WritingChapterNoteInput {
+  readonly worldId: string;
+  readonly bookId: string;
+  readonly chapterId: string;
+  /** Nota del capítulo; acotada por `WRITING_CHAPTER_NOTE_MAX_LENGTH`. */
+  readonly note: string | null;
 }
 
 /** Resultado de eliminar un capítulo. */
@@ -653,6 +675,11 @@ export interface WorldCraftWritingApi {
   readonly setChapterSeparators: (
     input: WritingChapterSetSeparatorsInput,
   ) => Promise<IpcResult<WritingChapterDetail | null>>;
+  // La nota del capítulo es opcional hasta que su canal se cablee en el
+  // preload; entonces pasará a ser obligatoria.
+  readonly setChapterNote?: (
+    input: WritingChapterNoteInput,
+  ) => Promise<IpcResult<WritingChapterDetail | null>>;
   readonly listMarginNotes: (
     input: WritingMarginNoteListInput,
   ) => Promise<IpcResult<readonly WritingMarginNote[]>>;
@@ -824,7 +851,11 @@ export function isWritingChapterDetail(
     (candidate.separators === undefined ||
       isWritingSceneSeparatorList(candidate.separators)) &&
     (candidate.marginNotes === undefined ||
-      isWritingMarginNoteList(candidate.marginNotes))
+      isWritingMarginNoteList(candidate.marginNotes)) &&
+    (candidate.authorNote === undefined ||
+      candidate.authorNote === null ||
+      (typeof candidate.authorNote === 'string' &&
+        candidate.authorNote.length <= WRITING_CHAPTER_NOTE_MAX_LENGTH))
   );
 }
 

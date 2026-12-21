@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   WRITING_BOOK_DESCRIPTION_MAX_LENGTH,
   WRITING_BOOK_TITLE_MAX_LENGTH,
+  WRITING_CHAPTER_NOTE_MAX_LENGTH,
   WRITING_CHAPTER_PREVIEW_MAX_LENGTH,
   WRITING_CHAPTER_STATUSES,
   WRITING_CHAPTER_STATUS_DEFAULT,
@@ -54,6 +55,7 @@ import {
   isWritingVersionRestoreResult,
   type WritingBookSummary,
   type WritingChapterDetail,
+  type WritingChapterNoteInput,
   type WritingChapterSetSeparatorsInput,
   type WritingChapterSetStatusInput,
   type WritingChapterSummary,
@@ -334,6 +336,61 @@ describe('contrato de capítulos', () => {
       }),
     ).toBe(false);
     expect(isWritingChapterDetail(chapterSummary)).toBe(false);
+  });
+
+  it('acepta la nota de autor nullable dentro del límite', () => {
+    expect(isWritingChapterDetail({ ...chapterDetail, authorNote: null })).toBe(
+      true,
+    );
+    expect(isWritingChapterDetail({ ...chapterDetail, authorNote: '' })).toBe(
+      true,
+    );
+    expect(
+      isWritingChapterDetail({
+        ...chapterDetail,
+        authorNote: 'Mara duda antes de cruzar.\nEl guía lo nota.',
+      }),
+    ).toBe(true);
+    expect(
+      isWritingChapterDetail({
+        ...chapterDetail,
+        authorNote: 'x'.repeat(WRITING_CHAPTER_NOTE_MAX_LENGTH),
+      }),
+    ).toBe(true);
+  });
+
+  it('rechaza una nota de autor manipulada', () => {
+    expect(isWritingChapterDetail({ ...chapterDetail, authorNote: 7 })).toBe(
+      false,
+    );
+    expect(
+      isWritingChapterDetail({
+        ...chapterDetail,
+        authorNote: 'x'.repeat(WRITING_CHAPTER_NOTE_MAX_LENGTH + 1),
+      }),
+    ).toBe(false);
+    expect(
+      isWritingChapterDetail({
+        ...chapterDetail,
+        authorNote: { text: 'Mara' },
+      }),
+    ).toBe(false);
+  });
+
+  it('tipa el input para guardar la nota del capítulo', () => {
+    const input: WritingChapterNoteInput = {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      note: 'Revisar el arco de Mara.',
+    };
+    const clearInput: WritingChapterNoteInput = { ...input, note: null };
+
+    expect(input.chapterId).toBe(CHAPTER_ID);
+    expect(clearInput.note).toBeNull();
+    expect(
+      isWritingChapterDetail({ ...chapterDetail, authorNote: input.note }),
+    ).toBe(true);
   });
 
   it('valida la lista y las direcciones de reordenación', () => {
