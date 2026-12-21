@@ -254,8 +254,8 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
       const sqlite = upgraded.client.sqlite;
 
       try {
-        expect(upgraded.schemaVersion).toBe(15);
-        expect(upgraded.appliedMigrations).toBe(6);
+        expect(upgraded.schemaVersion).toBe(16);
+        expect(upgraded.appliedMigrations).toBe(7);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -267,7 +267,7 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
           });
         }
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(15);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(16);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
         expect(
@@ -555,9 +555,19 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
       });
 
       try {
-        // El esquema actual incluye 0014, 0013, 0012, 0011 y 0010; se deshacen
-        // primero para que 0009 no reconstruya `assets` con una FK entrante
-        // desde `maps`.
+        // El esquema actual incluye 0015, 0014, 0013, 0012, 0011 y 0010; se
+        // deshacen primero para que 0009 no reconstruya `assets` con una FK
+        // entrante desde `maps`.
+        database.exec(
+          await readFile(
+            join(
+              REPOSITORY_MIGRATIONS_DIR,
+              'rollback',
+              '0015_writing_chapter_note.down.sql',
+            ),
+            'utf8',
+          ),
+        );
         database.exec(
           await readFile(
             join(
@@ -676,8 +686,8 @@ describe('migración 0009 de FK de assets y cuarentena', () => {
       const sqlite = reapplied.client.sqlite;
 
       try {
-        expect(reapplied.schemaVersion).toBe(15);
-        expect(reapplied.appliedMigrations).toBe(6);
+        expect(reapplied.schemaVersion).toBe(16);
+        expect(reapplied.appliedMigrations).toBe(7);
         expect(
           sqlite.prepare('SELECT count(*) AS total FROM assets').get(),
         ).toEqual({ total: 5 });

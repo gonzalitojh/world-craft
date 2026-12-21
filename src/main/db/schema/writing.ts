@@ -6,9 +6,10 @@
  * orden contigua que empieza en cero. Un capítulo pertenece a un libro y al
  * mismo mundo que él: la clave foránea compuesta lo garantiza. Guarda su
  * documento enriquecido opcional (JSON de ProseMirror) junto al texto plano
- * derivado, el recuento de palabras, un resumen breve opcional y su posición
- * de orden contigua dentro del libro. El borrado es físico en esta fase: al
- * eliminar un libro sus capítulos caen por cascada y con ellos sus versiones.
+ * derivado, el recuento de palabras, un resumen breve opcional, la nota única
+ * del capítulo y su posición de orden contigua dentro del libro. El borrado es
+ * físico en esta fase: al eliminar un libro sus capítulos caen por cascada y
+ * con ellos sus versiones.
  *
  * `writing_chapter_versions` conserva el estado **saliente** del capítulo antes
  * de reemplazarlo: el origen distingue las versiones automáticas, las manuales
@@ -89,6 +90,8 @@ export const writingChapters = sqliteTable(
     title: text('title').notNull(),
     /** Resumen breve opcional; `NULL` = sin resumen. */
     summary: text('summary'),
+    /** Nota única del capítulo; `NULL` = sin nota. */
+    authorNote: text('author_note'),
     /** Posición contigua dentro del libro; empieza en cero. */
     orderIndex: integer('order_index').notNull(),
     /** Documento enriquecido validado; `NULL` = capítulo vacío. */
@@ -124,6 +127,11 @@ export const writingChapters = sqliteTable(
     check(
       'writing_chapters_summary_check',
       sql`${table.summary} is null or length(${table.summary}) <= 280`,
+    ),
+    // Límite de `WRITING_CHAPTER_NOTE_MAX_LENGTH` del contrato compartido.
+    check(
+      'writing_chapters_author_note_check',
+      sql`${table.authorNote} is null or length(${table.authorNote}) <= 2000`,
     ),
     check('writing_chapters_order_check', sql`${table.orderIndex} >= 0`),
     check(

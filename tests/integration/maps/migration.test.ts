@@ -221,8 +221,8 @@ describe('migración 0010_maps', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(15);
-        expect(upgraded.appliedMigrations).toBe(5);
+        expect(upgraded.schemaVersion).toBe(16);
+        expect(upgraded.appliedMigrations).toBe(6);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -233,7 +233,7 @@ describe('migración 0010_maps', () => {
 
         const sqlite = upgraded.client.sqlite;
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(15);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(16);
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
 
@@ -553,6 +553,14 @@ describe('migración 0010_maps', () => {
       );
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackWritingChapterNoteSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          '0015_writing_chapter_note.down.sql',
+        ),
+        'utf8',
+      );
       const rollbackWritingLoreSql = await readFile(
         join(
           REPOSITORY_MIGRATIONS_DIR,
@@ -588,6 +596,7 @@ describe('migración 0010_maps', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackWritingChapterNoteSql);
         database.exec(rollbackWritingLoreSql);
         database.exec(rollbackWritingBooksSql);
         database.exec(rollbackWritingSql);
@@ -629,8 +638,8 @@ describe('migración 0010_maps', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(15);
-        expect(reapplied.appliedMigrations).toBe(5);
+        expect(reapplied.schemaVersion).toBe(16);
+        expect(reapplied.appliedMigrations).toBe(6);
         expect(reapplied.backup).not.toBeNull();
         expect(
           reapplied.client.sqlite
