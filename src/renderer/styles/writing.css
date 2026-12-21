@@ -431,13 +431,11 @@
 }
 
 /*
- * La tarjeta de nota flota sobre la página con superficie elevada y sombra
- * tenue, sin empujar la hoja.
+ * La tarjeta de nota no crece: mide su contenido dentro de la columna y su
+ * superficie flotante la define la propia tarjeta.
  */
 .wc-writing-chapter-page__support-body > .wc-writing-margin-notes {
   flex: 0 0 auto;
-  background-color: var(--surface-raised);
-  box-shadow: var(--shadow-1);
 }
 
 /* Cabecera de la columna: las acciones se agrupan sin robar ancho al título. */
@@ -974,8 +972,10 @@
 /* --- Nota del capítulo ---------------------------------------------------- */
 
 /*
- * Tarjeta de nota única: superficie propia para no confundirse con el
- * manuscrito y un textarea que nunca desborda en horizontal.
+ * Tarjeta de nota única: misma superficie flotante que la tarjeta de
+ * capítulos (radio amplio, fondo elevado y sombra) para no confundirse con el
+ * manuscrito. El textarea vive integrado en la superficie y nunca desborda en
+ * horizontal.
  */
 .wc-writing-margin-notes {
   display: flex;
@@ -985,14 +985,15 @@
   min-width: 0;
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-2);
 }
 
 .wc-writing-margin-notes__header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-1) var(--space-2);
   min-width: 0;
@@ -1005,12 +1006,54 @@
   line-height: var(--leading-normal);
 }
 
-/* Estado del guardado: discreto, junto al título y sin mover el textarea. */
+/* El título de la tarjeta ya nombra el campo: la etiqueta del textarea se
+ * oculta a la vista (misma técnica que `.wc-visually-hidden`) y sigue siendo
+ * su nombre accesible. */
+.wc-writing-margin-notes .wc-field__label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Dentro de la tarjeta el textarea pierde su caja: el borde, el fondo y el
+ * radio los aporta la superficie. `rows` fija el alto y el ancho lo manda la
+ * columna, así que no se redimensiona. El anillo de foco global se conserva. */
+.wc-writing-margin-notes .wc-field__control--area {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  resize: none;
+}
+
+/* El `:hover` global del control pinta un borde que aquí ya no existe. */
+.wc-writing-margin-notes
+  .wc-field__control--area:hover:not(:disabled):not([readonly]) {
+  border-color: transparent;
+}
+
+/* Estado del guardado: un icono discreto junto al título. El texto solo
+ * existe para lectores de pantalla; el fallo se tiñe de peligro y lo anuncia
+ * el mensaje del campo, que ya es `role="alert"`. */
 .wc-writing-margin-notes__state {
-  margin: 0;
+  display: inline-flex;
+  align-items: center;
   color: var(--muted);
-  font-size: var(--text-xs);
-  line-height: var(--leading-snug);
+}
+
+.wc-writing-margin-notes__state svg {
+  inline-size: var(--icon-sm);
+  block-size: var(--icon-sm);
+}
+
+.wc-writing-margin-notes__state[data-state='error'] {
+  color: var(--danger);
 }
 
 .wc-writing-margin-notes__body {

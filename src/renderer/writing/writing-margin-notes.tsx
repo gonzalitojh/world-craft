@@ -60,6 +60,69 @@ function normalizeNote(raw: string): string | null {
 }
 
 /**
+ * Icono del estado de guardado: reloj mientras se guarda, marca al
+ * confirmarse y alerta si falla. Es decorativo: el texto oculto que lo
+ * acompaña (o el error visible del campo) es lo que se anuncia.
+ */
+function NoteStateIcon({
+  state,
+}: {
+  readonly state: Exclude<NoteSaveState, 'idle'>;
+}) {
+  if (state === 'saving') {
+    return (
+      <svg
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        focusable="false"
+        aria-hidden="true"
+      >
+        <circle cx="10" cy="10" r="7" />
+        <path d="M10 6v4.2l2.8 1.7" />
+      </svg>
+    );
+  }
+
+  if (state === 'saved') {
+    return (
+      <svg
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        focusable="false"
+        aria-hidden="true"
+      >
+        <path d="M4.5 10.5l3.8 3.8 7.2-8.6" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+      aria-hidden="true"
+    >
+      <circle cx="10" cy="10" r="7" />
+      <path d="M10 6.2v4.6" />
+      <circle cx="10" cy="13.8" r="0.6" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/**
  * Tarjeta de nota única con guardado debounced y al desenfocar.
  *
  * El texto escrito nunca se pierde ante un error: se conserva en el campo y se
@@ -72,7 +135,7 @@ export function WritingMarginNotes({
   chapterId,
   note,
 }: WritingMarginNotesProps) {
-  const { messages, formats } = useI18n();
+  const { messages } = useI18n();
   const text = messages.writing.marginNotes;
   const api = window.worldCraft.writing;
 
@@ -80,7 +143,6 @@ export function WritingMarginNotes({
   const [state, setState] = useState<NoteSaveState>('idle');
 
   const titleId = useId();
-  const maxLength = formats.formatNumber(WRITING_CHAPTER_NOTE_MAX_LENGTH);
 
   // Último valor confirmado en disco, texto pendiente y cola serializada.
   const savedRef = useRef<string | null>(normalizeNote(note ?? ''));
@@ -221,21 +283,21 @@ export function WritingMarginNotes({
         <h3 className="wc-writing-margin-notes__title" id={titleId}>
           {text.title}
         </h3>
-        {state === 'saving' ? (
-          <p className="wc-writing-margin-notes__state" role="status">
-            {text.saving}
-          </p>
-        ) : state === 'saved' ? (
-          <p className="wc-writing-margin-notes__state" role="status">
-            {text.saved}
-          </p>
-        ) : null}
+        {state === 'idle' ? null : (
+          <span className="wc-writing-margin-notes__state" data-state={state}>
+            <NoteStateIcon state={state} />
+            {state === 'error' ? null : (
+              <span className="wc-visually-hidden" role="status">
+                {state === 'saving' ? text.saving : text.saved}
+              </span>
+            )}
+          </span>
+        )}
       </header>
 
       <div className="wc-writing-margin-notes__body" onBlur={handleBlur}>
         <TextAreaField
           label={text.label}
-          hint={text.hint(maxLength)}
           error={state === 'error' ? text.error : undefined}
           placeholder={text.placeholder}
           rows={6}

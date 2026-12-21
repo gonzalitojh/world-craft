@@ -2471,8 +2471,6 @@ export const es = {
     marginNotes: {
       title: 'Nota del capítulo',
       label: 'Nota del capítulo',
-      hint: (max: string): string =>
-        `Hasta ${max} caracteres. Se guarda al escribir y al salir del campo.`,
       placeholder: 'Una duda, un detalle a revisar, un giro pendiente…',
       saving: 'Guardando la nota…',
       saved: 'Nota guardada.',

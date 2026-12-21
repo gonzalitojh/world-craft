@@ -9,7 +9,6 @@ import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
 import {
@@ -25,7 +24,6 @@ import {
 } from '@/shared/contracts/writing';
 
 const noteText = messages.writing.marginNotes;
-const formats = createFormatters('es');
 
 const WORLD_A = '01900000-0000-7000-8000-000000000001';
 const BOOK_A = '01900000-0000-7000-8000-000000000002';
@@ -101,18 +99,21 @@ function noteField(): HTMLElement {
 describe('nota del capítulo', () => {
   it('muestra la nota guardada en un único textarea acotado', () => {
     installWritingApi();
-    renderCard({ note: SAVED_NOTE });
+    const { container } = renderCard({ note: SAVED_NOTE });
 
     expect(noteField()).toHaveValue(SAVED_NOTE);
     expect(noteField()).toHaveAttribute(
       'maxlength',
       String(WRITING_CHAPTER_NOTE_MAX_LENGTH),
     );
+    // El título de la tarjeta es el único encabezado: la etiqueta del
+    // textarea queda oculta a la vista pero sigue nombrándolo.
     expect(
-      screen.getByText(
-        noteText.hint(formats.formatNumber(WRITING_CHAPTER_NOTE_MAX_LENGTH)),
-      ),
-    ).toBeInTheDocument();
+      screen.getAllByRole('heading', { name: noteText.title }),
+    ).toHaveLength(1);
+    // Sin pista del límite de caracteres: el acotado lo impone `maxlength`.
+    expect(noteField()).not.toHaveAttribute('aria-describedby');
+    expect(container.querySelector('.wc-field__hint')).toBeNull();
   });
 
   it('sin nota arranca vacío', () => {
@@ -145,7 +146,8 @@ describe('nota del capítulo', () => {
       },
       { timeout: 3_000 },
     );
-    expect(await screen.findByText(noteText.saved)).toBeInTheDocument();
+    // El estado confirmado se anuncia como texto accesible, no solo icono.
+    expect(await screen.findByRole('status')).toHaveTextContent(noteText.saved);
   });
 
   it('desenfocar fuerza el guardado pendiente sin esperar al debounce', async () => {
@@ -200,6 +202,9 @@ describe('nota del capítulo', () => {
     await user.type(noteField(), 'Una duda');
 
     expect(await screen.findByText(noteText.error)).toBeInTheDocument();
+    // El fallo lo anuncia el mensaje del campo, no el indicador de estado.
+    expect(screen.getByRole('alert')).toHaveTextContent(noteText.error);
+    expect(screen.queryByRole('status')).toBeNull();
     expect(noteField()).toHaveValue('Una duda');
 
     await user.click(screen.getByRole('button', { name: noteText.retry }));
