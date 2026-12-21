@@ -770,15 +770,26 @@
 }
 
 /*
- * Barra de novela: una sola fila fina. Los controles primarios quedan a la
- * vista y los secundarios viven en el menú «⋯»; si aun así no cabe (por
+ * Barra de novela: píldora flotante de una sola fila. Mide sus controles
+ * (`fit-content`, sin crecer) y se centra sobre la hoja; el fondo elevado, la
+ * sombra y el borde suave la separan del papel. Los controles primarios quedan
+ * a la vista y los secundarios viven en el menú «⋯»; si aun así no cabe (por
  * ejemplo, con controles extra), la barra desplaza en horizontal en vez de
  * romper la fila. Sus controles no se comprimen al desplazar.
  */
 .wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel'] {
+  flex: 0 0 auto;
   flex-wrap: nowrap;
   gap: var(--space-1);
+  inline-size: fit-content;
+  max-inline-size: 100%;
   min-inline-size: 0;
+  margin-inline: auto;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-1);
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -809,8 +820,8 @@
     clamp(var(--space-5), 5vw, var(--space-10));
   /*
    * Papel continuo: sin borde duro que corte la hoja. La superficie cálida y
-   * la sombra tenue la separan del lienzo; las esquinas superiores se apoyan
-   * en la barra para que barra y papel se lean como una sola pieza.
+   * la sombra tenue la separan del lienzo; la barra flota encima como una
+   * píldora independiente.
    */
   border: 0;
   border-start-start-radius: 0;
@@ -823,15 +834,14 @@
   font-size: calc(var(--text-md) * var(--wc-writing-text-scale, 1));
 }
 
-/* La barra de formato acompaña a la hoja con su mismo ancho y se funde con
- * ella: sin borde propio, el papel aporta la superficie. */
+/* La barra de formato acompaña a la hoja con su mismo ancho máximo y conserva
+ * el borde suave de la píldora: sigue leyéndose como un control flotante sobre
+ * el papel, no como parte del documento. */
 .wc-writing-chapter-page--sheet
   .wc-writing-chapter-page__editor
   .wc-editor__toolbar {
   max-inline-size: var(--wc-writing-sheet-inline-size);
   margin-inline: auto;
-  border-color: transparent;
-  background-color: var(--surface-raised);
 }
 
 /*
