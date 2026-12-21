@@ -18,6 +18,7 @@ import {
   chapterRenamePayloadSchema,
   chapterReorderPayloadSchema,
   chapterSavePayloadSchema,
+  chapterSetNotePayloadSchema,
   chapterSetSeparatorsPayloadSchema,
   chapterSetStatusPayloadSchema,
   exportPayloadSchema,
@@ -46,6 +47,7 @@ import { WritingInputError, type WritingService } from '@/main/writing/service';
 import { IPC_CHANNELS } from '@/shared/contracts/channels';
 import type { EntityRichTextDocument } from '@/shared/contracts/entities';
 import {
+  WRITING_CHAPTER_NOTE_MAX_LENGTH,
   WRITING_EXPORT_FILE_NAME_MAX_LENGTH,
   WRITING_EXPORT_MAX_BYTES,
 } from '@/shared/contracts/writing';
@@ -329,6 +331,17 @@ const delegationCases: readonly DelegationCase[] = [
     result: chapterDetail,
   },
   {
+    channel: IPC_CHANNELS.writingChaptersSetNote,
+    method: 'setChapterNote',
+    payload: {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      note: 'Revisar el arco de Mara.',
+    },
+    result: chapterDetail,
+  },
+  {
     channel: IPC_CHANNELS.writingVersionsList,
     method: 'listVersions',
     payload: { worldId: WORLD_ID, chapterId: CHAPTER_ID, limit: 20 },
@@ -520,6 +533,15 @@ const validPayloads: readonly (readonly [
     },
   ],
   [
+    chapterSetNotePayloadSchema,
+    {
+      worldId: WORLD_ID,
+      bookId: BOOK_ID,
+      chapterId: CHAPTER_ID,
+      note: 'Revisar el arco de Mara.',
+    },
+  ],
+  [
     versionListPayloadSchema,
     { worldId: WORLD_ID, chapterId: CHAPTER_ID, limit: 20 },
   ],
@@ -583,7 +605,7 @@ const validPayloads: readonly (readonly [
 
 describe('esquemas IPC de escritura', () => {
   it('acepta un payload válido por canal', () => {
-    expect(validPayloads).toHaveLength(31);
+    expect(validPayloads).toHaveLength(32);
 
     for (const [schema, payload] of validPayloads) {
       expect(schema.safeParse(payload).success).toBe(true);
@@ -907,6 +929,26 @@ describe('esquemas IPC de escritura', () => {
     ).toBe(false);
   });
 
+  it('acepta la nota nula y acota la nota del capítulo', () => {
+    const setNote = (note: unknown): boolean =>
+      chapterSetNotePayloadSchema.safeParse({
+        worldId: WORLD_ID,
+        bookId: BOOK_ID,
+        chapterId: CHAPTER_ID,
+        note,
+      }).success;
+
+    expect(setNote(null)).toBe(true);
+    expect(setNote('')).toBe(true);
+    expect(setNote('Mara duda.\nEl guía lo nota.')).toBe(true);
+    expect(setNote('a'.repeat(WRITING_CHAPTER_NOTE_MAX_LENGTH))).toBe(true);
+    expect(setNote('a'.repeat(WRITING_CHAPTER_NOTE_MAX_LENGTH + 1))).toBe(
+      false,
+    );
+    expect(setNote(7)).toBe(false);
+    expect(setNote(undefined)).toBe(false);
+  });
+
   it('acota el texto de una nota al margen', () => {
     const create = (text: string): boolean =>
       marginNoteCreatePayloadSchema.safeParse({
@@ -983,7 +1025,7 @@ describe('handlers IPC de escritura', () => {
     const service = createService();
     const handlers = createWritingIpcHandlers(service);
 
-    expect(delegationCases).toHaveLength(30);
+    expect(delegationCases).toHaveLength(31);
 
     for (const { channel, method, payload, result } of delegationCases) {
       const handler = handlers[channel];

@@ -100,6 +100,7 @@ export const IPC_CHANNELS = {
   writingChaptersSave: 'writingChapters:save',
   writingChaptersSetStatus: 'writingChapters:setStatus',
   writingChaptersSetSeparators: 'writingChapters:setSeparators',
+  writingChaptersSetNote: 'writingChapters:setNote',
   writingVersionsList: 'writingVersions:list',
   writingVersionsCreate: 'writingVersions:create',
   writingVersionsRestore: 'writingVersions:restore',

@@ -13,6 +13,7 @@ import {
   WRITING_BOOK_MOVE_DIRECTIONS,
   WRITING_BOOK_TITLE_MAX_LENGTH,
   WRITING_CHAPTER_MOVE_DIRECTIONS,
+  WRITING_CHAPTER_NOTE_MAX_LENGTH,
   WRITING_CHAPTER_STATUSES,
   WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
@@ -215,6 +216,19 @@ export const chapterSetSeparatorsPayloadSchema = z.strictObject({
   separators: separatorsSchema,
 });
 
+/**
+ * Payload de `writingChapters:setNote`.
+ *
+ * La nota admite `null` para borrarla; el servicio normaliza los saltos de
+ * línea, recorta extremos y vuelve a comprobar el límite del contrato.
+ */
+export const chapterSetNotePayloadSchema = z.strictObject({
+  worldId: idSchema,
+  bookId: idSchema,
+  chapterId: idSchema,
+  note: z.string().max(WRITING_CHAPTER_NOTE_MAX_LENGTH).nullable(),
+});
+
 /** Payload de `writingVersions:list`. */
 export const versionListPayloadSchema = z.strictObject({
   worldId: idSchema,
@@ -343,6 +357,7 @@ export type ChapterSetStatusPayload = z.infer<
 export type ChapterSetSeparatorsPayload = z.infer<
   typeof chapterSetSeparatorsPayloadSchema
 >;
+export type ChapterSetNotePayload = z.infer<typeof chapterSetNotePayloadSchema>;
 export type VersionListPayload = z.infer<typeof versionListPayloadSchema>;
 export type VersionCreatePayload = z.infer<typeof versionCreatePayloadSchema>;
 export type VersionRestorePayload = z.infer<typeof versionRestorePayloadSchema>;

@@ -1151,6 +1151,7 @@ describe('world-craft-api', () => {
       'removeIdea',
       'setChapterStatus',
       'setChapterSeparators',
+      'setChapterNote',
       'listMarginNotes',
       'createMarginNote',
       'updateMarginNote',
@@ -1512,6 +1513,38 @@ describe('world-craft-api', () => {
             separators: [separator],
           }),
         validResponses: [{ ...chapterDetail, separators: [separator] }, null],
+      },
+      {
+        channel: IPC_CHANNELS.writingChaptersSetNote,
+        input: {
+          worldId: world.id,
+          bookId,
+          chapterId,
+          note: 'Revisar el arco de Mara.',
+        },
+        call: (api) =>
+          api.writing.setChapterNote({
+            worldId: world.id,
+            bookId,
+            chapterId,
+            note: 'Revisar el arco de Mara.',
+          }),
+        validResponses: [
+          { ...chapterDetail, authorNote: 'Revisar el arco de Mara.' },
+          null,
+        ],
+      },
+      {
+        channel: IPC_CHANNELS.writingChaptersSetNote,
+        input: { worldId: world.id, bookId, chapterId, note: null },
+        call: (api) =>
+          api.writing.setChapterNote({
+            worldId: world.id,
+            bookId,
+            chapterId,
+            note: null,
+          }),
+        validResponses: [{ ...chapterDetail, authorNote: null }, null],
       },
       {
         channel: IPC_CHANNELS.writingMarginNotesList,

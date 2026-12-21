@@ -196,6 +196,7 @@ import {
   type WritingChapterDetail,
   type WritingChapterGetInput,
   type WritingChapterListInput,
+  type WritingChapterNoteInput,
   type WritingChapterRemoveInput,
   type WritingChapterRenameInput,
   type WritingChapterReorderInput,
@@ -980,6 +981,12 @@ export function createWorldCraftApi(
     setChapterSeparators: (input: WritingChapterSetSeparatorsInput) =>
       invokeWorldCommand(
         IPC_CHANNELS.writingChaptersSetSeparators,
+        input,
+        isNullableWritingChapterDetail,
+      ),
+    setChapterNote: (input: WritingChapterNoteInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.writingChaptersSetNote,
         input,
         isNullableWritingChapterDetail,
       ),

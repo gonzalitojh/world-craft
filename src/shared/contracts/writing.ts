@@ -675,9 +675,7 @@ export interface WorldCraftWritingApi {
   readonly setChapterSeparators: (
     input: WritingChapterSetSeparatorsInput,
   ) => Promise<IpcResult<WritingChapterDetail | null>>;
-  // La nota del capítulo es opcional hasta que su canal se cablee en el
-  // preload; entonces pasará a ser obligatoria.
-  readonly setChapterNote?: (
+  readonly setChapterNote: (
     input: WritingChapterNoteInput,
   ) => Promise<IpcResult<WritingChapterDetail | null>>;
   readonly listMarginNotes: (

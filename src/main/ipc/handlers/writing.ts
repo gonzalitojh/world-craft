@@ -36,6 +36,7 @@ import {
   chapterRenamePayloadSchema,
   chapterReorderPayloadSchema,
   chapterSavePayloadSchema,
+  chapterSetNotePayloadSchema,
   chapterSetSeparatorsPayloadSchema,
   chapterSetStatusPayloadSchema,
   exportPayloadSchema,
@@ -67,6 +68,7 @@ import {
   type ChapterRenamePayload,
   type ChapterReorderPayload,
   type ChapterSavePayload,
+  type ChapterSetNotePayload,
   type ChapterSetSeparatorsPayload,
   type ChapterSetStatusPayload,
   type ExportPayload,
@@ -105,6 +107,7 @@ export type WritingIpcHandlers = Pick<
   | typeof IPC_CHANNELS.writingChaptersSave
   | typeof IPC_CHANNELS.writingChaptersSetStatus
   | typeof IPC_CHANNELS.writingChaptersSetSeparators
+  | typeof IPC_CHANNELS.writingChaptersSetNote
   | typeof IPC_CHANNELS.writingVersionsList
   | typeof IPC_CHANNELS.writingVersionsCreate
   | typeof IPC_CHANNELS.writingVersionsRestore
@@ -279,6 +282,13 @@ export function createWritingIpcHandlers(
         schema: chapterSetSeparatorsPayloadSchema,
         handle: (payload) =>
           runWritingOperation(() => service.setChapterSeparators(payload)),
+      }),
+
+    [IPC_CHANNELS.writingChaptersSetNote]:
+      defineIpcHandler<ChapterSetNotePayload>({
+        schema: chapterSetNotePayloadSchema,
+        handle: (payload) =>
+          runWritingOperation(() => service.setChapterNote(payload)),
       }),
 
     [IPC_CHANNELS.writingVersionsList]: defineIpcHandler<VersionListPayload>({
