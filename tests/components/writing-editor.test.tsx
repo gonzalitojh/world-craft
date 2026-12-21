@@ -260,6 +260,19 @@ function blockTexts(editor: Editor): string[] {
   return texts;
 }
 
+/**
+ * Cuerpo declarado de un bloque CSS de la hoja de escritura.
+ *
+ * jsdom no calcula layout: estos contratos se fijan leyendo la hoja, no
+ * simulando la disposición. La revisión visual pertenece al arnés de e2e.
+ */
+function blockBody(selector: string): string {
+  const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+}
+
 /** Enfoca el editor y espera el rAF con el que Tiptap difiere el foco. */
 async function focusEditor(editor: Editor): Promise<void> {
   await act(async () => {
@@ -1857,18 +1870,34 @@ describe('editor de novela', () => {
       // jsdom no calcula layout: se fija el contrato CSS que evita que la fila
       // se rompa cuando el centro de la página se estrecha. La revisión visual
       // a distintos anchos pertenece al arnés de e2e.
-      const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
-      const blockBody = (selector: string): string => {
-        const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-        return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
-      };
       const novel = blockBody(
         ".wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel']",
       );
 
       expect(novel).toMatch(/flex-wrap:\s*nowrap/);
       expect(novel).toMatch(/overflow-x:\s*auto/);
+    });
+
+    it('la barra de formato y la píldora del capítulo mantienen su contrato', () => {
+      // jsdom no calcula layout: se fija el contrato CSS de la página del
+      // capítulo. La barra queda sticky bajo el armazón superior y la píldora
+      // no envuelve, para que guardado y ajustes se lean en una sola línea.
+      const page = blockBody('.wc-writing-chapter-page');
+      const toolbar = blockBody(
+        '.wc-writing-chapter-page__editor .wc-editor__toolbar',
+      );
+      const pill = blockBody('.wc-writing-chapter-page__pill');
+
+      // El armazón fijo mide la barra superior más la tira de pestañas: un
+      // offset a cero pegaría la barra debajo de ellas, fuera de la vista.
+      expect(page).toMatch(
+        /--wc-writing-sticky-offset:\s*calc\(var\(--topbar-height\) \+ 2\.5rem\)/,
+      );
+      expect(toolbar).toMatch(/position:\s*sticky/);
+      expect(toolbar).toMatch(
+        /inset-block-start:\s*var\(--wc-writing-sticky-offset\)/,
+      );
+      expect(pill).toMatch(/flex-wrap:\s*nowrap/);
     });
 
     it('con el corrector controlado y sin menciones no pinta la fila de acciones', async () => {

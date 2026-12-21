@@ -405,9 +405,11 @@ describe('página del capítulo', () => {
       bookId: BOOK_A,
       chapterId: chapter.id,
     });
+    // El título del capítulo vive en su pestaña, no como cabecera de la
+    // página: el lienzo no repite un h2 con el mismo texto.
     expect(
-      screen.getByRole('heading', { level: 2, name: chapter.title }),
-    ).toBeInTheDocument();
+      screen.queryByRole('heading', { level: 2, name: chapter.title }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole('group', {
         name: messages.writing.autosave.groupLabel,
@@ -1835,6 +1837,18 @@ describe('objetivo del capítulo', () => {
     expect(pill).toContainElement(
       screen.getByRole('group', { name: messages.writing.autosave.groupLabel }),
     );
+    // El separador queda entre el estado del guardado y el botón de ajustes:
+    // la píldora se lee como una sola línea compacta.
+    const divider = pill.querySelector(
+      '.wc-writing-chapter-page__pill-divider',
+    );
+
+    expect(divider).toHaveAttribute('aria-hidden', 'true');
+    expect(
+      screen.getByRole('group', { name: messages.writing.autosave.groupLabel })
+        .nextElementSibling,
+    ).toBe(divider);
+    expect(divider?.nextElementSibling).toBe(settingsButton());
     expect(panel).toContainElement(goalProgress());
     expect(goalProgress()).toHaveAttribute(
       'aria-valuetext',

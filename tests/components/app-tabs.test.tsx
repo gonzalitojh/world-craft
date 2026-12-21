@@ -475,6 +475,19 @@ async function openWorldCard(name: string): Promise<void> {
   );
 }
 
+/**
+ * Espera a que el capítulo indicado monte su editor.
+ *
+ * El área editable lleva el título del capítulo en el nombre accesible: es la
+ * comprobación de que la página cargó, no solo de que existe su contenedor,
+ * que también está durante la carga o el error. Se consulta por etiqueta y no
+ * por rol porque el editor alterna entre `textbox` y `combobox` según estén
+ * listas las menciones.
+ */
+function findChapterEditor(title: string): Promise<HTMLElement> {
+  return screen.findByLabelText(messages.writing.editor.labelNamed(title));
+}
+
 function makeType(entity: EntityDetail): EntityTypeSummary {
   return {
     id: entity.typeId,
@@ -1162,12 +1175,12 @@ describe('pestaña de capítulo', () => {
 
     expect(tab).toHaveAttribute('aria-selected', 'true');
 
-    const heading = await screen.findByRole('heading', {
-      level: 2,
-      name: chapter.title,
-    });
-
-    expect(heading.closest('.wc-writing-chapter-page')).not.toBeNull();
+    // El título del capítulo ya no es una cabecera de la página: lo
+    // identifican su pestaña activa y el editor, que lo lleva en el nombre.
+    await findChapterEditor(chapter.title);
+    expect(
+      screen.queryByRole('heading', { level: 2, name: chapter.title }),
+    ).toBeNull();
     // La página del capítulo es una pestaña de elemento: el h1 sigue siendo
     // el nombre del mundo.
     expect(
@@ -1189,18 +1202,12 @@ describe('pestaña de capítulo', () => {
     const tab = within(strip()).getByRole('tab', { name: chapter.title });
 
     expect(tab).toHaveAttribute('aria-selected', 'false');
-    expect(
-      screen.queryByRole('heading', { level: 2, name: chapter.title }),
-    ).toBeNull();
+    // Solo se monta el panel activo: el lienzo del capítulo no está.
+    expect(document.querySelector('.wc-writing-chapter-page')).toBeNull();
 
     await user.click(tab);
 
-    expect(
-      await screen.findByRole('heading', {
-        level: 2,
-        name: chapter.title,
-      }),
-    ).toBeInTheDocument();
+    await findChapterEditor(chapter.title);
   });
 
   it('cerrar la pestaña vuelve a una vista coherente', async () => {
@@ -1308,9 +1315,7 @@ describe('pestaña de capítulo', () => {
     expect(
       within(strip()).getByRole('tab', { name: first.title }),
     ).toHaveAttribute('aria-selected', 'false');
-    expect(
-      await screen.findByRole('heading', { level: 2, name: second.title }),
-    ).toBeInTheDocument();
+    await findChapterEditor(second.title);
 
     // Pulsar la otra pestaña cambia el activo sin cerrar ninguna.
     await user.click(within(strip()).getByRole('tab', { name: first.title }));
@@ -1322,9 +1327,7 @@ describe('pestaña de capítulo', () => {
     expect(
       within(strip()).getByRole('tab', { name: second.title }),
     ).toHaveAttribute('aria-selected', 'false');
-    expect(
-      await screen.findByRole('heading', { level: 2, name: first.title }),
-    ).toBeInTheDocument();
+    await findChapterEditor(first.title);
   });
 
   it('abrir otro capítulo desde la columna del capítulo activa su pestaña', async () => {
@@ -1356,9 +1359,7 @@ describe('pestaña de capítulo', () => {
     expect(
       within(strip()).getByRole('tab', { name: first.title }),
     ).toHaveAttribute('aria-selected', 'false');
-    expect(
-      await screen.findByRole('heading', { level: 2, name: second.title }),
-    ).toBeInTheDocument();
+    await findChapterEditor(second.title);
   });
 
   it('pulsar el capítulo ya activo no duplica la pestaña', async () => {
@@ -1388,9 +1389,7 @@ describe('pestaña de capítulo', () => {
     expect(
       within(strip()).getByRole('tab', { name: first.title }),
     ).toHaveAttribute('aria-selected', 'true');
-    expect(
-      await screen.findByRole('heading', { level: 2, name: first.title }),
-    ).toBeInTheDocument();
+    await findChapterEditor(first.title);
   });
 
   it('crear un capítulo desde la columna lo abre en una pestaña nueva', async () => {
@@ -1424,9 +1423,7 @@ describe('pestaña de capítulo', () => {
 
     expect(tab).toHaveAttribute('aria-selected', 'true');
     expect(within(strip()).getAllByRole('tab')).toHaveLength(2);
-    expect(
-      await screen.findByRole('heading', { level: 2, name: created.title }),
-    ).toBeInTheDocument();
+    await findChapterEditor(created.title);
   });
 
   it('reabrir desde la columna un capítulo abierto e inactivo activa su pestaña sin duplicarla', async () => {
@@ -1474,9 +1471,7 @@ describe('pestaña de capítulo', () => {
     expect(
       within(strip()).getByRole('tab', { name: first.title }),
     ).toHaveAttribute('aria-selected', 'false');
-    expect(
-      await screen.findByRole('heading', { level: 2, name: second.title }),
-    ).toBeInTheDocument();
+    await findChapterEditor(second.title);
   });
 });
 
@@ -2102,9 +2097,10 @@ describe('pestañas persistidas entre arranques', () => {
     );
     await openWorldCard(world.name);
 
+    await findChapterEditor(chapter.title);
     expect(
-      await screen.findByRole('heading', { level: 2, name: chapter.title }),
-    ).toBeInTheDocument();
+      screen.queryByRole('heading', { level: 2, name: chapter.title }),
+    ).toBeNull();
     expect(
       within(strip()).getByRole('tab', {
         name: messages.shell.views['writing-chapter'],

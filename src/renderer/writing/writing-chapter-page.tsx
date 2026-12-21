@@ -288,7 +288,7 @@ function blockPosition(doc: ProseMirrorNode, index: number): number {
  * contrato de preferencias de la aplicación.
  */
 interface ReadingPreferences {
-  /** Oculta cabecera, estado y adornos; Escape lo desactiva. */
+  /** Oculta la píldora, las acciones y la barra; Escape lo desactiva. */
   readonly distractionFree: boolean;
   /** Sangra los párrafos del manuscrito. */
   readonly indent: boolean;
@@ -784,8 +784,8 @@ const ChapterMeta = memo(function ChapterMeta({
  * borrador pendiente del anterior con sus propios identificadores: los
  * borradores de dos capítulos nunca se mezclan.
  *
- * La cabecera, el estado del guardado y el editor son subárboles memoizados con
- * props estables: escribir no repinta la cabecera y guardar no repinta Tiptap.
+ * La píldora, el estado del guardado y el editor son subárboles memoizados con
+ * props estables: escribir no repinta la píldora y guardar no repinta Tiptap.
  *
  * Está memoizada: recibe solo valores estables (los identificadores del mundo,
  * libro y capítulo abiertos y callbacks envueltos en `useCallback`) en lugar
@@ -1653,17 +1653,11 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       className={cx(
         'wc-page',
         'wc-writing-chapter-page',
-        // Solo con el capítulo listo: en carga o error no hay hoja ni cabecera
-        // desde la que apagarla.
+        // Solo con el capítulo listo: en carga o error no hay hoja que apagar.
         sheetReady && 'wc-writing-chapter-page--sheet',
         reading.distractionFree && 'wc-writing-chapter-page--focus',
       )}
     >
-      {readyChapter !== null ? (
-        <header className="wc-writing-chapter-page__header">
-          <h2 className="wc-page__section-title">{readyChapter.title}</h2>
-        </header>
-      ) : null}
       {current === null ? (
         <p className="wc-page__status" role="status">
           {writing.editor.loading}
@@ -1791,7 +1785,7 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   editorRef={editorRef}
                 />
                 {/*
-                 * Píldora flotante: guardado, recuento y ajustes del capítulo.
+                 * Píldora inferior: guardado, recuento y ajustes del capítulo.
                  * El panel se ancla a ella y flota sobre la hoja, así que
                  * abrirlo nunca desplaza el editor. El popover va después del
                  * botón para que Tab entre en él de forma natural; el foco se
@@ -1809,6 +1803,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                     lastSavedAt={lastSavedAt}
                     wordCount={wordCount}
                     onRetry={retryAutosave}
+                  />
+                  <span
+                    className="wc-writing-chapter-page__pill-divider"
+                    aria-hidden="true"
                   />
                   <IconButton
                     ref={settingsButtonRef}

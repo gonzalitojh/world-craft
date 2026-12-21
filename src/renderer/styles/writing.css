@@ -252,13 +252,20 @@
  * Superficie de trabajo del capítulo: tres columnas (capítulos, hoja y paneles
  * de apoyo) que ocupan el alto útil de la ventana. La hoja manda en el centro
  * y los laterales se pliegan sin desplazarla.
+ *
+ * `--wc-writing-sticky-offset` mide el armazón que queda fijo arriba (barra
+ * superior y tira de pestañas, ~2.5rem): es una cota con margen para que la
+ * barra sticky nunca se solape con la tira, y la comparten el alto útil y los
+ * paneles laterales.
  */
 .wc-writing-chapter-page {
-  max-inline-size: 96rem;
-  min-block-size: max(
-    32rem,
-    calc(100dvh - var(--topbar-height) - var(--space-7) - var(--space-9))
+  --wc-writing-sticky-offset: calc(var(--topbar-height) + 2.5rem);
+  --wc-writing-viewport-block-size: calc(
+    100dvh - var(--wc-writing-sticky-offset) - var(--space-7) - var(--space-9)
   );
+
+  max-inline-size: 96rem;
+  min-block-size: max(32rem, var(--wc-writing-viewport-block-size));
 }
 
 /*
@@ -277,17 +284,6 @@
   min-width: 0;
 }
 
-.wc-writing-chapter-page__header {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.wc-writing-chapter-page__header > * {
-  margin: 0;
-}
-
 /* Columna de capítulos del libro abierto: tarjeta flotante que mide su
  * contenido. `align-self` la libera del estirado de la fila y el alto se acota
  * al útil de la ventana: solo scrollea su lista si supera ese espacio, sin
@@ -300,9 +296,7 @@
   gap: var(--space-2);
   inline-size: 13rem;
   min-width: 0;
-  max-block-size: calc(
-    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
-  );
+  max-block-size: var(--wc-writing-viewport-block-size);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -389,9 +383,7 @@
   min-block-size: 0;
   /* Nunca crece más que la ventana útil: muchas notas o términos scrollean
    * dentro y no empujan la página. */
-  max-block-size: calc(
-    100dvh - var(--topbar-height) - var(--space-7) - var(--space-9)
-  );
+  max-block-size: var(--wc-writing-viewport-block-size);
 }
 
 .wc-writing-chapter-page__support[data-open='false'] {
@@ -514,22 +506,24 @@
 }
 
 /*
- * Píldora flotante del capítulo: guardado, recuento y acceso a los ajustes.
+ * Píldora inferior del capítulo: guardado, recuento y ajustes en una sola
+ * línea compacta.
  *
- * Es sticky dentro de la columna de la hoja y se alinea al borde derecho: así,
- * cuando el margen lateral supera su ancho, queda fuera de la caja de lectura y
- * no tapa el texto. El panel de ajustes se ancla a ella y flota sobre la hoja,
- * de modo que abrirlo o cerrarlo nunca desplaza el editor.
+ * Vive al pie de la columna de la hoja, después del área de escritura: el
+ * editor se reparte el alto disponible por encima y el texto nunca queda
+ * debajo. Sticky la mantiene a la vista si la página llega a desplazarse.
+ * El panel de ajustes se ancla a ella y flota sobre la hoja, de modo que
+ * abrirlo o cerrarlo nunca desplaza el editor.
  */
 .wc-writing-chapter-page__pill {
   position: sticky;
   inset-block-end: var(--space-3);
   z-index: var(--z-sticky);
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-1);
+  gap: var(--space-2);
   align-self: flex-end;
   max-inline-size: 100%;
   margin-block-start: auto;
@@ -541,21 +535,42 @@
   box-shadow: var(--shadow-1);
 }
 
-/* Dentro de la píldora el estado se compacta: una sola línea con elipsis. */
+/*
+ * Dentro de la píldora el estado se compacta: una sola línea con elipsis.
+ * El texto cede ancho antes que el botón de reintento o los ajustes.
+ */
 .wc-writing-chapter-page__pill .wc-writing-editor__status {
   flex: 1 1 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   min-width: 0;
   margin: 0;
   font-size: var(--text-sm);
 }
 
+.wc-writing-chapter-page__pill .wc-writing-editor__status > * {
+  flex: 0 0 auto;
+}
+
 .wc-writing-chapter-page__pill .wc-writing-editor__status p {
+  flex: 1 1 auto;
   min-width: 0;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Separador sutil entre el estado y los ajustes. */
+.wc-writing-chapter-page__pill-divider {
+  flex: 0 0 auto;
+  inline-size: 1px;
+  block-size: 1rem;
+  background-color: var(--border);
+}
+
+/* Los ajustes nunca se comprimen ni parten de línea. */
+.wc-writing-chapter-page__pill > .wc-icon-button {
+  flex: 0 0 auto;
 }
 
 /* Panel de ajustes: flota sobre la hoja y no desplaza el editor. */
@@ -722,17 +737,14 @@
  * contenedor y aquí se consumen en el área editable (ancho e interlineado) y
  * en los párrafos (sangría).
  *
- * La hoja ocupa el alto útil: el área editable crece hasta el fondo de la
- * ventana (descontando la cabecera de controles y el marco del shell) sin
- * perder el ancho de lectura acotado y centrado.
+ * La hoja llena el alto de su columna: el área editable es el único bloque
+ * que scrollea cuando el texto desborda, así que la barra de formato y la
+ * píldora quedan siempre fuera del scroll. El ancho de lectura sigue acotado
+ * y centrado.
  */
 .wc-writing-chapter-page__editor .wc-editor__content {
-  min-block-size: max(
-    24rem,
-    calc(
-      100dvh - var(--topbar-height) - var(--space-7) - var(--space-9) - 20rem
-    )
-  );
+  flex: 1 1 auto;
+  min-block-size: 24rem;
   max-block-size: none;
   max-inline-size: var(--wc-writing-measure, 70ch);
   margin-inline: auto;
@@ -742,6 +754,19 @@
 
 .wc-writing-chapter-page__editor .wc-editor__content > p {
   text-indent: var(--wc-writing-indent, 0);
+}
+
+/*
+ * Barra de formato siempre a la vista: sticky bajo el armazón superior, sin
+ * depender del scroll, la selección ni el plegado de paneles. Es CSS acotado a
+ * la página del capítulo: la toolbar compartida no cambia. Entre la barra y el
+ * viewport no hay ningún ancestro con overflow oculto que rompa el sticky.
+ */
+.wc-writing-chapter-page__editor .wc-editor__toolbar {
+  position: sticky;
+  inset-block-start: var(--wc-writing-sticky-offset);
+  z-index: var(--z-sticky);
+  flex: 0 0 auto;
 }
 
 /*
@@ -769,26 +794,42 @@
  * en ventanas pequeñas y nunca compite con «Sin distracciones»: la página no
  * aplica las dos clases a la vez.
  */
+.wc-writing-chapter-page--sheet {
+  /* Ancho de la hoja, compartido por el papel y su barra de formato. */
+  --wc-writing-sheet-inline-size: min(100%, 46rem);
+}
+
 .wc-writing-chapter-page--sheet
   .wc-writing-chapter-page__editor
   .wc-editor__content {
-  max-inline-size: min(100%, 44rem);
-  padding: clamp(var(--space-5), 4vw, var(--space-10))
-    clamp(var(--space-4), 5vw, var(--space-9));
-  border-color: var(--border);
-  border-radius: var(--radius-sm);
+  max-inline-size: var(--wc-writing-sheet-inline-size);
+  padding: clamp(var(--space-6), 5vw, var(--space-11))
+    clamp(var(--space-5), 5vw, var(--space-10));
+  /*
+   * Papel continuo: sin borde duro que corte la hoja. La superficie cálida y
+   * la sombra tenue la separan del lienzo; las esquinas superiores se apoyan
+   * en la barra para que barra y papel se lean como una sola pieza.
+   */
+  border: 0;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+  border-end-start-radius: var(--radius-md);
+  border-end-end-radius: var(--radius-md);
   background-color: var(--surface-raised);
   box-shadow: var(--shadow-1);
   font-family: var(--font-content);
   font-size: calc(var(--text-md) * var(--wc-writing-text-scale, 1));
 }
 
-/* La barra de formato acompaña a la hoja con su mismo ancho. */
+/* La barra de formato acompaña a la hoja con su mismo ancho y se funde con
+ * ella: sin borde propio, el papel aporta la superficie. */
 .wc-writing-chapter-page--sheet
   .wc-writing-chapter-page__editor
   .wc-editor__toolbar {
-  max-inline-size: min(100%, 44rem);
+  max-inline-size: var(--wc-writing-sheet-inline-size);
   margin-inline: auto;
+  border-color: transparent;
+  background-color: var(--surface-raised);
 }
 
 /*
@@ -825,15 +866,14 @@
   .wc-writing-chapter-page--sheet
     .wc-writing-chapter-page__editor
     .wc-editor__content {
-    padding: var(--space-5) clamp(var(--space-3), 4vw, var(--space-6));
+    padding: var(--space-6) clamp(var(--space-4), 5vw, var(--space-7));
   }
 }
 
 /*
- * Sin distracciones: solo el editor. Se retiran cabecera, estado, acciones
- * rápidas y barra de formato; Escape lo desactiva desde la página.
+ * Sin distracciones: solo el editor. Se retiran estado, acciones rápidas y
+ * barra de formato; Escape lo desactiva desde la página.
  */
-.wc-writing-chapter-page--focus .wc-writing-chapter-page__header,
 .wc-writing-chapter-page--focus .wc-writing-chapter-page__pill,
 .wc-writing-chapter-page--focus .wc-writing-editor__actions,
 .wc-writing-chapter-page--focus .wc-editor__toolbar,
@@ -851,15 +891,51 @@
 /* --- Notas al margen ------------------------------------------------------ */
 
 /*
- * Hoja central: ocupa el alto de la fila y deja que el área de escritura crezca
- * con el texto. El ancho de lectura lo acota el propio editor y se centra con
- * el margen automático de su contenido.
+ * Hoja central: ocupa el alto de la fila y reparte ese espacio entre barra,
+ * área de escritura y píldora. El ancho de lectura lo acota el propio editor y
+ * se centra con el margen automático de su contenido.
  */
 .wc-writing-chapter-page__editor {
   display: flex;
   grid-column: 2;
   flex-direction: column;
+  gap: var(--space-2);
   min-width: 0;
+  min-block-size: 0;
+  /* Acotada a la ventana útil: el texto largo nunca estira la columna ni
+   * queda debajo de la píldora. */
+  max-block-size: var(--wc-writing-viewport-block-size);
+}
+
+/*
+ * Cadena flexible hasta el área editable: la hoja llena la columna y el texto
+ * largo scrollea dentro de ella, nunca bajo la barra ni la píldora. El wrapper
+ * sin clase que monta `EditorContent` también entra en la cadena: el área
+ * editable es su primer hijo.
+ */
+.wc-writing-chapter-page__editor > .wc-writing-editor {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.wc-writing-chapter-page__editor .wc-editor {
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.wc-writing-chapter-page__editor .wc-editor__surface {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.wc-writing-chapter-page__editor
+  .wc-editor__surface
+  > div:first-child:not(.wc-editor__content) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   min-block-size: 0;
 }
 
@@ -1290,7 +1366,6 @@
   body:has(.wc-writing-chapter-page--sheet) .wc-shell__rail,
   body:has(.wc-writing-chapter-page--sheet) .wc-topbar,
   body:has(.wc-writing-chapter-page--sheet) .wc-shell__tabs,
-  body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__header,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-chapter-page__pill,
   body:has(.wc-writing-chapter-page--sheet) .wc-writing-editor__actions,
   body:has(.wc-writing-chapter-page--sheet) .wc-editor__toolbar,
@@ -1305,6 +1380,12 @@
   body:has(.wc-writing-chapter-page--sheet)
     .wc-writing-chapter-page__workspace {
     display: block;
+  }
+
+  /* En papel no hay ventana que acotar: la hoja fluye con el texto. */
+  body:has(.wc-writing-chapter-page--sheet)
+    .wc-writing-chapter-page__editor {
+    max-block-size: none;
   }
 
   /* Sin rail no hay segunda columna: el capítulo ocupa la página completa. */
