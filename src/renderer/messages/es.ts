@@ -2376,7 +2376,7 @@ export const es = {
       actionsLabel: 'Acciones rápidas de escritura',
       dialogue: 'Diálogo',
       dialogueHint:
-        'Inserta una raya al inicio del párrafo si falta y entrecomilla la selección con comillas angulares si no lo está. Enter abre una nueva línea de diálogo; Shift+Enter mantiene un salto normal.',
+        'Inserta una raya en el cursor y entrecomilla la selección con comillas angulares si no lo está. Enter abre una nueva línea de diálogo; Shift+Enter mantiene un salto normal.',
       verse: 'Poema o canción',
       verseShort: 'Poema',
       verseHint:

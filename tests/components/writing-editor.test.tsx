@@ -304,7 +304,7 @@ describe('editor de novela', () => {
     ).toBeInTheDocument();
   });
 
-  it('Diálogo sin selección abre el párrafo con la raya', async () => {
+  it('Diálogo sin selección inserta la raya en el cursor', async () => {
     const { editorRef, onChange } = renderWritingEditor({
       document: richDocument('Hola mundo'),
     });
@@ -320,8 +320,99 @@ describe('editor de novela', () => {
       screen.getByRole('button', { name: messages.writing.editor.dialogue }),
     );
 
-    expect(documentText(editor)).toBe('— Hola mundo');
+    expect(editor.view.hasFocus()).toBe(true);
+    expect(editor.state.doc.firstChild?.type.name).toBe('paragraph');
+    expect(documentText(editor)).toBe('Hola mundo— ');
     expect(onChange).toHaveBeenCalled();
+  });
+
+  it('Diálogo a mitad de párrafo inserta la raya en el cursor', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(6);
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('Hola — mundo');
+  });
+
+  it('Diálogo no duplica el espacio si el carácter siguiente ya es un espacio', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(5);
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('Hola— mundo');
+  });
+
+  it('Diálogo al inicio del párrafo inserta la raya allí', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('Hola mundo'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(1);
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('— Hola mundo');
+  });
+
+  it('Diálogo añade otra raya aunque el párrafo ya empiece por raya', async () => {
+    const { editorRef } = renderWritingEditor({
+      document: richDocument('— Hola'),
+    });
+    const editor = await ready(editorRef);
+
+    await act(async () => {
+      editor.commands.setTextSelection(3);
+    });
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('— — Hola');
+  });
+
+  it('Diálogo en un documento vacío inserta la raya', async () => {
+    const { editorRef } = renderWritingEditor();
+    const editor = await ready(editorRef);
+
+    const user = userEvent.setup();
+
+    await user.click(
+      screen.getByRole('button', { name: messages.writing.editor.dialogue }),
+    );
+
+    expect(documentText(editor)).toBe('— ');
   });
 
   it('Diálogo con selección entrecomilla el texto y añade la raya', async () => {
@@ -340,7 +431,9 @@ describe('editor de novela', () => {
       screen.getByRole('button', { name: messages.writing.editor.dialogue }),
     );
 
-    expect(documentText(editor)).toBe('— H«ola »mundo');
+    expect(documentText(editor)).toBe('H— «ola »mundo');
+    expect(editor.state.selection.empty).toBe(true);
+    expect(editor.state.selection.from).toBe(4);
   });
 
   it('Diálogo con selección ocupa un solo paso de historial', async () => {
@@ -359,7 +452,7 @@ describe('editor de novela', () => {
       screen.getByRole('button', { name: messages.writing.editor.dialogue }),
     );
 
-    expect(documentText(editor)).toBe('— H«ola »mundo');
+    expect(documentText(editor)).toBe('H— «ola »mundo');
 
     await act(async () => {
       editor.commands.undo();
@@ -371,7 +464,7 @@ describe('editor de novela', () => {
       editor.commands.redo();
     });
 
-    expect(documentText(editor)).toBe('— H«ola »mundo');
+    expect(documentText(editor)).toBe('H— «ola »mundo');
   });
 
   it('Diálogo sin selección ocupa un solo paso de historial', async () => {
@@ -390,7 +483,7 @@ describe('editor de novela', () => {
       screen.getByRole('button', { name: messages.writing.editor.dialogue }),
     );
 
-    expect(documentText(editor)).toBe('— Hola mundo');
+    expect(documentText(editor)).toBe('Hola mundo— ');
 
     await act(async () => {
       editor.commands.undo();
@@ -399,7 +492,7 @@ describe('editor de novela', () => {
     expect(documentText(editor)).toBe('Hola mundo');
   });
 
-  it('repetir Diálogo no duplica la raya y ocupa un único paso de historial', async () => {
+  it('repetir Diálogo añade una raya por pulsación y cada una es un paso de historial', async () => {
     const { editorRef } = renderWritingEditor({
       document: richDocument('Hola'),
     });
@@ -417,7 +510,13 @@ describe('editor de novela', () => {
     await user.click(button);
     await user.click(button);
 
-    expect(documentText(editor)).toBe('— Hola');
+    expect(documentText(editor)).toBe('Hola— — ');
+
+    await act(async () => {
+      editor.commands.undo();
+    });
+
+    expect(documentText(editor)).toBe('Hola— ');
 
     await act(async () => {
       editor.commands.undo();
@@ -429,7 +528,7 @@ describe('editor de novela', () => {
       editor.commands.redo();
     });
 
-    expect(documentText(editor)).toBe('— Hola');
+    expect(documentText(editor)).toBe('Hola— ');
   });
 
   it('Diálogo no duplica las comillas si la selección ya está entre « »', async () => {
@@ -448,9 +547,8 @@ describe('editor de novela', () => {
     });
 
     await user.click(button);
-    await user.click(button);
 
-    expect(documentText(editor)).toBe('— «Hola» mundo');
+    expect(documentText(editor)).toBe('«— Hola» mundo');
 
     await act(async () => {
       editor.commands.undo();
@@ -477,7 +575,7 @@ describe('editor de novela', () => {
     button.focus();
     await user.keyboard('{Enter}');
 
-    expect(documentText(editor)).toBe('— Hola');
+    expect(documentText(editor)).toBe('Hola— ');
   });
 
   it('Poema activa la cita y añade un salto de verso', async () => {

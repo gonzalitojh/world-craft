@@ -2,16 +2,16 @@
  * Editor del capítulo activo del manuscrito.
  *
  * Envuelve `RichTextEditor` con la etiqueta del capítulo, las menciones del
- * mundo y dos acciones rápidas de novela: «Diálogo» inserta una raya al inicio
- * del párrafo y entrecomilla la selección con comillas angulares, y «Poema o
- * canción» activa la cita y añade un salto duro para escribir versos. Enter y
- * Shift+Enter se adaptan al contexto: dentro de un verso añaden otro verso o
- * salen de la cita, y en una línea de diálogo abren la siguiente con raya. El
- * corrector enciende o apaga la revisión ortográfica de la sesión sin tocar el
- * documento; la página puede poseer su valor y entonces el control vive en sus
- * ajustes. El menú de la barra inserta el separador de escena cuando la página
- * aporta la acción. No guarda: notifica cada cambio para que la vista mantenga
- * el borrador.
+ * mundo y dos acciones rápidas de novela: «Diálogo» inserta una raya en la
+ * posición del cursor y entrecomilla la selección con comillas angulares, y
+ * «Poema o canción» activa la cita y añade un salto duro para escribir versos.
+ * Enter y Shift+Enter se adaptan al contexto: dentro de un verso añaden otro
+ * verso o salen de la cita, y en una línea de diálogo abren la siguiente con
+ * raya. El corrector enciende o apaga la revisión ortográfica de la sesión sin
+ * tocar el documento; la página puede poseer su valor y entonces el control vive
+ * en sus ajustes. El menú de la barra inserta el separador de escena cuando la
+ * página aporta la acción. No guarda: notifica cada cambio para que la vista
+ * mantenga el borrador.
  */
 import { closeHistory } from '@tiptap/pm/history';
 import { TextSelection } from '@tiptap/pm/state';
@@ -150,9 +150,9 @@ function splitDialogueLine(instance: Editor): void {
 /**
  * Editor enriquecido del capítulo con las acciones rápidas de novela.
  *
- * Las acciones trabajan sobre la selección actual: sin selección, «Diálogo»
- * solo abre el párrafo con la raya y «Poema» deja el cursor tras el salto de
- * verso; con selección, la entrecomillan o la conservan dentro de la cita.
+ * Las acciones trabajan sobre la selección actual: «Diálogo» inserta la raya
+ * en el cursor y entrecomilla la selección si hacía falta, y «Poema» deja el
+ * cursor tras el salto de verso.
  *
  * Está memoizado: el estado de autoguardado y las preferencias de lectura viven
  * fuera de sus props, así que un cambio de estado no vuelve a renderizar Tiptap. La
@@ -228,9 +228,19 @@ export const WritingEditor = memo(function WritingEditor({
       }
     }
 
-    if (!$from.parent.textContent.startsWith(DIALOGUE_MARK)) {
-      transaction.insert($from.start(), schema.text(DIALOGUE_DASH));
-    }
+    // La raya va en la posición del cursor, no al inicio del párrafo, como
+    // texto plano: no toca listas ni formatos de bloque. Se comprueba el
+    // carácter siguiente sobre la transacción ya con las comillas puestas para
+    // no dejar un doble espacio.
+    const following = transaction.doc.textBetween(from, from + 1);
+    const dash = following === ' ' ? DIALOGUE_MARK : DIALOGUE_DASH;
+
+    transaction.insert(from, schema.text(dash));
+    // El cursor queda tras la raya; con selección, esta colapsa ahí sin borrar
+    // el texto seleccionado.
+    transaction.setSelection(
+      TextSelection.near(transaction.doc.resolve(from + dash.length)),
+    );
 
     // Sin cambios no se despacha: un paso vacío ensuciaría el historial.
     if (transaction.docChanged) {
