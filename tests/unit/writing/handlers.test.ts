@@ -173,6 +173,7 @@ function createService(
     saveChapter: vi.fn(() => chapterDetail),
     setChapterStatus: vi.fn(() => chapterDetail),
     setChapterSeparators: vi.fn(() => chapterDetail),
+    setChapterNote: vi.fn(() => chapterDetail),
     listVersions: vi.fn(() => [versionSummary]),
     createVersion: vi.fn((): WritingVersionCreateResult => ({
       created: true,

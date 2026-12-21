@@ -67,6 +67,8 @@ export interface ChapterRecord {
   readonly bookId: string;
   readonly title: string;
   readonly summary: string | null;
+  /** Nota de autor única; `null` equivale a sin nota. */
+  readonly authorNote: string | null;
   readonly orderIndex: number;
   readonly document: string | null;
   readonly text: string;
@@ -182,6 +184,13 @@ export interface WritingRepository {
     separators: string,
     updatedAt: number,
   ): boolean;
+  /** Guarda la nota y la marca de tiempo sin tocar documento ni texto. */
+  updateChapterNote(
+    worldId: string,
+    chapterId: string,
+    authorNote: string | null,
+    updatedAt: number,
+  ): boolean;
   deleteChapter(worldId: string, bookId: string, chapterId: string): boolean;
 
   /** Notas del capítulo: primero las pendientes y luego las más recientes. */
@@ -269,6 +278,7 @@ interface ChapterRow {
   readonly bookId: string;
   readonly title: string;
   readonly summary: string | null;
+  readonly authorNote: string | null;
   readonly orderIndex: number;
   readonly document: string | null;
   readonly text: string;
@@ -517,6 +527,7 @@ export function createWritingRepository(
           bookId: record.bookId,
           title: record.title,
           summary: record.summary,
+          authorNote: record.authorNote,
           orderIndex: record.orderIndex,
           document: record.document,
           text: record.text,
@@ -604,6 +615,21 @@ export function createWritingRepository(
       const result = database
         .update(writingChapters)
         .set({ separators, updatedAt })
+        .where(
+          and(
+            eq(writingChapters.worldId, worldId),
+            eq(writingChapters.id, chapterId),
+          ),
+        )
+        .run();
+
+      return result.changes > 0;
+    },
+
+    updateChapterNote(worldId, chapterId, authorNote, updatedAt) {
+      const result = database
+        .update(writingChapters)
+        .set({ authorNote, updatedAt })
         .where(
           and(
             eq(writingChapters.worldId, worldId),
@@ -1005,6 +1031,7 @@ function toChapterRecord(row: ChapterRow): ChapterRecord {
     bookId: row.bookId,
     title: row.title,
     summary: row.summary,
+    authorNote: row.authorNote,
     orderIndex: row.orderIndex,
     document: row.document,
     text: row.text,

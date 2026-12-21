@@ -116,6 +116,16 @@ describe('servicio de escritura no disponible', () => {
         }),
     ],
     [
+      'setChapterNote',
+      () =>
+        service.setChapterNote({
+          worldId: WORLD_ID,
+          bookId: BOOK_ID,
+          chapterId: CHAPTER_ID,
+          note: 'Una nota',
+        }),
+    ],
+    [
       'listVersions',
       () => service.listVersions({ worldId: WORLD_ID, chapterId: CHAPTER_ID }),
     ],
@@ -218,7 +228,7 @@ describe('servicio de escritura no disponible', () => {
   ];
 
   it('lanza en todos sus métodos', () => {
-    expect(operations).toHaveLength(30);
+    expect(operations).toHaveLength(31);
 
     for (const [name, operation] of operations) {
       expect(operation, name).toThrow(

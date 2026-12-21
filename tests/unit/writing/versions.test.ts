@@ -102,6 +102,7 @@ function chapter(overrides: Partial<ChapterRecord> = {}): ChapterRecord {
     bookId: BOOK_ID,
     title: 'Capítulo',
     summary: null,
+    authorNote: null,
     orderIndex: 0,
     document: null,
     text: '',

@@ -2,7 +2,7 @@
  * Servicio de dominio de la sección de escritura.
  *
  * Orquesta libros, capítulos, versiones, ideas, estado, separadores de escena,
- * notas al margen y léxico sobre el repositorio: normaliza títulos,
+ * nota única, notas al margen y léxico sobre el repositorio: normaliza títulos,
  * descripciones, resúmenes, textos, términos y etiquetas, aplica los límites del
  * contrato, mantiene el orden contiguo desde cero dentro de cada mundo o libro
  * y serializa el documento enriquecido con su texto plano y recuento de
@@ -40,6 +40,7 @@ import {
   WRITING_BOOK_TITLE_MAX_LENGTH,
   WRITING_CHAPTERS_MAX_PER_WORLD,
   WRITING_CHAPTER_JSON_MAX_LENGTH,
+  WRITING_CHAPTER_NOTE_MAX_LENGTH,
   WRITING_CHAPTER_PREVIEW_MAX_LENGTH,
   WRITING_CHAPTER_SUMMARY_MAX_LENGTH,
   WRITING_CHAPTER_TEXT_MAX_LENGTH,
@@ -65,6 +66,7 @@ import {
   type WritingChapterDetail,
   type WritingChapterGetInput,
   type WritingChapterListInput,
+  type WritingChapterNoteInput,
   type WritingChapterRemoveInput,
   type WritingChapterRenameInput,
   type WritingChapterReorderInput,
@@ -139,6 +141,7 @@ export type WritingInputErrorCode =
   | 'WRITING_CHAPTER_LIMIT_REACHED'
   | 'WRITING_CHAPTER_STATUS_INVALID'
   | 'WRITING_CHAPTER_SEPARATORS_INVALID'
+  | 'WRITING_CHAPTER_NOTE_INVALID'
   | 'WRITING_DOCUMENT_INVALID'
   | 'WRITING_IDEA_TEXT_INVALID'
   | 'WRITING_IDEA_LIMIT_REACHED'
@@ -195,6 +198,7 @@ export interface WritingService {
   setChapterSeparators(
     input: WritingChapterSetSeparatorsInput,
   ): WritingChapterDetail | null;
+  setChapterNote(input: WritingChapterNoteInput): WritingChapterDetail | null;
   listVersions(
     input: WritingVersionListInput,
   ): readonly WritingChapterVersionSummary[];
@@ -559,6 +563,7 @@ export function createWritingService(
           bookId: input.bookId,
           title,
           summary: null,
+          authorNote: null,
           orderIndex,
           document: null,
           text: '',
@@ -824,6 +829,41 @@ export function createWritingService(
         }
 
         return toChapterDetail({ ...existing, separators, updatedAt: at });
+      });
+    },
+
+    setChapterNote(input) {
+      const at = now();
+
+      return write((): WritingChapterDetail | null => {
+        requireWorldAlive(input.worldId);
+
+        const existing = repository.findBookChapter(
+          input.worldId,
+          input.bookId,
+          input.chapterId,
+        );
+
+        if (existing === null) {
+          return null;
+        }
+
+        const authorNote = normalizeChapterNote(input.note);
+
+        // Solo cambian la nota y la marca de tiempo: el documento y el texto
+        // del autoguardado quedan intactos.
+        if (
+          !repository.updateChapterNote(
+            input.worldId,
+            input.chapterId,
+            authorNote,
+            at,
+          )
+        ) {
+          return null;
+        }
+
+        return toChapterDetail({ ...existing, authorNote, updatedAt: at });
       });
     },
 
@@ -1282,6 +1322,7 @@ export function createUnavailableWritingService(): WritingService {
     saveChapter: unavailable,
     setChapterStatus: unavailable,
     setChapterSeparators: unavailable,
+    setChapterNote: unavailable,
     listVersions: unavailable,
     createVersion: unavailable,
     restoreVersion: unavailable,
@@ -1429,6 +1470,35 @@ function normalizeChapterSeparators(raw: unknown): string {
   }
 
   return json;
+}
+
+/**
+ * Normaliza la nota de autor única de un capítulo.
+ *
+ * Unifica saltos CRLF/CR a LF, recorta extremos y guarda la cadena vacía como
+ * `null` (borra la nota). El máximo lo impone el contrato y lo replica la
+ * columna, así que se valida aquí antes de escribir.
+ */
+function normalizeChapterNote(raw: unknown): string | null {
+  if (raw === null) {
+    return null;
+  }
+
+  if (typeof raw !== 'string') {
+    throw new WritingInputError('WRITING_CHAPTER_NOTE_INVALID');
+  }
+
+  const note = raw.replace(/\r\n?/g, '\n').trim();
+
+  if (note.length === 0) {
+    return null;
+  }
+
+  if (note.length > WRITING_CHAPTER_NOTE_MAX_LENGTH) {
+    throw new WritingInputError('WRITING_CHAPTER_NOTE_INVALID');
+  }
+
+  return note;
 }
 
 /** Normaliza una idea: saltos CRLF/CR a LF y recorta extremos. */
@@ -1645,6 +1715,7 @@ function toChapterDetail(record: ChapterRecord): WritingChapterDetail {
     text: record.text,
     status: record.status,
     separators: readChapterSeparators(record.separators),
+    authorNote: record.authorNote,
   };
 }
 

@@ -22,6 +22,7 @@ import type {
   EntityRichTextNode,
 } from '@/shared/contracts/entities';
 import {
+  WRITING_CHAPTER_NOTE_MAX_LENGTH,
   WRITING_LEXICON_TERMS_MAX_PER_WORLD,
   WRITING_LEXICON_TERM_MAX_LENGTH,
   WRITING_MARGIN_NOTES_MAX_PER_CHAPTER,
@@ -304,6 +305,13 @@ function expectWritesRejected(
         bookId: fixture.bookId(worldId),
         chapterId,
         separators: [],
+      }),
+    () =>
+      fixture.service.setChapterNote({
+        worldId,
+        bookId: fixture.bookId(worldId),
+        chapterId,
+        note: 'Nota',
       }),
     () =>
       fixture.service.createMarginNote({ worldId, chapterId, text: 'Nota' }),
@@ -2265,6 +2273,143 @@ describe('servicio de escritura: estado y separadores del capítulo', () => {
         status: 'done',
       }),
     ).toBeNull();
+  });
+});
+
+describe('servicio de escritura: nota única del capítulo', () => {
+  it('normaliza y guarda la nota sin tocar el contenido del capítulo', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+
+    fixture.service.saveChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido intacto'),
+    });
+
+    const before = fixture.service.getChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+    });
+
+    // El capítulo nace sin nota.
+    expect(before?.authorNote).toBeNull();
+
+    const saved = fixture.service.setChapterNote({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      note: '  Mara duda.\r\nEl guía lo nota.\r  ',
+    });
+
+    // CRLF y CR se unifican a LF y se recortan los extremos.
+    expect(saved?.authorNote).toBe('Mara duda.\nEl guía lo nota.');
+    expect(saved?.text).toBe('Contenido intacto');
+    expect(saved?.document).toEqual(documentWith('Contenido intacto'));
+    expect(saved?.updatedAt).toBeGreaterThan(before?.updatedAt ?? 0);
+
+    const reread = fixture.service.getChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+    });
+
+    expect(reread?.authorNote).toBe('Mara duda.\nEl guía lo nota.');
+    expect(reread?.text).toBe('Contenido intacto');
+
+    // El autoguardado del texto conserva la nota.
+    const resaved = fixture.service.saveChapter({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      document: documentWith('Contenido nuevo'),
+    });
+
+    expect(resaved?.authorNote).toBe('Mara duda.\nEl guía lo nota.');
+
+    // Una nota vacía o solo con espacios borra la anterior.
+    const cleared = fixture.service.setChapterNote({
+      worldId,
+      bookId,
+      chapterId: chapter.id,
+      note: '  \r\n  ',
+    });
+
+    expect(cleared?.authorNote).toBeNull();
+    expect(
+      fixture.service.getChapter({ worldId, bookId, chapterId: chapter.id })
+        ?.authorNote,
+    ).toBeNull();
+  });
+
+  it('acepta el máximo y rechaza notas inválidas o capítulos ausentes', async () => {
+    const fixture = await setup();
+    const worldId = createWorld(fixture);
+    const bookId = fixture.bookId(worldId);
+    const chapter = fixture.service.createChapter({ worldId, bookId });
+    const maxNote = 'x'.repeat(WRITING_CHAPTER_NOTE_MAX_LENGTH);
+
+    expect(
+      fixture.service.setChapterNote({
+        worldId,
+        bookId,
+        chapterId: chapter.id,
+        note: maxNote,
+      })?.authorNote,
+    ).toBe(maxNote);
+
+    expectWritingError(
+      () =>
+        fixture.service.setChapterNote({
+          worldId,
+          bookId,
+          chapterId: chapter.id,
+          note: `${maxNote}x`,
+        }),
+      'WRITING_CHAPTER_NOTE_INVALID',
+    );
+    expectWritingError(
+      () =>
+        fixture.service.setChapterNote({
+          worldId,
+          bookId,
+          chapterId: chapter.id,
+          note: 7 as unknown as string,
+        }),
+      'WRITING_CHAPTER_NOTE_INVALID',
+    );
+
+    // Un capítulo ausente no escribe y devuelve null.
+    expect(
+      fixture.service.setChapterNote({
+        worldId,
+        bookId,
+        chapterId: MISSING_CHAPTER_ID,
+        note: 'Nota',
+      }),
+    ).toBeNull();
+
+    // Un capítulo de otro libro del mismo mundo tampoco se alcanza.
+    const otherBook = fixture.service.createBook({ worldId, title: 'Otro' });
+
+    expect(
+      fixture.service.setChapterNote({
+        worldId,
+        bookId: otherBook.id,
+        chapterId: chapter.id,
+        note: 'Nota',
+      }),
+    ).toBeNull();
+
+    // Ningún rechazo cambió la nota guardada.
+    expect(
+      fixture.service.getChapter({ worldId, bookId, chapterId: chapter.id })
+        ?.authorNote,
+    ).toBe(maxNote);
   });
 });
 
