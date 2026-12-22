@@ -2,11 +2,13 @@
  * Exportación del manuscrito de escritura a un archivo local (#396, #400).
  *
  * El renderer envía el formato, un nombre sugerido y los bytes ya serializados.
- * Para Markdown y texto son el manuscrito UTF-8; para DOCX y EPUB son el
- * manifiesto JSON del libro, que este servicio valida, serializa a OOXML o
- * XHTML y empaqueta en un ZIP con `yazl`. Después sanea el nombre, pide la ruta
- * al sistema, escribe de forma atómica (temporal + renombrado) y devuelve solo
- * el basename. Las rutas absolutas no salen del proceso principal.
+ * Para Markdown y texto son el manuscrito UTF-8; para DOCX, EPUB y PDF son el
+ * manifiesto JSON del libro, que este servicio valida. DOCX y EPUB se
+ * serializan a OOXML o XHTML y se empaquetan en un ZIP con `yazl`; PDF se
+ * compone como HTML y se imprime en una ventana oculta. Después sanea el
+ * nombre, pide la ruta al sistema, escribe de forma atómica (temporal +
+ * renombrado) y devuelve solo el basename. Las rutas absolutas no salen del
+ * proceso principal.
  *
  * El contenido debe ser texto UTF-8 no vacío dentro del tope del contrato: la
  * exportación solo escribe lo que el serializador puro produce, y un documento
@@ -15,7 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import { rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { dialog, type BrowserWindow, type SaveDialogOptions } from 'electron';
+import { BrowserWindow, dialog, type SaveDialogOptions } from 'electron';
 import yazl from 'yazl';
 
 import {
@@ -30,13 +32,17 @@ import {
   WRITING_EXPORT_EXTENSIONS,
   escapeXml,
   isWritingExportPackageFormat,
+  normalizeWritingPdfExportOptions,
   parseWritingExportPackage,
   serializeWritingDocumentOoxml,
   serializeWritingDocumentXhtml,
   type WritingExportPackage,
   type WritingExportPackageChapter,
   type WritingExportPackageFormat,
+  type WritingPdfExportOptions,
+  type WritingPdfExportSettings,
 } from '../../shared/writing/export';
+import { writingPaperDimensions } from '../../shared/writing/paper';
 import { messages } from '../messages/es';
 import { sanitizeWindowsFileName } from '../transfer/dialogs';
 
@@ -46,6 +52,7 @@ export const WRITING_FILE_NAME_FALLBACK = 'manuscrito';
 /** Códigos estables de fallo de exportación. */
 export type WritingExportErrorCode =
   | 'WRITING_EXPORT_INVALID_INPUT'
+  | 'WRITING_EXPORT_PDF_FAILED'
   | 'WRITING_EXPORT_WRITE_FAILED'
   | 'WRITING_EXPORT_UNAVAILABLE';
 
@@ -105,6 +112,17 @@ export interface WritingExportFileSystem {
   remove(filePath: string): Promise<void>;
 }
 
+/** Petición de impresión del libro a PDF. */
+export interface WritingPdfPrintRequest {
+  readonly html: string;
+  readonly settings: WritingPdfExportSettings;
+}
+
+/** Puerto de impresión a PDF; el servicio real usa una ventana oculta. */
+export interface WritingPdfPrinter {
+  print(request: WritingPdfPrintRequest): Promise<Uint8Array>;
+}
+
 /** Servicio de exportación. */
 export interface WritingExportService {
   export(input: WritingExportInput): Promise<WritingExportResult>;
@@ -121,6 +139,10 @@ export interface WritingExportServiceOptions {
   readonly randomToken?: () => string;
   /** Reloj inyectable para fechas deterministas de los metadatos. */
   readonly now?: () => Date;
+  /** Opciones de la exportación PDF; por defecto las del contrato. */
+  readonly pdfOptions?: WritingPdfExportOptions;
+  /** Impresora PDF inyectable; por defecto una ventana oculta. */
+  readonly pdfPrinter?: WritingPdfPrinter;
 }
 
 /**
@@ -145,8 +167,8 @@ export function isUtf8TextContent(content: Uint8Array): boolean {
  * Lanza `WritingExportError('WRITING_EXPORT_INVALID_INPUT')` si el formato, el
  * nombre, el tamaño o el contenido no son admisibles. El nombre debe viajar
  * sin rutas ni caracteres de control; la extensión la pone el proceso
- * principal. En DOCX y EPUB el contenido es el manifiesto del libro y debe
- * parsear entero.
+ * principal. En DOCX, EPUB y PDF el contenido es el manifiesto del libro y
+ * debe parsear entero.
  */
 export function assertValidWritingExportInput(
   input: unknown,
@@ -195,10 +217,12 @@ export function assertValidWritingExportInput(
     throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
   }
 
-  // DOCX y EPUB transportan el manifiesto del libro: se valida entero antes
-  // del diálogo para que el empaquetado nunca vea datos a medias.
+  // DOCX, EPUB y PDF transportan el manifiesto del libro: se valida entero
+  // antes del diálogo para que el empaquetado o la impresión nunca vean datos
+  // a medias.
   if (
-    isWritingExportPackageFormat(candidate.format) &&
+    (isWritingExportPackageFormat(candidate.format) ||
+      candidate.format === 'pdf') &&
     parseWritingExportPackage(content) === null
   ) {
     throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
@@ -700,6 +724,273 @@ function formatW3cDateTime(date: Date): string {
   return `${date.toISOString().slice(0, 19)}Z`;
 }
 
+/** Milímetros por pulgada: `printToPDF` mide la hoja y los márgenes así. */
+const MM_PER_INCH = 25.4;
+
+/**
+ * Compone el HTML completo del libro para imprimirlo a PDF.
+ *
+ * Es pura: normaliza las opciones, escapa todo texto del usuario y delega el
+ * cuerpo de cada capítulo en el serializador XHTML. El tamaño de hoja y los
+ * márgenes no se declaran aquí: los aplica `printToPDF`.
+ */
+export function buildWritingPdfHtml(
+  manifest: WritingExportPackage,
+  options?: WritingPdfExportOptions | null,
+): string {
+  const settings = normalizeWritingPdfExportOptions(options);
+  const title = manifest.title.trim();
+  const description = (manifest.description ?? '').trim();
+  const body: string[] = [];
+
+  if (title.length > 0) {
+    body.push(`<h1 class="book-title">${escapeXml(title)}</h1>`);
+  }
+
+  if (description.length > 0) {
+    body.push(`<p class="book-description">${escapeXml(description)}</p>`);
+  }
+
+  manifest.chapters.forEach((chapter, index) => {
+    body.push(buildWritingPdfChapterHtml(chapter, index + 1, settings));
+  });
+
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>${escapeXml(title.length > 0 ? title : 'Manuscrito')}</title>
+<style>
+${buildWritingPdfStyles(settings)}
+</style>
+</head>
+<body>
+${body.join('\n')}
+</body>
+</html>`;
+}
+
+function buildWritingPdfChapterHtml(
+  chapter: WritingExportPackageChapter,
+  position: number,
+  settings: WritingPdfExportSettings,
+): string {
+  const parts: string[] = [];
+  const summary = (chapter.summary ?? '').trim();
+
+  if (settings.includeChapterTitles) {
+    parts.push(
+      `<h2 class="chapter-title">${escapeXml(
+        chapterLabel(chapter, position),
+      )}</h2>`,
+    );
+  }
+
+  if (summary.length > 0) {
+    parts.push(`<p class="chapter-summary">${escapeXml(summary)}</p>`);
+  }
+
+  parts.push(serializeWritingDocumentXhtml(chapter.document));
+
+  const inner = parts.filter((part) => part.length > 0).join('\n');
+
+  return `<section class="chapter">
+${inner}
+</section>`;
+}
+
+function buildWritingPdfStyles(settings: WritingPdfExportSettings): string {
+  // Sin regla `@page`: la hoja y los márgenes los fija `printToPDF`.
+  const chapterBreak = settings.pageBreakBetweenChapters
+    ? `
+.chapter + .chapter {
+  break-before: page;
+}
+`
+    : '';
+
+  return `body {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 12pt;
+  line-height: 1.6;
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  break-after: avoid;
+  line-height: 1.25;
+}
+
+p {
+  margin: 0 0 0.8em;
+  orphans: 3;
+  widows: 3;
+}
+
+ul,
+ol {
+  margin: 0 0 0.8em;
+  padding-left: 1.5em;
+}
+
+li {
+  margin-bottom: 0.25em;
+}
+
+blockquote {
+  border-left: 3px solid #999999;
+  margin: 1em 0;
+  padding-left: 1em;
+  font-style: italic;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #999999;
+  margin: 1.5em 0;
+}
+
+.book-title {
+  font-size: 2em;
+  margin: 0 0 0.5em;
+  text-align: center;
+}
+
+.book-description {
+  font-style: italic;
+  color: #555555;
+  margin: 0 0 2em;
+  text-align: center;
+}
+
+.chapter-title {
+  font-size: 1.5em;
+  margin: 1.5em 0 0.5em;
+}
+
+.chapter-summary {
+  font-style: italic;
+  color: #555555;
+  margin: 0 0 1em;
+}
+${chapterBreak}`;
+}
+
+/**
+ * Compone e imprime el manifiesto del libro como PDF.
+ *
+ * La entrada ya se validó antes del diálogo; si aun así no parsea, si la
+ * impresión falla o si devuelve bytes vacíos, se lanza un error estable y no
+ * se escribe nada: nunca queda un PDF parcial en disco.
+ */
+async function generateWritingPdfContent(
+  content: Uint8Array,
+  settings: WritingPdfExportSettings,
+  printer: WritingPdfPrinter,
+): Promise<Uint8Array> {
+  const manifest = parseWritingExportPackage(content);
+
+  if (manifest === null) {
+    throw new WritingExportError('WRITING_EXPORT_INVALID_INPUT');
+  }
+
+  const html = buildWritingPdfHtml(manifest, settings);
+  const data = await printWritingPdf(printer, { html, settings });
+
+  if (!(data instanceof Uint8Array) || data.byteLength === 0) {
+    throw new WritingExportError('WRITING_EXPORT_PDF_FAILED');
+  }
+
+  return data;
+}
+
+/**
+ * Imprime el HTML con el puerto y envuelve cualquier fallo.
+ *
+ * El error original viaja como causa; hacia fuera solo se expone un código
+ * estable para que la impresión nunca filtre detalles internos.
+ */
+async function printWritingPdf(
+  printer: WritingPdfPrinter,
+  request: WritingPdfPrintRequest,
+): Promise<Uint8Array> {
+  try {
+    return await printer.print(request);
+  } catch (error) {
+    throw new WritingExportError('WRITING_EXPORT_PDF_FAILED', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * Crea la impresora PDF real sobre una ventana oculta.
+ *
+ * La ventana no se muestra, queda aislada del proceso principal y sin acceso
+ * remoto: el HTML viaja como data URL en memoria y nunca se escribe en disco.
+ * Se destruye siempre, también cuando la carga o la impresión fallan.
+ */
+export function createWritingPdfPrinter(): WritingPdfPrinter {
+  return {
+    async print({
+      html,
+      settings,
+    }: WritingPdfPrintRequest): Promise<Uint8Array> {
+      const window = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          webSecurity: true,
+          javascript: false,
+          webviewTag: false,
+          allowRunningInsecureContent: false,
+        },
+      });
+
+      try {
+        const dataUrl = `data:text/html;charset=utf-8;base64,${Buffer.from(
+          html,
+          'utf8',
+        ).toString('base64')}`;
+
+        await window.loadURL(dataUrl);
+
+        const { widthMm, heightMm } = writingPaperDimensions(
+          settings.paperSize,
+        );
+        const { topMm, rightMm, bottomMm, leftMm } = settings.marginsMm;
+        const data = await window.webContents.printToPDF({
+          pageSize: {
+            width: widthMm / MM_PER_INCH,
+            height: heightMm / MM_PER_INCH,
+          },
+          margins: {
+            top: topMm / MM_PER_INCH,
+            right: rightMm / MM_PER_INCH,
+            bottom: bottomMm / MM_PER_INCH,
+            left: leftMm / MM_PER_INCH,
+          },
+          printBackground: true,
+        });
+
+        return new Uint8Array(data);
+      } finally {
+        // La ventana oculta se cierra pase lo que pase.
+        if (!window.isDestroyed()) {
+          window.destroy();
+        }
+      }
+    },
+  };
+}
+
 /**
  * Crea el servicio real.
  *
@@ -728,6 +1019,8 @@ export function createWritingExportService(
     options.randomToken ?? (() => randomBytes(6).toString('hex'));
   const now = options.now ?? (() => new Date());
   const documentsDir = options.documentsDir;
+  const pdfSettings = normalizeWritingPdfExportOptions(options.pdfOptions);
+  const pdfPrinter = options.pdfPrinter ?? createWritingPdfPrinter();
 
   return {
     async export(input: WritingExportInput): Promise<WritingExportResult> {
@@ -758,9 +1051,21 @@ export function createWritingExportService(
       const temporaryPath = `${targetPath}.${randomToken()}.tmp`;
 
       try {
-        const content = isWritingExportPackageFormat(input.format)
-          ? await packageWritingContent(input.format, input.content, now())
-          : input.content;
+        let content = input.content;
+
+        if (isWritingExportPackageFormat(input.format)) {
+          content = await packageWritingContent(
+            input.format,
+            input.content,
+            now(),
+          );
+        } else if (input.format === 'pdf') {
+          content = await generateWritingPdfContent(
+            input.content,
+            pdfSettings,
+            pdfPrinter,
+          );
+        }
 
         await fs.writeFile(temporaryPath, content);
         await fs.rename(temporaryPath, targetPath);
