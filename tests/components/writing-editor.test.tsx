@@ -1900,6 +1900,33 @@ describe('editor de novela', () => {
       expect(pill).toMatch(/flex-wrap:\s*nowrap/);
     });
 
+    it('la hoja reserva separación superior bajo la píldora sticky', () => {
+      // jsdom no calcula layout: se fija el contrato CSS que separa la hoja de
+      // la píldora de herramientas sticky. El alto útil descuenta la franja de
+      // la píldora y el margen de la hoja, y el desplazamiento por ancla deja
+      // libre esa misma franja. La revisión visual pertenece al arnés de e2e.
+      const page = blockBody('.wc-writing-chapter-page');
+      const content = blockBody(
+        '.wc-writing-chapter-page__editor .wc-editor__content',
+      );
+
+      expect(page).toMatch(
+        /--wc-writing-toolbar-block-size:\s*var\(--space-8\)/,
+      );
+      expect(page).toMatch(/--wc-writing-sheet-offset:\s*var\(--space-4\)/);
+      // El cálculo del alto útil resta AMBAS variables: la franja de la
+      // píldora y la separación de la hoja.
+      expect(page).toMatch(
+        /--wc-writing-viewport-block-size:\s*calc\([^;]*-\s*var\(--wc-writing-sheet-offset\)\s*-\s*var\(--wc-writing-toolbar-block-size\)[^;]*\)/,
+      );
+      expect(content).toMatch(
+        /margin-block-start:\s*var\(--wc-writing-sheet-offset\)/,
+      );
+      expect(content).toMatch(
+        /scroll-margin-block-start:\s*calc\(\s*var\(--wc-writing-toolbar-block-size\)\s*\+\s*var\(--wc-writing-sheet-offset\)\s*\)/,
+      );
+    });
+
     it('con el corrector controlado y sin menciones no pinta la fila de acciones', async () => {
       const { editorRef, container } = renderWritingEditor({
         document: richDocument('Hola mundo'),

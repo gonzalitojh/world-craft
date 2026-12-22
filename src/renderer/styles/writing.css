@@ -257,11 +257,20 @@
  * superior y tira de pestañas, ~2.5rem): es una cota con margen para que la
  * barra sticky nunca se solape con la tira, y la comparten el alto útil y los
  * paneles laterales.
+ *
+ * El margen superior de la hoja y la franja de la píldora sticky se descuentan
+ * del alto útil para que la columna siga cabiendo en la ventana y no haya
+ * desbordamiento. `--wc-writing-toolbar-block-size` acota el alto de la píldora
+ * (botón de 2rem + padding vertical + borde) y `--wc-writing-sheet-offset` es
+ * la separación superior de la hoja.
  */
 .wc-writing-chapter-page {
   --wc-writing-sticky-offset: calc(var(--topbar-height) + 2.5rem);
+  --wc-writing-toolbar-block-size: var(--space-8);
+  --wc-writing-sheet-offset: var(--space-4);
   --wc-writing-viewport-block-size: calc(
-    100dvh - var(--wc-writing-sticky-offset) - var(--space-7) - var(--space-9)
+    100dvh - var(--wc-writing-sticky-offset) - var(--space-7) - var(--space-9) -
+      var(--wc-writing-sheet-offset) - var(--wc-writing-toolbar-block-size)
   );
 
   max-inline-size: 96rem;
@@ -731,7 +740,11 @@
   min-block-size: 24rem;
   max-block-size: none;
   max-inline-size: var(--wc-writing-measure, 70ch);
+  margin-block-start: var(--wc-writing-sheet-offset);
   margin-inline: auto;
+  scroll-margin-block-start: calc(
+    var(--wc-writing-toolbar-block-size) + var(--wc-writing-sheet-offset)
+  );
   overflow: visible;
   font-size: calc(1em * var(--wc-writing-text-scale, 1));
   line-height: var(--wc-writing-line-height, var(--leading-normal));
@@ -1539,7 +1552,9 @@
     .wc-editor__content {
     max-inline-size: none;
     min-block-size: 0;
+    margin-block-start: 0;
     padding: 0;
+    scroll-margin-block-start: 0;
     border: 0;
     border-radius: 0;
     outline: none;
