@@ -20,9 +20,26 @@ $ErrorActionPreference = "Stop"
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $utf8WithBom = New-Object System.Text.UTF8Encoding($true)
 
-$LogDir = ".opencode-batch-logs"
+# Resolver ruta absoluta del directorio de logs para que los reintentos nunca fallen por CWD
+$LogDir = Join-Path -Path (Get-Location).Path -ChildPath ".opencode-batch-logs"
 if (-not (Test-Path -Path $LogDir)) {
-    New-Item -ItemType Directory -Path $LogDir | Out-Null
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+}
+$LogDir = (Resolve-Path -Path $LogDir).Path
+
+function Write-LogLine {
+    param(
+        [string]$Path,
+        [string]$Text,
+        [System.Text.Encoding]$Encoding
+    )
+
+    $parent = Split-Path -Path $Path -Parent
+    if ($parent -and -not (Test-Path -Path $parent)) {
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+    }
+
+    [System.IO.File]::AppendAllText($Path, $Text, $Encoding)
 }
 
 $failedIssues = New-Object System.Collections.Generic.List[int]
@@ -63,11 +80,7 @@ Reglas obligatorias para esta ejecución automatizada:
         $attempt++
 
         if ($attempt -gt 1) {
-            [System.IO.File]::AppendAllText(
-                $logFile,
-                "--- Reintento $($attempt - 1)/$MaxRetries para issue #$issue ---`r`n",
-                $utf8WithBom
-            )
+            Write-LogLine -Path $logFile -Text "--- Reintento $($attempt - 1)/$MaxRetries para issue #$issue ---`r`n" -Encoding $utf8WithBom
         }
 
         $prevErrorAction = $ErrorActionPreference
@@ -78,7 +91,7 @@ Reglas obligatorias para esta ejecución automatizada:
         & opencode @opencodeArgs 2>&1 | ForEach-Object {
             $line = $_.ToString()
             $outputLines.Add($line)
-            [System.IO.File]::AppendAllText($logFile, ($line + "`r`n"), $utf8WithBom)
+            Write-LogLine -Path $logFile -Text ($line + "`r`n") -Encoding $utf8WithBom
 
             if ($_ -is [System.Management.Automation.ErrorRecord]) {
                 Write-Host $line -ForegroundColor Red
