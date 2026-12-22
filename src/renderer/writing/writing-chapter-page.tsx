@@ -1938,6 +1938,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         // compartido: el ancho nunca lo decide el contenido.
         '--wc-writing-sheet-inline-size': `min(100%, ${writingPaperWidthMm(reading.paperSize)}mm)`,
         '--wc-writing-page-block-size': `${writingPaperHeightMm(reading.paperSize)}mm`,
+        // La barra de herramientas mide el escenario (la ventana útil del
+        // shell), no el papel: elegir A5 no comprime sus controles y puede
+        // desbordar su columna de forma simétrica sin generar scroll de página.
+        '--wc-writing-stage-inline-size': `min(96rem, calc(100vw - var(--sidebar-width) - 2 * var(--space-6)))`,
         // El hueco entre páginas lo comparten el plugin de cortes, que lo
         // inserta, y la pintura de las superficies de la hoja.
         '--wc-writing-page-gap': `${PAGE_GAP_PX}px`,

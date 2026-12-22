@@ -1866,16 +1866,31 @@ describe('editor de novela', () => {
       ).toHaveAttribute('aria-pressed', 'true');
     });
 
-    it('en ventana estrecha la barra de novela no envuelve y se desplaza', () => {
-      // jsdom no calcula layout: se fija el contrato CSS que evita que la fila
-      // se rompa cuando el centro de la página se estrecha. La revisión visual
-      // a distintos anchos pertenece al arnés de e2e.
+    it('la barra de novela mide el escenario y desborda sin comprimirse', () => {
+      // jsdom no calcula layout: se fija el contrato CSS. La barra se acota al
+      // escenario de la página (nunca al papel) y se centra con `align-self`,
+      // que reparte el desbordamiento a ambos lados en vez de comprimir sus
+      // controles. La revisión visual a distintos anchos pertenece al arnés de
+      // e2e.
       const novel = blockBody(
         ".wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel']",
       );
 
       expect(novel).toMatch(/flex-wrap:\s*nowrap/);
+      // El scroll interno de la barra queda como último recurso.
       expect(novel).toMatch(/overflow-x:\s*auto/);
+      expect(novel).toMatch(
+        /max-inline-size:\s*var\(--wc-writing-stage-inline-size/,
+      );
+      expect(novel).not.toMatch(/--wc-writing-sheet-inline-size/);
+      expect(novel).toMatch(/align-self:\s*center/);
+      expect(novel).not.toMatch(/margin-inline:\s*auto/);
+      // Ninguna regla ata ya la barra al ancho de la hoja.
+      expect(
+        blockBody(
+          '.wc-writing-chapter-page--sheet .wc-writing-chapter-page__editor .wc-editor__toolbar',
+        ),
+      ).toBe('');
     });
 
     it('la barra de formato y la píldora del capítulo mantienen su contrato', () => {

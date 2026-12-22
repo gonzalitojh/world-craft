@@ -1038,6 +1038,15 @@ describe('página del capítulo', () => {
     expect(
       container.style.getPropertyValue('--wc-writing-page-block-size'),
     ).toBe('297mm');
+    // El escenario de la barra de herramientas no depende del papel: sale de
+    // la ventana útil del shell.
+    const stage = container.style.getPropertyValue(
+      '--wc-writing-stage-inline-size',
+    );
+
+    expect(stage).toBe(
+      'min(96rem, calc(100vw - var(--sidebar-width) - 2 * var(--space-6)))',
+    );
 
     await user.selectOptions(paperSelect(), 'a5');
 
@@ -1047,6 +1056,10 @@ describe('página del capítulo', () => {
     expect(
       container.style.getPropertyValue('--wc-writing-page-block-size'),
     ).toBe('210mm');
+    // Elegir A5 no reduce el ancho útil de la barra.
+    expect(
+      container.style.getPropertyValue('--wc-writing-stage-inline-size'),
+    ).toBe(stage);
     expect(editorContent()).toHaveTextContent('La marea bajó al amanecer.');
     expect(editorContent().innerHTML).toBe(before);
   });

@@ -779,20 +779,22 @@
 
 /*
  * Barra de novela: píldora flotante de una sola fila. Mide sus controles
- * (`fit-content`, sin crecer) y se centra sobre la hoja; el fondo elevado, la
- * sombra y el borde suave la separan del papel. Los controles primarios quedan
- * a la vista y los secundarios viven en el menú «⋯»; si aun así no cabe (por
- * ejemplo, con controles extra), la barra desplaza en horizontal en vez de
- * romper la fila. Sus controles no se comprimen al desplazar.
+ * (`fit-content`, sin crecer) y se acota al escenario de la página, no al
+ * ancho de la hoja: elegir A5 no la comprime. Se centra con `align-self`, de
+ * modo que cuando no cabe desborda a ambos lados por igual en lugar de
+ * comprimir sus controles. El fondo elevado, la sombra y el borde suave la
+ * separan del papel. Los controles primarios quedan a la vista y los
+ * secundarios viven en el menú «⋯»; si aun así no cabe, la barra desplaza en
+ * horizontal como último recurso. Sus controles no se comprimen al desplazar.
  */
 .wc-writing-chapter-page__editor .wc-editor__toolbar[data-variant='novel'] {
   flex: 0 0 auto;
   flex-wrap: nowrap;
+  align-self: center;
   gap: var(--space-1);
   inline-size: fit-content;
-  max-inline-size: 100%;
+  max-inline-size: var(--wc-writing-stage-inline-size, 100%);
   min-inline-size: 0;
-  margin-inline: auto;
   padding-inline: var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-pill);
@@ -837,16 +839,6 @@
   box-shadow: var(--shadow-1);
   font-family: var(--font-content);
   font-size: calc(var(--text-md) * var(--wc-writing-text-scale, 1));
-}
-
-/* La barra de formato acompaña a la hoja con su mismo ancho máximo y conserva
- * el borde suave de la píldora: sigue leyéndose como un control flotante sobre
- * el papel, no como parte del documento. */
-.wc-writing-chapter-page--sheet
-  .wc-writing-chapter-page__editor
-  .wc-editor__toolbar {
-  max-inline-size: var(--wc-writing-sheet-inline-size);
-  margin-inline: auto;
 }
 
 /*
