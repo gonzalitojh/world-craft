@@ -14,10 +14,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Forzar UTF-8 para evitar mojibake (Ã³, Ã©, etc.) en consola, logs y argumentos
+# Forzar UTF-8 para evitar mojibake en consola, logs y argumentos
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
+$utf8WithBom = New-Object System.Text.UTF8Encoding($true)
 
 $LogDir = ".opencode-batch-logs"
 if (-not (Test-Path -Path $LogDir)) {
@@ -62,7 +63,11 @@ Reglas obligatorias para esta ejecución automatizada:
         $attempt++
 
         if ($attempt -gt 1) {
-            "--- Reintento $($attempt - 1)/$MaxRetries para issue #$issue ---" | Out-File -FilePath $logFile -Append -Encoding utf8BOM
+            [System.IO.File]::AppendAllText(
+                $logFile,
+                "--- Reintento $($attempt - 1)/$MaxRetries para issue #$issue ---`r`n",
+                $utf8WithBom
+            )
         }
 
         $prevErrorAction = $ErrorActionPreference
@@ -73,7 +78,7 @@ Reglas obligatorias para esta ejecución automatizada:
         & opencode @opencodeArgs 2>&1 | ForEach-Object {
             $line = $_.ToString()
             $outputLines.Add($line)
-            $line | Out-File -FilePath $logFile -Append -Encoding utf8BOM
+            [System.IO.File]::AppendAllText($logFile, ($line + "`r`n"), $utf8WithBom)
 
             if ($_ -is [System.Management.Automation.ErrorRecord]) {
                 Write-Host $line -ForegroundColor Red
