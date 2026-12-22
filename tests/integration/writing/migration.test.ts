@@ -20,6 +20,7 @@ const WRITING_MIGRATION = '0012_writing';
 const WRITING_BOOKS_MIGRATION = '0013_writing_books';
 const WRITING_LORE_MIGRATION = '0014_writing_lore';
 const WRITING_CHAPTER_NOTE_MIGRATION = '0015_writing_chapter_note';
+const MAP_ASSETS_MIGRATION = '0016_map_assets';
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const CHAPTER_ID = '01900000-0000-7000-8000-000000000002';
 const CHAPTER2_ID = '01900000-0000-7000-8000-000000000003';
@@ -214,11 +215,13 @@ describe('migración 0012_writing', () => {
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
     const upgradeDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -309,11 +312,13 @@ describe('migración 0012_writing', () => {
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
     const upgradeDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -579,11 +584,13 @@ describe('migración 0012_writing', () => {
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
     const upgradeDir = await createPreviousFixture(test, [
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -668,6 +675,7 @@ describe('migración 0013_writing_books', () => {
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -747,8 +755,8 @@ describe('migración 0013_writing_books', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(16);
-        expect(upgraded.appliedMigrations).toBe(3);
+        expect(upgraded.schemaVersion).toBe(17);
+        expect(upgraded.appliedMigrations).toBe(4);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -759,7 +767,7 @@ describe('migración 0013_writing_books', () => {
 
         const migrated = upgraded.client.sqlite;
 
-        expect(migrated.pragma('user_version', { simple: true })).toBe(16);
+        expect(migrated.pragma('user_version', { simple: true })).toBe(17);
         expect(migrated.pragma('integrity_check', { simple: true })).toBe('ok');
         expect(migrated.pragma('foreign_key_check')).toEqual([]);
 
@@ -861,6 +869,7 @@ describe('migración 0013_writing_books', () => {
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1000,6 +1009,7 @@ describe('migración 0013_writing_books', () => {
       WRITING_BOOKS_MIGRATION,
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1039,6 +1049,14 @@ describe('migración 0013_writing_books', () => {
       );
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackMapAssetsSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          `${MAP_ASSETS_MIGRATION}.down.sql`,
+        ),
+        'utf8',
+      );
       const rollbackChapterNoteSql = await readFile(
         join(
           REPOSITORY_MIGRATIONS_DIR,
@@ -1066,6 +1084,7 @@ describe('migración 0013_writing_books', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackMapAssetsSql);
         database.exec(rollbackChapterNoteSql);
         database.exec(rollbackLoreSql);
         database.exec(rollbackSql);
@@ -1126,8 +1145,8 @@ describe('migración 0013_writing_books', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(16);
-        expect(reapplied.appliedMigrations).toBe(3);
+        expect(reapplied.schemaVersion).toBe(17);
+        expect(reapplied.appliedMigrations).toBe(4);
         expect(reapplied.backup).not.toBeNull();
         const bookId = initialBookId(reapplied.client.sqlite, WORLD_ID);
 
@@ -1153,6 +1172,7 @@ describe('migración 0014_writing_lore', () => {
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1203,8 +1223,8 @@ describe('migración 0014_writing_lore', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(16);
-        expect(upgraded.appliedMigrations).toBe(2);
+        expect(upgraded.schemaVersion).toBe(17);
+        expect(upgraded.appliedMigrations).toBe(3);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -1215,7 +1235,7 @@ describe('migración 0014_writing_lore', () => {
 
         const sqlite = upgraded.client.sqlite;
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(16);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(17);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
 
@@ -1314,6 +1334,7 @@ describe('migración 0014_writing_lore', () => {
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1472,6 +1493,7 @@ describe('migración 0014_writing_lore', () => {
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_LORE_MIGRATION,
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1519,6 +1541,14 @@ describe('migración 0014_writing_lore', () => {
         .run(LEXICON_ID, WORLD_ID, 'Marea', 'term', AT, AT);
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackMapAssetsSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          `${MAP_ASSETS_MIGRATION}.down.sql`,
+        ),
+        'utf8',
+      );
       const rollbackChapterNoteSql = await readFile(
         join(
           REPOSITORY_MIGRATIONS_DIR,
@@ -1538,6 +1568,7 @@ describe('migración 0014_writing_lore', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackMapAssetsSql);
         database.exec(rollbackChapterNoteSql);
         database.exec(rollbackSql);
 
@@ -1593,8 +1624,8 @@ describe('migración 0014_writing_lore', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(16);
-        expect(reapplied.appliedMigrations).toBe(2);
+        expect(reapplied.schemaVersion).toBe(17);
+        expect(reapplied.appliedMigrations).toBe(3);
         expect(reapplied.backup).not.toBeNull();
         expect(
           reapplied.client.sqlite
@@ -1617,6 +1648,7 @@ describe('migración 0015_writing_chapter_note', () => {
     const test = await createTestDatabase();
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1658,8 +1690,8 @@ describe('migración 0015_writing_chapter_note', () => {
       );
 
       try {
-        expect(upgraded.schemaVersion).toBe(16);
-        expect(upgraded.appliedMigrations).toBe(1);
+        expect(upgraded.schemaVersion).toBe(17);
+        expect(upgraded.appliedMigrations).toBe(2);
         expect(upgraded.backup).not.toBeNull();
 
         if (upgraded.backup !== null) {
@@ -1670,7 +1702,7 @@ describe('migración 0015_writing_chapter_note', () => {
 
         const sqlite = upgraded.client.sqlite;
 
-        expect(sqlite.pragma('user_version', { simple: true })).toBe(16);
+        expect(sqlite.pragma('user_version', { simple: true })).toBe(17);
         expect(sqlite.pragma('integrity_check', { simple: true })).toBe('ok');
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
 
@@ -1707,6 +1739,7 @@ describe('migración 0015_writing_chapter_note', () => {
     const test = await createTestDatabase();
     const fixtureDir = await createPreviousFixture(test, [
       WRITING_CHAPTER_NOTE_MIGRATION,
+      MAP_ASSETS_MIGRATION,
     ]);
 
     try {
@@ -1750,6 +1783,14 @@ describe('migración 0015_writing_chapter_note', () => {
         .run(NOTE_ID, CHAPTER_ID, 'Revisar la marea', 0, AT, AT);
       closeDatabase(upgraded.client.sqlite);
 
+      const rollbackMapAssetsSql = await readFile(
+        join(
+          REPOSITORY_MIGRATIONS_DIR,
+          'rollback',
+          `${MAP_ASSETS_MIGRATION}.down.sql`,
+        ),
+        'utf8',
+      );
       const rollbackSql = await readFile(
         join(
           REPOSITORY_MIGRATIONS_DIR,
@@ -1761,6 +1802,7 @@ describe('migración 0015_writing_chapter_note', () => {
       const database = openDatabase({ file: test.paths.databaseFile });
 
       try {
+        database.exec(rollbackMapAssetsSql);
         database.exec(rollbackSql);
 
         expect(database.pragma('user_version', { simple: true })).toBe(15);
@@ -1799,8 +1841,8 @@ describe('migración 0015_writing_chapter_note', () => {
       );
 
       try {
-        expect(reapplied.schemaVersion).toBe(16);
-        expect(reapplied.appliedMigrations).toBe(1);
+        expect(reapplied.schemaVersion).toBe(17);
+        expect(reapplied.appliedMigrations).toBe(2);
         expect(reapplied.backup).not.toBeNull();
         expect(
           reapplied.client.sqlite

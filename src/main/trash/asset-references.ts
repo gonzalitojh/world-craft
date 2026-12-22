@@ -4,8 +4,9 @@
  *
  * Se consideran referencias actuales `worlds.cover_asset_id`,
  * `entities.image_asset_id`, `entity_gallery.asset_id`,
- * `maps.thumbnail_asset_id` y el fondo raster de `maps.style`
- * (`$.background.assetId`). El vaciado de la papelera usa
+ * `maps.thumbnail_asset_id`, el fondo raster de `maps.style`
+ * (`$.background.assetId`), `map_assets.source_asset_id` y
+ * `map_assets.thumbnail_asset_id`. El vaciado de la papelera usa
  * `resolvePurgeableWorlds` para decidir qué mundos pueden purgarse en conjunto
  * y cuáles siguen en uso; las referencias entre mundos que también se van a
  * purgar no bloquean, pero las de cualquier superviviente sí. Así se resuelven
@@ -57,9 +58,17 @@ export function countExternalAssetReferences(
     allowed.length === 0
       ? ''
       : ` AND m.world_id NOT IN (${placeholders(allowed.length)})`;
+  const excludedMapAsset =
+    allowed.length === 0
+      ? ''
+      : ` AND ma.world_id NOT IN (${placeholders(allowed.length)})`;
   // El orden posicional debe coincidir con la SQL: cada subconsulta recibe
   // primero el mundo que se comprueba y después los mundos permitidos.
   const parameters = [
+    worldId,
+    ...allowed,
+    worldId,
+    ...allowed,
     worldId,
     ...allowed,
     worldId,
@@ -93,7 +102,15 @@ export function countExternalAssetReferences(
        (SELECT count(*)
         FROM maps m
         JOIN assets a ON a.id = json_extract(m.style, '$.background.assetId')
-        WHERE a.world_id = ?${excludedMap}) AS total`,
+        WHERE a.world_id = ?${excludedMap}) +
+       (SELECT count(*)
+        FROM map_assets ma
+        JOIN assets a ON a.id = ma.source_asset_id
+        WHERE a.world_id = ?${excludedMapAsset}) +
+       (SELECT count(*)
+        FROM map_assets ma
+        JOIN assets a ON a.id = ma.thumbnail_asset_id
+        WHERE a.world_id = ?${excludedMapAsset}) AS total`,
   );
   const row = statement.get(...parameters) as
     { readonly total: number } | undefined;
@@ -183,9 +200,21 @@ function listAssetReferences(
        SELECT DISTINCT a.world_id, m.world_id
        FROM assets a
        JOIN maps m ON json_extract(m.style, '$.background.assetId') = a.id
+       WHERE a.world_id IN (${marks})
+       UNION
+       SELECT DISTINCT a.world_id, ma.world_id
+       FROM assets a
+       JOIN map_assets ma ON ma.source_asset_id = a.id
+       WHERE a.world_id IN (${marks})
+       UNION
+       SELECT DISTINCT a.world_id, ma.world_id
+       FROM assets a
+       JOIN map_assets ma ON ma.thumbnail_asset_id = a.id
        WHERE a.world_id IN (${marks})`,
     )
     .all(
+      ...worldIds,
+      ...worldIds,
       ...worldIds,
       ...worldIds,
       ...worldIds,

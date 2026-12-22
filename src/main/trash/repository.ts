@@ -557,8 +557,8 @@ export function createTrashRepository(
       for (const assetId of candidateAssetIds) {
         // El archivo del asset no se borra desde la papelera; solo se retira
         // el metadato si ya no lo referencia ninguna fila, incluido el fondo
-        // raster de cualquier mapa. El análisis de huérfanos podrá purgar el
-        // archivo con copia previa.
+        // raster de cualquier mapa o el catálogo de assets de mapas. El
+        // análisis de huérfanos podrá purgar el archivo con copia previa.
         database
           .delete(assets)
           .where(
@@ -570,6 +570,8 @@ export function createTrashRepository(
               sql`not exists (select 1 from entity_gallery g where g.asset_id = ${assetId})`,
               sql`not exists (select 1 from maps m where m.thumbnail_asset_id = ${assetId})`,
               sql`not exists (select 1 from maps m where json_extract(m.style, '$.background.assetId') = ${assetId})`,
+              sql`not exists (select 1 from map_assets ma where ma.source_asset_id = ${assetId})`,
+              sql`not exists (select 1 from map_assets ma where ma.thumbnail_asset_id = ${assetId})`,
             ),
           )
           .run();

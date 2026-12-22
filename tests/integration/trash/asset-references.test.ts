@@ -26,6 +26,8 @@ const M1 = '01900000-0000-7000-8000-000000000301';
 const M2 = '01900000-0000-7000-8000-000000000302';
 const M3 = '01900000-0000-7000-8000-000000000303';
 const M4 = '01900000-0000-7000-8000-000000000304';
+const MA1 = '01900000-0000-7000-8000-000000000401';
+const MA2 = '01900000-0000-7000-8000-000000000402';
 
 function insertWorldRow(
   sqlite: SqliteDatabase,
@@ -104,8 +106,31 @@ function insertMapRow(
     .run(id, worldId, name, document, style, BASE_TIME, BASE_TIME, deletedAt);
 }
 
+function insertMapAssetRow(
+  sqlite: SqliteDatabase,
+  id: string,
+  worldId: string,
+  sourceAssetId: string | null,
+  thumbnailAssetId: string | null,
+): void {
+  sqlite
+    .prepare(
+      `INSERT INTO map_assets (id, world_id, name, category, mime, width, height, pivot_x, pivot_y, content_hash, source_asset_id, thumbnail_asset_id, created_at, updated_at)
+       VALUES (?, ?, 'Sello', 'stamp', 'image/webp', 64, 64, 0.5, 0.5, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      worldId,
+      id.replace(/-/g, '').padEnd(64, '0').slice(0, 64),
+      sourceAssetId,
+      thumbnailAssetId,
+      BASE_TIME,
+      BASE_TIME,
+    );
+}
+
 describe('referencias a assets', () => {
-  it('solo existen las tres FKs conocidas cuyo padre es assets', async () => {
+  it('solo existen las FKs conocidas cuyo padre es assets', async () => {
     const test = await createTestDatabase();
 
     try {
@@ -154,6 +179,8 @@ describe('referencias a assets', () => {
         ).toEqual([
           { table: 'entities', from: 'image_asset_id' },
           { table: 'entity_gallery', from: 'asset_id' },
+          { table: 'map_assets', from: 'source_asset_id' },
+          { table: 'map_assets', from: 'thumbnail_asset_id' },
           { table: 'maps', from: 'thumbnail_asset_id' },
           { table: 'worlds', from: 'cover_asset_id' },
         ]);
@@ -487,6 +514,114 @@ describe('referencias a assets', () => {
             confirm: 'delete-forever',
           }),
         ).resolves.toEqual({ purged: true });
+        expect(sqlite.pragma('foreign_key_check')).toEqual([]);
+      } finally {
+        closeDatabase(sqlite);
+      }
+    } finally {
+      await test.cleanup();
+    }
+  });
+
+  it('bloquea la purga si un map_asset superviviente referencia un asset del mundo', async () => {
+    const test = await createTestDatabase();
+
+    try {
+      const startup = await initializeDatabase({
+        userDataDir: test.userDataDir,
+        migrationsDir: test.migrationsDir,
+      });
+
+      if (startup.status !== 'ready') {
+        throw new Error(`La base no arrancó: ${startup.code}.`);
+      }
+
+      const { sqlite, orm } = startup.client;
+
+      try {
+        insertWorldRow(sqlite, W1, 'Mundo A', 'mundo-a', BASE_TIME);
+        insertWorldRow(sqlite, W2, 'Mundo B', 'mundo-b', null);
+        insertAssetRow(sqlite, A1, W1, 'image');
+        insertAssetRow(sqlite, A2, W1, 'image');
+        insertMapAssetRow(sqlite, MA1, W2, A1, null);
+        insertMapAssetRow(sqlite, MA2, W2, null, A2);
+
+        expect(countExternalAssetReferences(sqlite, W1)).toBe(2);
+        expect(resolvePurgeableWorlds(sqlite, [W1])).toEqual({
+          purgeable: [],
+          blocked: [W1],
+        });
+
+        const service = createTrashService({
+          database: orm,
+          sqlite,
+          now: () => BASE_TIME + 1_000,
+          createSafetyCopy: async () => true,
+        });
+
+        await expect(
+          service.purge({
+            kind: 'world',
+            id: W1,
+            confirm: 'delete-forever',
+          }),
+        ).resolves.toEqual({ purged: false, reason: 'assets-in-use' });
+        expect(
+          sqlite
+            .prepare('SELECT count(*) AS total FROM worlds WHERE id = ?')
+            .get(W1),
+        ).toEqual({ total: 1 });
+        expect(
+          sqlite.prepare('SELECT count(*) AS total FROM map_assets').get(),
+        ).toEqual({ total: 2 });
+      } finally {
+        closeDatabase(sqlite);
+      }
+    } finally {
+      await test.cleanup();
+    }
+  });
+
+  it('no bloquea si los dos mundos que se referencian se purgan juntos', async () => {
+    const test = await createTestDatabase();
+
+    try {
+      const startup = await initializeDatabase({
+        userDataDir: test.userDataDir,
+        migrationsDir: test.migrationsDir,
+      });
+
+      if (startup.status !== 'ready') {
+        throw new Error(`La base no arrancó: ${startup.code}.`);
+      }
+
+      const { sqlite, orm } = startup.client;
+
+      try {
+        insertWorldRow(sqlite, W1, 'Mundo A', 'mundo-a', BASE_TIME);
+        insertWorldRow(sqlite, W2, 'Mundo B', 'mundo-b', BASE_TIME);
+        insertAssetRow(sqlite, A1, W1, 'image');
+        insertMapAssetRow(sqlite, MA1, W2, A1, null);
+
+        expect(countExternalAssetReferences(sqlite, W1)).toBe(1);
+        expect(
+          countExternalAssetReferences(sqlite, W1, new Set([W1, W2])),
+        ).toBe(0);
+        expect(resolvePurgeableWorlds(sqlite, [W1, W2])).toEqual({
+          purgeable: [W1, W2],
+          blocked: [],
+        });
+
+        const service = createTrashService({
+          database: orm,
+          sqlite,
+          now: () => BASE_TIME + 1_000,
+          createSafetyCopy: async () => true,
+        });
+        const result = await service.empty({ confirm: 'empty-trash' });
+
+        expect(result.purged.worlds).toBe(2);
+        expect(result.skipped).toBe(0);
         expect(sqlite.pragma('foreign_key_check')).toEqual([]);
       } finally {
         closeDatabase(sqlite);
