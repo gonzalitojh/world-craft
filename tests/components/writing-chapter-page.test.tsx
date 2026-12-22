@@ -3212,12 +3212,22 @@ describe('léxico del mundo en el capítulo', () => {
     );
 
     expect(supportColumn()).toHaveAttribute('data-open', 'false');
-    expect(supportBody()).toHaveAttribute('hidden');
+
+    // El cuerpo del lateral ya no se oculta: lo que se pliega es la tarjeta
+    // de notas, declarada por su propio botón de despliegue.
+    const expand = screen.getByRole('button', {
+      name: messages.writing.support.expand,
+    });
+    const notesBody = document.getElementById(
+      expand.getAttribute('aria-controls') ?? '',
+    );
+
+    expect(notesBody).toHaveAttribute('hidden');
 
     await user.click(lexiconButton());
 
     expect(supportColumn()).toHaveAttribute('data-open', 'true');
-    expect(supportBody()).not.toHaveAttribute('hidden');
+    expect(notesBody).not.toHaveAttribute('hidden');
     expect(lexiconPanel()).not.toBeNull();
     expect(lexiconButton()).toHaveAttribute('aria-expanded', 'true');
   });
@@ -3389,7 +3399,7 @@ describe('columna de apoyo del capítulo', () => {
     return column;
   }
 
-  it('monta la tarjeta de nota en la cabecera y el acceso al léxico en la píldora', async () => {
+  it('monta la tarjeta de nota en la columna y el acceso al léxico en la píldora', async () => {
     installWritingApi();
 
     const view = renderPage();
@@ -3405,18 +3415,21 @@ describe('columna de apoyo del capítulo', () => {
       screen.getByRole('textbox', { name: messages.writing.marginNotes.label }),
     ).toBeInTheDocument();
 
-    // La cabecera del apoyo solo pliega/despliega la columna: el léxico ya no
-    // vive ahí.
-    const actions = column.querySelector<HTMLElement>(
-      '.wc-writing-chapter-page__support-actions',
-    );
+    // La tarjeta de notas pliega su propio cuerpo desde su cabecera: el
+    // léxico ya no vive ahí.
+    const card = column.querySelector<HTMLElement>('.wc-writing-margin-notes');
 
-    if (actions === null) {
-      throw new Error('No se montó la cabecera de la columna de apoyo.');
+    if (card === null) {
+      throw new Error('No se montó la tarjeta de notas.');
     }
 
     expect(
-      within(actions).queryByRole('button', {
+      within(card).getByRole('button', {
+        name: messages.writing.support.collapse,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(card).queryByRole('button', {
         name: messages.writing.support.lexicon,
       }),
     ).toBeNull();
@@ -3475,6 +3488,9 @@ describe('columna de apoyo del capítulo', () => {
 
     expect(expand).toBeInTheDocument();
     expect(expand).toHaveAttribute('aria-expanded', 'false');
+    // El botón de despliegue es el mismo control que se pulsó, ya reetiquetado:
+    // conserva el foco.
+    expect(expand).toHaveFocus();
     expect(expand.textContent).toBe('');
     expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     expect(
@@ -3484,19 +3500,16 @@ describe('columna de apoyo del capítulo', () => {
     ).toBeNull();
 
     const body = document.getElementById(
-      screen
-        .getByRole('button', { name: messages.writing.support.expand })
-        .getAttribute('aria-controls') ?? '',
+      expand.getAttribute('aria-controls') ?? '',
     );
 
     // El cuerpo se oculta, no se desmonta: la tarjeta conserva su estado.
     expect(body).toHaveAttribute('hidden');
 
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.support.expand }),
-    );
+    await user.click(expand);
 
     expect(column).toHaveAttribute('data-open', 'true');
+    expect(body).not.toHaveAttribute('hidden');
     expect(
       screen.getByRole('textbox', {
         name: messages.writing.marginNotes.label,
@@ -3540,6 +3553,9 @@ describe('columna de apoyo del capítulo', () => {
     expect(expand.textContent).toBe('');
     expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     // La tarjeta no es accesible mientras el cuerpo está plegado.
+    expect(
+      document.getElementById(expand.getAttribute('aria-controls') ?? ''),
+    ).toHaveAttribute('hidden');
     expect(
       screen.queryByRole('textbox', {
         name: messages.writing.marginNotes.label,

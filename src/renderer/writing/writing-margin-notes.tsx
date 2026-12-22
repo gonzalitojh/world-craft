@@ -29,6 +29,7 @@ import {
   type WritingChapterDetail,
 } from '../../shared/contracts/writing';
 import { Button } from '../components/button';
+import { IconButton } from '../components/icon-button';
 import { TextAreaField } from '../components/text-area-field';
 import { useI18n } from '../i18n/provider';
 
@@ -47,6 +48,10 @@ export interface WritingMarginNotesProps {
   readonly chapterId: string;
   /** Nota guardada del capítulo; `null` o ausente equivale a sin nota. */
   readonly note: string | null;
+  /** Plegado de la tarjeta; lo posee la página junto al lateral derecho. */
+  readonly open: boolean;
+  /** Alterna el plegado; recibe el estado deseado para no duplicar la verdad. */
+  readonly onToggle: (open: boolean) => void;
 }
 
 /**
@@ -123,6 +128,28 @@ function NoteStateIcon({
 }
 
 /**
+ * Chevron del plegado de la tarjeta.
+ *
+ * La columna vive a la derecha: plegar apunta a la derecha y desplegar a la
+ * izquierda, igual que el resto de laterales.
+ */
+function ChevronIcon({ direction }: { readonly direction: 'left' | 'right' }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d={direction === 'right' ? 'M7.5 5l5 5-5 5' : 'M12.5 5l-5 5 5 5'} />
+    </svg>
+  );
+}
+
+/**
  * Tarjeta de nota única con guardado debounced y al desenfocar.
  *
  * El texto escrito nunca se pierde ante un error: se conserva en el campo y se
@@ -134,6 +161,8 @@ export function WritingMarginNotes({
   bookId,
   chapterId,
   note,
+  open,
+  onToggle,
 }: WritingMarginNotesProps) {
   const { messages } = useI18n();
   const text = messages.writing.marginNotes;
@@ -143,6 +172,7 @@ export function WritingMarginNotes({
   const [state, setState] = useState<NoteSaveState>('idle');
 
   const titleId = useId();
+  const bodyId = useId();
 
   // Último valor confirmado en disco, texto pendiente y cola serializada.
   const savedRef = useRef<string | null>(normalizeNote(note ?? ''));
@@ -293,9 +323,28 @@ export function WritingMarginNotes({
             )}
           </span>
         )}
+        <IconButton
+          label={
+            open
+              ? messages.writing.support.collapse
+              : messages.writing.support.expand
+          }
+          icon={<ChevronIcon direction={open ? 'right' : 'left'} />}
+          size="sm"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => {
+            onToggle(!open);
+          }}
+        />
       </header>
 
-      <div className="wc-writing-margin-notes__body" onBlur={handleBlur}>
+      <div
+        className="wc-writing-margin-notes__body"
+        id={bodyId}
+        hidden={!open}
+        onBlur={handleBlur}
+      >
         <TextAreaField
           label={text.label}
           error={state === 'error' ? text.error : undefined}

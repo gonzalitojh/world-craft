@@ -74,6 +74,8 @@ function renderCard(overrides: Partial<WritingMarginNotesProps> = {}) {
     bookId: BOOK_A,
     chapterId: CHAPTER_A,
     note: null,
+    open: true,
+    onToggle: vi.fn(),
     ...overrides,
   };
 
@@ -94,6 +96,19 @@ function renderCard(overrides: Partial<WritingMarginNotesProps> = {}) {
 
 function noteField(): HTMLElement {
   return screen.getByRole('textbox', { name: noteText.label });
+}
+
+/** Cuerpo que declara el botón de plegado con `aria-controls`. */
+function controlledBody(button: HTMLElement): HTMLElement {
+  const body = document.getElementById(
+    button.getAttribute('aria-controls') ?? '',
+  );
+
+  if (body === null) {
+    throw new Error('El botón de plegado no declara el cuerpo de la tarjeta.');
+  }
+
+  return body;
 }
 
 describe('nota del capítulo', () => {
@@ -281,6 +296,69 @@ describe('nota del capítulo', () => {
         expect.objectContaining({ chapterId: CHAPTER_A, note: 'Sin esperar' }),
       );
     });
+  });
+
+  it('el botón de la cabecera pliega el cuerpo y anuncia el estado', async () => {
+    installWritingApi();
+    const onToggle = vi.fn();
+    const user = userEvent.setup();
+
+    renderCard({ onToggle });
+
+    const collapse = screen.getByRole('button', {
+      name: messages.writing.support.collapse,
+    });
+    const body = controlledBody(collapse);
+
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(body).toHaveClass('wc-writing-margin-notes__body');
+    expect(body).not.toHaveAttribute('hidden');
+
+    await user.click(collapse);
+
+    expect(onToggle).toHaveBeenCalledWith(false);
+    // El control no se desmonta al plegar: el foco permanece en el botón.
+    expect(collapse).toHaveFocus();
+  });
+
+  it('plegada oculta el cuerpo sin desmontar el textarea ni perder su texto', async () => {
+    installWritingApi();
+    const onToggle = vi.fn();
+    const user = userEvent.setup();
+
+    const { rerenderWith } = renderCard({
+      note: SAVED_NOTE,
+      open: false,
+      onToggle,
+    });
+
+    const expand = screen.getByRole('button', {
+      name: messages.writing.support.expand,
+    });
+    const body = controlledBody(expand);
+
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(body).toHaveAttribute('hidden');
+    // El cuerpo se oculta, no se desmonta: el campo sigue en el DOM con su
+    // texto aunque deje de ser accesible.
+    expect(
+      screen.queryByRole('textbox', { name: noteText.label }),
+    ).toBeNull();
+    expect(
+      screen.getByRole('textbox', { hidden: true, name: noteText.label }),
+    ).toHaveValue(SAVED_NOTE);
+
+    await user.click(expand);
+
+    expect(onToggle).toHaveBeenCalledWith(true);
+    expect(expand).toHaveFocus();
+
+    rerenderWith({ open: true });
+
+    expect(body).not.toHaveAttribute('hidden');
+    expect(screen.getByRole('textbox', { name: noteText.label })).toHaveValue(
+      SAVED_NOTE,
+    );
   });
 
   it('no tiene violaciones críticas de axe', async () => {

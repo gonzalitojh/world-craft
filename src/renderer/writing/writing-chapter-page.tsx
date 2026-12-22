@@ -146,11 +146,10 @@ interface BookChaptersState {
 const NO_CHAPTERS: readonly WritingChapterSummary[] = [];
 
 /**
- * Icono de chevron para plegar y desplegar las columnas laterales.
+ * Icono de chevron para plegar y desplegar la columna de capítulos.
  *
- * El sentido indica hacia dónde se retira o se abre la columna: a la izquierda
- * en la columna de capítulos (que vive a la izquierda) y a la derecha en la de
- * apoyo (que vive a la derecha).
+ * La columna vive a la izquierda: plegar apunta a la izquierda y desplegar a la
+ * derecha.
  */
 function ChevronIcon({ direction }: { readonly direction: 'left' | 'right' }) {
   return (
@@ -1214,7 +1213,6 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   // de capítulo. En ventanas estrechas arranca plegada para que la hoja
   // conserve la prioridad.
   const [supportOpen, setSupportOpen] = useState(initialSupportColumnOpen);
-  const supportBodyId = useId();
 
   // Capítulos del libro abierto: la columna compacta es de la página. La
   // lectura se identifica por mundo y libro para no aplicar respuestas tardías
@@ -2281,43 +2279,17 @@ export const WritingChapterPage = memo(function WritingChapterPage({
             </>
           ) : null}
           {/*
-           * Columna de apoyo derecha: plegable desde su cabecera. Monta la
-           * tarjeta de nota del capítulo, remontada por capítulo con su
-           * clave, y el léxico del mundo cuando se abre desde la píldora. Se
-           * apilan en el mismo cuerpo con scroll. Plegada, solo mide su
-           * cabecera y devuelve el ancho a la hoja.
+           * Columna de apoyo derecha: la tarjeta de notas pliega su propio
+           * cuerpo desde su cabecera, con el estado de plegado en la página
+           * junto al lateral. Monta la tarjeta de nota del capítulo,
+           * remontada por capítulo con su clave, y el léxico del mundo cuando
+           * se abre desde la píldora. Se apilan en el mismo cuerpo con scroll.
            */}
           <aside
             className="wc-writing-chapter-page__support"
             data-open={supportOpen}
           >
-            <header className="wc-writing-chapter-page__support-header">
-              <div className="wc-writing-chapter-page__support-actions">
-                {/* La columna está a la derecha: plegar apunta a la derecha
-                    y desplegar a la izquierda. */}
-                <IconButton
-                  label={
-                    supportOpen
-                      ? writing.support.collapse
-                      : writing.support.expand
-                  }
-                  icon={
-                    <ChevronIcon direction={supportOpen ? 'right' : 'left'} />
-                  }
-                  size="sm"
-                  aria-expanded={supportOpen}
-                  aria-controls={supportBodyId}
-                  onClick={() => {
-                    toggleSupport(!supportOpen);
-                  }}
-                />
-              </div>
-            </header>
-            <div
-              className="wc-writing-chapter-page__support-body"
-              id={supportBodyId}
-              hidden={!supportOpen}
-            >
+            <div className="wc-writing-chapter-page__support-body">
               {readyChapter !== null ? (
                 <WritingMarginNotes
                   key={chapterKey}
@@ -2325,6 +2297,8 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   bookId={bookId}
                   chapterId={chapterId}
                   note={readyChapter.note}
+                  open={supportOpen}
+                  onToggle={toggleSupport}
                 />
               ) : null}
               {lexiconOpen ? (

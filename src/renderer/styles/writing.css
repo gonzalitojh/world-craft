@@ -383,10 +383,10 @@
 
 /*
  * Columna de apoyo de la derecha: notas al margen y léxico apilados como
- * tarjetas independientes. La columna se pliega entera desde su cabecera y,
- * plegada, solo mide su botón para devolver el ancho a la hoja. Abierta queda
- * sticky bajo el armazón: notas y léxico siguen a la vista al desplazar el
- * capítulo, con su propio scroll interno.
+ * tarjetas independientes. La tarjeta de notas pliega su cuerpo desde su
+ * cabecera y, plegada, la columna solo mide esa cabecera para devolver el
+ * ancho a la hoja. Abierta queda sticky bajo el armazón: notas y léxico siguen
+ * a la vista al desplazar el capítulo, con su propio scroll interno.
  */
 .wc-writing-chapter-page__support {
   position: sticky;
@@ -409,27 +409,6 @@
   inline-size: auto;
 }
 
-.wc-writing-chapter-page__support-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.wc-writing-chapter-page__support-title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: var(--leading-normal);
-}
-
-/* Plegada, la cabecera se reduce a su botón: el ancho vuelve a la hoja. */
-.wc-writing-chapter-page__support[data-open='false']
-  .wc-writing-chapter-page__support-title {
-  display: none;
-}
-
 /*
  * Cuerpo de la columna: un único scroll para muchas notas o términos. Las
  * tarjetas conservan su propia gestión y su plegado por tarjeta.
@@ -444,25 +423,12 @@
   overflow-y: auto;
 }
 
-/* `hidden` es un estilo del navegador y pierde frente a `display: flex`. */
-.wc-writing-chapter-page__support-body[hidden] {
-  display: none;
-}
-
 /*
  * La tarjeta de nota no crece: mide su contenido dentro de la columna y su
  * superficie flotante la define la propia tarjeta.
  */
 .wc-writing-chapter-page__support-body > .wc-writing-margin-notes {
   flex: 0 0 auto;
-}
-
-/* Cabecera de la columna: las acciones se agrupan sin robar ancho al título. */
-.wc-writing-chapter-page__support-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
 }
 
 /*
@@ -1103,6 +1069,11 @@
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* `hidden` es un estilo del navegador y pierde frente a `display: flex`. */
+.wc-writing-margin-notes__body[hidden] {
+  display: none;
 }
 
 .wc-writing-margin-notes__retry {
