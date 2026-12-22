@@ -307,6 +307,34 @@ describe('buildWritingPdfHtml', () => {
     expect(withoutBreak).not.toContain('break-before: page');
   });
 
+  it('estiliza el separador con líneas simétricas y conserva el salto de página', () => {
+    const html = buildWritingPdfHtml(pdfManifest());
+
+    expect(html).toContain('.scene-separator {');
+    expect(html).toContain('.scene-separator::before,');
+    expect(html).toContain('.scene-separator::after {');
+    expect(html).toContain('break-inside: avoid;');
+    expect(html).toContain('.chapter + .chapter {');
+  });
+
+  it('usa el marcador del manifiesto en el separador', () => {
+    const html = buildWritingPdfHtml(
+      pdfManifest({
+        sceneMarker: '✳',
+        chapters: [
+          {
+            title: 'Uno',
+            document: { type: 'doc', content: [paragraph(text('⁂'))] },
+          },
+        ],
+      }),
+    );
+
+    expect(html).toContain(
+      '<div role="separator" class="scene-separator">✳</div>',
+    );
+  });
+
   it('genera un documento válido para un libro vacío', () => {
     const html = buildWritingPdfHtml({ title: '', chapters: [] });
 

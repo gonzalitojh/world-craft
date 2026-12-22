@@ -456,7 +456,11 @@ function buildDocxDocumentXml(manifest: WritingExportPackage): string {
       parts.push(docxStyledParagraph('Summary', summary));
     }
 
-    parts.push(serializeWritingDocumentOoxml(chapter.document));
+    parts.push(
+      serializeWritingDocumentOoxml(chapter.document, {
+        sceneMarker: manifest.sceneMarker,
+      }),
+    );
   });
 
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -546,6 +550,21 @@ hr {
   border-top: 1px solid #999999;
   margin: 1.5em 0;
 }
+
+.scene-separator {
+  align-items: center;
+  display: flex;
+  gap: 1em;
+  margin: 1.5em 0;
+  break-inside: avoid;
+}
+
+.scene-separator::before,
+.scene-separator::after {
+  border-top: 1px solid #999999;
+  content: '';
+  flex: 1;
+}
 `;
 
 function buildEpubEntries(
@@ -573,7 +592,11 @@ function buildEpubEntries(
     { path: 'OEBPS/style.css', content: EPUB_STYLESHEET },
     ...chapters.map((chapter, index) => ({
       path: `OEBPS/chapter-${index + 1}.xhtml`,
-      content: buildEpubChapterDocument(chapter, index + 1),
+      content: buildEpubChapterDocument(
+        chapter,
+        index + 1,
+        manifest.sceneMarker,
+      ),
     })),
   ];
 }
@@ -604,10 +627,11 @@ function chapterLabel(
 function buildEpubChapterDocument(
   chapter: WritingExportPackageChapter,
   position: number,
+  sceneMarker?: string,
 ): string {
   const label = chapterLabel(chapter, position);
   const summary = (chapter.summary ?? '').trim();
-  const body = serializeWritingDocumentXhtml(chapter.document);
+  const body = serializeWritingDocumentXhtml(chapter.document, { sceneMarker });
   const summaryXml =
     summary.length > 0 ? `<p class="summary">${escapeXml(summary)}</p>` : '';
 
@@ -752,7 +776,14 @@ export function buildWritingPdfHtml(
   }
 
   manifest.chapters.forEach((chapter, index) => {
-    body.push(buildWritingPdfChapterHtml(chapter, index + 1, settings));
+    body.push(
+      buildWritingPdfChapterHtml(
+        chapter,
+        index + 1,
+        settings,
+        manifest.sceneMarker,
+      ),
+    );
   });
 
   return `<!DOCTYPE html>
@@ -774,6 +805,7 @@ function buildWritingPdfChapterHtml(
   chapter: WritingExportPackageChapter,
   position: number,
   settings: WritingPdfExportSettings,
+  sceneMarker?: string,
 ): string {
   const parts: string[] = [];
   const summary = (chapter.summary ?? '').trim();
@@ -790,7 +822,7 @@ function buildWritingPdfChapterHtml(
     parts.push(`<p class="chapter-summary">${escapeXml(summary)}</p>`);
   }
 
-  parts.push(serializeWritingDocumentXhtml(chapter.document));
+  parts.push(serializeWritingDocumentXhtml(chapter.document, { sceneMarker }));
 
   const inner = parts.filter((part) => part.length > 0).join('\n');
 
@@ -877,6 +909,21 @@ hr {
   font-style: italic;
   color: #555555;
   margin: 0 0 1em;
+}
+
+.scene-separator {
+  align-items: center;
+  display: flex;
+  gap: 1em;
+  margin: 1.5em 0;
+  break-inside: avoid;
+}
+
+.scene-separator::before,
+.scene-separator::after {
+  border-top: 1px solid #999999;
+  content: '';
+  flex: 1;
 }
 ${chapterBreak}`;
 }

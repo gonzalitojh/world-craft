@@ -37,6 +37,12 @@ function manifest(
   };
 }
 
+/** Documento con un único separador de escena. */
+const sceneSeparatorDocument = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: '⁂' }] }],
+} as const;
+
 function entry(
   entries: readonly WritingPackageEntry[],
   path: string,
@@ -147,6 +153,27 @@ describe('paquete DOCX', () => {
     );
     expect(core).toContain('<dc:description>&amp; &lt; &gt;</dc:description>');
     expect(core).not.toContain('<script>');
+  });
+
+  it('serializa el separador de escena centrado, con bordes y el marcador del manifiesto', () => {
+    const entries = buildWritingExportEntries(
+      'docx',
+      manifest({
+        sceneMarker: '✳',
+        chapters: [{ title: 'Uno', document: sceneSeparatorDocument }],
+      }),
+      { now: FIXED_NOW },
+    );
+    const xml = entry(entries, 'word/document.xml').content;
+
+    expect(xml).toContain('<w:jc w:val="center"/>');
+    expect(xml).toContain(
+      '<w:top w:val="single" w:sz="6" w:space="1" w:color="auto"/>',
+    );
+    expect(xml).toContain(
+      '<w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/>',
+    );
+    expect(xml).toContain('<w:t xml:space="preserve">✳</w:t>');
   });
 
   it('escribe la fecha inyectada en los metadatos del documento', () => {
@@ -261,6 +288,41 @@ describe('paquete EPUB', () => {
 
     expect(entry(dangerous, 'OEBPS/chapter-1.xhtml').content).toContain(
       '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;',
+    );
+  });
+
+  it('compone el separador de escena como div con rol, marcador escapado y CSS', () => {
+    const entries = epubEntries(
+      manifest({
+        sceneMarker: 'a&b',
+        chapters: [{ title: 'Uno', document: sceneSeparatorDocument }],
+      }),
+    );
+    const chapter = entry(entries, 'OEBPS/chapter-1.xhtml').content;
+    const css = entry(entries, 'OEBPS/style.css').content;
+
+    expect(chapter).toContain(
+      '<div role="separator" class="scene-separator">a&amp;b</div>',
+    );
+    expect(css).toContain('.scene-separator {');
+    expect(css).toContain('.scene-separator::before,');
+    expect(css).toContain('.scene-separator::after {');
+    expect(css).toContain('border-top: 1px solid #999999;');
+    expect(css).toContain('break-inside: avoid;');
+  });
+
+  it('usa el marcador por defecto cuando el manifiesto no lo trae', () => {
+    const chapter = entry(
+      epubEntries(
+        manifest({
+          chapters: [{ title: 'Uno', document: sceneSeparatorDocument }],
+        }),
+      ),
+      'OEBPS/chapter-1.xhtml',
+    ).content;
+
+    expect(chapter).toContain(
+      '<div role="separator" class="scene-separator">⁂</div>',
     );
   });
 

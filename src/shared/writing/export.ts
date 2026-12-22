@@ -67,6 +67,13 @@ export interface WritingExportChapter {
 export interface WritingExportOptions {
   /** Omite capítulos sin resumen ni contenido visible. Por defecto false. */
   readonly omitEmptyChapters?: boolean | undefined;
+  /**
+   * Marcador del separador de escena; por defecto `⁂`.
+   *
+   * Se normaliza con `normalizeWritingSceneMarker`: un valor no admitido cae
+   * en el marcador por defecto y nunca se lanza.
+   */
+  readonly sceneMarker?: string | undefined;
   /** Opciones propias de la exportación PDF. */
   readonly pdf?: WritingPdfExportOptions | undefined;
 }
@@ -245,12 +252,16 @@ function readPdfFlag(value: unknown, fallback: boolean): boolean {
  */
 export function serializeWritingDocumentMarkdown(
   document: EntityRichTextDocument | null,
+  options?: WritingExportOptions,
 ): string {
   if (!isRecord(document)) {
     return '';
   }
 
-  return serializeMarkdownBlocks(documentNodes(document)).join('\n\n');
+  return serializeMarkdownBlocks(
+    documentNodes(document),
+    normalizeWritingSceneMarker(options?.sceneMarker),
+  ).join('\n\n');
 }
 
 /**
@@ -262,12 +273,16 @@ export function serializeWritingDocumentMarkdown(
  */
 export function serializeWritingDocumentText(
   document: EntityRichTextDocument | null,
+  options?: WritingExportOptions,
 ): string {
   if (!isRecord(document)) {
     return '';
   }
 
-  return serializeTextBlocks(documentNodes(document)).join('\n\n');
+  return serializeTextBlocks(
+    documentNodes(document),
+    normalizeWritingSceneMarker(options?.sceneMarker),
+  ).join('\n\n');
 }
 
 /**
@@ -315,7 +330,7 @@ export function exportWritingBookMarkdown(
   options?: WritingExportOptions,
 ): string {
   const entries = prepareExportEntries(chapters, options, (chapter) =>
-    serializeWritingDocumentMarkdown(chapter.document),
+    serializeWritingDocumentMarkdown(chapter.document, options),
   );
   const parts: string[] = [];
   const title = book.title.trim();
@@ -349,7 +364,7 @@ export function exportWritingBookText(
   options?: WritingExportOptions,
 ): string {
   const entries = prepareExportEntries(chapters, options, (chapter) =>
-    serializeWritingDocumentText(chapter.document),
+    serializeWritingDocumentText(chapter.document, options),
   );
   const parts: string[] = [];
   const title = book.title.trim();
@@ -418,6 +433,13 @@ export interface WritingExportPackageChapter {
 export interface WritingExportPackage {
   readonly title: string;
   readonly description?: string | undefined;
+  /**
+   * Marcador del separador de escena; ausente equivale al de por defecto.
+   *
+   * Viaja en el manifiesto porque el XHTML y el OOXML se serializan en el
+   * proceso principal, lejos de las opciones originales de exportación.
+   */
+  readonly sceneMarker?: string | undefined;
   readonly chapters: readonly WritingExportPackageChapter[];
 }
 
@@ -436,15 +458,18 @@ export function buildWritingExportPackage(
 ): WritingExportPackage {
   const title = book.title.trim();
   const description = (book.description ?? '').trim();
+  const sceneMarker = normalizeWritingSceneMarker(options?.sceneMarker);
   // Misma preparación que la exportación de texto: orden por `orderIndex` y
   // descarte de capítulos vacíos cuando se pide.
   const entries = prepareExportEntries(chapters, options, (chapter) =>
-    serializeWritingDocumentText(chapter.document),
+    serializeWritingDocumentText(chapter.document, options),
   );
 
   return {
     title,
     ...(description.length > 0 ? { description } : {}),
+    // El marcador por defecto no viaja: el manifiesto mínimo no cambia.
+    ...(sceneMarker === WRITING_SCENE_MARKER_DEFAULT ? {} : { sceneMarker }),
     chapters: entries.map(({ chapter }) => {
       const summary = (chapter.summary ?? '').trim();
 
@@ -492,7 +517,7 @@ export function parseWritingExportPackage(
 
   if (
     !isRecord(parsed) ||
-    !hasOnlyKeys(parsed, ['title', 'description', 'chapters'])
+    !hasOnlyKeys(parsed, ['title', 'description', 'sceneMarker', 'chapters'])
   ) {
     return null;
   }
@@ -500,6 +525,15 @@ export function parseWritingExportPackage(
   const title = readPackageText(parsed.title, WRITING_BOOK_TITLE_MAX_LENGTH);
 
   if (title === null) {
+    return null;
+  }
+
+  const sceneMarker =
+    parsed.sceneMarker === undefined
+      ? undefined
+      : readPackageSceneMarker(parsed.sceneMarker);
+
+  if (sceneMarker === null) {
     return null;
   }
 
@@ -539,8 +573,25 @@ export function parseWritingExportPackage(
     ...(description !== undefined && description.length > 0
       ? { description }
       : {}),
+    ...(sceneMarker !== undefined ? { sceneMarker } : {}),
     chapters,
   };
+}
+
+/**
+ * Lee el marcador de escena de un manifiesto.
+ *
+ * Devuelve `null` si no es una cadena admitida: el manifiesto manipulable no
+ * se corrige en silencio, se rechaza entero.
+ */
+function readPackageSceneMarker(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  const marker = value.trim();
+
+  return isWritingSceneMarker(marker) ? marker : null;
 }
 
 /**
@@ -553,12 +604,16 @@ export function parseWritingExportPackage(
  */
 export function serializeWritingDocumentXhtml(
   document: EntityRichTextDocument | null,
+  options?: WritingExportOptions,
 ): string {
   if (!isRecord(document)) {
     return '';
   }
 
-  return serializeXhtmlBlocks(documentNodes(document));
+  return serializeXhtmlBlocks(
+    documentNodes(document),
+    normalizeWritingSceneMarker(options?.sceneMarker),
+  );
 }
 
 /**
@@ -570,12 +625,17 @@ export function serializeWritingDocumentXhtml(
  */
 export function serializeWritingDocumentOoxml(
   document: EntityRichTextDocument | null,
+  options?: WritingExportOptions,
 ): string {
   if (!isRecord(document)) {
     return '';
   }
 
-  return serializeOoxmlBlocks(documentNodes(document), 0);
+  return serializeOoxmlBlocks(
+    documentNodes(document),
+    0,
+    normalizeWritingSceneMarker(options?.sceneMarker),
+  );
 }
 
 function parsePackageChapter(
@@ -716,6 +776,43 @@ function decodeUtf8(value: Uint8Array): string | null {
  */
 const SCENE_SEPARATOR_TEXT = '⁂';
 
+/** Marcador que se dibuja en el separador de escena si no se configura otro. */
+export const WRITING_SCENE_MARKER_DEFAULT = SCENE_SEPARATOR_TEXT;
+
+/** Longitud máxima del marcador del separador de escena. */
+export const WRITING_SCENE_MARKER_MAX_LENGTH = 8;
+
+// Caracteres de control y abridores de marcado HTML: un marcador nunca
+// introduce controles ni etiquetas, y aun así se escapa al serializarlo.
+const INVALID_SCENE_MARKER_CHARS = /[\p{Cc}<>]/u;
+
+/** Indica si un valor es un marcador de escena admitido. */
+export function isWritingSceneMarker(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= WRITING_SCENE_MARKER_MAX_LENGTH &&
+    !INVALID_SCENE_MARKER_CHARS.test(value)
+  );
+}
+
+/**
+ * Normaliza el marcador del separador de escena.
+ *
+ * Recorta los espacios de los bordes y cae en el marcador por defecto si el
+ * valor no es una cadena, queda vacío, excede la cota o contiene controles o
+ * `<`/`>`. Nunca lanza.
+ */
+export function normalizeWritingSceneMarker(value: unknown): string {
+  if (typeof value !== 'string') {
+    return WRITING_SCENE_MARKER_DEFAULT;
+  }
+
+  const marker = value.trim();
+
+  return isWritingSceneMarker(marker) ? marker : WRITING_SCENE_MARKER_DEFAULT;
+}
+
 /**
  * Indica si un nodo es un separador de escena.
  *
@@ -748,11 +845,14 @@ function isSceneSeparatorParagraph(node: Record<string, unknown>): boolean {
   );
 }
 
-function serializeXhtmlBlocks(nodes: readonly unknown[]): string {
+function serializeXhtmlBlocks(
+  nodes: readonly unknown[],
+  sceneMarker: string,
+): string {
   const blocks: string[] = [];
 
   for (const node of nodes) {
-    const block = serializeXhtmlBlock(node);
+    const block = serializeXhtmlBlock(node, sceneMarker);
 
     if (block.length > 0) {
       blocks.push(block);
@@ -765,14 +865,16 @@ function serializeXhtmlBlocks(nodes: readonly unknown[]): string {
 /**
  * Serializa un separador de escena como bloque XHTML.
  *
- * Aspecto provisional: un párrafo con el glifo. El aspecto definitivo se
- * decidirá en otra issue; aquí solo se garantiza que el nodo no se pierda.
+ * Un `div` con `role="separator"` y una clase que el CSS de PDF y EPUB usa
+ * para dibujar las líneas simétricas. El marcador se escapa siempre.
  */
-function serializeXhtmlSceneSeparator(): string {
-  return `<p>${SCENE_SEPARATOR_TEXT}</p>`;
+function serializeXhtmlSceneSeparator(sceneMarker: string): string {
+  return `<div role="separator" class="scene-separator">${escapeXml(
+    sceneMarker,
+  )}</div>`;
 }
 
-function serializeXhtmlBlock(node: unknown): string {
+function serializeXhtmlBlock(node: unknown, sceneMarker: string): string {
   if (!isRecord(node)) {
     return '';
   }
@@ -780,7 +882,7 @@ function serializeXhtmlBlock(node: unknown): string {
   switch (node.type) {
     case 'paragraph': {
       if (isSceneSeparatorParagraph(node)) {
-        return serializeXhtmlSceneSeparator();
+        return serializeXhtmlSceneSeparator(sceneMarker);
       }
 
       const inner = serializeXhtmlInline(blockContent(node));
@@ -801,19 +903,19 @@ function serializeXhtmlBlock(node: unknown): string {
     }
 
     case 'bulletList': {
-      return serializeXhtmlList(node, false);
+      return serializeXhtmlList(node, false, sceneMarker);
     }
 
     case 'orderedList': {
-      return serializeXhtmlList(node, true);
+      return serializeXhtmlList(node, true, sceneMarker);
     }
 
     case 'listItem': {
-      return serializeXhtmlBlocks(blockContent(node));
+      return serializeXhtmlBlocks(blockContent(node), sceneMarker);
     }
 
     case 'blockquote': {
-      const inner = serializeXhtmlBlocks(blockContent(node));
+      const inner = serializeXhtmlBlocks(blockContent(node), sceneMarker);
 
       return inner.length === 0 ? '' : `<blockquote>${inner}</blockquote>`;
     }
@@ -831,7 +933,7 @@ function serializeXhtmlBlock(node: unknown): string {
     }
 
     default: {
-      return serializeUnknownXhtmlBlock(node);
+      return serializeUnknownXhtmlBlock(node, sceneMarker);
     }
   }
 }
@@ -839,11 +941,14 @@ function serializeXhtmlBlock(node: unknown): string {
 function serializeXhtmlList(
   node: Record<string, unknown>,
   ordered: boolean,
+  sceneMarker: string,
 ): string {
   const tag = ordered ? 'ol' : 'ul';
   const start = ordered ? orderedListStart(node.attrs) : 1;
   const startAttribute = ordered && start > 1 ? ` start="${start}"` : '';
-  const items = blockContent(node).map(serializeXhtmlListItem);
+  const items = blockContent(node).map((item) =>
+    serializeXhtmlListItem(item, sceneMarker),
+  );
 
   if (items.length === 0) {
     return '';
@@ -852,8 +957,10 @@ function serializeXhtmlList(
   return `<${tag}${startAttribute}>\n${items.join('\n')}\n</${tag}>`;
 }
 
-function serializeXhtmlListItem(item: unknown): string {
-  const inner = isRecord(item) ? serializeXhtmlBlocks(blockContent(item)) : '';
+function serializeXhtmlListItem(item: unknown, sceneMarker: string): string {
+  const inner = isRecord(item)
+    ? serializeXhtmlBlocks(blockContent(item), sceneMarker)
+    : '';
 
   return `<li>${inner}</li>`;
 }
@@ -899,13 +1006,16 @@ function serializeUnknownXhtmlInline(node: Record<string, unknown>): string {
   return typeof node.text === 'string' ? escapeXml(node.text) : '';
 }
 
-function serializeUnknownXhtmlBlock(node: Record<string, unknown>): string {
+function serializeUnknownXhtmlBlock(
+  node: Record<string, unknown>,
+  sceneMarker: string,
+): string {
   if (Array.isArray(node.content)) {
     if (node.content.every(isInlineNode)) {
       return serializeXhtmlInline(node.content);
     }
 
-    return serializeXhtmlBlocks(node.content);
+    return serializeXhtmlBlocks(node.content, sceneMarker);
   }
 
   if (typeof node.text === 'string') {
@@ -944,11 +1054,18 @@ interface OoxmlParagraphOptions {
 function serializeOoxmlBlocks(
   nodes: readonly unknown[],
   depth: number,
+  sceneMarker: string,
 ): string {
-  return nodes.map((node) => serializeOoxmlBlock(node, depth)).join('');
+  return nodes
+    .map((node) => serializeOoxmlBlock(node, depth, sceneMarker))
+    .join('');
 }
 
-function serializeOoxmlBlock(node: unknown, depth: number): string {
+function serializeOoxmlBlock(
+  node: unknown,
+  depth: number,
+  sceneMarker: string,
+): string {
   if (!isRecord(node)) {
     return '';
   }
@@ -956,7 +1073,7 @@ function serializeOoxmlBlock(node: unknown, depth: number): string {
   switch (node.type) {
     case 'paragraph': {
       return isSceneSeparatorParagraph(node)
-        ? serializeOoxmlSceneSeparator()
+        ? serializeOoxmlSceneSeparator(sceneMarker)
         : serializeOoxmlParagraph(node, {});
     }
 
@@ -967,19 +1084,19 @@ function serializeOoxmlBlock(node: unknown, depth: number): string {
     }
 
     case 'bulletList': {
-      return serializeOoxmlList(node, false, depth);
+      return serializeOoxmlList(node, false, depth, sceneMarker);
     }
 
     case 'orderedList': {
-      return serializeOoxmlList(node, true, depth);
+      return serializeOoxmlList(node, true, depth, sceneMarker);
     }
 
     case 'listItem': {
-      return serializeOoxmlBlocks(blockContent(node), depth);
+      return serializeOoxmlBlocks(blockContent(node), depth, sceneMarker);
     }
 
     case 'blockquote': {
-      return serializeOoxmlQuote(node, depth);
+      return serializeOoxmlQuote(node, depth, sceneMarker);
     }
 
     case 'horizontalRule': {
@@ -998,7 +1115,7 @@ function serializeOoxmlBlock(node: unknown, depth: number): string {
     }
 
     default: {
-      return serializeUnknownOoxmlBlock(node, depth);
+      return serializeUnknownOoxmlBlock(node, depth, sceneMarker);
     }
   }
 }
@@ -1006,20 +1123,25 @@ function serializeOoxmlBlock(node: unknown, depth: number): string {
 /**
  * Serializa un separador de escena como párrafo OOXML.
  *
- * Aspecto provisional: construye el párrafo canónico con el glifo y delega en
- * `serializeOoxmlParagraph`. El aspecto definitivo se decidirá en otra issue;
- * aquí solo se garantiza que el nodo no se pierda.
+ * Un párrafo centrado con bordes superior e inferior: las dos líneas que
+ * enmarcan el marcador. El marcador se escapa siempre.
  */
 function serializeOoxmlSceneSeparator(
+  sceneMarker: string,
   options: OoxmlParagraphOptions = {},
 ): string {
-  return serializeOoxmlParagraph(
-    {
-      type: 'paragraph',
-      content: [{ type: 'text', text: SCENE_SEPARATOR_TEXT }],
-    },
-    options,
-  );
+  const properties = [
+    options.style === undefined ? '' : `<w:pStyle w:val="${options.style}"/>`,
+    '<w:pBdr><w:top w:val="single" w:sz="6" w:space="1" w:color="auto"/><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr>',
+    options.indentation === undefined
+      ? ''
+      : `<w:ind w:left="${720 * (options.indentation + 1)}" w:hanging="360"/>`,
+    '<w:jc w:val="center"/>',
+  ].join('');
+
+  return `<w:p><w:pPr>${properties}</w:pPr><w:r><w:t xml:space="preserve">${escapeXml(
+    sceneMarker,
+  )}</w:t></w:r></w:p>`;
 }
 
 function serializeOoxmlParagraph(
@@ -1045,6 +1167,7 @@ function serializeOoxmlList(
   node: Record<string, unknown>,
   ordered: boolean,
   depth: number,
+  sceneMarker: string,
 ): string {
   let position = ordered ? orderedListStart(node.attrs) : 1;
   const parts: string[] = [];
@@ -1052,7 +1175,7 @@ function serializeOoxmlList(
   for (const item of blockContent(node)) {
     const marker = ordered ? `${position}. ` : '• ';
 
-    parts.push(serializeOoxmlListItem(item, depth, marker));
+    parts.push(serializeOoxmlListItem(item, depth, marker, sceneMarker));
     position += 1;
   }
 
@@ -1063,6 +1186,7 @@ function serializeOoxmlListItem(
   item: unknown,
   depth: number,
   marker: string,
+  sceneMarker: string,
 ): string {
   if (!isRecord(item)) {
     return '';
@@ -1077,17 +1201,19 @@ function serializeOoxmlListItem(
     }
 
     if (block.type === 'bulletList' || block.type === 'orderedList') {
-      parts.push(serializeOoxmlBlock(block, depth + 1));
+      parts.push(serializeOoxmlBlock(block, depth + 1, sceneMarker));
       continue;
     }
 
     if (pendingMarker !== undefined) {
-      parts.push(serializeOoxmlMarkerBlock(block, depth, pendingMarker));
+      parts.push(
+        serializeOoxmlMarkerBlock(block, depth, pendingMarker, sceneMarker),
+      );
       pendingMarker = undefined;
       continue;
     }
 
-    parts.push(serializeOoxmlBlock(block, depth));
+    parts.push(serializeOoxmlBlock(block, depth, sceneMarker));
   }
 
   return parts.join('');
@@ -1097,6 +1223,7 @@ function serializeOoxmlMarkerBlock(
   block: Record<string, unknown>,
   depth: number,
   marker: string,
+  sceneMarker: string,
 ): string {
   if (block.type === 'paragraph') {
     return serializeOoxmlParagraph(block, { indentation: depth, marker });
@@ -1118,12 +1245,13 @@ function serializeOoxmlMarkerBlock(
   }
 
   // Un bloque no textual (cita, regla) conserva su forma y pierde el marcador.
-  return serializeOoxmlBlock(block, depth);
+  return serializeOoxmlBlock(block, depth, sceneMarker);
 }
 
 function serializeOoxmlQuote(
   node: Record<string, unknown>,
   depth: number,
+  sceneMarker: string,
 ): string {
   return blockContent(node)
     .map((block) => {
@@ -1132,7 +1260,7 @@ function serializeOoxmlQuote(
       }
 
       if (block.type === 'paragraph' && isSceneSeparatorParagraph(block)) {
-        return serializeOoxmlSceneSeparator({
+        return serializeOoxmlSceneSeparator(sceneMarker, {
           style: 'Quote',
           indentation: depth,
         });
@@ -1145,7 +1273,7 @@ function serializeOoxmlQuote(
         });
       }
 
-      return serializeOoxmlBlock(block, depth);
+      return serializeOoxmlBlock(block, depth, sceneMarker);
     })
     .join('');
 }
@@ -1153,6 +1281,7 @@ function serializeOoxmlQuote(
 function serializeUnknownOoxmlBlock(
   node: Record<string, unknown>,
   depth: number,
+  sceneMarker: string,
 ): string {
   if (Array.isArray(node.content)) {
     if (node.content.every(isInlineNode)) {
@@ -1162,7 +1291,7 @@ function serializeUnknownOoxmlBlock(
       );
     }
 
-    return serializeOoxmlBlocks(node.content, depth);
+    return serializeOoxmlBlocks(node.content, depth, sceneMarker);
   }
 
   if (typeof node.text === 'string') {
@@ -1367,11 +1496,14 @@ interface MarkdownLineState {
 const MARKDOWN_INLINE_ESCAPES = /[\\`*_[\]<]/g;
 const MARKDOWN_LINE_START_CHARS = '#>+=-~';
 
-function serializeMarkdownBlocks(nodes: readonly unknown[]): string[] {
+function serializeMarkdownBlocks(
+  nodes: readonly unknown[],
+  sceneMarker: string,
+): string[] {
   const blocks: string[] = [];
 
   for (const node of nodes) {
-    const block = serializeMarkdownBlock(node);
+    const block = serializeMarkdownBlock(node, sceneMarker);
 
     if (block.trim().length > 0) {
       blocks.push(block);
@@ -1381,7 +1513,7 @@ function serializeMarkdownBlocks(nodes: readonly unknown[]): string[] {
   return blocks;
 }
 
-function serializeMarkdownBlock(node: unknown): string {
+function serializeMarkdownBlock(node: unknown, sceneMarker: string): string {
   if (!isRecord(node)) {
     return '';
   }
@@ -1389,7 +1521,7 @@ function serializeMarkdownBlock(node: unknown): string {
   switch (node.type) {
     case 'paragraph': {
       return isSceneSeparatorParagraph(node)
-        ? serializeMarkdownSceneSeparator()
+        ? serializeMarkdownSceneSeparator(sceneMarker)
         : serializeMarkdownParagraph(node);
     }
 
@@ -1398,19 +1530,21 @@ function serializeMarkdownBlock(node: unknown): string {
     }
 
     case 'bulletList': {
-      return serializeMarkdownList(node, false);
+      return serializeMarkdownList(node, false, sceneMarker);
     }
 
     case 'orderedList': {
-      return serializeMarkdownList(node, true);
+      return serializeMarkdownList(node, true, sceneMarker);
     }
 
     case 'listItem': {
-      return serializeMarkdownBlocks(blockContent(node)).join('\n\n');
+      return serializeMarkdownBlocks(blockContent(node), sceneMarker).join(
+        '\n\n',
+      );
     }
 
     case 'blockquote': {
-      return serializeMarkdownBlockquote(node);
+      return serializeMarkdownBlockquote(node, sceneMarker);
     }
 
     case 'horizontalRule': {
@@ -1426,7 +1560,7 @@ function serializeMarkdownBlock(node: unknown): string {
     }
 
     default: {
-      return serializeUnknownMarkdownBlock(node);
+      return serializeUnknownMarkdownBlock(node, sceneMarker);
     }
   }
 }
@@ -1434,12 +1568,11 @@ function serializeMarkdownBlock(node: unknown): string {
 /**
  * Serializa un separador de escena como bloque Markdown.
  *
- * Aspecto provisional: emite el glifo tal cual, en su propia línea. El aspecto
- * definitivo se decidirá en otra issue; aquí solo se garantiza que el nodo no
- * se pierda al exportar.
+ * Una línea temática (`---`) seguida del marcador en su propio bloque. El
+ * marcador se escapa como cualquier texto del manuscrito.
  */
-function serializeMarkdownSceneSeparator(): string {
-  return SCENE_SEPARATOR_TEXT;
+function serializeMarkdownSceneSeparator(sceneMarker: string): string {
+  return `---\n\n${escapeMarkdownBlockText(sceneMarker)}`;
 }
 
 function serializeMarkdownParagraph(node: Record<string, unknown>): string {
@@ -1461,6 +1594,7 @@ function serializeMarkdownHeading(node: Record<string, unknown>): string {
 function serializeMarkdownList(
   node: Record<string, unknown>,
   ordered: boolean,
+  sceneMarker: string,
 ): string {
   const lines: string[] = [];
   let position = ordered ? orderedListStart(node.attrs) : 1;
@@ -1469,8 +1603,8 @@ function serializeMarkdownList(
     const marker = ordered ? `${position}. ` : '- ';
     const inner =
       isRecord(item) && Array.isArray(item.content)
-        ? serializeMarkdownBlocks(item.content).join('\n\n')
-        : serializeMarkdownBlock(item);
+        ? serializeMarkdownBlocks(item.content, sceneMarker).join('\n\n')
+        : serializeMarkdownBlock(item, sceneMarker);
 
     lines.push(applyListMarker(inner, marker));
     position += 1;
@@ -1479,8 +1613,13 @@ function serializeMarkdownList(
   return lines.join('\n');
 }
 
-function serializeMarkdownBlockquote(node: Record<string, unknown>): string {
-  const inner = serializeMarkdownBlocks(blockContent(node)).join('\n\n');
+function serializeMarkdownBlockquote(
+  node: Record<string, unknown>,
+  sceneMarker: string,
+): string {
+  const inner = serializeMarkdownBlocks(blockContent(node), sceneMarker).join(
+    '\n\n',
+  );
 
   if (inner.length === 0) {
     return '';
@@ -1492,13 +1631,16 @@ function serializeMarkdownBlockquote(node: Record<string, unknown>): string {
     .join('\n');
 }
 
-function serializeUnknownMarkdownBlock(node: Record<string, unknown>): string {
+function serializeUnknownMarkdownBlock(
+  node: Record<string, unknown>,
+  sceneMarker: string,
+): string {
   if (Array.isArray(node.content)) {
     if (node.content.every(isInlineNode)) {
       return serializeMarkdownInline(node.content).trimEnd();
     }
 
-    return serializeMarkdownBlocks(node.content).join('\n\n');
+    return serializeMarkdownBlocks(node.content, sceneMarker).join('\n\n');
   }
 
   if (typeof node.text === 'string') {
@@ -1665,11 +1807,17 @@ function markTypes(marks: unknown): ReadonlySet<string> {
   return types;
 }
 
-function serializeTextBlocks(nodes: readonly unknown[]): string[] {
+/** Ancho de la línea de guiones que enmarca el marcador en texto plano. */
+const TEXT_SCENE_SEPARATOR_WIDTH = 40;
+
+function serializeTextBlocks(
+  nodes: readonly unknown[],
+  sceneMarker: string,
+): string[] {
   const blocks: string[] = [];
 
   for (const node of nodes) {
-    const block = serializeTextBlock(node);
+    const block = serializeTextBlock(node, sceneMarker);
 
     if (block.trim().length > 0) {
       blocks.push(block);
@@ -1682,14 +1830,21 @@ function serializeTextBlocks(nodes: readonly unknown[]): string[] {
 /**
  * Serializa un separador de escena como bloque de texto plano.
  *
- * Aspecto provisional: emite el glifo tal cual. El aspecto definitivo se
- * decidirá en otra issue; aquí solo se garantiza que el nodo no se pierda.
+ * Una línea de guiones con el marcador centrado. Un marcador más ancho que la
+ * línea conserva al menos un guion a cada lado.
  */
-function serializeTextSceneSeparator(): string {
-  return SCENE_SEPARATOR_TEXT;
+function serializeTextSceneSeparator(sceneMarker: string): string {
+  const label = ` ${sceneMarker} `;
+  const side = Math.max(
+    1,
+    Math.floor((TEXT_SCENE_SEPARATOR_WIDTH - label.length) / 2),
+  );
+  const line = '-'.repeat(side);
+
+  return `${line}${label}${line}`;
 }
 
-function serializeTextBlock(node: unknown): string {
+function serializeTextBlock(node: unknown, sceneMarker: string): string {
   if (!isRecord(node)) {
     return '';
   }
@@ -1697,7 +1852,7 @@ function serializeTextBlock(node: unknown): string {
   switch (node.type) {
     case 'paragraph': {
       if (isSceneSeparatorParagraph(node)) {
-        return serializeTextSceneSeparator();
+        return serializeTextSceneSeparator(sceneMarker);
       }
 
       return serializeTextInlineBlock(node);
@@ -1708,19 +1863,19 @@ function serializeTextBlock(node: unknown): string {
     }
 
     case 'bulletList': {
-      return serializeTextList(node, false);
+      return serializeTextList(node, false, sceneMarker);
     }
 
     case 'orderedList': {
-      return serializeTextList(node, true);
+      return serializeTextList(node, true, sceneMarker);
     }
 
     case 'listItem': {
-      return serializeTextBlocks(blockContent(node)).join('\n\n');
+      return serializeTextBlocks(blockContent(node), sceneMarker).join('\n\n');
     }
 
     case 'blockquote': {
-      return serializeTextBlocks(blockContent(node)).join('\n\n');
+      return serializeTextBlocks(blockContent(node), sceneMarker).join('\n\n');
     }
 
     case 'horizontalRule': {
@@ -1736,7 +1891,7 @@ function serializeTextBlock(node: unknown): string {
     }
 
     default: {
-      return serializeUnknownTextBlock(node);
+      return serializeUnknownTextBlock(node, sceneMarker);
     }
   }
 }
@@ -1751,6 +1906,7 @@ function serializeTextInlineBlock(node: Record<string, unknown>): string {
 function serializeTextList(
   node: Record<string, unknown>,
   ordered: boolean,
+  sceneMarker: string,
 ): string {
   const lines: string[] = [];
   let position = ordered ? orderedListStart(node.attrs) : 1;
@@ -1759,8 +1915,8 @@ function serializeTextList(
     const marker = ordered ? `${position}. ` : '• ';
     const inner =
       isRecord(item) && Array.isArray(item.content)
-        ? serializeTextBlocks(item.content).join('\n\n')
-        : serializeTextBlock(item);
+        ? serializeTextBlocks(item.content, sceneMarker).join('\n\n')
+        : serializeTextBlock(item, sceneMarker);
 
     lines.push(applyListMarker(inner, marker));
     position += 1;
@@ -1769,13 +1925,16 @@ function serializeTextList(
   return lines.join('\n');
 }
 
-function serializeUnknownTextBlock(node: Record<string, unknown>): string {
+function serializeUnknownTextBlock(
+  node: Record<string, unknown>,
+  sceneMarker: string,
+): string {
   if (Array.isArray(node.content)) {
     if (node.content.every(isInlineNode)) {
       return serializeTextInline(node.content).trimEnd();
     }
 
-    return serializeTextBlocks(node.content).join('\n\n');
+    return serializeTextBlocks(node.content, sceneMarker).join('\n\n');
   }
 
   return typeof node.text === 'string' ? node.text : '';

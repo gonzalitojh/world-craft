@@ -13,6 +13,8 @@ import {
   WRITING_PDF_MARGINS_DEFAULT,
   WRITING_PDF_MARGIN_MAX_MM,
   WRITING_PDF_MARGIN_MIN_MM,
+  WRITING_SCENE_MARKER_DEFAULT,
+  WRITING_SCENE_MARKER_MAX_LENGTH,
   buildWritingExportPackage,
   exportWritingBook,
   exportWritingBookMarkdown,
@@ -20,6 +22,8 @@ import {
   isWritingExportPackageFormat,
   isWritingPdfMarginMm,
   isWritingPdfMargins,
+  isWritingSceneMarker,
+  normalizeWritingSceneMarker,
   normalizeWritingPdfExportOptions,
   normalizeWritingPdfMargins,
   parseWritingExportPackage,
@@ -264,10 +268,10 @@ describe('serialización Markdown de un documento', () => {
 
   it('serializa un separador de escena como bloque propio', () => {
     expect(serializeWritingDocumentMarkdown(doc(paragraph(text('⁂'))))).toBe(
-      '⁂',
+      '---\n\n⁂',
     );
     expect(serializeWritingDocumentMarkdown(doc(paragraph(text(' ⁂ '))))).toBe(
-      '⁂',
+      '---\n\n⁂',
     );
   });
 
@@ -295,7 +299,7 @@ describe('serialización Markdown de un documento', () => {
           paragraph(text('Dos')),
         ),
       ),
-    ).toBe('Uno\n\n⁂\n\n⁂\n\nDos');
+    ).toBe('Uno\n\n---\n\n⁂\n\n---\n\n⁂\n\nDos');
   });
 
   it('cita un separador de escena dentro de un blockquote', () => {
@@ -303,7 +307,22 @@ describe('serialización Markdown de un documento', () => {
       serializeWritingDocumentMarkdown(
         doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
       ),
-    ).toBe('> ⁂');
+    ).toBe('> ---\n>\n> ⁂');
+  });
+
+  it('usa y escapa el marcador configurado', () => {
+    expect(
+      serializeWritingDocumentMarkdown(doc(paragraph(text('⁂'))), {
+        sceneMarker: '* * *',
+      }),
+    ).toBe('---\n\n\\* \\* \\*');
+
+    // Un marcador que abre bloque se escapa al inicio de su línea.
+    expect(
+      serializeWritingDocumentMarkdown(doc(paragraph(text('⁂'))), {
+        sceneMarker: '#',
+      }),
+    ).toBe('---\n\n\\#');
   });
 
   it('omite un nodo text sin text en lugar de tratarlo como separador', () => {
@@ -457,8 +476,22 @@ describe('serialización de texto plano de un documento', () => {
   });
 
   it('serializa un separador de escena como bloque propio', () => {
-    expect(serializeWritingDocumentText(doc(paragraph(text('⁂'))))).toBe('⁂');
-    expect(serializeWritingDocumentText(doc(paragraph(text(' ⁂ '))))).toBe('⁂');
+    const expected = `${'-'.repeat(18)} ⁂ ${'-'.repeat(18)}`;
+
+    expect(serializeWritingDocumentText(doc(paragraph(text('⁂'))))).toBe(
+      expected,
+    );
+    expect(serializeWritingDocumentText(doc(paragraph(text(' ⁂ '))))).toBe(
+      expected,
+    );
+  });
+
+  it('usa el marcador configurado', () => {
+    expect(
+      serializeWritingDocumentText(doc(paragraph(text('⁂'))), {
+        sceneMarker: '***',
+      }),
+    ).toBe(`${'-'.repeat(17)} *** ${'-'.repeat(17)}`);
   });
 
   it('no confunde un separador de escena con texto adicional ni con varias partes', () => {
@@ -480,7 +513,9 @@ describe('serialización de texto plano de un documento', () => {
           paragraph(text('Dos')),
         ),
       ),
-    ).toBe('Uno\n\n⁂\n\n⁂\n\nDos');
+    ).toBe(
+      `Uno\n\n${'-'.repeat(18)} ⁂ ${'-'.repeat(18)}\n\n${'-'.repeat(18)} ⁂ ${'-'.repeat(18)}\n\nDos`,
+    );
   });
 
   it('aplana un separador de escena dentro de un blockquote', () => {
@@ -488,7 +523,7 @@ describe('serialización de texto plano de un documento', () => {
       serializeWritingDocumentText(
         doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
       ),
-    ).toBe('⁂');
+    ).toBe(`${'-'.repeat(18)} ⁂ ${'-'.repeat(18)}`);
   });
 });
 
@@ -522,6 +557,67 @@ describe('serialización del mismo documento en ambos formatos', () => {
       '- Padre\n\n  - Hija',
     );
     expect(serializeWritingDocumentText(document)).toBe('• Padre\n\n  • Hija');
+  });
+});
+
+describe('marcador del separador de escena', () => {
+  it('admite el marcador por defecto y cadenas acotadas sin controles ni HTML', () => {
+    expect(WRITING_SCENE_MARKER_DEFAULT).toBe('⁂');
+    expect(isWritingSceneMarker('⁂')).toBe(true);
+    expect(isWritingSceneMarker('* * *')).toBe(true);
+    expect(
+      isWritingSceneMarker('x'.repeat(WRITING_SCENE_MARKER_MAX_LENGTH)),
+    ).toBe(true);
+    expect(
+      isWritingSceneMarker('x'.repeat(WRITING_SCENE_MARKER_MAX_LENGTH + 1)),
+    ).toBe(false);
+    expect(isWritingSceneMarker('')).toBe(false);
+    expect(isWritingSceneMarker('<b>')).toBe(false);
+    expect(isWritingSceneMarker('a\nb')).toBe(false);
+    expect(isWritingSceneMarker(undefined)).toBe(false);
+  });
+
+  it('normaliza recortando espacios y cayendo en el marcador por defecto', () => {
+    expect(normalizeWritingSceneMarker('  ***  ')).toBe('***');
+    expect(normalizeWritingSceneMarker(undefined)).toBe(
+      WRITING_SCENE_MARKER_DEFAULT,
+    );
+    expect(normalizeWritingSceneMarker('   ')).toBe(
+      WRITING_SCENE_MARKER_DEFAULT,
+    );
+    expect(
+      normalizeWritingSceneMarker(
+        'x'.repeat(WRITING_SCENE_MARKER_MAX_LENGTH + 1),
+      ),
+    ).toBe(WRITING_SCENE_MARKER_DEFAULT);
+    expect(normalizeWritingSceneMarker('<b>')).toBe(
+      WRITING_SCENE_MARKER_DEFAULT,
+    );
+    expect(normalizeWritingSceneMarker('a\u0000b')).toBe(
+      WRITING_SCENE_MARKER_DEFAULT,
+    );
+    expect(normalizeWritingSceneMarker(42)).toBe(WRITING_SCENE_MARKER_DEFAULT);
+  });
+
+  it('aplica el marcador a Markdown, texto y manifiesto', () => {
+    const chapters: readonly WritingExportChapter[] = [
+      {
+        title: 'Uno',
+        orderIndex: 0,
+        document: doc(paragraph(text('⁂'))),
+      },
+    ];
+    const options: WritingExportOptions = { sceneMarker: '✳' };
+
+    expect(exportWritingBookMarkdown({ title: '' }, chapters, options)).toBe(
+      '## 1. Uno\n\n---\n\n✳',
+    );
+    expect(exportWritingBookText({ title: '' }, chapters, options)).toContain(
+      '✳',
+    );
+    expect(
+      JSON.parse(exportWritingBook({ title: '' }, chapters, 'epub', options)),
+    ).toMatchObject({ sceneMarker: '✳' });
   });
 });
 
@@ -938,6 +1034,18 @@ describe('manifiesto de exportación', () => {
     });
   });
 
+  it('transporta el marcador de escena configurado y omite el de por defecto', () => {
+    expect(
+      buildWritingExportPackage({ title: 'Libro' }, [], { sceneMarker: '***' }),
+    ).toMatchObject({ sceneMarker: '***' });
+    expect(
+      buildWritingExportPackage({ title: 'Libro' }, []),
+    ).not.toHaveProperty('sceneMarker');
+    expect(
+      buildWritingExportPackage({ title: 'Libro' }, [], { sceneMarker: '⁂' }),
+    ).not.toHaveProperty('sceneMarker');
+  });
+
   it('aplica omitEmptyChapters con el criterio de la exportación de texto', () => {
     const chaptersWithGaps: readonly WritingExportChapter[] = [
       { title: 'Notas', orderIndex: 0, document: null },
@@ -1016,6 +1124,26 @@ describe('lectura de un manifiesto exportado', () => {
       title: 'Libro',
       chapters: [{ title: 'Uno', document: null }],
     });
+  });
+
+  it('hace ida y vuelta el marcador de escena y rechaza uno inválido', () => {
+    const withMarker: WritingExportPackage = { ...manifest, sceneMarker: '✳' };
+
+    expect(parseWritingExportPackage(JSON.stringify(withMarker))).toEqual(
+      withMarker,
+    );
+
+    for (const sceneMarker of [
+      '',
+      '<b>',
+      'x'.repeat(WRITING_SCENE_MARKER_MAX_LENGTH + 1),
+      42,
+      null,
+    ]) {
+      expect(
+        parseWritingExportPackage(JSON.stringify({ ...manifest, sceneMarker })),
+      ).toBeNull();
+    }
   });
 
   it('rechaza JSON inválido o una raíz que no es objeto', () => {
@@ -1231,12 +1359,22 @@ describe('serialización XHTML de un documento', () => {
   });
 
   it('serializa un separador de escena como bloque propio', () => {
+    const expected = '<div role="separator" class="scene-separator">⁂</div>';
+
     expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂'))))).toBe(
-      '<p>⁂</p>',
+      expected,
     );
     expect(serializeWritingDocumentXhtml(doc(paragraph(text(' ⁂ '))))).toBe(
-      '<p>⁂</p>',
+      expected,
     );
+  });
+
+  it('usa y escapa el marcador configurado', () => {
+    expect(
+      serializeWritingDocumentXhtml(doc(paragraph(text('⁂'))), {
+        sceneMarker: 'a&b',
+      }),
+    ).toBe('<div role="separator" class="scene-separator">a&amp;b</div>');
   });
 
   it('no confunde un separador de escena con texto adicional, varias partes ni marcas', () => {
@@ -1263,7 +1401,9 @@ describe('serialización XHTML de un documento', () => {
           paragraph(text('Dos')),
         ),
       ),
-    ).toBe('<p>Uno</p>\n<p>⁂</p>\n<p>⁂</p>\n<p>Dos</p>');
+    ).toBe(
+      '<p>Uno</p>\n<div role="separator" class="scene-separator">⁂</div>\n<div role="separator" class="scene-separator">⁂</div>\n<p>Dos</p>',
+    );
   });
 
   it('anida un separador de escena dentro de un blockquote', () => {
@@ -1271,7 +1411,9 @@ describe('serialización XHTML de un documento', () => {
       serializeWritingDocumentXhtml(
         doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
       ),
-    ).toBe('<blockquote><p>⁂</p></blockquote>');
+    ).toBe(
+      '<blockquote><div role="separator" class="scene-separator">⁂</div></blockquote>',
+    );
   });
 
   it('no trata como separador un párrafo con el glifo y un salto', () => {
@@ -1284,7 +1426,7 @@ describe('serialización XHTML de un documento', () => {
 
   it('reconoce el separador con una lista de marcas vacía', () => {
     expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂', []))))).toBe(
-      '<p>⁂</p>',
+      '<div role="separator" class="scene-separator">⁂</div>',
     );
   });
 
@@ -1414,12 +1556,25 @@ describe('serialización OOXML de un documento', () => {
     ).toBe('');
   });
 
-  it('serializa un separador de escena como párrafo canónico', () => {
+  it('serializa un separador de escena como párrafo centrado con bordes', () => {
+    const expected =
+      '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="6" w:space="1" w:color="auto"/><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>';
+
     expect(serializeWritingDocumentOoxml(doc(paragraph(text('⁂'))))).toBe(
-      '<w:p><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+      expected,
     );
     expect(serializeWritingDocumentOoxml(doc(paragraph(text(' ⁂ '))))).toBe(
-      '<w:p><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+      expected,
+    );
+  });
+
+  it('usa y escapa el marcador configurado', () => {
+    expect(
+      serializeWritingDocumentOoxml(doc(paragraph(text('⁂'))), {
+        sceneMarker: 'a&b',
+      }),
+    ).toBe(
+      '<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="6" w:space="1" w:color="auto"/><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">a&amp;b</w:t></w:r></w:p>',
     );
   });
 
@@ -1437,20 +1592,19 @@ describe('serialización OOXML de un documento', () => {
   });
 
   it('aplica el estilo de cita a un separador dentro de un blockquote', () => {
+    const expected =
+      '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:pBdr><w:top w:val="single" w:sz="6" w:space="1" w:color="auto"/><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr><w:ind w:left="720" w:hanging="360"/><w:jc w:val="center"/></w:pPr><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>';
+
     expect(
       serializeWritingDocumentOoxml(
         doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
       ),
-    ).toBe(
-      '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
-    );
+    ).toBe(expected);
     expect(
       serializeWritingDocumentOoxml(
         doc({ type: 'blockquote', content: [paragraph(text(' ⁂ '))] }),
       ),
-    ).toBe(
-      '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
-    );
+    ).toBe(expected);
   });
 
   it('no trata como separador un párrafo con el glifo y un salto', () => {
