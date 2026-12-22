@@ -42,6 +42,24 @@ function Write-LogLine {
     [System.IO.File]::AppendAllText($Path, $Text, $Encoding)
 }
 
+function Test-QuotaFailure {
+    param(
+        [System.Collections.Generic.List[string]]$Lines,
+        [int]$ExitCode
+    )
+
+    # Si el comando salió limpio (0), no reintentar por coincidencias sueltas en diffs o tests
+    if ($ExitCode -eq 0) {
+        return $false
+    }
+
+    $tailText = ($Lines | Select-Object -Last 20) -join "`n"
+    $quotaPattern = "(?i)(free limit exceeded|rate limit exceeded|quota exceeded|insufficient_quota|too many requests|status\s*[:=]?\s*429|\bhttp\s*429\b)"
+    return ($tailText -match $quotaPattern)
+}
+
+$completedIssues = New-Object System.Collections.Generic.List[int]
+$retriedIssues = New-Object System.Collections.Generic.List[string]
 $failedIssues = New-Object System.Collections.Generic.List[int]
 
 for ($i = 0; $i -lt $Issues.Count; $i++) {
@@ -75,12 +93,14 @@ Reglas obligatorias para esta ejecución automatizada:
 
     $attempt = 0
     $succeeded = $false
+    $retriesUsed = 0
 
     while (-not $succeeded) {
         $attempt++
 
         if ($attempt -gt 1) {
-            Write-LogLine -Path $logFile -Text "--- Reintento $($attempt - 1)/$MaxRetries para issue #$issue ---`r`n" -Encoding $utf8WithBom
+            $retriesUsed++
+            Write-LogLine -Path $logFile -Text "--- Reintento $retriesUsed/$MaxRetries para issue #$issue ---`r`n" -Encoding $utf8WithBom
         }
 
         $prevErrorAction = $ErrorActionPreference
@@ -104,11 +124,14 @@ Reglas obligatorias para esta ejecución automatizada:
         $exitCode = $LASTEXITCODE
         $ErrorActionPreference = $prevErrorAction
 
-        $fullOutput = $outputLines -join "`n"
-        $quotaError = $fullOutput -match "(?i)(free limit exceeded|rate limit|quota exceeded|insufficient_quota|too many requests|\b429\b)"
+        $quotaError = Test-QuotaFailure -Lines $outputLines -ExitCode $exitCode
 
-        if (-not $quotaError -and $exitCode -eq 0) {
+        if ($exitCode -eq 0) {
             $succeeded = $true
+            $completedIssues.Add($issue)
+            if ($retriesUsed -gt 0) {
+                $retriedIssues.Add("#$issue ($retriesUsed reintento(s))")
+            }
             Write-Host "Finalizada la ejecución de la issue #$issue." -ForegroundColor Green
             Write-Host ""
             break
@@ -141,8 +164,12 @@ Reglas obligatorias para esta ejecución automatizada:
         $failedIssues.Add($issue)
 
         if (-not $ContinueOnError) {
-            exit 1
+            break
         }
+        break
+    }
+
+    if (-not $ContinueOnError -and $failedIssues.Count -gt 0) {
         break
     }
 
@@ -152,8 +179,14 @@ Reglas obligatorias para esta ejecución automatizada:
     }
 }
 
+Write-Host "==========================================" -ForegroundColor Cyan
+Write-Host "RESUMEN DEL LOTE" -ForegroundColor Cyan
+Write-Host "Completadas ($($completedIssues.Count)): $(if ($completedIssues.Count) { ($completedIssues | ForEach-Object { "#$_" }) -join ', ' } else { 'ninguna' })" -ForegroundColor Green
+Write-Host "Con reintentos ($($retriedIssues.Count)): $(if ($retriedIssues.Count) { $retriedIssues -join ', ' } else { 'ninguna' })" -ForegroundColor Yellow
+Write-Host "Fallidas ($($failedIssues.Count)): $(if ($failedIssues.Count) { ($failedIssues | ForEach-Object { "#$_" }) -join ', ' } else { 'ninguna' })" -ForegroundColor $(if ($failedIssues.Count) { "Red" } else { "Green" })
+Write-Host "==========================================" -ForegroundColor Cyan
+
 if ($failedIssues.Count -gt 0) {
-    Write-Host "Lote finalizado con fallos en las issues: $($failedIssues -join ', ')" -ForegroundColor Yellow
     exit 1
 }
 
