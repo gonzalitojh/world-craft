@@ -307,22 +307,36 @@ export function WritingMarginNotes({
     };
   }, [clearTimer, enqueue]);
 
+  // Plegada, la cabecera se queda solo con el botón: el título y el estado de
+  // guardado no se pintan y la sección no referencia un id inexistente. El
+  // cuerpo sigue montado para conservar el borrador y la cola de guardado.
   return (
-    <section className="wc-writing-margin-notes" aria-labelledby={titleId}>
+    <section
+      className="wc-writing-margin-notes"
+      data-open={open}
+      aria-labelledby={open ? titleId : undefined}
+    >
       <header className="wc-writing-margin-notes__header">
-        <h3 className="wc-writing-margin-notes__title" id={titleId}>
-          {text.title}
-        </h3>
-        {state === 'idle' ? null : (
-          <span className="wc-writing-margin-notes__state" data-state={state}>
-            <NoteStateIcon state={state} />
-            {state === 'error' ? null : (
-              <span className="wc-visually-hidden" role="status">
-                {state === 'saving' ? text.saving : text.saved}
+        {open ? (
+          <>
+            <h3 className="wc-writing-margin-notes__title" id={titleId}>
+              {text.title}
+            </h3>
+            {state === 'idle' ? null : (
+              <span
+                className="wc-writing-margin-notes__state"
+                data-state={state}
+              >
+                <NoteStateIcon state={state} />
+                {state === 'error' ? null : (
+                  <span className="wc-visually-hidden" role="status">
+                    {state === 'saving' ? text.saving : text.saved}
+                  </span>
+                )}
               </span>
             )}
-          </span>
-        )}
+          </>
+        ) : null}
         <IconButton
           label={
             open

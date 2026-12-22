@@ -310,6 +310,7 @@ describe('nota del capítulo', () => {
     });
     const body = controlledBody(collapse);
 
+    expect(collapse.closest('section')).toHaveAttribute('data-open', 'true');
     expect(collapse).toHaveAttribute('aria-expanded', 'true');
     expect(body).toHaveClass('wc-writing-margin-notes__body');
     expect(body).not.toHaveAttribute('hidden');
@@ -336,14 +337,19 @@ describe('nota del capítulo', () => {
       name: messages.writing.support.expand,
     });
     const body = controlledBody(expand);
+    const section = expand.closest('section');
 
+    expect(section).toHaveAttribute('data-open', 'false');
+    // Plegada no queda título ni indicador de guardado: solo el botón, que
+    // tampoco referencia un id inexistente con `aria-labelledby`.
+    expect(section).not.toHaveAttribute('aria-labelledby');
+    expect(screen.queryByRole('heading', { name: noteText.title })).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
     expect(expand).toHaveAttribute('aria-expanded', 'false');
     expect(body).toHaveAttribute('hidden');
     // El cuerpo se oculta, no se desmonta: el campo sigue en el DOM con su
     // texto aunque deje de ser accesible.
-    expect(
-      screen.queryByRole('textbox', { name: noteText.label }),
-    ).toBeNull();
+    expect(screen.queryByRole('textbox', { name: noteText.label })).toBeNull();
     expect(
       screen.getByRole('textbox', { hidden: true, name: noteText.label }),
     ).toHaveValue(SAVED_NOTE);
@@ -361,19 +367,76 @@ describe('nota del capítulo', () => {
     );
   });
 
-  it('no tiene violaciones críticas de axe', async () => {
-    installWritingApi();
-
-    const { container } = renderCard({ note: SAVED_NOTE });
-
-    const results = await axeCore.run(container, {
-      rules: { 'color-contrast': { enabled: false } },
-    });
-    const blocking = results.violations.filter(
-      (violation) =>
-        violation.impact === 'critical' || violation.impact === 'serious',
+  it('plegar retira el indicador de guardado sin perder el texto', async () => {
+    const setChapterNote = vi.fn(
+      async ({ chapterId, note }: WritingChapterNoteInput) =>
+        ipcOk(makeDetail({ id: chapterId, authorNote: note })),
     );
+    const user = userEvent.setup();
 
-    expect(blocking, JSON.stringify(blocking)).toEqual([]);
+    installWritingApi({ setChapterNote });
+    const { rerenderWith } = renderCard();
+
+    await user.type(noteField(), 'Pendiente de plegar');
+
+    // El estado confirmado se anuncia mientras la tarjeta está desplegada.
+    expect(await screen.findByRole('status')).toHaveTextContent(noteText.saved);
+
+    rerenderWith({ open: false });
+
+    // Plegada, la cabecera solo pinta el botón: ni título ni estado.
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('heading', { name: noteText.title })).toBeNull();
+    expect(
+      screen.getByRole('textbox', { hidden: true, name: noteText.label }),
+    ).toHaveValue('Pendiente de plegar');
   });
+
+  it('plegar no pierde el texto pendiente y lo guarda', async () => {
+    const setChapterNote = vi.fn(
+      async ({ chapterId, note }: WritingChapterNoteInput) =>
+        ipcOk(makeDetail({ id: chapterId, authorNote: note })),
+    );
+    const user = userEvent.setup();
+
+    installWritingApi({ setChapterNote });
+    const { rerenderWith } = renderCard();
+
+    await user.type(noteField(), 'Sin esperar');
+
+    // Se pliega antes de que venza el debounce: el texto sigue pendiente y el
+    // cuerpo oculto conserva la cola de guardado.
+    rerenderWith({ open: false });
+
+    await waitFor(
+      () => {
+        expect(setChapterNote).toHaveBeenCalledWith({
+          worldId: WORLD_A,
+          bookId: BOOK_A,
+          chapterId: CHAPTER_A,
+          note: 'Sin esperar',
+        });
+      },
+      { timeout: 3_000 },
+    );
+  });
+
+  it.each([true, false])(
+    'no tiene violaciones críticas de axe (open: %s)',
+    async (open) => {
+      installWritingApi();
+
+      const { container } = renderCard({ note: SAVED_NOTE, open });
+
+      const results = await axeCore.run(container, {
+        rules: { 'color-contrast': { enabled: false } },
+      });
+      const blocking = results.violations.filter(
+        (violation) =>
+          violation.impact === 'critical' || violation.impact === 'serious',
+      );
+
+      expect(blocking, JSON.stringify(blocking)).toEqual([]);
+    },
+  );
 });

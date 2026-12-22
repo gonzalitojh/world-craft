@@ -1025,6 +1025,21 @@
   box-shadow: var(--shadow-2);
 }
 
+/*
+ * Plegada solo queda el botón de despliegue: sin superficie flotante, la
+ * tarjeta se reduce a su cabecera. `align-self` e `inline-size` la liberan del
+ * estirado de la columna flex para que mida lo que el botón. Desplegada
+ * conserva la tarjeta completa.
+ */
+.wc-writing-margin-notes[data-open='false'] {
+  align-self: flex-start;
+  inline-size: auto;
+  padding: var(--space-1);
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .wc-writing-margin-notes__header {
   display: flex;
   flex-wrap: wrap;

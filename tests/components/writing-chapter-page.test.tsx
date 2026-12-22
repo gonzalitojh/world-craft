@@ -394,13 +394,20 @@ function rerenderPage(
  * Cuerpo declarado de un bloque CSS de la hoja de escritura.
  *
  * jsdom no calcula layout: el contrato de los laterales se fija leyendo la
- * hoja, no simulando la disposición.
+ * hoja, no simulando la disposición. Se prefiere la regla propia (selector al
+ * inicio de línea) porque un selector descendiente que empieza por el mismo
+ * nombre (p. ej. `.wc-writing-chapter-page__support-body >
+ * .wc-writing-margin-notes`) devolvería declaraciones ajenas.
  */
 function cssBlock(selector: string): string {
   const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-  return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  return (
+    new RegExp(`^${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(css)?.[1] ??
+    new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ??
+    ''
+  );
 }
 
 describe('página del capítulo', () => {
@@ -3608,6 +3615,27 @@ describe('paneles laterales fijos del capítulo', () => {
     expect(
       cssBlock(".wc-writing-chapter-page__support[data-open='false']"),
     ).toMatch(/position:\s*static/);
+  });
+
+  it('plegada reduce la nota al botón y desplegada conserva la tarjeta', () => {
+    // jsdom no calcula layout: se fija el contrato CSS del plegado de la
+    // tarjeta de nota. La revisión visual pertenece al arnés de e2e.
+    const base = cssBlock('.wc-writing-margin-notes');
+    const collapsed = cssBlock(".wc-writing-margin-notes[data-open='false']");
+
+    // Plegada: padding mínimo y sin superficie flotante; se libera del
+    // estirado de la columna para medir solo el botón de despliegue.
+    expect(collapsed).toMatch(/align-self:\s*flex-start/);
+    expect(collapsed).toMatch(/inline-size:\s*auto/);
+    expect(collapsed).toMatch(/padding:\s*var\(--space-1\)/);
+    expect(collapsed).toMatch(/border-color:\s*transparent/);
+    expect(collapsed).toMatch(/background-color:\s*transparent/);
+    expect(collapsed).toMatch(/box-shadow:\s*none/);
+
+    // Desplegada conserva la tarjeta: borde, fondo elevado y sombra.
+    expect(base).toMatch(/border:\s*1px solid var\(--border\)/);
+    expect(base).toMatch(/background-color:\s*var\(--surface-raised\)/);
+    expect(base).toMatch(/box-shadow:\s*var\(--shadow-2\)/);
   });
 
   it('la columna de apoyo arranca a la misma altura que la de capítulos', () => {
