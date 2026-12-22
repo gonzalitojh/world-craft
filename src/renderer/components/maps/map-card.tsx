@@ -29,36 +29,37 @@ export interface MapCardProps {
  * estira su clic sobre toda la tarjeta y el menú `⋯` se eleva por encima para
  * seguir siendo clicable. El encabezado conserva el nombre del mapa como
  * nombre accesible mientras el botón se anuncia como «Abrir …». La miniatura
- * es decorativa y cae en la marca procedural si falta o falla la imagen, sin
- * mostrar un icono roto. El `article` no es interactivo: sin `role` ni
- * `onClick`.
+ * es decorativa: la marca procedural ocupa siempre el hueco 16:9 como base y
+ * la imagen se superpone encima mientras carga y una vez cargada; si falla,
+ * se retira una sola vez y queda la marca, sin icono roto ni reintentos. El
+ * `article` no es interactivo: sin `role` ni `onClick`.
  */
 export function MapCard({ map, actions, now }: MapCardProps) {
   const { messages, formats } = useI18n();
   const titleId = useId();
   const [failedAssetId, setFailedAssetId] = useState<string | null>(null);
   const description = map.description?.trim() ?? '';
+  const thumbnailAssetId = map.thumbnailAssetId;
   const showImage =
-    map.thumbnailAssetId !== null && failedAssetId !== map.thumbnailAssetId;
+    thumbnailAssetId !== null && failedAssetId !== thumbnailAssetId;
   const relative = formats.formatRelativeTime(map.updatedAt, now);
 
   return (
     <article className="wc-map-card" aria-labelledby={titleId}>
       <div className="wc-map-card__media" aria-hidden="true">
-        {showImage && map.thumbnailAssetId !== null ? (
+        <MapMark mapId={map.id} />
+        {showImage && thumbnailAssetId !== null ? (
           <img
             className="wc-map-card__image"
-            src={assetUrl(map.thumbnailAssetId, 'thumb')}
+            src={assetUrl(thumbnailAssetId, 'thumb')}
             alt=""
             loading="lazy"
             decoding="async"
             onError={() => {
-              setFailedAssetId(map.thumbnailAssetId);
+              setFailedAssetId(thumbnailAssetId);
             }}
           />
-        ) : (
-          <MapMark mapId={map.id} />
-        )}
+        ) : null}
       </div>
 
       <div className="wc-map-card__body">

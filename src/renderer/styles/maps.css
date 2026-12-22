@@ -90,7 +90,11 @@
   z-index: 1;
 }
 
+/* El hueco reserva 16:9 desde el primer render: la marca procedural lo cubre
+ * como base estable y la imagen se superpone; ni la carga lenta ni el fallo
+ * cambian la altura de la tarjeta. */
 .wc-map-card__media {
+  position: relative;
   display: block;
   flex: 0 0 auto;
   aspect-ratio: 16 / 9;
@@ -102,11 +106,15 @@
 
 .wc-map-card__media > .wc-world-mark,
 .wc-map-card__media > .wc-world-mark--wide {
+  position: absolute;
+  inset: 0;
   inline-size: 100%;
   block-size: 100%;
 }
 
 .wc-map-card__image {
+  position: absolute;
+  inset: 0;
   display: block;
   inline-size: 100%;
   block-size: 100%;

@@ -288,6 +288,73 @@ describe('tarjeta de mapa', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 
+  it('mantiene la marca de base y no reintenta la miniatura fallida', () => {
+    const actions = {
+      onOpen: vi.fn(),
+      onEdit: vi.fn(),
+      onDuplicate: vi.fn(),
+      onConvert: vi.fn(),
+      onDelete: vi.fn(),
+    };
+    const map = makeSummary({ thumbnailAssetId: 'asset-1' });
+
+    const { container, rerender } = renderWithI18n(
+      <MapCard map={map} actions={actions} now={BASE_TIME} />,
+    );
+
+    // Cargando: la marca ya cubre el hueco y la imagen se superpone.
+    expect(
+      container.querySelector('.wc-map-card__media .wc-world-mark'),
+    ).not.toBeNull();
+    const image = container.querySelector('img') as HTMLImageElement;
+
+    expect(image).toHaveAttribute('src', 'wc-asset://thumb/asset-1');
+
+    fireEvent.error(image);
+
+    // Un solo intento por asset: la imagen se retira y la marca permanece.
+    expect(container.querySelector('img')).toBeNull();
+    expect(
+      container.querySelector('.wc-map-card__media .wc-world-mark'),
+    ).not.toBeNull();
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapCard map={map} actions={actions} now={BASE_TIME} />
+      </I18nProvider>,
+    );
+
+    expect(container.querySelector('img')).toBeNull();
+
+    // El resto de la tarjeta sigue accesible e interactivo.
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.card.openNamed(map.name),
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: messages.maps.card.actionsNamed(map.name),
+      }),
+    ).toBeInTheDocument();
+
+    // Un asset distinto sí es un intento nuevo, no un bucle de reintento.
+    rerender(
+      <I18nProvider locale="es">
+        <MapCard
+          map={makeSummary({ thumbnailAssetId: 'asset-2' })}
+          actions={actions}
+          now={BASE_TIME}
+        />
+      </I18nProvider>,
+    );
+
+    expect(container.querySelector('img')).toHaveAttribute(
+      'src',
+      'wc-asset://thumb/asset-2',
+    );
+  });
+
   it('no enseña «0 capas» cuando el contrato no aporta recuento', () => {
     const map = makeSummary({
       layerCount: 0,
