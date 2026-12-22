@@ -57,48 +57,37 @@
   background-color: var(--surface-raised);
 }
 
-/* El botón Abrir estira su clic sobre toda la tarjeta con un
+/* El botón del título estira su clic sobre toda la tarjeta con un
  * pseudo-elemento absoluto; el menú de acciones se eleva por encima. */
-.wc-map-card:has(.wc-map-card__open) {
+.wc-map-card:has(.wc-map-card__title-button) {
   cursor: pointer;
 }
 
-.wc-map-card:has(.wc-map-card__open:focus-visible) {
+.wc-map-card:has(.wc-map-card__title-button:focus-visible) {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
 
-/* Abrir cubre la tarjeta entera: un clic en cualquier zona (salvo el menú
- * elevado) abre el mapa. */
-.wc-map-card__open::after {
+/* El botón del título cubre la tarjeta entera: un clic en cualquier zona
+ * (salvo el menú elevado) abre el mapa. */
+.wc-map-card__title-button::after {
   content: '';
   position: absolute;
   inset: 0;
 }
 
-/* La tarjeta pinta el anillo de foco visible sobre el botón Abrir; el botón
- * mantiene el suyo con color transparente para que forced-colors lo siga
+/* La tarjeta pinta el anillo de foco visible sobre el botón del título; el
+ * botón mantiene el suyo con color transparente para que forced-colors lo siga
  * mostrando. */
-.wc-map-card__open:focus-visible {
+.wc-map-card__title-button:focus-visible {
   outline-color: transparent;
 }
 
-/* Solo se eleva el menú, nunca __actions: Abrir vive dentro y su ::after debe
- * anclarse a la tarjeta, no al pie. */
+/* Solo se eleva el menú, nunca __actions: el título vive en el cuerpo y su
+ * ::after debe anclarse a la tarjeta, no al pie. */
 .wc-map-card__actions .wc-menu {
   position: relative;
   z-index: 1;
-}
-
-/* Al pasar el ratón por la tarjeta, Abrir entra en :hover por su ::after y
- * .wc-button--secondary oscurecería solo su caja pequeña; se restaura el
- * fondo base secondary. La pulsación conserva el fondo :active secondary. */
-.wc-map-card .wc-map-card__open:hover:not(:disabled) {
-  background-color: var(--surface-raised);
-}
-
-.wc-map-card .wc-map-card__open:active:not(:disabled) {
-  background-color: var(--surface-sunken);
 }
 
 .wc-map-card__media {
@@ -148,6 +137,18 @@
   font-weight: var(--weight-semibold);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.wc-map-card__title-button {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .wc-map-card__description {

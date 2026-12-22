@@ -144,11 +144,21 @@ describe('tarjeta de mapa', () => {
     expect(screen.getByText('1 capa')).toBeInTheDocument();
     expect(screen.getByText('Sin elementos')).toBeInTheDocument();
 
-    // En jsdom no hay hit-testing del `::after`; la clase es el proxy del overlay.
+    // En jsdom no hay hit-testing del `::after`; el botón del título es el
+    // proxy del overlay.
     const open = screen.getByRole('button', {
       name: messages.maps.card.openNamed(map.name),
     });
-    expect(open).toHaveClass('wc-map-card__open');
+    expect(open).toHaveTextContent(map.name);
+    expect(
+      within(screen.getByRole('heading', { level: 3 })).getByRole('button', {
+        name: messages.maps.card.openNamed(map.name),
+      }),
+    ).toBe(open);
+    // El botón Abrir visible ya no se pinta.
+    expect(
+      screen.queryByRole('button', { name: messages.maps.card.open }),
+    ).not.toBeInTheDocument();
 
     await user.click(
       screen.getByRole('button', {
@@ -212,7 +222,7 @@ describe('tarjeta de mapa', () => {
     expect(actions.onOpen).toHaveBeenCalledWith(map);
   });
 
-  it('abre el mapa con Enter y Espacio tras llegar con Tabulación al botón Abrir', async () => {
+  it('abre el mapa con Enter y Espacio tras llegar con Tabulación al control de apertura', async () => {
     const user = userEvent.setup();
     const map = makeSummary();
     const actions = {

@@ -3,7 +3,6 @@ import { useId, useState } from 'react';
 import type { MapSummary } from '../../../shared/contracts/maps';
 import { useI18n } from '../../i18n/provider';
 import { assetUrl } from '../../lib/asset-url';
-import { Button } from '../button';
 import { Menu } from '../menu';
 import { MapMark } from './map-mark';
 
@@ -26,10 +25,13 @@ export interface MapCardProps {
 /**
  * Tarjeta de un mapa en la lista del mundo.
  *
- * El botón «Abrir» estira su área con `::after` sobre toda la tarjeta; el menú
- * `⋯` queda elevado y no abre. La miniatura es decorativa y cae en la marca
- * procedural si falta o falla la imagen, sin mostrar un icono roto. El
- * `article` no es interactivo: sin `role` ni `onClick`.
+ * El título es el único destino de apertura: un botón con `::after` absoluto
+ * estira su clic sobre toda la tarjeta y el menú `⋯` se eleva por encima para
+ * seguir siendo clicable. El encabezado conserva el nombre del mapa como
+ * nombre accesible mientras el botón se anuncia como «Abrir …». La miniatura
+ * es decorativa y cae en la marca procedural si falta o falla la imagen, sin
+ * mostrar un icono roto. El `article` no es interactivo: sin `role` ni
+ * `onClick`.
  */
 export function MapCard({ map, actions, now }: MapCardProps) {
   const { messages, formats } = useI18n();
@@ -61,8 +63,18 @@ export function MapCard({ map, actions, now }: MapCardProps) {
 
       <div className="wc-map-card__body">
         <div className="wc-map-card__heading">
-          <h3 className="wc-map-card__title" id={titleId}>
-            {map.name}
+          <h3 className="wc-map-card__title" id={titleId} aria-label={map.name}>
+            <button
+              type="button"
+              className="wc-map-card__title-button"
+              data-map-open={map.id}
+              aria-label={messages.maps.card.openNamed(map.name)}
+              onClick={() => {
+                actions.onOpen(map);
+              }}
+            >
+              {map.name}
+            </button>
           </h3>
         </div>
 
@@ -97,17 +109,6 @@ export function MapCard({ map, actions, now }: MapCardProps) {
       </div>
 
       <div className="wc-map-card__actions">
-        <Button
-          variant="secondary"
-          className="wc-map-card__open"
-          data-map-open={map.id}
-          aria-label={messages.maps.card.openNamed(map.name)}
-          onClick={() => {
-            actions.onOpen(map);
-          }}
-        >
-          {messages.maps.card.open}
-        </Button>
         <Menu
           label={messages.maps.card.actionsNamed(map.name)}
           align="end"
