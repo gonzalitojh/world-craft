@@ -786,16 +786,13 @@
 /*
  * Modo hoja: vista de imprenta sobre el mismo editor. La hoja añade superficie
  * de papel, márgenes de página, tipografía de lectura y cortes de escena, sin
- * cambiar el contenido ni el guardado. Su ancho se acota para seguir centrada
- * en ventanas pequeñas y nunca compite con «Sin distracciones»: la página no
- * aplica las dos clases a la vez.
+ * cambiar el contenido ni el guardado. Su ancho y su alto salen del tamaño de
+ * papel elegido: la página publica las custom properties
+ * --wc-writing-sheet-inline-size y --wc-writing-page-block-size inline desde el
+ * modelo compartido, acotando el ancho al contenedor con min(100%, …) para
+ * seguir centrada en ventanas pequeñas. Nunca compite con «Sin distracciones»:
+ * la página no aplica las dos clases a la vez.
  */
-.wc-writing-chapter-page--sheet {
-  /* Ancho A4 de la hoja, compartido por el papel y su barra de formato. */
-  --wc-writing-sheet-inline-size: min(100%, 21cm);
-  /* Alto de una página A4: espaciado de las guías del modo páginas. */
-  --wc-writing-page-block-size: 29.7cm;
-}
 
 .wc-writing-chapter-page--sheet
   .wc-writing-chapter-page__editor
@@ -868,14 +865,14 @@
 }
 
 /*
- * Modo páginas: guías de corte con la proporción A4 sobre la hoja. Son solo
- * fondo decorativo: el documento no se parte ni se transforma y el espaciado
- * entre guías es el alto de una página A4.
+ * Modo páginas: guías de corte con la proporción del papel elegido sobre la
+ * hoja. Son solo fondo decorativo: el documento no se parte ni se transforma y
+ * el espaciado entre guías es el alto de una página del tamaño elegido.
  */
 .wc-writing-chapter-page--pages
   .wc-writing-chapter-page__editor
   .wc-editor__content {
-  /* Al menos una página A4: con un capítulo corto la primera guía sigue a la
+  /* Al menos una página: con un capítulo corto la primera guía sigue a la
    * vista y el papel conserva la proporción. Es solo presentación. */
   min-block-size: var(--wc-writing-page-block-size);
   background-image: repeating-linear-gradient(
