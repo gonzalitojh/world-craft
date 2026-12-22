@@ -331,7 +331,7 @@ describe('buildWritingPdfHtml', () => {
     );
 
     expect(html).toContain(
-      '<div role="separator" class="scene-separator">✳</div>',
+      '<div role="separator" aria-label="Separador de escena" class="scene-separator"><span class="scene-separator-line" aria-hidden="true"></span><span class="scene-separator-marker">✳</span><span class="scene-separator-line" aria-hidden="true"></span></div>',
     );
   });
 

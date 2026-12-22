@@ -865,13 +865,18 @@ function serializeXhtmlBlocks(
 /**
  * Serializa un separador de escena como bloque XHTML.
  *
- * Un `div` con `role="separator"` y una clase que el CSS de PDF y EPUB usa
- * para dibujar las líneas simétricas. El marcador se escapa siempre.
+ * Un `div` con `role="separator"` y tres hijos reales: la línea izquierda, el
+ * marcador y la línea derecha. Las líneas son `span` vacíos decorativos y el
+ * marcador se escapa siempre. El CSS estiliza los hijos, así que el documento
+ * ya contiene el separador completo sin depender de pseudo-elementos.
  */
 function serializeXhtmlSceneSeparator(sceneMarker: string): string {
-  return `<div role="separator" class="scene-separator">${escapeXml(
+  const line =
+    '<span class="scene-separator-line" aria-hidden="true"></span>';
+
+  return `<div role="separator" aria-label="Separador de escena" class="scene-separator">${line}<span class="scene-separator-marker">${escapeXml(
     sceneMarker,
-  )}</div>`;
+  )}</span>${line}</div>`;
 }
 
 function serializeXhtmlBlock(node: unknown, sceneMarker: string): string {

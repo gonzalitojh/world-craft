@@ -302,7 +302,7 @@ describe('paquete EPUB', () => {
     const css = entry(entries, 'OEBPS/style.css').content;
 
     expect(chapter).toContain(
-      '<div role="separator" class="scene-separator">a&amp;b</div>',
+      '<div role="separator" aria-label="Separador de escena" class="scene-separator"><span class="scene-separator-line" aria-hidden="true"></span><span class="scene-separator-marker">a&amp;b</span><span class="scene-separator-line" aria-hidden="true"></span></div>',
     );
     expect(css).toContain('.scene-separator {');
     expect(css).toContain('.scene-separator::before,');
@@ -322,7 +322,7 @@ describe('paquete EPUB', () => {
     ).content;
 
     expect(chapter).toContain(
-      '<div role="separator" class="scene-separator">⁂</div>',
+      '<div role="separator" aria-label="Separador de escena" class="scene-separator"><span class="scene-separator-line" aria-hidden="true"></span><span class="scene-separator-marker">⁂</span><span class="scene-separator-line" aria-hidden="true"></span></div>',
     );
   });
 

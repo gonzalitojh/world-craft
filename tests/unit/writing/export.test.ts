@@ -68,6 +68,12 @@ function paragraphDocument(value: string): EntityRichTextDocument {
   return doc(paragraph(text(value)));
 }
 
+function sceneSeparatorXhtml(markerHtml: string): string {
+  const line = '<span class="scene-separator-line" aria-hidden="true"></span>';
+
+  return `<div role="separator" aria-label="Separador de escena" class="scene-separator">${line}<span class="scene-separator-marker">${markerHtml}</span>${line}</div>`;
+}
+
 const mixedDocument: EntityRichTextDocument = doc(
   {
     type: 'heading',
@@ -1359,7 +1365,7 @@ describe('serialización XHTML de un documento', () => {
   });
 
   it('serializa un separador de escena como bloque propio', () => {
-    const expected = '<div role="separator" class="scene-separator">⁂</div>';
+    const expected = sceneSeparatorXhtml('⁂');
 
     expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂'))))).toBe(
       expected,
@@ -1374,7 +1380,7 @@ describe('serialización XHTML de un documento', () => {
       serializeWritingDocumentXhtml(doc(paragraph(text('⁂'))), {
         sceneMarker: 'a&b',
       }),
-    ).toBe('<div role="separator" class="scene-separator">a&amp;b</div>');
+    ).toBe(sceneSeparatorXhtml('a&amp;b'));
   });
 
   it('no confunde un separador de escena con texto adicional, varias partes ni marcas', () => {
@@ -1402,7 +1408,7 @@ describe('serialización XHTML de un documento', () => {
         ),
       ),
     ).toBe(
-      '<p>Uno</p>\n<div role="separator" class="scene-separator">⁂</div>\n<div role="separator" class="scene-separator">⁂</div>\n<p>Dos</p>',
+      `<p>Uno</p>\n${sceneSeparatorXhtml('⁂')}\n${sceneSeparatorXhtml('⁂')}\n<p>Dos</p>`,
     );
   });
 
@@ -1412,7 +1418,7 @@ describe('serialización XHTML de un documento', () => {
         doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
       ),
     ).toBe(
-      '<blockquote><div role="separator" class="scene-separator">⁂</div></blockquote>',
+      `<blockquote>${sceneSeparatorXhtml('⁂')}</blockquote>`,
     );
   });
 
@@ -1426,7 +1432,7 @@ describe('serialización XHTML de un documento', () => {
 
   it('reconoce el separador con una lista de marcas vacía', () => {
     expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂', []))))).toBe(
-      '<div role="separator" class="scene-separator">⁂</div>',
+      sceneSeparatorXhtml('⁂'),
     );
   });
 
