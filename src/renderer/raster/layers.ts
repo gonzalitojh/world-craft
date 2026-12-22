@@ -9,12 +9,24 @@
  * El array `layers` del documento está en orden Z de abajo arriba: la última
  * capa se pinta encima. «Subir» mueve la capa hacia el final (más al frente) y
  * «bajar» hacia el principio.
+ *
+ * Los helpers semánticos (qué capa acepta cada herramienta, dónde sella cada
+ * sello y quién es la capa propietaria de una herramienta) salen del catálogo
+ * compartido `shared/maps/layer-catalog`: este módulo solo los adapta a la
+ * vista raster y nunca repite sus reglas.
  */
 import type {
   MapDocumentV4,
   MapV4Layer,
   MapV4LayerId,
+  MapV4StampKind,
 } from '../../shared/maps/document-v4';
+import {
+  mapLayerAcceptsTool,
+  resolveMapLayerToolOwnerLayerId,
+  resolveMapStampLayerId,
+  type MapLayerTool,
+} from '../../shared/maps/layer-catalog';
 
 /** Dirección de reordenación de una capa. */
 export type RasterLayerDirection = 'up' | 'down';
@@ -180,4 +192,77 @@ export function setRasterMetersPerPixel(
     ...document,
     canvas: { ...document.canvas, metersPerPixel: value },
   };
+}
+
+/**
+ * Lista las capas del documento en su orden de pintado real (abajo→arriba).
+ *
+ * El array `layers` del documento ya está en orden Z, así que se devuelve tal
+ * cual, sin copiarlo ni mutarlo.
+ */
+export function listRasterLayersBottomToTop(
+  document: MapDocumentV4,
+): readonly MapV4Layer[] {
+  return document.layers;
+}
+
+/**
+ * Lista las capas del documento de arriba abajo (frente→fondo).
+ *
+ * Es una copia invertida pensada para paneles y listas de la interfaz; el
+ * documento no se toca.
+ */
+export function listRasterLayersFrontToBack(
+  document: MapDocumentV4,
+): readonly MapV4Layer[] {
+  return [...document.layers].reverse();
+}
+
+/**
+ * Posición Z real de una capa en el documento (0 = fondo).
+ *
+ * Devuelve `null` si la capa no forma parte de la pila del documento.
+ */
+export function getRasterLayerZIndex(
+  document: MapDocumentV4,
+  layerId: MapV4LayerId,
+): number | null {
+  const index = document.layers.findIndex((layer) => layer.id === layerId);
+
+  return index < 0 ? null : index;
+}
+
+/**
+ * Indica si una herramienta puede crear operaciones en una capa.
+ *
+ * Delega en el catálogo compartido; la vista raster no repite sus reglas.
+ */
+export function rasterLayerAcceptsTool(
+  layerId: MapV4LayerId,
+  tool: MapLayerTool,
+): boolean {
+  return mapLayerAcceptsTool(layerId, tool);
+}
+
+/**
+ * Capa propietaria de un sello procedural.
+ *
+ * Delega en el catálogo: bosque → vegetación y montaña → relieve.
+ */
+export function resolveRasterStampLayerId(
+  kind: MapV4StampKind,
+): MapV4LayerId {
+  return resolveMapStampLayerId(kind);
+}
+
+/**
+ * Capa propietaria única de una herramienta de pintado.
+ *
+ * Delega en el catálogo: `null` cuando pinta en varias capas, como el pincel,
+ * que pinta en terreno y agua.
+ */
+export function resolveRasterToolOwnerLayerId(
+  tool: MapLayerTool,
+): MapV4LayerId | null {
+  return resolveMapLayerToolOwnerLayerId(tool);
 }

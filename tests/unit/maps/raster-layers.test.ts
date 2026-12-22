@@ -1,17 +1,32 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  getRasterLayerZIndex,
+  listRasterLayersBottomToTop,
+  listRasterLayersFrontToBack,
   moveRasterLayer,
   normalizeRasterScale,
+  rasterLayerAcceptsTool,
+  resolveRasterStampLayerId,
+  resolveRasterToolOwnerLayerId,
   setRasterLayerLocked,
   setRasterLayerOpacity,
   setRasterLayerVisible,
   setRasterMetersPerPixel,
 } from '@/renderer/raster/layers';
 import {
+  MAP_DOCUMENT_V4_LAYER_IDS,
+  createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
   type MapDocumentV4,
+  type MapV4Layer,
 } from '@/shared/maps/document-v4';
+import {
+  MAP_LAYER_TOOL_IDS,
+  mapLayerAcceptsTool,
+  resolveMapLayerToolOwnerLayerId,
+  resolveMapStampLayerId,
+} from '@/shared/maps/layer-catalog';
 
 function documentWithScale(
   metersPerPixel = 1,
@@ -21,6 +36,13 @@ function documentWithScale(
     ...createEmptyMapDocumentV4({ canvas: { metersPerPixel } }),
     ...overrides,
   };
+}
+
+/** Documento válido con el orden Z guardado invertido respecto al canónico. */
+function reversedLayersDocument(): MapDocumentV4 {
+  return createEmptyMapDocumentV4({
+    layers: [...createDefaultMapV4Layers()].reverse(),
+  });
 }
 
 function layerIds(document: MapDocumentV4): readonly string[] {
@@ -196,6 +218,89 @@ describe('capas raster: escala del lienzo', () => {
 
     for (const value of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1e-9]) {
       expect(setRasterMetersPerPixel(document, value)).toBe(document);
+    }
+  });
+});
+
+describe('capas raster: catálogo semántico', () => {
+  it('lista de abajo arriba sin copiar ni mutar el documento', () => {
+    const document = createEmptyMapDocumentV4();
+    const bottomToTop = listRasterLayersBottomToTop(document);
+
+    expect(bottomToTop).toBe(document.layers);
+    expect(bottomToTop.map((layer) => layer.id)).toEqual([
+      ...MAP_DOCUMENT_V4_LAYER_IDS,
+    ]);
+  });
+
+  it('lista de arriba abajo como copia invertida sin tocar el documento', () => {
+    const document = createEmptyMapDocumentV4();
+    const original = document.layers.map((layer) => layer.id);
+    const frontToBack = listRasterLayersFrontToBack(document);
+
+    expect(frontToBack).not.toBe(document.layers);
+    expect(frontToBack.map((layer) => layer.id)).toEqual(
+      [...original].reverse(),
+    );
+    expect(document.layers.map((layer) => layer.id)).toEqual(original);
+
+    // Es una copia: alterar el resultado no cambia el documento.
+    (frontToBack as MapV4Layer[]).reverse();
+    expect(document.layers.map((layer) => layer.id)).toEqual(original);
+  });
+
+  it('devuelve el zIndex real y acepta 0 como posición válida', () => {
+    const canonical = createEmptyMapDocumentV4();
+
+    expect(getRasterLayerZIndex(canonical, 'terrain')).toBe(0);
+    expect(getRasterLayerZIndex(canonical, 'annotations')).toBe(5);
+    expect(getRasterLayerZIndex(canonical, 'missing' as never)).toBeNull();
+
+    const reversed = reversedLayersDocument();
+
+    expect(getRasterLayerZIndex(reversed, 'annotations')).toBe(0);
+    expect(getRasterLayerZIndex(reversed, 'annotations')).not.toBeNull();
+    expect(getRasterLayerZIndex(reversed, 'terrain')).toBe(5);
+    expect(getRasterLayerZIndex(reversed, 'missing' as never)).toBeNull();
+  });
+
+  it('delega la compatibilidad de herramientas en el catálogo', () => {
+    for (const layerId of MAP_DOCUMENT_V4_LAYER_IDS) {
+      for (const tool of MAP_LAYER_TOOL_IDS) {
+        expect(rasterLayerAcceptsTool(layerId, tool)).toBe(
+          mapLayerAcceptsTool(layerId, tool),
+        );
+      }
+    }
+
+    expect(rasterLayerAcceptsTool('terrain', 'brush')).toBe(true);
+    expect(rasterLayerAcceptsTool('water', 'brush')).toBe(true);
+    expect(rasterLayerAcceptsTool('relief', 'brush')).toBe(false);
+    expect(rasterLayerAcceptsTool('vegetation', 'forest')).toBe(true);
+    expect(rasterLayerAcceptsTool('routes', 'path')).toBe(true);
+    expect(rasterLayerAcceptsTool('annotations', 'label')).toBe(true);
+  });
+
+  it('delega la capa de sellos y el propietario de herramientas', () => {
+    expect(resolveRasterStampLayerId('forest')).toBe('vegetation');
+    expect(resolveRasterStampLayerId('mountain')).toBe('relief');
+
+    for (const tool of MAP_LAYER_TOOL_IDS) {
+      expect(resolveRasterToolOwnerLayerId(tool)).toBe(
+        resolveMapLayerToolOwnerLayerId(tool),
+      );
+    }
+
+    expect(resolveRasterToolOwnerLayerId('brush')).toBeNull();
+    expect(resolveRasterToolOwnerLayerId('forest')).toBe('vegetation');
+    expect(resolveRasterToolOwnerLayerId('mountain')).toBe('relief');
+    expect(resolveRasterToolOwnerLayerId('path')).toBe('routes');
+    expect(resolveRasterToolOwnerLayerId('label')).toBe('annotations');
+
+    for (const stamp of ['forest', 'mountain'] as const) {
+      expect(resolveRasterStampLayerId(stamp)).toBe(
+        resolveMapStampLayerId(stamp),
+      );
     }
   });
 });
