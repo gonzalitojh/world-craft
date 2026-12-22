@@ -296,8 +296,11 @@
 /* Columna de capítulos del libro abierto: tarjeta flotante que mide su
  * contenido. `align-self` la libera del estirado de la fila y el alto se acota
  * al útil de la ventana: solo scrollea su lista si supera ese espacio, sin
- * empujar la hoja. Cerrada, se reduce a su cabecera. */
+ * empujar la hoja. Sticky la mantiene a la vista bajo el armazón mientras se
+ * desplaza el capítulo. Cerrada, se reduce a su cabecera y no se fija. */
 .wc-writing-chapter-page__chapters {
+  position: sticky;
+  inset-block-start: var(--wc-writing-sticky-offset);
   display: flex;
   grid-column: 1;
   align-self: start;
@@ -315,6 +318,7 @@
 }
 
 .wc-writing-chapter-page__chapters[data-open='false'] {
+  position: static;
   inline-size: auto;
   padding: var(--space-1);
   border-color: transparent;
@@ -380,11 +384,16 @@
 /*
  * Columna de apoyo de la derecha: notas al margen y léxico apilados como
  * tarjetas independientes. La columna se pliega entera desde su cabecera y,
- * plegada, solo mide su botón para devolver el ancho a la hoja.
+ * plegada, solo mide su botón para devolver el ancho a la hoja. Abierta queda
+ * sticky bajo el armazón: notas y léxico siguen a la vista al desplazar el
+ * capítulo, con su propio scroll interno.
  */
 .wc-writing-chapter-page__support {
+  position: sticky;
+  inset-block-start: var(--wc-writing-sticky-offset);
   display: flex;
   grid-column: 3;
+  align-self: start;
   flex-direction: column;
   gap: var(--space-3);
   inline-size: 19rem;
@@ -396,6 +405,7 @@
 }
 
 .wc-writing-chapter-page__support[data-open='false'] {
+  position: static;
   inline-size: auto;
 }
 
@@ -1113,13 +1123,14 @@
 
   .wc-writing-chapter-page__chapters,
   .wc-writing-chapter-page__support {
+    position: static;
     grid-column: 1;
     inline-size: 100%;
     max-block-size: none;
   }
 
   /* Apiladas bajo la hoja, las columnas fluyen con la página: sin scroll
-   * propio ni alto acotado. */
+   * propio, sin alto acotado y sin fijarse al viewport. */
   .wc-writing-chapter-page__chapters-body,
   .wc-writing-chapter-page__support-body {
     overflow-y: visible;

@@ -8,6 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createFormatters } from '@/renderer/i18n/formats';
@@ -387,6 +388,19 @@ function rerenderPage(
       />
     </I18nProvider>,
   );
+}
+
+/**
+ * Cuerpo declarado de un bloque CSS de la hoja de escritura.
+ *
+ * jsdom no calcula layout: el contrato de los laterales se fija leyendo la
+ * hoja, no simulando la disposición.
+ */
+function cssBlock(selector: string): string {
+  const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
 }
 
 describe('página del capítulo', () => {
@@ -3523,6 +3537,47 @@ describe('columna de apoyo del capítulo', () => {
     expect(
       screen.getByRole('button', { name: messages.writing.support.lexicon }),
     ).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('paneles laterales fijos del capítulo', () => {
+  it('se fijan bajo el armazón y acotan su alto al viewport útil', () => {
+    // jsdom no calcula layout: se fija el contrato CSS que mantiene visibles
+    // capítulos y apoyo al desplazar el capítulo. La revisión visual pertenece
+    // al arnés de e2e.
+    const chapters = cssBlock('.wc-writing-chapter-page__chapters');
+    const support = cssBlock('.wc-writing-chapter-page__support');
+
+    for (const column of [chapters, support]) {
+      expect(column).toMatch(/position:\s*sticky/);
+      expect(column).toMatch(
+        /inset-block-start:\s*var\(--wc-writing-sticky-offset\)/,
+      );
+      // El alto se acota al útil de la ventana: las listas largas scrollean
+      // dentro del panel sin empujar la hoja.
+      expect(column).toMatch(
+        /max-block-size:\s*var\(--wc-writing-viewport-block-size\)/,
+      );
+    }
+
+    // Plegadas no reservan ancho ni se fijan.
+    expect(
+      cssBlock(".wc-writing-chapter-page__chapters[data-open='false']"),
+    ).toMatch(/position:\s*static/);
+    expect(
+      cssBlock(".wc-writing-chapter-page__support[data-open='false']"),
+    ).toMatch(/position:\s*static/);
+  });
+
+  it('en ventanas estrechas deja de fijarse al apilarse bajo la hoja', () => {
+    const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
+    const stacked =
+      /@media \(max-width: 72rem\)[\s\S]*?\.wc-writing-chapter-page__chapters,\s*\.wc-writing-chapter-page__support\s*\{([^}]*)\}/.exec(
+        css,
+      )?.[1] ?? '';
+
+    expect(stacked).toMatch(/position:\s*static/);
+    expect(stacked).toMatch(/max-block-size:\s*none/);
   });
 });
 
