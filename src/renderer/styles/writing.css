@@ -387,6 +387,11 @@
  * cabecera y, plegada, la columna solo mide esa cabecera para devolver el
  * ancho a la hoja. Abierta queda sticky bajo el armazón: notas y léxico siguen
  * a la vista al desplazar el capítulo, con su propio scroll interno.
+ *
+ * Arranca a la misma altura que la columna de capítulos: sin margen superior
+ * propio y sin estirarse con la fila. Comparten el mismo offset sticky, así
+ * que su primera tarjeta (notas) coincide con el borde superior del panel de
+ * capítulos también al desplazar.
  */
 .wc-writing-chapter-page__support {
   position: sticky;
@@ -399,6 +404,7 @@
   inline-size: 19rem;
   min-width: 0;
   min-block-size: 0;
+  margin-block-start: 0;
   /* Nunca crece más que la ventana útil: muchas notas o términos scrollean
    * dentro y no empujan la página. */
   max-block-size: var(--wc-writing-viewport-block-size);

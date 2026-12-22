@@ -3423,6 +3423,16 @@ describe('columna de apoyo del capítulo', () => {
       throw new Error('No se montó la tarjeta de notas.');
     }
 
+    // Arranca arriba del todo: nada la precede dentro de la columna, así que
+    // su borde superior coincide con el del panel de capítulos.
+    expect(column.firstElementChild).toBe(
+      column.querySelector('.wc-writing-chapter-page__support-body'),
+    );
+    expect(
+      column.querySelector('.wc-writing-chapter-page__support-body')
+        ?.firstElementChild,
+    ).toBe(card);
+
     expect(
       within(card).getByRole('button', {
         name: messages.writing.support.collapse,
@@ -3596,6 +3606,25 @@ describe('paneles laterales fijos del capítulo', () => {
     expect(
       cssBlock(".wc-writing-chapter-page__support[data-open='false']"),
     ).toMatch(/position:\s*static/);
+  });
+
+  it('la columna de apoyo arranca a la misma altura que la de capítulos', () => {
+    // jsdom no calcula layout: se fija el contrato CSS que mantiene alineada
+    // la primera tarjeta de apoyo (notas) con el borde superior de capítulos.
+    const chapters = cssBlock('.wc-writing-chapter-page__chapters');
+    const support = cssBlock('.wc-writing-chapter-page__support');
+
+    // Las dos columnas se liberan del estirado de la fila y comparten el
+    // mismo punto de anclaje sticky.
+    for (const column of [chapters, support]) {
+      expect(column).toMatch(/align-self:\s*start/);
+      expect(column).toMatch(
+        /inset-block-start:\s*var\(--wc-writing-sticky-offset\)/,
+      );
+    }
+
+    // Apoyo no suma un margen propio sobre ese punto de arranque.
+    expect(support).toMatch(/margin-block-start:\s*0/);
   });
 
   it('en ventanas estrechas deja de fijarse al apilarse bajo la hoja', () => {
