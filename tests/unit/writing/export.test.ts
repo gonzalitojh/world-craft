@@ -262,6 +262,58 @@ describe('serialización Markdown de un documento', () => {
     ).toBe('Uno\n\n---\n\nDos');
   });
 
+  it('serializa un separador de escena como bloque propio', () => {
+    expect(serializeWritingDocumentMarkdown(doc(paragraph(text('⁂'))))).toBe(
+      '⁂',
+    );
+    expect(serializeWritingDocumentMarkdown(doc(paragraph(text(' ⁂ '))))).toBe(
+      '⁂',
+    );
+  });
+
+  it('no confunde un separador de escena con texto adicional, varias partes ni marcas', () => {
+    expect(
+      serializeWritingDocumentMarkdown(doc(paragraph(text('⁂ extra')))),
+    ).toBe('⁂ extra');
+    expect(
+      serializeWritingDocumentMarkdown(doc(paragraph(text('⁂'), text('⁂')))),
+    ).toBe('⁂⁂');
+    expect(
+      serializeWritingDocumentMarkdown(
+        doc(paragraph(text('⁂', [{ type: 'bold' }]))),
+      ),
+    ).toBe('**⁂**');
+  });
+
+  it('mantiene dos separadores de escena consecutivos entre el texto', () => {
+    expect(
+      serializeWritingDocumentMarkdown(
+        doc(
+          paragraph(text('Uno')),
+          paragraph(text('⁂')),
+          paragraph(text('⁂')),
+          paragraph(text('Dos')),
+        ),
+      ),
+    ).toBe('Uno\n\n⁂\n\n⁂\n\nDos');
+  });
+
+  it('cita un separador de escena dentro de un blockquote', () => {
+    expect(
+      serializeWritingDocumentMarkdown(
+        doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
+      ),
+    ).toBe('> ⁂');
+  });
+
+  it('omite un nodo text sin text en lugar de tratarlo como separador', () => {
+    expect(
+      serializeWritingDocumentMarkdown(
+        doc({ type: 'paragraph', content: [{ type: 'text' }] }),
+      ),
+    ).toBe('');
+  });
+
   it('recorre nodos desconocidos por su contenido o su texto', () => {
     expect(
       serializeWritingDocumentMarkdown(
@@ -402,6 +454,41 @@ describe('serialización de texto plano de un documento', () => {
     expect(serializeWritingDocumentText(null)).toBe('');
     expect(serializeWritingDocumentText({ type: 'doc' })).toBe('');
     expect(serializeWritingDocumentText(doc(paragraph()))).toBe('');
+  });
+
+  it('serializa un separador de escena como bloque propio', () => {
+    expect(serializeWritingDocumentText(doc(paragraph(text('⁂'))))).toBe('⁂');
+    expect(serializeWritingDocumentText(doc(paragraph(text(' ⁂ '))))).toBe('⁂');
+  });
+
+  it('no confunde un separador de escena con texto adicional ni con varias partes', () => {
+    expect(serializeWritingDocumentText(doc(paragraph(text('⁂ extra'))))).toBe(
+      '⁂ extra',
+    );
+    expect(
+      serializeWritingDocumentText(doc(paragraph(text('⁂'), text('⁂')))),
+    ).toBe('⁂⁂');
+  });
+
+  it('mantiene dos separadores de escena consecutivos entre el texto', () => {
+    expect(
+      serializeWritingDocumentText(
+        doc(
+          paragraph(text('Uno')),
+          paragraph(text('⁂')),
+          paragraph(text('⁂')),
+          paragraph(text('Dos')),
+        ),
+      ),
+    ).toBe('Uno\n\n⁂\n\n⁂\n\nDos');
+  });
+
+  it('aplana un separador de escena dentro de un blockquote', () => {
+    expect(
+      serializeWritingDocumentText(
+        doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
+      ),
+    ).toBe('⁂');
   });
 });
 
@@ -1142,6 +1229,72 @@ describe('serialización XHTML de un documento', () => {
       } as unknown as EntityRichTextDocument),
     ).toBe('');
   });
+
+  it('serializa un separador de escena como bloque propio', () => {
+    expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂'))))).toBe(
+      '<p>⁂</p>',
+    );
+    expect(serializeWritingDocumentXhtml(doc(paragraph(text(' ⁂ '))))).toBe(
+      '<p>⁂</p>',
+    );
+  });
+
+  it('no confunde un separador de escena con texto adicional, varias partes ni marcas', () => {
+    expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂ extra'))))).toBe(
+      '<p>⁂ extra</p>',
+    );
+    expect(
+      serializeWritingDocumentXhtml(doc(paragraph(text('⁂'), text('⁂')))),
+    ).toBe('<p>⁂⁂</p>');
+    expect(
+      serializeWritingDocumentXhtml(
+        doc(paragraph(text('⁂', [{ type: 'bold' }]))),
+      ),
+    ).toBe('<p><strong>⁂</strong></p>');
+  });
+
+  it('mantiene dos separadores de escena consecutivos entre el texto', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc(
+          paragraph(text('Uno')),
+          paragraph(text('⁂')),
+          paragraph(text('⁂')),
+          paragraph(text('Dos')),
+        ),
+      ),
+    ).toBe('<p>Uno</p>\n<p>⁂</p>\n<p>⁂</p>\n<p>Dos</p>');
+  });
+
+  it('anida un separador de escena dentro de un blockquote', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
+      ),
+    ).toBe('<blockquote><p>⁂</p></blockquote>');
+  });
+
+  it('no trata como separador un párrafo con el glifo y un salto', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc(paragraph(text('⁂'), { type: 'hardBreak' })),
+      ),
+    ).toBe('<p>⁂<br/></p>');
+  });
+
+  it('reconoce el separador con una lista de marcas vacía', () => {
+    expect(serializeWritingDocumentXhtml(doc(paragraph(text('⁂', []))))).toBe(
+      '<p>⁂</p>',
+    );
+  });
+
+  it('omite un nodo text sin text en lugar de tratarlo como separador', () => {
+    expect(
+      serializeWritingDocumentXhtml(
+        doc({ type: 'paragraph', content: [{ type: 'text' }] }),
+      ),
+    ).toBe('');
+  });
 });
 
 describe('serialización OOXML de un documento', () => {
@@ -1259,6 +1412,55 @@ describe('serialización OOXML de un documento', () => {
         content: 'no-array',
       } as unknown as EntityRichTextDocument),
     ).toBe('');
+  });
+
+  it('serializa un separador de escena como párrafo canónico', () => {
+    expect(serializeWritingDocumentOoxml(doc(paragraph(text('⁂'))))).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+    );
+    expect(serializeWritingDocumentOoxml(doc(paragraph(text(' ⁂ '))))).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+    );
+  });
+
+  it('no confunde un separador de escena con texto adicional ni con marcas', () => {
+    expect(serializeWritingDocumentOoxml(doc(paragraph(text('⁂ extra'))))).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">⁂ extra</w:t></w:r></w:p>',
+    );
+    expect(
+      serializeWritingDocumentOoxml(
+        doc(paragraph(text('⁂', [{ type: 'bold' }]))),
+      ),
+    ).toBe(
+      '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+    );
+  });
+
+  it('aplica el estilo de cita a un separador dentro de un blockquote', () => {
+    expect(
+      serializeWritingDocumentOoxml(
+        doc({ type: 'blockquote', content: [paragraph(text('⁂'))] }),
+      ),
+    ).toBe(
+      '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+    );
+    expect(
+      serializeWritingDocumentOoxml(
+        doc({ type: 'blockquote', content: [paragraph(text(' ⁂ '))] }),
+      ),
+    ).toBe(
+      '<w:p><w:pPr><w:pStyle w:val="Quote"/><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t xml:space="preserve">⁂</w:t></w:r></w:p>',
+    );
+  });
+
+  it('no trata como separador un párrafo con el glifo y un salto', () => {
+    expect(
+      serializeWritingDocumentOoxml(
+        doc(paragraph(text('⁂'), { type: 'hardBreak' })),
+      ),
+    ).toBe(
+      '<w:p><w:r><w:t xml:space="preserve">⁂</w:t></w:r><w:r><w:br/></w:r></w:p>',
+    );
   });
 });
 

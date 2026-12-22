@@ -707,6 +707,47 @@ function decodeUtf8(value: Uint8Array): string | null {
   }
 }
 
+/**
+ * Glifo que marca un separador de escena en el manuscrito.
+ *
+ * El editor de escritura representa el separador como un párrafo con este
+ * único glifo; la exportación lo reconoce por la forma del nodo, sin depender
+ * de metadatos del capítulo.
+ */
+const SCENE_SEPARATOR_TEXT = '⁂';
+
+/**
+ * Indica si un nodo es un separador de escena.
+ *
+ * Exige un párrafo con un único nodo de texto recortado igual al glifo y sin
+ * marcas: no concatena el texto de los hijos, así que un párrafo con texto
+ * adicional, varias partes de texto o negrita no se confunde con un separador.
+ * Es solo una comprobación de exportación: el documento y el editor no cambian.
+ */
+function isSceneSeparatorParagraph(node: Record<string, unknown>): boolean {
+  if (node.type !== 'paragraph') {
+    return false;
+  }
+
+  const content = blockContent(node);
+
+  if (content.length !== 1) {
+    return false;
+  }
+
+  const [child] = content;
+
+  if (!isRecord(child) || child.type !== 'text') {
+    return false;
+  }
+
+  return (
+    typeof child.text === 'string' &&
+    child.text.trim() === SCENE_SEPARATOR_TEXT &&
+    markTypes(child.marks).size === 0
+  );
+}
+
 function serializeXhtmlBlocks(nodes: readonly unknown[]): string {
   const blocks: string[] = [];
 
@@ -721,6 +762,16 @@ function serializeXhtmlBlocks(nodes: readonly unknown[]): string {
   return blocks.join('\n');
 }
 
+/**
+ * Serializa un separador de escena como bloque XHTML.
+ *
+ * Aspecto provisional: un párrafo con el glifo. El aspecto definitivo se
+ * decidirá en otra issue; aquí solo se garantiza que el nodo no se pierda.
+ */
+function serializeXhtmlSceneSeparator(): string {
+  return `<p>${SCENE_SEPARATOR_TEXT}</p>`;
+}
+
 function serializeXhtmlBlock(node: unknown): string {
   if (!isRecord(node)) {
     return '';
@@ -728,6 +779,10 @@ function serializeXhtmlBlock(node: unknown): string {
 
   switch (node.type) {
     case 'paragraph': {
+      if (isSceneSeparatorParagraph(node)) {
+        return serializeXhtmlSceneSeparator();
+      }
+
       const inner = serializeXhtmlInline(blockContent(node));
 
       return inner.trim().length === 0 ? '' : `<p>${inner}</p>`;
@@ -900,7 +955,9 @@ function serializeOoxmlBlock(node: unknown, depth: number): string {
 
   switch (node.type) {
     case 'paragraph': {
-      return serializeOoxmlParagraph(node, {});
+      return isSceneSeparatorParagraph(node)
+        ? serializeOoxmlSceneSeparator()
+        : serializeOoxmlParagraph(node, {});
     }
 
     case 'heading': {
@@ -944,6 +1001,25 @@ function serializeOoxmlBlock(node: unknown, depth: number): string {
       return serializeUnknownOoxmlBlock(node, depth);
     }
   }
+}
+
+/**
+ * Serializa un separador de escena como párrafo OOXML.
+ *
+ * Aspecto provisional: construye el párrafo canónico con el glifo y delega en
+ * `serializeOoxmlParagraph`. El aspecto definitivo se decidirá en otra issue;
+ * aquí solo se garantiza que el nodo no se pierda.
+ */
+function serializeOoxmlSceneSeparator(
+  options: OoxmlParagraphOptions = {},
+): string {
+  return serializeOoxmlParagraph(
+    {
+      type: 'paragraph',
+      content: [{ type: 'text', text: SCENE_SEPARATOR_TEXT }],
+    },
+    options,
+  );
 }
 
 function serializeOoxmlParagraph(
@@ -1053,6 +1129,13 @@ function serializeOoxmlQuote(
     .map((block) => {
       if (!isRecord(block)) {
         return '';
+      }
+
+      if (block.type === 'paragraph' && isSceneSeparatorParagraph(block)) {
+        return serializeOoxmlSceneSeparator({
+          style: 'Quote',
+          indentation: depth,
+        });
       }
 
       if (block.type === 'paragraph' || block.type === 'heading') {
@@ -1305,7 +1388,9 @@ function serializeMarkdownBlock(node: unknown): string {
 
   switch (node.type) {
     case 'paragraph': {
-      return serializeMarkdownParagraph(node);
+      return isSceneSeparatorParagraph(node)
+        ? serializeMarkdownSceneSeparator()
+        : serializeMarkdownParagraph(node);
     }
 
     case 'heading': {
@@ -1344,6 +1429,17 @@ function serializeMarkdownBlock(node: unknown): string {
       return serializeUnknownMarkdownBlock(node);
     }
   }
+}
+
+/**
+ * Serializa un separador de escena como bloque Markdown.
+ *
+ * Aspecto provisional: emite el glifo tal cual, en su propia línea. El aspecto
+ * definitivo se decidirá en otra issue; aquí solo se garantiza que el nodo no
+ * se pierda al exportar.
+ */
+function serializeMarkdownSceneSeparator(): string {
+  return SCENE_SEPARATOR_TEXT;
 }
 
 function serializeMarkdownParagraph(node: Record<string, unknown>): string {
@@ -1583,17 +1679,32 @@ function serializeTextBlocks(nodes: readonly unknown[]): string[] {
   return blocks;
 }
 
+/**
+ * Serializa un separador de escena como bloque de texto plano.
+ *
+ * Aspecto provisional: emite el glifo tal cual. El aspecto definitivo se
+ * decidirá en otra issue; aquí solo se garantiza que el nodo no se pierda.
+ */
+function serializeTextSceneSeparator(): string {
+  return SCENE_SEPARATOR_TEXT;
+}
+
 function serializeTextBlock(node: unknown): string {
   if (!isRecord(node)) {
     return '';
   }
 
   switch (node.type) {
-    case 'paragraph':
-    case 'heading': {
-      const inline = serializeTextInline(blockContent(node)).trimEnd();
+    case 'paragraph': {
+      if (isSceneSeparatorParagraph(node)) {
+        return serializeTextSceneSeparator();
+      }
 
-      return inline.trim().length === 0 ? '' : inline;
+      return serializeTextInlineBlock(node);
+    }
+
+    case 'heading': {
+      return serializeTextInlineBlock(node);
     }
 
     case 'bulletList': {
@@ -1628,6 +1739,13 @@ function serializeTextBlock(node: unknown): string {
       return serializeUnknownTextBlock(node);
     }
   }
+}
+
+/** Serializa el contenido de un párrafo o título de texto plano. */
+function serializeTextInlineBlock(node: Record<string, unknown>): string {
+  const inline = serializeTextInline(blockContent(node)).trimEnd();
+
+  return inline.trim().length === 0 ? '' : inline;
 }
 
 function serializeTextList(
