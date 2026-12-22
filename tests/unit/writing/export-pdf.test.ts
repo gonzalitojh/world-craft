@@ -307,13 +307,21 @@ describe('buildWritingPdfHtml', () => {
     expect(withoutBreak).not.toContain('break-before: page');
   });
 
-  it('estiliza el separador con líneas simétricas y conserva el salto de página', () => {
+  it('estiliza el separador con líneas simétricas sin flex y conserva el salto de página', () => {
     const html = buildWritingPdfHtml(pdfManifest());
 
     expect(html).toContain('.scene-separator {');
-    expect(html).toContain('.scene-separator::before,');
-    expect(html).toContain('.scene-separator::after {');
+    expect(html).toContain('.scene-separator-line {');
+    expect(html).toContain('.scene-separator-marker {');
+    expect(html).toContain('border-top: 1px solid #999999;');
     expect(html).toContain('break-inside: avoid;');
+    expect(html).toContain('display: inline-block;');
+    expect(html).toContain('vertical-align: middle;');
+    expect(html).toContain('width: 25%;');
+    expect(html).toContain('padding: 0 1em;');
+    expect(html).not.toContain('.scene-separator::before');
+    expect(html).not.toContain('.scene-separator::after');
+    expect(html).not.toContain('display: flex;');
     expect(html).toContain('.chapter + .chapter {');
   });
 

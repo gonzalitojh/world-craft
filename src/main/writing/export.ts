@@ -552,18 +552,23 @@ hr {
 }
 
 .scene-separator {
-  align-items: center;
-  display: flex;
-  gap: 1em;
   margin: 1.5em 0;
+  text-align: center;
   break-inside: avoid;
 }
 
-.scene-separator::before,
-.scene-separator::after {
+.scene-separator-line {
   border-top: 1px solid #999999;
-  content: '';
-  flex: 1;
+  display: inline-block;
+  vertical-align: middle;
+  width: 25%;
+}
+
+.scene-separator-marker {
+  background: none;
+  display: inline-block;
+  padding: 0 1em;
+  vertical-align: middle;
 }
 `;
 
@@ -912,18 +917,23 @@ hr {
 }
 
 .scene-separator {
-  align-items: center;
-  display: flex;
-  gap: 1em;
   margin: 1.5em 0;
+  text-align: center;
   break-inside: avoid;
 }
 
-.scene-separator::before,
-.scene-separator::after {
+.scene-separator-line {
   border-top: 1px solid #999999;
-  content: '';
-  flex: 1;
+  display: inline-block;
+  vertical-align: middle;
+  width: 25%;
+}
+
+.scene-separator-marker {
+  background: none;
+  display: inline-block;
+  padding: 0 1em;
+  vertical-align: middle;
 }
 ${chapterBreak}`;
 }

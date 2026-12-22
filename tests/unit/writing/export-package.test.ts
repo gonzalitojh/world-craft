@@ -291,7 +291,7 @@ describe('paquete EPUB', () => {
     );
   });
 
-  it('compone el separador de escena como div con rol, marcador escapado y CSS', () => {
+  it('compone el separador de escena como div con rol, marcador escapado y CSS sin flex', () => {
     const entries = epubEntries(
       manifest({
         sceneMarker: 'a&b',
@@ -305,10 +305,17 @@ describe('paquete EPUB', () => {
       '<div role="separator" aria-label="Separador de escena" class="scene-separator"><span class="scene-separator-line" aria-hidden="true"></span><span class="scene-separator-marker">a&amp;b</span><span class="scene-separator-line" aria-hidden="true"></span></div>',
     );
     expect(css).toContain('.scene-separator {');
-    expect(css).toContain('.scene-separator::before,');
-    expect(css).toContain('.scene-separator::after {');
+    expect(css).toContain('.scene-separator-line {');
+    expect(css).toContain('.scene-separator-marker {');
     expect(css).toContain('border-top: 1px solid #999999;');
     expect(css).toContain('break-inside: avoid;');
+    expect(css).toContain('display: inline-block;');
+    expect(css).toContain('vertical-align: middle;');
+    expect(css).toContain('width: 25%;');
+    expect(css).toContain('padding: 0 1em;');
+    expect(css).not.toContain('.scene-separator::before');
+    expect(css).not.toContain('.scene-separator::after');
+    expect(css).not.toContain('display: flex;');
   });
 
   it('usa el marcador por defecto cuando el manifiesto no lo trae', () => {
