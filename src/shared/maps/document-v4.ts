@@ -7,7 +7,8 @@
  * previa).
  *
  * Forma del documento v4:
- * - Canvas único de 2048×1152 con fondo opaco y escala en metros por píxel.
+ * - Canvas configurable dentro de límites compartidos (2048×1152 por defecto)
+ *   con fondo opaco y escala en metros por píxel.
  * - Seis capas canónicas exactamente una vez; el orden del array es el orden Z
  *   (de abajo arriba) y admite cualquier permutación de las seis IDs. El orden
  *   canónico es solo el valor por defecto de un documento recién creado.
@@ -89,18 +90,94 @@ export type MapV4LabelRole = (typeof MAP_DOCUMENT_V4_LABEL_ROLES)[number];
 /** Fondo neutro por defecto del lienzo (contenido, no token de tema). */
 export const MAP_DOCUMENT_V4_BACKGROUND_COLOR = '#fbfaf7' as const;
 
-/** Único preset de canvas del MVP. 4096 y 3072 quedan fuera de v4. */
-export const MAP_DOCUMENT_V4_CANVAS_PRESET = {
-  id: '2048',
-  width: 2_048,
-  height: 1_152,
-  background: MAP_DOCUMENT_V4_BACKGROUND_COLOR,
+/**
+ * Límites duros del canvas, compartidos por main, worker y renderer.
+ *
+ * El ancho y el alto son enteros dentro de este rango; el máximo mantiene el
+ * coste de los buffers de raster del renderer acotado.
+ */
+export const MAP_DOCUMENT_V4_CANVAS_LIMITS = {
+  minWidth: 256,
+  maxWidth: 2_048,
+  minHeight: 256,
+  maxHeight: 2_048,
 } as const;
 
-/** Presets de canvas publicados; solo contiene el tamaño soportado. */
+/** Presets de canvas publicados; el primero es el valor por defecto. */
 export const MAP_DOCUMENT_V4_CANVAS_PRESETS = [
-  MAP_DOCUMENT_V4_CANVAS_PRESET,
+  {
+    id: '2048x1152',
+    width: 2_048,
+    height: 1_152,
+    background: MAP_DOCUMENT_V4_BACKGROUND_COLOR,
+  },
+  {
+    id: '1024x576',
+    width: 1_024,
+    height: 576,
+    background: MAP_DOCUMENT_V4_BACKGROUND_COLOR,
+  },
+  {
+    id: '1024x1024',
+    width: 1_024,
+    height: 1_024,
+    background: MAP_DOCUMENT_V4_BACKGROUND_COLOR,
+  },
 ] as const;
+
+/** Preset por defecto (2048×1152). */
+export const MAP_DOCUMENT_V4_CANVAS_PRESET = MAP_DOCUMENT_V4_CANVAS_PRESETS[0];
+
+/** Identificador de un preset publicado. */
+export type MapV4CanvasPresetId =
+  (typeof MAP_DOCUMENT_V4_CANVAS_PRESETS)[number]['id'];
+
+/** Preset publicado de canvas. */
+export type MapV4CanvasPreset = (typeof MAP_DOCUMENT_V4_CANVAS_PRESETS)[number];
+
+/** Indica si un valor es un identificador de preset publicado. */
+export function isMapV4CanvasPresetId(
+  value: unknown,
+): value is MapV4CanvasPresetId {
+  return (
+    typeof value === 'string' &&
+    MAP_DOCUMENT_V4_CANVAS_PRESETS.some((preset) => preset.id === value)
+  );
+}
+
+/** Busca un preset publicado por identificador; `null` si no existe. */
+export function findMapV4CanvasPreset(id: string): MapV4CanvasPreset | null {
+  return (
+    MAP_DOCUMENT_V4_CANVAS_PRESETS.find((preset) => preset.id === id) ?? null
+  );
+}
+
+/** Bases iniciales admitidas al crear un mapa. */
+export const MAP_DOCUMENT_V4_BASE_KINDS = ['land', 'sea'] as const;
+
+/** Base inicial del mapa: todo tierra (por defecto) o todo mar. */
+export type MapV4BaseKind = (typeof MAP_DOCUMENT_V4_BASE_KINDS)[number];
+
+/**
+ * Fondo de cada base inicial.
+ *
+ * La base se materializa como fondo y capas por defecto, nunca como
+ * operaciones: el resto de la base vive en `createDefaultMapV4Layers`.
+ */
+export const MAP_DOCUMENT_V4_BASE_BACKGROUNDS: Readonly<
+  Record<MapV4BaseKind, string>
+> = Object.freeze({
+  land: MAP_DOCUMENT_V4_BACKGROUND_COLOR,
+  sea: '#c9dfea',
+});
+
+/** Indica si un valor es una base inicial admitida. */
+export function isMapV4BaseKind(value: unknown): value is MapV4BaseKind {
+  return (
+    typeof value === 'string' &&
+    (MAP_DOCUMENT_V4_BASE_KINDS as readonly string[]).includes(value)
+  );
+}
 
 /** Límites duros del documento, compartidos por main, worker y renderer. */
 export const MAP_DOCUMENT_V4_LIMITS = {
@@ -143,8 +220,10 @@ export interface MapV4Point {
 
 /** Canvas validado del documento v4. */
 export interface MapV4Canvas {
-  readonly width: typeof MAP_DOCUMENT_V4_CANVAS_PRESET.width;
-  readonly height: typeof MAP_DOCUMENT_V4_CANVAS_PRESET.height;
+  /** Entero entre los límites compartidos del canvas. */
+  readonly width: number;
+  /** Entero entre los límites compartidos del canvas. */
+  readonly height: number;
   /** Fondo opaco `#rrggbb` en minúsculas. */
   readonly background: string;
   /** Metros por píxel, finito, mayor que cero y con 6 decimales. */
@@ -237,11 +316,15 @@ export interface MapDocumentV4 {
 /**
  * Ajustes admitidos al crear un documento vacío.
  *
- * El canvas solo permite cambiar fondo y escala: el tamaño es el preset único
- * y `createEmptyMapDocumentV4` siempre usa 2048×1152.
+ * El canvas permite elegir tamaño dentro de los límites compartidos, fondo y
+ * escala; sin tamaño explícito se usa el preset por defecto 2048×1152.
  */
 export interface MapDocumentV4Overrides {
-  readonly canvas?: Partial<Pick<MapV4Canvas, 'background' | 'metersPerPixel'>>;
+  readonly canvas?: Partial<
+    Pick<MapV4Canvas, 'width' | 'height' | 'background' | 'metersPerPixel'>
+  >;
+  /** Base inicial: decide el fondo y el orden inicial de capas. */
+  readonly base?: MapV4BaseKind;
   readonly layers?: readonly MapV4Layer[];
   readonly operations?: readonly MapV4Operation[];
 }
@@ -340,14 +423,14 @@ const xSchema = z
   .number()
   .finite()
   .min(0)
-  .max(MAP_DOCUMENT_V4_CANVAS_PRESET.width)
+  .max(MAP_DOCUMENT_V4_CANVAS_LIMITS.maxWidth)
   .transform(roundCoordinate);
 
 const ySchema = z
   .number()
   .finite()
   .min(0)
-  .max(MAP_DOCUMENT_V4_CANVAS_PRESET.height)
+  .max(MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight)
   .transform(roundCoordinate);
 
 const pointSchema = z.strictObject({
@@ -372,9 +455,18 @@ const metersPerPixelSchema = z
       'La escala debe ser finita, positiva y no desbordar al normalizarse.',
   });
 
+const canvasDimensionSchema = (min: number, max: number) =>
+  z.number().int().min(min).max(max);
+
 const canvasSchema = z.strictObject({
-  width: z.literal(MAP_DOCUMENT_V4_CANVAS_PRESET.width),
-  height: z.literal(MAP_DOCUMENT_V4_CANVAS_PRESET.height),
+  width: canvasDimensionSchema(
+    MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth,
+    MAP_DOCUMENT_V4_CANVAS_LIMITS.maxWidth,
+  ),
+  height: canvasDimensionSchema(
+    MAP_DOCUMENT_V4_CANVAS_LIMITS.minHeight,
+    MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight,
+  ),
   background: colorSchema,
   metersPerPixel: metersPerPixelSchema,
 });
@@ -453,8 +545,51 @@ const operationSchema = z.discriminatedUnion('kind', [
 ]);
 
 interface MapV4RefinableDocument {
+  readonly canvas: { readonly width: number; readonly height: number };
   readonly layers: readonly { readonly id: MapV4LayerId }[];
   readonly operations: readonly MapV4Operation[];
+}
+
+/** Ruta relativa de la primera coordenada de una operación fuera del canvas. */
+type MapV4OperationFieldPath = readonly (string | number)[];
+
+/**
+ * Primera coordenada de la operación que cae fuera del canvas, si la hay.
+ *
+ * El esquema ya acota cada coordenada contra los límites globales y la
+ * normaliza; aquí solo se comprueba el tamaño real del documento, que puede ser
+ * menor que el máximo compartido.
+ */
+function firstMapV4CoordinateOutsideCanvas(
+  operation: MapV4Operation,
+  canvas: { readonly width: number; readonly height: number },
+): MapV4OperationFieldPath | null {
+  switch (operation.kind) {
+    case 'brush':
+    case 'path':
+      for (const [index, point] of operation.points.entries()) {
+        if (point.x > canvas.width) {
+          return ['points', index, 'x'];
+        }
+
+        if (point.y > canvas.height) {
+          return ['points', index, 'y'];
+        }
+      }
+
+      return null;
+    case 'stamp':
+    case 'label':
+      if (operation.x > canvas.width) {
+        return ['x'];
+      }
+
+      if (operation.y > canvas.height) {
+        return ['y'];
+      }
+
+      return null;
+  }
 }
 
 function mapV4LayerIdOf(layer: unknown): unknown {
@@ -566,6 +701,19 @@ function refineMapDocumentV4(
         path: ['operations', index, 'layerId'],
       });
     }
+
+    const outsideCanvas = firstMapV4CoordinateOutsideCanvas(
+      operation,
+      document.canvas,
+    );
+
+    if (outsideCanvas !== null) {
+      context.addIssue({
+        code: 'custom',
+        message: 'La operación queda fuera del canvas.',
+        path: ['operations', index, ...outsideCanvas],
+      });
+    }
   }
 }
 
@@ -582,9 +730,22 @@ export const mapDocumentV4Schema = z
   })
   .superRefine(refineMapDocumentV4);
 
-/** Capas por defecto de un mapa v4 recién creado. */
-export function createDefaultMapV4Layers(): readonly MapV4Layer[] {
-  return MAP_DOCUMENT_V4_LAYER_IDS.map((id) => ({
+/**
+ * Capas por defecto de un mapa v4 recién creado.
+ *
+ * La base decide el orden inicial de las dos primeras capas: en tierra el agua
+ * se dibuja sobre el terreno (ríos y lagos visibles) y en mar el terreno se
+ * dibuja sobre el agua (islas visibles). El resto conserva el orden canónico.
+ */
+export function createDefaultMapV4Layers(
+  base: MapV4BaseKind = 'land',
+): readonly MapV4Layer[] {
+  const ids: readonly MapV4LayerId[] =
+    base === 'sea'
+      ? ['water', 'terrain', ...MAP_DOCUMENT_V4_LAYER_IDS.slice(2)]
+      : MAP_DOCUMENT_V4_LAYER_IDS;
+
+  return ids.map((id) => ({
     id,
     visible: true,
     locked: false,
@@ -593,25 +754,29 @@ export function createDefaultMapV4Layers(): readonly MapV4Layer[] {
 }
 
 /**
- * Documento vacío v4 con el canvas 2048×1152 y las seis capas canónicas.
+ * Documento vacío v4 con el canvas por defecto (2048×1152) y las seis capas
+ * canónicas.
  *
  * La escala por defecto es `1` metro por píxel hasta que el usuario la ajuste.
+ * La base inicial elige el fondo y el orden inicial de capas; los overrides
+ * explícitos de canvas y capas tienen prioridad.
  */
 export function createEmptyMapDocumentV4(
   overrides: MapDocumentV4Overrides = {},
 ): MapDocumentV4 {
   const canvas = overrides.canvas ?? {};
+  const base = overrides.base ?? 'land';
 
   return {
     format: MAP_DOCUMENT_V4_FORMAT,
     version: MAP_DOCUMENT_V4_VERSION,
     canvas: {
-      width: MAP_DOCUMENT_V4_CANVAS_PRESET.width,
-      height: MAP_DOCUMENT_V4_CANVAS_PRESET.height,
-      background: canvas.background ?? MAP_DOCUMENT_V4_CANVAS_PRESET.background,
+      width: canvas.width ?? MAP_DOCUMENT_V4_CANVAS_PRESET.width,
+      height: canvas.height ?? MAP_DOCUMENT_V4_CANVAS_PRESET.height,
+      background: canvas.background ?? MAP_DOCUMENT_V4_BASE_BACKGROUNDS[base],
       metersPerPixel: canvas.metersPerPixel ?? 1,
     },
-    layers: overrides.layers ?? createDefaultMapV4Layers(),
+    layers: overrides.layers ?? createDefaultMapV4Layers(base),
     operations: overrides.operations ?? [],
   };
 }
@@ -667,6 +832,20 @@ interface MapDocumentV4PreflightError {
 }
 
 /**
+ * Indica si un número es una dimensión de canvas admitida.
+ *
+ * Entero, finito y dentro del rango compartido; los decimales se rechazan igual
+ * que los valores fuera de rango.
+ */
+function isMapV4CanvasDimension(
+  value: number,
+  min: number,
+  max: number,
+): boolean {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+/**
  * Comprobaciones baratas antes de Zod.
  *
  * Detecta versiones futuras, canvas no soportados, operaciones incompatibles y
@@ -698,11 +877,12 @@ function preflightMapDocumentV4(
   if (isRecord(canvas)) {
     const width = canvas['width'];
     const height = canvas['height'];
+    const limits = MAP_DOCUMENT_V4_CANVAS_LIMITS;
 
     if (
       typeof width === 'number' &&
       Number.isFinite(width) &&
-      width !== MAP_DOCUMENT_V4_CANVAS_PRESET.width
+      !isMapV4CanvasDimension(width, limits.minWidth, limits.maxWidth)
     ) {
       return {
         code: 'MAP_DOCUMENT_V4_UNSUPPORTED_CANVAS',
@@ -713,7 +893,7 @@ function preflightMapDocumentV4(
     if (
       typeof height === 'number' &&
       Number.isFinite(height) &&
-      height !== MAP_DOCUMENT_V4_CANVAS_PRESET.height
+      !isMapV4CanvasDimension(height, limits.minHeight, limits.maxHeight)
     ) {
       return {
         code: 'MAP_DOCUMENT_V4_UNSUPPORTED_CANVAS',

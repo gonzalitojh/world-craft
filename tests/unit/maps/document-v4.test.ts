@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAP_DOCUMENT_V4_BACKGROUND_COLOR,
+  MAP_DOCUMENT_V4_BASE_BACKGROUNDS,
+  MAP_DOCUMENT_V4_BASE_KINDS,
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
   MAP_DOCUMENT_V4_CANVAS_PRESET,
   MAP_DOCUMENT_V4_CANVAS_PRESETS,
   MAP_DOCUMENT_V4_FORMAT,
@@ -12,6 +15,9 @@ import {
   byteLength,
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
+  findMapV4CanvasPreset,
+  isMapV4BaseKind,
+  isMapV4CanvasPresetId,
   isMapV4LayerPermutation,
   parseMapDocumentV4,
   parseMapDocumentV4Json,
@@ -219,20 +225,76 @@ describe('documento v4: constantes y documento por defecto', () => {
     });
   });
 
-  it('declara un único preset 2048×1152 y no ofrece 4096 ni 3072', () => {
-    expect(MAP_DOCUMENT_V4_CANVAS_PRESETS).toHaveLength(1);
+  it('publica presets de canvas dentro de los límites y mantiene 2048×1152', () => {
+    expect(MAP_DOCUMENT_V4_CANVAS_PRESET).toBe(
+      MAP_DOCUMENT_V4_CANVAS_PRESETS[0],
+    );
     expect(MAP_DOCUMENT_V4_CANVAS_PRESET).toMatchObject({
       width: 2_048,
       height: 1_152,
     });
     expect(MAP_DOCUMENT_V4_BACKGROUND_COLOR).toBe('#fbfaf7');
+    expect(MAP_DOCUMENT_V4_CANVAS_PRESETS.length).toBeGreaterThan(1);
 
-    const widths: readonly number[] = MAP_DOCUMENT_V4_CANVAS_PRESETS.map(
-      (preset) => preset.width,
+    for (const preset of MAP_DOCUMENT_V4_CANVAS_PRESETS) {
+      expect(isMapV4CanvasPresetId(preset.id)).toBe(true);
+      expect(preset.width).toBeGreaterThanOrEqual(
+        MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth,
+      );
+      expect(preset.width).toBeLessThanOrEqual(
+        MAP_DOCUMENT_V4_CANVAS_LIMITS.maxWidth,
+      );
+      expect(preset.height).toBeGreaterThanOrEqual(
+        MAP_DOCUMENT_V4_CANVAS_LIMITS.minHeight,
+      );
+      expect(preset.height).toBeLessThanOrEqual(
+        MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight,
+      );
+      expect(findMapV4CanvasPreset(preset.id)).toBe(preset);
+    }
+
+    expect(isMapV4CanvasPresetId('2048')).toBe(false);
+    expect(isMapV4CanvasPresetId(2_048)).toBe(false);
+    expect(findMapV4CanvasPreset('desconocido')).toBeNull();
+  });
+
+  it('declara las bases iniciales con fondos estables', () => {
+    expect(MAP_DOCUMENT_V4_BASE_KINDS).toEqual(['land', 'sea']);
+
+    for (const base of MAP_DOCUMENT_V4_BASE_KINDS) {
+      expect(isMapV4BaseKind(base)).toBe(true);
+      expect(MAP_DOCUMENT_V4_BASE_BACKGROUNDS[base]).toMatch(/^#[0-9a-f]{6}$/);
+    }
+
+    expect(MAP_DOCUMENT_V4_BASE_BACKGROUNDS.land).toBe(
+      MAP_DOCUMENT_V4_BACKGROUND_COLOR,
     );
+    expect(MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea).not.toBe(
+      MAP_DOCUMENT_V4_BASE_BACKGROUNDS.land,
+    );
+    expect(isMapV4BaseKind('water')).toBe(false);
+    expect(isMapV4BaseKind(null)).toBe(false);
+  });
 
-    expect(widths).not.toContain(4_096);
-    expect(widths).not.toContain(3_072);
+  it('materializa la base mar como fondo y capas iniciales, sin operaciones', () => {
+    const sea = createEmptyMapDocumentV4({ base: 'sea' });
+    const land = createEmptyMapDocumentV4({ base: 'land' });
+
+    expect(sea.canvas.background).toBe(MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea);
+    expect(land.canvas.background).toBe(MAP_DOCUMENT_V4_BASE_BACKGROUNDS.land);
+    expect(sea.operations).toEqual([]);
+    expect(land.operations).toEqual([]);
+    expect(sea.layers.map((layer) => layer.id)).toEqual([
+      'water',
+      'terrain',
+      ...MAP_DOCUMENT_V4_LAYER_IDS.slice(2),
+    ]);
+    expect(land.layers.map((layer) => layer.id)).toEqual([
+      ...MAP_DOCUMENT_V4_LAYER_IDS,
+    ]);
+    expect(sea.layers).toHaveLength(MAP_DOCUMENT_V4_LAYER_IDS.length);
+    expectOk(validateMapDocumentV4(sea));
+    expectOk(validateMapDocumentV4(land));
   });
 
   it('crea un documento vacío válido con seis capas por defecto', () => {
@@ -261,17 +323,34 @@ describe('documento v4: constantes y documento por defecto', () => {
 
   it('permite ajustar el canvas al crear el documento', () => {
     const document = createEmptyMapDocumentV4({
-      canvas: { background: '#112233', metersPerPixel: 12.5 },
+      canvas: {
+        width: 1_536,
+        height: 864,
+        background: '#112233',
+        metersPerPixel: 12.5,
+      },
     });
 
-    // El tamaño no es sobrescribible: siempre viene del preset único.
     expect(document.canvas).toEqual({
-      width: 2_048,
-      height: 1_152,
+      width: 1_536,
+      height: 864,
       background: '#112233',
       metersPerPixel: 12.5,
     });
     expectOk(validateMapDocumentV4(document));
+  });
+
+  it('usa el tamaño mínimo y máximo compartidos al crear el documento', () => {
+    const limits = MAP_DOCUMENT_V4_CANVAS_LIMITS;
+    const smallest = createEmptyMapDocumentV4({
+      canvas: { width: limits.minWidth, height: limits.minHeight },
+    });
+    const largest = createEmptyMapDocumentV4({
+      canvas: { width: limits.maxWidth, height: limits.maxHeight },
+    });
+
+    expectOk(validateMapDocumentV4(smallest));
+    expectOk(validateMapDocumentV4(largest));
   });
 });
 
@@ -294,7 +373,11 @@ describe('documento v4: canvas', () => {
   it.each([
     [4_096, 2_304],
     [3_072, 1_728],
-    [1_024, 576],
+    [2_049, 1_152],
+    [1_024, 2_049],
+    [255, 576],
+    [1_024, 255],
+    [1_024.5, 576],
     [-1, 1_152],
     [2_048, 0],
   ])('rechaza el tamaño %i×%i como canvas no soportado', (width, height) => {
@@ -308,6 +391,88 @@ describe('documento v4: canvas', () => {
     );
 
     expectError(result, 'MAP_DOCUMENT_V4_UNSUPPORTED_CANVAS');
+  });
+
+  it.each([
+    [2_048, 1_152],
+    [256, 256],
+    [2_048, 2_048],
+    [1_536, 864],
+  ])('acepta el tamaño %i×%i dentro de los límites', (width, height) => {
+    const document = expectOk(
+      validateMapDocumentV4(
+        withCanvas({
+          width,
+          height,
+          background: '#fbfaf7',
+          metersPerPixel: 1,
+        }),
+      ),
+    );
+
+    expect(document.canvas.width).toBe(width);
+    expect(document.canvas.height).toBe(height);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    'rechaza una dimensión no finita: %s',
+    (value) => {
+      expectError(
+        validateMapDocumentV4(
+          withCanvas({
+            width: value,
+            height: 576,
+            background: '#fbfaf7',
+            metersPerPixel: 1,
+          }),
+        ),
+        'MAP_DOCUMENT_V4_INVALID',
+        'canvas.width',
+      );
+    },
+  );
+
+  it('sigue validando un documento antiguo con el preset 2048×1152', () => {
+    const legacy = JSON.stringify({
+      ...createEmptyMapDocumentV4(),
+      canvas: {
+        width: 2_048,
+        height: 1_152,
+        background: '#fbfaf7',
+        metersPerPixel: 1,
+      },
+    });
+
+    expectOk(parseMapDocumentV4Json(legacy));
+  });
+
+  it('rechaza coordenadas fuera de un canvas menor que el máximo', () => {
+    const small = createEmptyMapDocumentV4({
+      canvas: { width: 512, height: 512 },
+    });
+
+    expectError(
+      validateMapDocumentV4({
+        ...small,
+        operations: [stampOperation({ x: 513, y: 10 })],
+      }),
+      'MAP_DOCUMENT_V4_INVALID',
+      'operations[0].x',
+    );
+    expectError(
+      validateMapDocumentV4({
+        ...small,
+        operations: [brushOperation({ points: [{ x: 10, y: 513 }] })],
+      }),
+      'MAP_DOCUMENT_V4_INVALID',
+      'operations[0].points[0].y',
+    );
+    expectOk(
+      validateMapDocumentV4({
+        ...small,
+        operations: [stampOperation({ x: 512, y: 512 })],
+      }),
+    );
   });
 
   it('señala el campo del canvas que no coincide con el preset', () => {

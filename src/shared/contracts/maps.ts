@@ -24,6 +24,7 @@ import type {
   AnyMapDocument,
   AnyMapDocumentErrorCode,
 } from '../maps/document-dispatch';
+import type { MapV4BaseKind, MapV4CanvasPresetId } from '../maps/document-v4';
 import {
   MAP_LABEL_COLOR_ROLES,
   MAP_LABEL_SIZE_MAX,
@@ -100,6 +101,16 @@ export interface MapGetInput {
   readonly id: string;
 }
 
+/**
+ * Lienzo inicial de un mapa v4: preset publicado o dimensiones concretas.
+ *
+ * Las dimensiones se validan en el proceso principal contra los límites
+ * compartidos de `document-v4`; aquí solo viaja la intención.
+ */
+export type MapCreateCanvasInput =
+  | { readonly preset: MapV4CanvasPresetId }
+  | { readonly width: number; readonly height: number };
+
 /** Datos para crear un mapa. */
 export interface MapCreateInput {
   readonly worldId: string;
@@ -109,9 +120,21 @@ export interface MapCreateInput {
    * Versión del documento con el que nace el mapa.
    *
    * Por defecto 3 para no cambiar el comportamiento de los clientes actuales;
-   * 4 crea el lienzo de 2048×1152 con las seis capas canónicas.
+   * 4 crea el lienzo v4 con las seis capas canónicas.
    */
   readonly documentVersion?: 3 | 4 | undefined;
+  /**
+   * Lienzo inicial de un mapa v4. Si falta, se usa el preset por defecto
+   * (2048×1152). Se ignora en documentos v3.
+   */
+  readonly canvas?: MapCreateCanvasInput | undefined;
+  /**
+   * Base inicial de un mapa v4: todo tierra (por defecto) o todo mar.
+   *
+   * Se materializa como fondo y capas por defecto, nunca como operaciones.
+   * Se ignora en documentos v3.
+   */
+  readonly base?: MapV4BaseKind | undefined;
 }
 
 /** Datos para editar los metadatos de un mapa. */
@@ -179,8 +202,7 @@ export type MapDuplicateResult =
  * tipado, no como excepción.
  */
 export type MapConvertResult =
-  | MapCreateResult
-  | { readonly status: 'document-invalid' };
+  MapCreateResult | { readonly status: 'document-invalid' };
 
 /** Resultado de guardar el documento. */
 export type MapSaveResult =
@@ -375,6 +397,19 @@ const CONTRACT_MAP_V4_OPERATION_KINDS = [
   'path',
   'label',
 ] as const;
+/**
+ * Límites del canvas v4 duplicados a propósito.
+ *
+ * Igual que con las capas, el preload no puede importar `document-v4.ts` en
+ * tiempo de ejecución porque carga Zod; las pruebas de contrato verifican que
+ * estos valores no divergen de `MAP_DOCUMENT_V4_CANVAS_LIMITS`.
+ */
+const CONTRACT_MAP_V4_CANVAS_LIMITS = {
+  minWidth: 256,
+  maxWidth: 2_048,
+  minHeight: 256,
+  maxHeight: 2_048,
+} as const;
 const CONTRACT_MAP_GEOJSON_ERROR_CODES = [
   'MAP_GEOJSON_INVALID_INPUT',
   'MAP_GEOJSON_TOO_LARGE',
@@ -574,11 +609,32 @@ function isMapFamilyStyle(value: unknown): boolean {
   );
 }
 
+function isMapV4CanvasDimension(
+  value: unknown,
+  min: number,
+  max: number,
+): boolean {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= min &&
+    value <= max
+  );
+}
+
 function isMapV4Canvas(value: unknown): boolean {
   return (
     isRecord(value) &&
-    value.width === 2_048 &&
-    value.height === 1_152 &&
+    isMapV4CanvasDimension(
+      value.width,
+      CONTRACT_MAP_V4_CANVAS_LIMITS.minWidth,
+      CONTRACT_MAP_V4_CANVAS_LIMITS.maxWidth,
+    ) &&
+    isMapV4CanvasDimension(
+      value.height,
+      CONTRACT_MAP_V4_CANVAS_LIMITS.minHeight,
+      CONTRACT_MAP_V4_CANVAS_LIMITS.maxHeight,
+    ) &&
     typeof value.background === 'string' &&
     typeof value.metersPerPixel === 'number' &&
     Number.isFinite(value.metersPerPixel) &&

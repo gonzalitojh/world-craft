@@ -11,11 +11,14 @@ import {
   isMapReadBackgroundResult,
   isMapSummary,
   isMapThumbnailResult,
+  type MapCreateInput,
   type MapDetail,
 } from '@/shared/contracts/maps';
 import { createEmptyMapDocument } from '@/shared/maps/document';
 import {
   createEmptyMapDocumentV4,
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
+  MAP_DOCUMENT_V4_CANVAS_PRESETS,
   MAP_DOCUMENT_V4_LAYER_IDS,
   type MapV4Operation,
 } from '@/shared/maps/document-v4';
@@ -44,6 +47,26 @@ function makeDetail(): MapDetail {
 }
 
 describe('guardas de forma del preload para mapas', () => {
+  it('transporta preset o dimensiones y base en la creación', () => {
+    const withPreset: MapCreateInput = {
+      worldId: WORLD_ID,
+      name: 'Mapa',
+      documentVersion: 4,
+      canvas: { preset: '2048x1152' },
+      base: 'sea',
+    };
+    const withDimensions: MapCreateInput = {
+      worldId: WORLD_ID,
+      name: 'Mapa',
+      documentVersion: 4,
+      canvas: { width: 1_024, height: 576 },
+      base: 'land',
+    };
+
+    expect(withPreset.canvas).toEqual({ preset: '2048x1152' });
+    expect(withDimensions.canvas).toEqual({ width: 1_024, height: 576 });
+  });
+
   it('acepta un resumen, una página y un detalle válidos', () => {
     const detail = makeDetail();
 
@@ -126,6 +149,33 @@ describe('guardas de forma del preload para mapas', () => {
         document: { ...v4, canvas: { ...v4.canvas, width: 4_096 } },
       }),
     ).toBe(false);
+  });
+
+  it('acepta un canvas v4 dentro de los límites y rechaza fuera de rango', () => {
+    const base = createEmptyMapDocumentV4();
+    const limits = MAP_DOCUMENT_V4_CANVAS_LIMITS;
+    const withSize = (width: number, height: number): unknown => ({
+      ...base,
+      canvas: { ...base.canvas, width, height },
+    });
+
+    // Presets y límites vienen de `document-v4`: si la copia del preload
+    // divergiera, alguna de estas guardas fallaría.
+    for (const preset of MAP_DOCUMENT_V4_CANVAS_PRESETS) {
+      expect(isMapDocument(withSize(preset.width, preset.height))).toBe(true);
+    }
+
+    expect(isMapDocument(withSize(limits.minWidth, limits.minHeight))).toBe(
+      true,
+    );
+    expect(isMapDocument(withSize(limits.maxWidth, limits.maxHeight))).toBe(
+      true,
+    );
+    expect(isMapDocument(withSize(limits.minWidth - 1, 576))).toBe(false);
+    expect(isMapDocument(withSize(limits.maxWidth + 1, 576))).toBe(false);
+    expect(isMapDocument(withSize(576, limits.minHeight - 1))).toBe(false);
+    expect(isMapDocument(withSize(576, limits.maxHeight + 1))).toBe(false);
+    expect(isMapDocument(withSize(1_024.5, 576))).toBe(false);
   });
 
   it('acepta una permutación de capas v4 y rechaza duplicadas, omitidas o desconocidas', () => {
