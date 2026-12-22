@@ -1,7 +1,14 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
@@ -27,11 +34,26 @@ import {
   type WritingExportChapter,
 } from '@/shared/writing/export';
 
+// Se envuelve el serializador real en un mock que conserva su implementación:
+// los tests siguen comparando contenido y además pueden comprobar con qué
+// opciones lo llamó el diálogo.
+vi.mock('@/shared/writing/export', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/shared/writing/export')>();
+
+  return { ...actual, exportWritingBook: vi.fn(actual.exportWritingBook) };
+});
+
 const BASE_TIME = 1_760_000_000_000;
 const WORLD_ID = '01900000-0000-7000-8000-000000000001';
 const BOOK_ID = '01900000-0000-7000-8000-0000000000b1';
 
 const copy = messages.writing.export;
+
+/** Campos de margen PDF, en el mismo orden que muestra el diálogo. */
+const MARGIN_FIELDS = ['topMm', 'rightMm', 'bottomMm', 'leftMm'] as const;
+
+type MarginField = (typeof MARGIN_FIELDS)[number];
 
 beforeAll(() => {
   // jsdom no implementa los métodos modales del `<dialog>` nativo.
@@ -116,8 +138,7 @@ function installWritingApi(
 ): ExportDialogApi {
   const writing: ExportDialogApi = {
     getChapter: async () => ipcOk<WritingChapterDetail | null>(null),
-    export: async () =>
-      ipcOk<WritingExportResult>({ status: 'cancelled' }),
+    export: async () => ipcOk<WritingExportResult>({ status: 'cancelled' }),
     ...overrides,
   };
 
@@ -153,6 +174,48 @@ function submitButton(): HTMLElement {
   return screen.getByRole('button', { name: copy.submit });
 }
 
+function formatRadio(format: keyof typeof copy.formats): HTMLElement {
+  return screen.getByRole('radio', { name: copy.formats[format] });
+}
+
+function paperSizeField(): HTMLElement {
+  return screen.getByRole('combobox', { name: copy.pdfPaperSize });
+}
+
+function marginField(field: MarginField): HTMLElement {
+  return screen.getByRole('spinbutton', { name: copy.pdfMargins[field] });
+}
+
+/** Comprueba que el papel y los márgenes PDF no están en el diálogo. */
+function expectPdfFieldsAbsent(): void {
+  expect(
+    screen.queryByRole('combobox', { name: copy.pdfPaperSize }),
+  ).toBeNull();
+
+  for (const field of MARGIN_FIELDS) {
+    expect(
+      screen.queryByRole('spinbutton', { name: copy.pdfMargins[field] }),
+    ).toBeNull();
+  }
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+/** Escribe un margen respetando el campo controlado del diálogo. */
+async function fillMargin(
+  user: User,
+  field: MarginField,
+  value: string,
+): Promise<void> {
+  const input = marginField(field);
+
+  await user.clear(input);
+
+  if (value.length > 0) {
+    await user.type(input, value);
+  }
+}
+
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((next) => {
@@ -163,13 +226,19 @@ function deferred<T>() {
 }
 
 describe('diálogo de exportación del libro', () => {
+  beforeEach(() => {
+    vi.mocked(exportWritingBook).mockClear();
+  });
+
   it('muestra formato, nombre por defecto y la casilla de omitir vacíos', () => {
     renderDialog({ book: makeBook({ title: 'Mareas / grises' }) });
 
     expect(
       screen.getByRole('group', { name: copy.formatLegend }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: copy.formats.markdown })).toBeChecked();
+    expect(
+      screen.getByRole('radio', { name: copy.formats.markdown }),
+    ).toBeChecked();
     expect(
       screen.getByRole('radio', { name: copy.formats.text }),
     ).not.toBeChecked();
@@ -178,6 +247,36 @@ describe('diálogo de exportación del libro', () => {
     expect(
       screen.getByRole('checkbox', { name: copy.omitEmptyLabel }),
     ).not.toBeChecked();
+  });
+
+  it('ofrece PDF junto al resto de formatos y solo entonces muestra papel y márgenes', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+
+    const formatGroup = screen.getByRole('group', { name: copy.formatLegend });
+
+    for (const label of Object.values(copy.formats)) {
+      expect(
+        within(formatGroup).getByRole('radio', { name: label }),
+      ).toBeInTheDocument();
+    }
+
+    // Con Markdown, el formato inicial, no existen los campos de PDF.
+    expectPdfFieldsAbsent();
+
+    await user.click(formatRadio('pdf'));
+
+    // Al elegir PDF se ofrecen A4 y 20 mm por lado por defecto.
+    expect(paperSizeField()).toHaveValue('a4');
+    expect(paperSizeField()).toHaveDisplayValue(copy.pdfPaperSizes.a4);
+
+    for (const field of MARGIN_FIELDS) {
+      expect(marginField(field)).toHaveValue(20);
+    }
+
+    // Al volver a otro formato los campos desaparecen.
+    await user.click(formatRadio('text'));
+    expectPdfFieldsAbsent();
   });
 
   it('exporta en Markdown los capítulos en orden con el nombre editado', async () => {
@@ -324,6 +423,143 @@ describe('diálogo de exportación del libro', () => {
     });
   });
 
+  it('exporta en PDF con el papel y los márgenes elegidos', async () => {
+    const user = userEvent.setup();
+    const chapter = makeChapter();
+    const detail = makeDetail(chapter, doc(paragraph('Una página.')));
+    const exportMock = vi.fn<WorldCraftWritingApi['export']>(async () =>
+      ipcOk<WritingExportResult>({ status: 'cancelled' }),
+    );
+    installWritingApi({
+      getChapter: vi.fn<WorldCraftWritingApi['getChapter']>(async () =>
+        ipcOk<WritingChapterDetail | null>(detail),
+      ),
+      export: exportMock,
+    });
+    renderDialog({ chapters: [chapter] });
+
+    await user.click(formatRadio('pdf'));
+    await user.selectOptions(paperSizeField(), 'letter');
+    await fillMargin(user, 'topMm', '5');
+    await fillMargin(user, 'rightMm', '0');
+    await fillMargin(user, 'bottomMm', '50');
+    await fillMargin(user, 'leftMm', '30');
+    await user.click(submitButton());
+
+    await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
+
+    // El serializador recibe papel y márgenes como cuarto argumento.
+    expect(vi.mocked(exportWritingBook)).toHaveBeenLastCalledWith(
+      { title: 'Las Mareas Grises', description: 'Cartas del archipiélago.' },
+      [exportEntry(detail)],
+      'pdf',
+      {
+        omitEmptyChapters: false,
+        pdf: {
+          paperSize: 'letter',
+          marginsMm: { topMm: 5, rightMm: 0, bottomMm: 50, leftMm: 30 },
+        },
+      },
+    );
+
+    const input = exportMock.mock.calls[0]?.[0];
+
+    if (input === undefined) {
+      throw new Error('No se llamó a la exportación.');
+    }
+
+    expect(input.format).toBe('pdf');
+  });
+
+  it('no exporta con márgenes inválidos y marca cada campo', async () => {
+    const user = userEvent.setup();
+    const chapter = makeChapter();
+    const getChapter = vi.fn<WorldCraftWritingApi['getChapter']>(async () =>
+      ipcOk<WritingChapterDetail | null>(
+        makeDetail(chapter, doc(paragraph('Texto.'))),
+      ),
+    );
+    const exportMock = vi.fn<WorldCraftWritingApi['export']>(async () =>
+      ipcOk<WritingExportResult>({ status: 'cancelled' }),
+    );
+    installWritingApi({ getChapter, export: exportMock });
+    renderDialog({ chapters: [chapter] });
+
+    await user.click(formatRadio('pdf'));
+
+    const message = copy.pdfMarginInvalid('0', '50');
+
+    // Vacío.
+    await fillMargin(user, 'topMm', '');
+    await user.click(submitButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(marginField('topMm')).toBeInvalid();
+
+    // Por encima del máximo y por debajo del mínimo.
+    await fillMargin(user, 'topMm', '51');
+    await user.click(submitButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+
+    fireEvent.change(marginField('topMm'), { target: { value: '-1' } });
+    await user.click(submitButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+
+    // No numérico: el campo numérico del navegador descarta el texto y queda
+    // vacío, que también es inválido.
+    await fillMargin(user, 'topMm', '20');
+    fireEvent.change(marginField('rightMm'), { target: { value: 'abc' } });
+    await user.click(submitButton());
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    expect(marginField('rightMm')).toBeInvalid();
+
+    expect(getChapter).not.toHaveBeenCalled();
+    expect(exportMock).not.toHaveBeenCalled();
+    expect(vi.mocked(exportWritingBook)).not.toHaveBeenCalled();
+  });
+
+  it('acepta los márgenes límite 0 y 50', async () => {
+    const user = userEvent.setup();
+    const chapter = makeChapter();
+    const detail = makeDetail(chapter, doc(paragraph('Texto.')));
+    const exportMock = vi.fn<WorldCraftWritingApi['export']>(async () =>
+      ipcOk<WritingExportResult>({ status: 'cancelled' }),
+    );
+    installWritingApi({
+      getChapter: vi.fn<WorldCraftWritingApi['getChapter']>(async () =>
+        ipcOk<WritingChapterDetail | null>(detail),
+      ),
+      export: exportMock,
+    });
+    renderDialog({ chapters: [chapter] });
+
+    await user.click(formatRadio('pdf'));
+    await fillMargin(user, 'topMm', '0');
+    await fillMargin(user, 'rightMm', '50');
+    await fillMargin(user, 'bottomMm', '0');
+    await fillMargin(user, 'leftMm', '50');
+    await user.click(submitButton());
+
+    await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(vi.mocked(exportWritingBook)).toHaveBeenLastCalledWith(
+      { title: 'Las Mareas Grises', description: 'Cartas del archipiélago.' },
+      [exportEntry(detail)],
+      'pdf',
+      {
+        omitEmptyChapters: false,
+        pdf: {
+          paperSize: 'a4',
+          marginsMm: { topMm: 0, rightMm: 50, bottomMm: 0, leftMm: 50 },
+        },
+      },
+    );
+  });
+
   it('con la casilla marcada omite los capítulos sin resumen ni documento', async () => {
     const user = userEvent.setup();
     const filled = makeChapter({ id: 'cap-1', title: 'Capítulo lleno' });
@@ -350,7 +586,9 @@ describe('diálogo de exportación del libro', () => {
     });
     renderDialog({ chapters: [filled, empty] });
 
-    await user.click(screen.getByRole('checkbox', { name: copy.omitEmptyLabel }));
+    await user.click(
+      screen.getByRole('checkbox', { name: copy.omitEmptyLabel }),
+    );
     await user.click(submitButton());
 
     await waitFor(() => expect(exportMock).toHaveBeenCalledTimes(1));
@@ -510,9 +748,7 @@ describe('diálogo de exportación del libro', () => {
 
     expect(screen.getByRole('status')).toHaveTextContent(copy.pending);
     expect(submitButton()).toBeDisabled();
-    expect(
-      screen.getByRole('button', { name: copy.cancel }),
-    ).toBeDisabled();
+    expect(screen.getByRole('button', { name: copy.cancel })).toBeDisabled();
 
     await act(async () => {
       gate.resolve(
@@ -545,7 +781,11 @@ describe('diálogo de exportación del libro', () => {
   });
 
   it('no tiene violaciones críticas de axe', async () => {
+    const user = userEvent.setup();
     const { container } = renderDialog();
+
+    // También con PDF elegido: el papel y los cuatro márgenes quedan visibles.
+    await user.click(formatRadio('pdf'));
 
     const results = await axeCore.run(container, {
       rules: { 'color-contrast': { enabled: false } },

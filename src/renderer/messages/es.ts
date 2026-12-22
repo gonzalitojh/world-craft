@@ -2322,6 +2322,23 @@ export const es = {
         epub: 'EPUB (.epub)',
         pdf: 'PDF (.pdf)',
       },
+      pdfPaperSize: 'Tamaño de papel',
+      pdfPaperSizes: {
+        a4: 'A4',
+        a5: 'A5',
+        letter: 'Carta',
+      },
+      pdfMarginsLegend: 'Márgenes (mm)',
+      pdfMargins: {
+        topMm: 'Superior',
+        rightMm: 'Derecho',
+        bottomMm: 'Inferior',
+        leftMm: 'Izquierdo',
+      },
+      pdfMarginHint: (min: string, max: string): string =>
+        `Entre ${min} y ${max} milímetros por lado.`,
+      pdfMarginInvalid: (min: string, max: string): string =>
+        `Escribe un margen entre ${min} y ${max} milímetros.`,
       nameLabel: 'Nombre del archivo',
       nameHint: (max: string): string =>
         `Sin extensión: se añade según el formato. Hasta ${max} caracteres.`,

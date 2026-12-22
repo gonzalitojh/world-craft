@@ -9,7 +9,7 @@
  * `window.worldCraft.writing` dentro del envío, para que la portada se pueda
  * probar sin mockear la API.
  */
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import {
   WRITING_EXPORT_FILE_NAME_MAX_LENGTH,
@@ -20,13 +20,26 @@ import {
   type WritingExportFormat,
 } from '../../shared/contracts/writing';
 import {
+  WRITING_PDF_MARGIN_MAX_MM,
+  WRITING_PDF_MARGIN_MIN_MM,
+  WRITING_PDF_MARGINS_DEFAULT,
   exportWritingBook,
+  isWritingPdfMarginMm,
   type WritingExportChapter,
+  type WritingPdfExportOptions,
+  type WritingPdfMargins,
 } from '../../shared/writing/export';
+import {
+  WRITING_PAPER_SIZES,
+  WRITING_PAPER_SIZE_DEFAULT,
+  normalizeWritingPaperSize,
+  type WritingPaperSize,
+} from '../../shared/writing/paper';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
 import { Dialog } from '../components/dialog';
 import { Radio, RadioGroup } from '../components/radio';
+import { SelectField } from '../components/select-field';
 import { TextField } from '../components/text-field';
 import { useI18n } from '../i18n/provider';
 import type { MessageCatalog } from '../messages';
@@ -35,6 +48,20 @@ import type { MessageCatalog } from '../messages';
 type ExportNameIssue = 'required' | 'tooLong' | 'invalid';
 
 type ExportMessages = MessageCatalog['writing']['export'];
+
+/** Campo de margen PDF editable en el diálogo. */
+type MarginField = keyof WritingPdfMargins;
+
+/** Texto de cada margen mientras se edita; se valida al enviar. */
+type MarginInputs = Readonly<Record<MarginField, string>>;
+
+/** Márgenes en el orden en que se muestran. */
+const MARGIN_FIELDS: readonly MarginField[] = [
+  'topMm',
+  'rightMm',
+  'bottomMm',
+  'leftMm',
+];
 
 /** Caracteres que el proceso principal rechaza en el nombre: `/`, `\` y control. */
 const INVALID_NAME_PATTERN = /[/\\\p{Cc}]/u;
@@ -98,13 +125,78 @@ function exportNameError(
   return copy.nameInvalid;
 }
 
+/** Texto inicial de los campos de margen a partir de sus valores. */
+function marginInputsFrom(margins: WritingPdfMargins): MarginInputs {
+  return {
+    topMm: String(margins.topMm),
+    rightMm: String(margins.rightMm),
+    bottomMm: String(margins.bottomMm),
+    leftMm: String(margins.leftMm),
+  };
+}
+
 /**
- * Diálogo de exportación del libro activo a Markdown, texto, DOCX o EPUB.
+ * Lee un margen escrito por la persona.
+ *
+ * Cadena vacía, texto no numérico o un valor fuera del rango admitido devuelve
+ * `null`: el error se muestra en el propio campo al enviar.
+ */
+function parseMarginMm(value: string): number | null {
+  const trimmed = value.trim();
+
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const parsed = Number(trimmed);
+
+  return isWritingPdfMarginMm(parsed) ? parsed : null;
+}
+
+/** Márgenes válidos, o `null` si algún campo no lo es. */
+function parseMargins(inputs: MarginInputs): WritingPdfMargins | null {
+  const topMm = parseMarginMm(inputs.topMm);
+  const rightMm = parseMarginMm(inputs.rightMm);
+  const bottomMm = parseMarginMm(inputs.bottomMm);
+  const leftMm = parseMarginMm(inputs.leftMm);
+
+  if (
+    topMm === null ||
+    rightMm === null ||
+    bottomMm === null ||
+    leftMm === null
+  ) {
+    return null;
+  }
+
+  return { topMm, rightMm, bottomMm, leftMm };
+}
+
+/** Mensaje de error por cada margen inválido. */
+function marginErrorsFor(
+  inputs: MarginInputs,
+  message: string,
+): Partial<Record<MarginField, string>> {
+  const errors: Partial<Record<MarginField, string>> = {};
+
+  for (const field of MARGIN_FIELDS) {
+    if (parseMarginMm(inputs[field]) === null) {
+      errors[field] = message;
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Diálogo de exportación del libro activo a Markdown, texto, DOCX, EPUB o PDF.
  *
  * Se monta solo mientras está abierto. Al enviar bloquea el diálogo, pide el
  * detalle de cada capítulo en orden, compone la carga del formato (manuscrito o
  * manifiesto del libro), comprueba que no está vacía ni supera el máximo y
- * delega la escritura en el proceso principal.
+ * delega la escritura en el proceso principal. Solo con el formato PDF se
+ * ofrecen el tamaño de papel y los márgenes: se validan antes de leer ningún
+ * capítulo y viajan como `options.pdf` al serializador.
  */
 export function WritingExportDialog({
   book,
@@ -114,8 +206,20 @@ export function WritingExportDialog({
   const { messages, formats } = useI18n();
   const copy = messages.writing.export;
   const maxLength = formats.formatNumber(WRITING_EXPORT_FILE_NAME_MAX_LENGTH);
+  const minMargin = formats.formatNumber(WRITING_PDF_MARGIN_MIN_MM);
+  const maxMargin = formats.formatNumber(WRITING_PDF_MARGIN_MAX_MM);
+  const marginsHintId = useId();
 
   const [format, setFormat] = useState<WritingExportFormat>('markdown');
+  const [paperSize, setPaperSize] = useState<WritingPaperSize>(
+    WRITING_PAPER_SIZE_DEFAULT,
+  );
+  const [margins, setMargins] = useState<MarginInputs>(() =>
+    marginInputsFrom(WRITING_PDF_MARGINS_DEFAULT),
+  );
+  const [marginErrors, setMarginErrors] = useState<
+    Partial<Record<MarginField, string>>
+  >({});
   const [name, setName] = useState(() =>
     exportNameFromTitle(book.title, copy.defaultName),
   );
@@ -139,10 +243,26 @@ export function WritingExportDialog({
       return;
     }
 
+    let pdfOptions: WritingPdfExportOptions | undefined;
+
+    if (format === 'pdf') {
+      const marginsMm = parseMargins(margins);
+
+      if (marginsMm === null) {
+        const message = copy.pdfMarginInvalid(minMargin, maxMargin);
+
+        setMarginErrors(marginErrorsFor(margins, message));
+        return;
+      }
+
+      pdfOptions = { paperSize, marginsMm };
+    }
+
     submittingRef.current = true;
     setPending(true);
     setError(null);
     setNameError(null);
+    setMarginErrors({});
 
     try {
       const api = window.worldCraft.writing;
@@ -180,7 +300,7 @@ export function WritingExportDialog({
         { title: book.title, description: book.description },
         entries,
         format,
-        { omitEmptyChapters },
+        { omitEmptyChapters, pdf: pdfOptions },
       );
       const content = new TextEncoder().encode(payload);
 
@@ -248,11 +368,64 @@ export function WritingExportDialog({
             checked={format === value}
             onChange={() => {
               setFormat(value);
+              setMarginErrors({});
             }}
             disabled={pending}
           />
         ))}
       </RadioGroup>
+
+      {format === 'pdf' ? (
+        <>
+          <SelectField
+            label={copy.pdfPaperSize}
+            options={WRITING_PAPER_SIZES.map((size) => ({
+              value: size,
+              label: copy.pdfPaperSizes[size],
+            }))}
+            value={paperSize}
+            onChange={(event) => {
+              setPaperSize(normalizeWritingPaperSize(event.target.value));
+            }}
+            disabled={pending}
+          />
+
+          <fieldset className="wc-field-group" aria-describedby={marginsHintId}>
+            <legend className="wc-field__label">{copy.pdfMarginsLegend}</legend>
+            <p className="wc-field__hint" id={marginsHintId}>
+              {copy.pdfMarginHint(minMargin, maxMargin)}
+            </p>
+            <div className="wc-form-grid">
+              {MARGIN_FIELDS.map((field) => (
+                <TextField
+                  key={field}
+                  type="number"
+                  label={copy.pdfMargins[field]}
+                  value={margins[field]}
+                  error={marginErrors[field]}
+                  disabled={pending}
+                  onChange={(event) => {
+                    const value = event.target.value;
+
+                    setMargins((current) => ({ ...current, [field]: value }));
+                    setMarginErrors((current) => {
+                      if (current[field] === undefined) {
+                        return current;
+                      }
+
+                      const next = { ...current };
+
+                      delete next[field];
+
+                      return next;
+                    });
+                  }}
+                />
+              ))}
+            </div>
+          </fieldset>
+        </>
+      ) : null}
 
       <TextField
         label={copy.nameLabel}
