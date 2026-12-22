@@ -137,8 +137,14 @@ interface BookChaptersState {
 /** Lista vacía estable mientras no hay lectura del libro abierto. */
 const NO_CHAPTERS: readonly WritingChapterSummary[] = [];
 
-/** Icono de flecha para desplegar la columna de capítulos. */
-function ExpandChaptersIcon() {
+/**
+ * Icono de chevron para plegar y desplegar las columnas laterales.
+ *
+ * El sentido indica hacia dónde se retira o se abre la columna: a la izquierda
+ * en la columna de capítulos (que vive a la izquierda) y a la derecha en la de
+ * apoyo (que vive a la derecha).
+ */
+function ChevronIcon({ direction }: { readonly direction: 'left' | 'right' }) {
   return (
     <svg
       viewBox="0 0 20 20"
@@ -149,44 +155,7 @@ function ExpandChaptersIcon() {
       strokeLinejoin="round"
       focusable="false"
     >
-      <path d="M4 10h12" />
-      <path d="M11.5 5.5L16 10l-4.5 4.5" />
-    </svg>
-  );
-}
-
-/** Icono de flecha para desplegar la columna de apoyo, que abre a la izquierda. */
-function ExpandSupportIcon() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      focusable="false"
-    >
-      <path d="M16 10H4" />
-      <path d="M8.5 5.5L4 10l4.5 4.5" />
-    </svg>
-  );
-}
-
-/** Icono de flecha para plegar la columna de apoyo, que se retira a la derecha. */
-function CollapseSupportIcon() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      focusable="false"
-    >
-      <path d="M4 10h12" />
-      <path d="M11.5 5.5L16 10l-4.5 4.5" />
+      <path d={direction === 'right' ? 'M7.5 5l5 5-5 5' : 'M12.5 5l-5 5 5 5'} />
     </svg>
   );
 }
@@ -1776,30 +1745,26 @@ export const WritingChapterPage = memo(function WritingChapterPage({
                   >
                     {writing.chapters.panelTitle}
                   </h3>
-                  {chaptersOpen ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-expanded={true}
-                      aria-controls={chaptersBodyId}
-                      onClick={() => {
-                        toggleChapters(false);
-                      }}
-                    >
-                      {writing.chapters.collapse}
-                    </Button>
-                  ) : (
-                    <IconButton
-                      label={writing.chapters.expand}
-                      icon={<ExpandChaptersIcon />}
-                      size="sm"
-                      aria-expanded={false}
-                      aria-controls={chaptersBodyId}
-                      onClick={() => {
-                        toggleChapters(true);
-                      }}
-                    />
-                  )}
+                  {/* La columna está a la izquierda: plegar apunta a la
+                      izquierda y desplegar a la derecha. */}
+                  <IconButton
+                    label={
+                      chaptersOpen
+                        ? writing.chapters.collapse
+                        : writing.chapters.expand
+                    }
+                    icon={
+                      <ChevronIcon
+                        direction={chaptersOpen ? 'left' : 'right'}
+                      />
+                    }
+                    size="sm"
+                    aria-expanded={chaptersOpen}
+                    aria-controls={chaptersBodyId}
+                    onClick={() => {
+                      toggleChapters(!chaptersOpen);
+                    }}
+                  />
                 </header>
                 <div
                   className="wc-writing-chapter-page__chapters-body"
@@ -1971,29 +1936,24 @@ export const WritingChapterPage = memo(function WritingChapterPage({
           >
             <header className="wc-writing-chapter-page__support-header">
               <div className="wc-writing-chapter-page__support-actions">
-                {supportOpen ? (
-                  <IconButton
-                    label={writing.support.collapse}
-                    icon={<CollapseSupportIcon />}
-                    size="sm"
-                    aria-expanded={true}
-                    aria-controls={supportBodyId}
-                    onClick={() => {
-                      toggleSupport(false);
-                    }}
-                  />
-                ) : (
-                  <IconButton
-                    label={writing.support.expand}
-                    icon={<ExpandSupportIcon />}
-                    size="sm"
-                    aria-expanded={false}
-                    aria-controls={supportBodyId}
-                    onClick={() => {
-                      toggleSupport(true);
-                    }}
-                  />
-                )}
+                {/* La columna está a la derecha: plegar apunta a la derecha
+                    y desplegar a la izquierda. */}
+                <IconButton
+                  label={
+                    supportOpen
+                      ? writing.support.collapse
+                      : writing.support.expand
+                  }
+                  icon={
+                    <ChevronIcon direction={supportOpen ? 'right' : 'left'} />
+                  }
+                  size="sm"
+                  aria-expanded={supportOpen}
+                  aria-controls={supportBodyId}
+                  onClick={() => {
+                    toggleSupport(!supportOpen);
+                  }}
+                />
               </div>
             </header>
             <div

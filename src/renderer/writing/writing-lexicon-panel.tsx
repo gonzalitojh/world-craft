@@ -35,6 +35,7 @@ import { Badge } from '../components/badge';
 import { Button } from '../components/button';
 import { Dialog } from '../components/dialog';
 import { EmptyState } from '../components/empty-state';
+import { IconButton } from '../components/icon-button';
 import { SelectField } from '../components/select-field';
 import { Skeleton, SkeletonText } from '../components/skeleton';
 import { TextField } from '../components/text-field';
@@ -89,6 +90,28 @@ function editWithError(
 }
 
 /**
+ * Chevron de plegado de la tarjeta del léxico.
+ *
+ * Es una tarjeta interna: con el cuerpo abierto apunta hacia arriba (se
+ * pliega) y cerrado apunta hacia abajo (se despliega).
+ */
+function ChevronIcon({ open }: { readonly open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      focusable="false"
+    >
+      <path d={open ? 'M5 12.5 10 7.5l5 5' : 'M5 7.5l5 5 5-5'} />
+    </svg>
+  );
+}
+
+/**
  * Panel del léxico del mundo con alta, edición y eliminación.
  *
  * El texto escrito nunca se pierde ante un error; solo se limpia cuando la
@@ -123,8 +146,9 @@ export const WritingLexiconPanel = memo(function WritingLexiconPanel({
   );
   const [draftError, setDraftError] = useState<string | null>(null);
   const [editing, setEditing] = useState<EntryEdit | null>(null);
-  const [removeTarget, setRemoveTarget] =
-    useState<WritingLexiconEntry | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<WritingLexiconEntry | null>(
+    null,
+  );
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
 
@@ -331,9 +355,7 @@ export const WritingLexiconPanel = memo(function WritingLexiconPanel({
       return;
     }
 
-    if (
-      entries.some((entry) => entry.id !== entryId && entry.term === term)
-    ) {
+    if (entries.some((entry) => entry.id !== entryId && entry.term === term)) {
       setEditing((current) =>
         editWithError(current, entryId, text.edit.duplicate),
       );
@@ -467,20 +489,23 @@ export const WritingLexiconPanel = memo(function WritingLexiconPanel({
         <h3 className="wc-writing-lexicon-panel__title" id={titleId}>
           {text.title}
         </h3>
-        <Button
-          variant="ghost"
+        <IconButton
+          label={open ? text.collapse : text.expand}
+          icon={<ChevronIcon open={open} />}
           size="sm"
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => {
             onToggle(!open);
           }}
-        >
-          {open ? text.collapse : text.expand}
-        </Button>
+        />
       </header>
 
-      <div className="wc-writing-lexicon-panel__body" id={bodyId} hidden={!open}>
+      <div
+        className="wc-writing-lexicon-panel__body"
+        id={bodyId}
+        hidden={!open}
+      >
         <div className="wc-writing-lexicon-panel__composer">
           <TextField
             label={text.compose.label}
@@ -599,8 +624,7 @@ export const WritingLexiconPanel = memo(function WritingLexiconPanel({
                                       autoFocus
                                       disabled={busy}
                                       onChange={(event) => {
-                                        const value =
-                                          event.currentTarget.value;
+                                        const value = event.currentTarget.value;
 
                                         setEditing((currentEdit) =>
                                           currentEdit === null
@@ -633,9 +657,8 @@ export const WritingLexiconPanel = memo(function WritingLexiconPanel({
                                       }
                                       disabled={busy}
                                       onChange={(event) => {
-                                        const value =
-                                          event.currentTarget
-                                            .value as WritingLexiconCategory;
+                                        const value = event.currentTarget
+                                          .value as WritingLexiconCategory;
 
                                         setEditing((currentEdit) =>
                                           currentEdit === null

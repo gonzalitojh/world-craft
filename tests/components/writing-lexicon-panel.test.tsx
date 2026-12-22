@@ -173,6 +173,10 @@ describe('léxico del mundo', () => {
     const expand = screen.getByRole('button', { name: lexicon.expand });
 
     expect(expand).toHaveAttribute('aria-expanded', 'false');
+    // Solo-icono: el nombre accesible lo aporta aria-label y el chevron vive
+    // en un contenedor decorativo.
+    expect(expand.textContent).toBe('');
+    expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     expect(
       document.getElementById(expand.getAttribute('aria-controls') ?? ''),
     ).toHaveAttribute('hidden');
@@ -184,6 +188,12 @@ describe('léxico del mundo', () => {
     rerenderWith({ open: true });
 
     expect(await screen.findByText(entry.term)).toBeInTheDocument();
+
+    const collapse = screen.getByRole('button', { name: lexicon.collapse });
+
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(collapse.textContent).toBe('');
+    expect(collapse.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     expect(listLexicon).toHaveBeenCalledTimes(1);
     expect(listLexicon).toHaveBeenCalledWith({ worldId: WORLD_A });
   });

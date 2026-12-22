@@ -3269,17 +3269,30 @@ describe('columna de apoyo del capítulo', () => {
 
     await user.type(field, 'Una nota sin guardar');
 
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.support.collapse }),
-    );
+    const collapse = screen.getByRole('button', {
+      name: messages.writing.support.collapse,
+    });
+
+    // El control es solo-icono: el nombre accesible lo aporta aria-label y el
+    // chevron vive en un contenedor decorativo.
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(collapse.textContent).toBe('');
+    expect(collapse.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
+
+    await user.click(collapse);
 
     const column = supportColumn(view.container);
 
     expect(column).toHaveAttribute('data-open', 'false');
     // Plegada, la columna solo deja su cabecera y el botón de despliegue.
-    expect(
-      screen.getByRole('button', { name: messages.writing.support.expand }),
-    ).toBeInTheDocument();
+    const expand = screen.getByRole('button', {
+      name: messages.writing.support.expand,
+    });
+
+    expect(expand).toBeInTheDocument();
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(expand.textContent).toBe('');
+    expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     expect(
       screen.queryByRole('textbox', {
         name: messages.writing.marginNotes.label,
@@ -3333,9 +3346,15 @@ describe('columna de apoyo del capítulo', () => {
 
     expect(matchMedia).toHaveBeenCalledWith('(max-width: 72rem)');
     expect(supportColumn(view.container)).toHaveAttribute('data-open', 'false');
-    expect(
-      screen.getByRole('button', { name: messages.writing.support.expand }),
-    ).toBeInTheDocument();
+
+    const expand = screen.getByRole('button', {
+      name: messages.writing.support.expand,
+    });
+
+    expect(expand).toBeInTheDocument();
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(expand.textContent).toBe('');
+    expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     // La tarjeta no es accesible mientras el cuerpo está plegado.
     expect(
       screen.queryByRole('textbox', {
@@ -3419,12 +3438,27 @@ describe('columna de capítulos del capítulo', () => {
     expect(await screen.findByText('10 palabras')).toBeInTheDocument();
 
     const user = userEvent.setup();
+    const collapse = screen.getByRole('button', {
+      name: messages.writing.chapters.collapse,
+    });
 
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.chapters.collapse }),
-    );
+    // Solo-icono: el nombre accesible lo aporta aria-label y el chevron queda
+    // oculto a la tecnología de asistencia.
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(collapse.textContent).toBe('');
+    expect(collapse.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
+
+    await user.click(collapse);
 
     expect(screen.queryByText('10 palabras')).toBeNull();
+
+    const expand = screen.getByRole('button', {
+      name: messages.writing.chapters.expand,
+    });
+
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(expand.textContent).toBe('');
+    expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
   });
 
   it('sin la lista cargada el pie usa las palabras del capítulo activo', async () => {
@@ -3543,10 +3577,15 @@ describe('columna de capítulos del capítulo', () => {
     });
 
     const user = userEvent.setup();
+    const collapse = screen.getByRole('button', {
+      name: messages.writing.chapters.collapse,
+    });
 
-    await user.click(
-      screen.getByRole('button', { name: messages.writing.chapters.collapse }),
-    );
+    expect(collapse).toHaveAttribute('aria-expanded', 'true');
+    expect(collapse.textContent).toBe('');
+    expect(collapse.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
+
+    await user.click(collapse);
 
     expect(
       screen.queryByRole('list', {
@@ -3558,11 +3597,14 @@ describe('columna de capítulos del capítulo', () => {
 
     // La columna desaparece mientras carga el nuevo capítulo, pero al volver
     // lo hace con el plegado recordado por la página.
-    expect(
-      await screen.findByRole('button', {
-        name: messages.writing.chapters.expand,
-      }),
-    ).toBeInTheDocument();
+    const expand = await screen.findByRole('button', {
+      name: messages.writing.chapters.expand,
+    });
+
+    expect(expand).toBeInTheDocument();
+    expect(expand).toHaveAttribute('aria-expanded', 'false');
+    expect(expand.textContent).toBe('');
+    expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     expect(
       screen.queryByRole('list', {
         name: messages.writing.chapters.listLabel,
@@ -3671,11 +3713,15 @@ describe('columna de capítulos del capítulo', () => {
           name: messages.writing.chapters.listLabel,
         }),
       ).toBeNull();
-      expect(
-        screen.getByRole('button', {
-          name: messages.writing.chapters.expand,
-        }),
-      ).toBeInTheDocument();
+
+      const expand = screen.getByRole('button', {
+        name: messages.writing.chapters.expand,
+      });
+
+      expect(expand).toBeInTheDocument();
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
+      expect(expand.textContent).toBe('');
+      expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     });
   });
 });
