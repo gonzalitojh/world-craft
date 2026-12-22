@@ -207,6 +207,13 @@ async function openSettings(
   }
 }
 
+/** Selector del tamaño de papel del popover de ajustes. */
+function paperSelect(): HTMLElement {
+  return screen.getByRole('combobox', {
+    name: messages.writing.reading.paperSize,
+  });
+}
+
 /** Subconjunto de la API de escritura que consume la página. */
 type ChapterPageApi = Pick<
   WorldCraftWritingApi,
@@ -950,8 +957,9 @@ describe('página del capítulo', () => {
       }),
       { target: { value: '65' } },
     );
+    await user.selectOptions(paperSelect(), 'a5');
     await user.click(
-      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+      screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
     );
     await user.click(
       screen.getByRole('checkbox', {
@@ -965,7 +973,7 @@ describe('página del capítulo', () => {
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
-  it('el modo hoja alterna la clase de vista y conserva el texto', async () => {
+  it('la hoja está activa al cargar el capítulo y el tamaño de papel conserva el texto', async () => {
     installWritingApi({
       getChapter: async ({ chapterId }: WritingChapterGetInput) =>
         ipcOk(
@@ -985,31 +993,48 @@ describe('página del capítulo', () => {
     const user = userEvent.setup();
     const page = view.container.firstElementChild as HTMLElement;
 
+    // La hoja es la vista por defecto: ya no hay interruptor que la apague.
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+
     await openSettings(user);
 
-    const sheet = screen.getByRole('checkbox', {
-      name: messages.writing.reading.sheet,
-    });
+    // El control se retiró del catálogo: el literal fija que «Modo hoja» ya no
+    // existe como casilla.
+    expect(
+      screen.queryByRole('checkbox', { name: 'Modo hoja' }),
+    ).not.toBeInTheDocument();
+
+    const container = editorContainer();
     const before = editorContent().innerHTML;
 
-    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
-    expect(sheet).not.toBeChecked();
+    expect(paperSelect()).toHaveValue('a4');
+    // Las opciones salen del módulo compartido, con sus nombres traducidos.
+    expect(
+      Array.from((paperSelect() as HTMLSelectElement).options).map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(['A4', 'A5', 'Carta']);
 
-    await user.click(sheet);
+    expect(
+      container.style.getPropertyValue('--wc-writing-sheet-inline-size'),
+    ).toBe('min(100%, 210mm)');
+    expect(
+      container.style.getPropertyValue('--wc-writing-page-block-size'),
+    ).toBe('297mm');
 
-    expect(sheet).toBeChecked();
-    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+    await user.selectOptions(paperSelect(), 'a5');
+
+    expect(
+      container.style.getPropertyValue('--wc-writing-sheet-inline-size'),
+    ).toBe('min(100%, 148mm)');
+    expect(
+      container.style.getPropertyValue('--wc-writing-page-block-size'),
+    ).toBe('210mm');
     expect(editorContent()).toHaveTextContent('La marea bajó al amanecer.');
-    expect(editorContent().innerHTML).toBe(before);
-
-    await user.click(sheet);
-
-    expect(sheet).not.toBeChecked();
-    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
     expect(editorContent().innerHTML).toBe(before);
   });
 
-  it('el modo hoja no altera el documento ni autoguarda', async () => {
+  it('cambiar el tamaño de papel no altera el documento ni autoguarda', async () => {
     const saveChapter = vi.fn(
       async ({ chapterId, document }: WritingChapterSaveInput) =>
         ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
@@ -1024,7 +1049,7 @@ describe('página del capítulo', () => {
     });
 
     // El montaje encola el guardado del documento cargado: se espera a que la
-    // cola quede en reposo para medir solo el efecto del modo hoja.
+    // cola quede en reposo para medir solo el efecto del tamaño de papel.
     expect(
       await screen.findByText(
         savedIndicator(BASE_TIME, 0),
@@ -1039,19 +1064,17 @@ describe('página del capítulo', () => {
 
     const savesAfterLoad = saveChapter.mock.calls.length;
     const before = editorContent().innerHTML;
-    const sheet = screen.getByRole('checkbox', {
-      name: messages.writing.reading.sheet,
-    });
 
-    await user.click(sheet);
-    await user.click(sheet);
+    await user.selectOptions(paperSelect(), 'a5');
+    await user.selectOptions(paperSelect(), 'letter');
+    await user.selectOptions(paperSelect(), 'a4');
 
     expect(editorContent().innerHTML).toBe(before);
     expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
-  it('las páginas solo se activan sobre la hoja y no tocan el documento', async () => {
+  it('las páginas se activan con cualquier tamaño y no tocan el documento', async () => {
     const saveChapter = vi.fn(
       async ({ chapterId, document }: WritingChapterSaveInput) =>
         ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
@@ -1086,36 +1109,46 @@ describe('página del capítulo', () => {
 
     const user = userEvent.setup();
     const page = view.container.firstElementChild as HTMLElement;
+    const container = editorContainer();
 
     await openSettings(user);
 
-    const sheet = screen.getByRole('checkbox', {
-      name: messages.writing.reading.sheet,
-    });
     const pages = screen.getByRole('checkbox', {
       name: messages.writing.reading.pages,
     });
 
-    // Sin hoja montada no hay guías que dibujar: la casilla está deshabilitada.
-    expect(pages).toBeDisabled();
+    // La hoja está siempre montada: las guías no dependen de otro interruptor.
+    expect(pages).toBeEnabled();
+    expect(pages).not.toBeChecked();
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
     expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
 
     const savesAfterLoad = saveChapter.mock.calls.length;
     const before = editorContent().innerHTML;
 
-    await user.click(sheet);
-
-    // La hoja habilita la casilla, pero el modo sigue en lectura continua
-    // hasta marcarla.
-    expect(pages).toBeEnabled();
-    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
-    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
-
     await user.click(pages);
 
     expect(pages).toBeChecked();
     expect(page).toHaveClass('wc-writing-chapter-page--pages');
-    // Las guías son presentación: ni el documento ni el guardado cambian.
+
+    // Cada tamaño repinta la hoja y sus guías sin tocar documento ni guardado.
+    for (const [size, width, height] of [
+      ['a5', '148mm', '210mm'],
+      ['letter', '215.9mm', '279.4mm'],
+      ['a4', '210mm', '297mm'],
+    ] as const) {
+      await user.selectOptions(paperSelect(), size);
+
+      expect(
+        container.style.getPropertyValue('--wc-writing-sheet-inline-size'),
+      ).toBe(`min(100%, ${width})`);
+      expect(
+        container.style.getPropertyValue('--wc-writing-page-block-size'),
+      ).toBe(height);
+      expect(pages).toBeChecked();
+      expect(page).toHaveClass('wc-writing-chapter-page--pages');
+    }
+
     expect(editorContent().innerHTML).toBe(before);
     expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
@@ -1125,26 +1158,9 @@ describe('página del capítulo', () => {
     expect(pages).not.toBeChecked();
     expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
     expect(editorContent().innerHTML).toBe(before);
-
-    // La presentación depende de la hoja montada: apagarla retira también las
-    // guías aunque la preferencia siga marcada.
-    await user.click(pages);
-    await user.click(sheet);
-
-    expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
-    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
-    expect(pages).toBeChecked();
-
-    // Al volver a la hoja, el modo marcado se conserva.
-    await user.click(sheet);
-
-    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
-    expect(page).toHaveClass('wc-writing-chapter-page--pages');
-    expect(editorContent().innerHTML).toBe(before);
-    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
-  it('sin distracciones apaga el modo hoja', async () => {
+  it('sin distracciones retira la hoja y conserva sus preferencias', async () => {
     installWritingApi();
 
     const view = renderPage();
@@ -1158,14 +1174,15 @@ describe('página del capítulo', () => {
 
     await openSettings(user);
 
-    const sheet = screen.getByRole('checkbox', {
-      name: messages.writing.reading.sheet,
+    const pages = screen.getByRole('checkbox', {
+      name: messages.writing.reading.pages,
     });
 
-    await user.click(sheet);
+    await user.click(pages);
+    await user.selectOptions(paperSelect(), 'a5');
 
-    expect(sheet).toBeChecked();
     expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).toHaveClass('wc-writing-chapter-page--pages');
 
     await user.click(
       screen.getByRole('checkbox', {
@@ -1173,25 +1190,30 @@ describe('página del capítulo', () => {
       }),
     );
 
-    // El popover se desmonta al entrar en el modo enfocado: no queda ningún
-    // control que consultar hasta salir con Escape.
+    // El popover se desmonta al entrar en el modo enfocado: la hoja se retira
+    // y sus preferencias quedan guardadas hasta que se salga con Escape.
     expect(settingsPanel()).toBeNull();
     expect(page).not.toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
     expect(page).toHaveClass('wc-writing-chapter-page--focus');
 
     await user.keyboard('{Escape}');
 
     expect(page).not.toHaveClass('wc-writing-chapter-page--focus');
+    expect(page).toHaveClass('wc-writing-chapter-page--sheet');
+    expect(page).toHaveClass('wc-writing-chapter-page--pages');
 
-    // Al reabrir los ajustes, el modo hoja quedó desmarcado.
     await openSettings(user);
 
+    // El control se remonta con el popover: se reconsulta en vez de usar el
+    // nodo anterior, ya desconectado.
     expect(
-      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
-    ).not.toBeChecked();
+      screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
+    ).toBeChecked();
+    expect(paperSelect()).toHaveValue('a5');
   });
 
-  it('en modo hoja los separadores se decoran sin tocar el documento', async () => {
+  it('los separadores se decoran sobre la hoja sin tocar el documento', async () => {
     const saveChapter = vi.fn(
       async ({ chapterId, document }: WritingChapterSaveInput) =>
         ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
@@ -1222,23 +1244,12 @@ describe('página del capítulo', () => {
     ).toBeInTheDocument();
 
     const user = userEvent.setup();
-
-    await openSettings(user);
-
     const savesAfterLoad = saveChapter.mock.calls.length;
     const textBefore = editorContent().textContent;
     const separator = () =>
       document.querySelector<HTMLElement>('.wc-writing-scene-separator');
 
-    // Sin modo hoja el marcador es un párrafo normal del documento.
-    expect(separator()).toBeNull();
-
-    const sheet = screen.getByRole('checkbox', {
-      name: messages.writing.reading.sheet,
-    });
-
-    await user.click(sheet);
-
+    // La hoja está activa desde la carga: el marcador ya se decora.
     await waitFor(() => {
       expect(separator()).not.toBeNull();
     });
@@ -1246,17 +1257,29 @@ describe('página del capítulo', () => {
     expect(editorContent().textContent).toBe(textBefore);
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
 
-    await user.click(sheet);
+    // «Sin distracciones» retira la hoja y con ella la decoración.
+    await openSettings(user);
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: messages.writing.reading.distractionFree,
+      }),
+    );
 
     await waitFor(() => {
       expect(separator()).toBeNull();
+    });
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(separator()).not.toBeNull();
     });
     expect(editorContent().textContent).toBe(textBefore);
     expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
     expect(screen.getByText(savedIndicator(BASE_TIME, 0))).toBeInTheDocument();
   });
 
-  it('no tiene violaciones críticas de axe con el modo hoja', async () => {
+  it('no tiene violaciones críticas de axe con las guías de página activas', async () => {
     installWritingApi();
 
     const { container } = renderPage();
@@ -1270,9 +1293,9 @@ describe('página del capítulo', () => {
     await openSettings(user);
 
     await user.click(
-      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+      screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
     );
-    // Se cierra el popover para revisar el modo hoja por sí solo.
+    // Se cierra el popover para revisar la hoja con sus guías por sí sola.
     await user.click(settingsButton());
 
     const results = await axeCore.run(container, {
@@ -1376,7 +1399,12 @@ describe('página del capítulo', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      controls.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+      controls.getByRole('combobox', {
+        name: messages.writing.reading.paperSize,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      controls.getByRole('checkbox', { name: messages.writing.reading.pages }),
     ).toBeInTheDocument();
     expect(
       controls.getByRole('checkbox', { name: messages.writing.reading.indent }),

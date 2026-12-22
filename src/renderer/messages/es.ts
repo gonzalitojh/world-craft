@@ -2399,12 +2399,15 @@ export const es = {
       distractionFree: 'Sin distracciones',
       distractionFreeHint:
         'Oculta la cabecera y los adornos. Pulsa Escape para salir.',
-      sheet: 'Modo hoja',
-      sheetHint:
-        'Vista de página para revisar el capítulo antes de imprimirlo.',
+      paperSize: 'Tamaño de papel',
+      paperSizes: {
+        a4: 'A4',
+        a5: 'A5',
+        letter: 'Carta',
+      },
       pages: 'Páginas',
       pagesHint:
-        'Dibuja las guías de corte A4 sobre la hoja; el texto no se parte.',
+        'Dibuja las guías de corte sobre la hoja; el texto no se parte.',
       indent: 'Sangría',
       lineHeight: 'Interlineado',
       measure: 'Ancho de lectura',

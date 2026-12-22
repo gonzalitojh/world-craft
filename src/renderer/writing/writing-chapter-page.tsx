@@ -35,6 +35,14 @@ import type {
   WritingChapterSummary,
   WritingSceneSeparator,
 } from '../../shared/contracts/writing';
+import {
+  WRITING_PAPER_SIZES,
+  WRITING_PAPER_SIZE_DEFAULT,
+  normalizeWritingPaperSize,
+  writingPaperHeightMm,
+  writingPaperWidthMm,
+  type WritingPaperSize,
+} from '../../shared/writing/paper';
 import { Button } from '../components/button';
 import { Checkbox } from '../components/checkbox';
 import { IconButton } from '../components/icon-button';
@@ -210,13 +218,13 @@ function SettingsIcon() {
 const SCENE_SEPARATOR_TEXT = '⁂';
 
 /**
- * Clave del plugin de vista que marca los separadores en modo hoja.
+ * Clave del plugin de vista que marca los separadores sobre la hoja.
  *
  * El plugin solo decora; nunca transforma el documento.
  */
 const sceneSeparatorPluginKey = new PluginKey('wcWritingSceneSeparator');
 
-/** Clase de la decoración de un separador de escena en modo hoja. */
+/** Clase de la decoración de un separador de escena sobre la hoja. */
 const SCENE_SEPARATOR_CLASS = 'wc-writing-scene-separator';
 
 /** ID opaco de separador; `randomUUID` no existe en entornos antiguos. */
@@ -286,9 +294,6 @@ function blockPosition(doc: ProseMirrorNode, index: number): number {
   return position;
 }
 
-/** Presentación de la hoja: lectura continua o guías de página A4. */
-type SheetPageMode = 'continuous' | 'pages';
-
 /**
  * Preferencias de lectura del capítulo.
  *
@@ -304,18 +309,14 @@ interface ReadingPreferences {
   readonly lineHeight: number;
   /** Ancho de lectura en caracteres, entre los límites admitidos. */
   readonly measure: number;
+  /** Tamaño de papel de la hoja, de los valores del módulo compartido. */
+  readonly paperSize: WritingPaperSize;
   /**
-   * Modo hoja: vista de imprenta sobre el mismo editor.
+   * Dibuja las guías de página sobre la hoja.
    *
-   * No cambia el documento ni el guardado; se apaga al entrar en «Sin
-   * distracciones» porque ambas vistas compiten.
+   * No parte ni transforma el documento y no afecta al guardado.
    */
-  readonly sheet: boolean;
-  /**
-   * Modo de la hoja: en `pages` se dibujan guías de corte A4 sin partir ni
-   * transformar el documento; no afecta al guardado.
-   */
-  readonly sheetMode: SheetPageMode;
+  readonly pages: boolean;
   /** Escala del texto de la hoja, en porcentaje entero. */
   readonly textScale: number;
 }
@@ -325,8 +326,8 @@ const DEFAULT_READING: ReadingPreferences = {
   indent: false,
   lineHeight: 1.6,
   measure: 70,
-  sheet: false,
-  sheetMode: 'continuous',
+  paperSize: WRITING_PAPER_SIZE_DEFAULT,
+  pages: false,
   textScale: 100,
 };
 
@@ -395,23 +396,25 @@ const ReadingControls = memo(function ReadingControls({
           onToggleDistractionFree(event.target.checked);
         }}
       />
-      <Checkbox
-        label={readingText.sheet}
-        hint={readingText.sheetHint}
-        checked={reading.sheet}
+      <SelectField
+        label={readingText.paperSize}
+        value={reading.paperSize}
+        options={WRITING_PAPER_SIZES.map((size) => ({
+          value: size,
+          label: readingText.paperSizes[size],
+        }))}
         onChange={(event) => {
-          onUpdateReading({ sheet: event.target.checked });
+          onUpdateReading({
+            paperSize: normalizeWritingPaperSize(event.target.value),
+          });
         }}
       />
       <Checkbox
         label={readingText.pages}
         hint={readingText.pagesHint}
-        checked={reading.sheetMode === 'pages'}
-        disabled={!reading.sheet}
+        checked={reading.pages}
         onChange={(event) => {
-          onUpdateReading({
-            sheetMode: event.target.checked ? 'pages' : 'continuous',
-          });
+          onUpdateReading({ pages: event.target.checked });
         }}
       />
       <Checkbox
@@ -1513,13 +1516,9 @@ export const WritingChapterPage = memo(function WritingChapterPage({
 
   const toggleDistractionFree = useCallback(
     (enabled: boolean): void => {
-      // El modo hoja y «Sin distracciones» compiten por la misma vista: al
-      // entrar en el modo enfocado la hoja se apaga.
-      updateReading(
-        enabled
-          ? { distractionFree: true, sheet: false }
-          : { distractionFree: false },
-      );
+      // «Sin distracciones» compite con la hoja: mientras está activo la
+      // página retira la vista de imprenta, pero conserva sus preferencias.
+      updateReading({ distractionFree: enabled });
 
       if (enabled) {
         // La píldora se oculta y su popover se cierra: el control que tenía el
@@ -1621,6 +1620,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         '--wc-writing-line-height': String(reading.lineHeight),
         '--wc-writing-indent': reading.indent ? READING_INDENT : '0',
         '--wc-writing-text-scale': String(reading.textScale / 100),
+        // La hoja y sus guías consumen el tamaño elegido del módulo
+        // compartido: el ancho nunca lo decide el contenido.
+        '--wc-writing-sheet-inline-size': `min(100%, ${writingPaperWidthMm(reading.paperSize)}mm)`,
+        '--wc-writing-page-block-size': `${writingPaperHeightMm(reading.paperSize)}mm`,
       }) as CSSProperties,
     [reading],
   );
@@ -1631,17 +1634,18 @@ export const WritingChapterPage = memo(function WritingChapterPage({
   const readyChapter =
     current !== null && current.status === 'ready' ? current : null;
 
-  // Modo hoja: la clase solo se aplica si no compite con «Sin distracciones».
-  const sheetActive = reading.sheet && !reading.distractionFree;
-  const sheetReady = sheetActive && readyChapter !== null;
+  // La hoja es la vista de lectura por defecto: está activa en cuanto el
+  // capítulo está listo. «Sin distracciones» compite con ella y la sustituye
+  // mientras está activo, sin perder las preferencias elegidas.
+  const sheetReady = readyChapter !== null && !reading.distractionFree;
 
   /*
    * Los separadores de escena son párrafos con el glifo del marcador y nada en
-   * el documento los distingue: en modo hoja se decoran como cortes de
+   * el documento los distingue: sobre la hoja se decoran como cortes de
    * imprenta con un plugin de vista. Las decoraciones no modifican el
-   * documento ni disparan `onChange`, y al apagar el modo se retira el plugin.
+   * documento ni disparan `onChange`, y al ocultar la hoja se retira el plugin.
    *
-   * Depende solo de valores estables: activar el modo o terminar la carga del
+   * Depende solo de valores estables: mostrar la hoja o terminar la carga del
    * capítulo. El snapshot cambia en cada pulsación y no debe re-registrar el
    * plugin mientras se escribe.
    */
@@ -1701,12 +1705,10 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       className={cx(
         'wc-page',
         'wc-writing-chapter-page',
-        // Solo con el capítulo listo: en carga o error no hay hoja que apagar.
+        // Solo con el capítulo listo: en carga o error no hay hoja que pintar.
         sheetReady && 'wc-writing-chapter-page--sheet',
-        // Las guías de página A4 solo tienen sentido sobre la hoja montada.
-        sheetReady &&
-          reading.sheetMode === 'pages' &&
-          'wc-writing-chapter-page--pages',
+        // Las guías de página se dibujan sobre la hoja con el tamaño elegido.
+        sheetReady && reading.pages && 'wc-writing-chapter-page--pages',
         reading.distractionFree && 'wc-writing-chapter-page--focus',
       )}
     >

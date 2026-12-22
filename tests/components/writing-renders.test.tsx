@@ -284,14 +284,17 @@ describe('repintado de la vista de escritura', () => {
 
     expect(counters.richTextRenders).toBe(afterLoad + 1);
 
-    fireEvent.click(
-      screen.getByRole('checkbox', { name: messages.writing.reading.sheet }),
+    fireEvent.change(
+      screen.getByRole('combobox', {
+        name: messages.writing.reading.paperSize,
+      }),
+      { target: { value: 'a5' } },
     );
 
     expect(counters.richTextRenders).toBe(afterLoad + 1);
 
-    // Las guías de página también son presentación: con la hoja activa la
-    // casilla está habilitada y marcarla no repinta el editor.
+    // Las guías de página también son presentación: la casilla está habilitada
+    // y marcarla no repinta el editor.
     fireEvent.click(
       screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
     );
