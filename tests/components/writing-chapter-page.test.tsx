@@ -3589,8 +3589,10 @@ describe('paneles laterales fijos del capítulo', () => {
 
     for (const column of [chapters, support]) {
       expect(column).toMatch(/position:\s*sticky/);
+      // El anclaje deriva del hueco reservado a la barra de formato, no
+      // directamente del armazón.
       expect(column).toMatch(
-        /inset-block-start:\s*var\(--wc-writing-sticky-offset\)/,
+        /inset-block-start:\s*var\(--wc-writing-panels-offset\)/,
       );
       // El alto se acota al útil de la ventana: las listas largas scrollean
       // dentro del panel sin empujar la hoja.
@@ -3619,12 +3621,14 @@ describe('paneles laterales fijos del capítulo', () => {
     for (const column of [chapters, support]) {
       expect(column).toMatch(/align-self:\s*start/);
       expect(column).toMatch(
-        /inset-block-start:\s*var\(--wc-writing-sticky-offset\)/,
+        /inset-block-start:\s*var\(--wc-writing-panels-offset\)/,
+      );
+      // El mismo hueco en flujo para ambas: la alineación se mantiene al
+      // arrancar (margen) y al desplazar (anclaje).
+      expect(column).toMatch(
+        /margin-block-start:\s*var\(--wc-writing-panels-gap\)/,
       );
     }
-
-    // Apoyo no suma un margen propio sobre ese punto de arranque.
-    expect(support).toMatch(/margin-block-start:\s*0/);
   });
 
   it('en ventanas estrechas deja de fijarse al apilarse bajo la hoja', () => {
@@ -3636,6 +3640,58 @@ describe('paneles laterales fijos del capítulo', () => {
 
     expect(stacked).toMatch(/position:\s*static/);
     expect(stacked).toMatch(/max-block-size:\s*none/);
+  });
+
+  it('reserva el alto de la barra de formato en ventanas comprimidas', () => {
+    // jsdom no calcula layout: se fija el contrato CSS de la ventana
+    // comprimida (ancha o baja), donde la barra de formato desborda su
+    // columna. La verificación visual a varios tamaños pertenece al arnés
+    // de e2e.
+    const css = readFileSync('src/renderer/styles/writing.css', 'utf8');
+    const media =
+      /@media \(min-width: 72rem\), \(max-height: 48rem\)([\s\S]*?)\n\}/.exec(
+        css,
+      )?.[1] ?? '';
+    const compressed =
+      /\.wc-writing-chapter-page\s*\{([^}]*)\}/.exec(media)?.[1] ?? '';
+    const withActions =
+      /\.wc-writing-chapter-page:has\(\.wc-writing-editor__actions\)\s*\{([^}]*)\}/.exec(
+        media,
+      )?.[1] ?? '';
+
+    // El hueco mide la píldora más una separación y el anclaje lo suma al
+    // armazón.
+    expect(compressed).toMatch(
+      /--wc-writing-panels-gap:\s*calc\(\s*var\(--wc-writing-pill-block-size\)\s*\+\s*var\(--space-3\)\s*\)/,
+    );
+    expect(compressed).toMatch(
+      /--wc-writing-panels-offset:\s*calc\(\s*var\(--wc-writing-sticky-offset\)\s*\+\s*var\(--wc-writing-panels-gap\)\s*\)/,
+    );
+
+    // La fila de acciones empuja la píldora hacia abajo: su hueco reserva
+    // también ese alto.
+    expect(withActions).toMatch(
+      /--wc-writing-panels-gap:\s*calc\(\s*var\(--wc-writing-pill-block-size\)\s*\+\s*var\(--space-9\)\s*\)/,
+    );
+
+    // Fuera de esos casos se conserva el valor base anclado al armazón y el
+    // alto útil descuenta el anclaje de los paneles.
+    const base = cssBlock('.wc-writing-chapter-page');
+
+    expect(base).toMatch(/--wc-writing-panels-gap:\s*0px/);
+    expect(base).toMatch(
+      /--wc-writing-panels-offset:\s*var\(--wc-writing-sticky-offset\)/,
+    );
+    // El alto real de la píldora no se encoge con la densidad compacta.
+    expect(base).toMatch(
+      /--wc-writing-pill-block-size:\s*max\(\s*var\(--wc-writing-toolbar-block-size\),\s*2\.5rem\s*\)/,
+    );
+    const viewport =
+      /--wc-writing-viewport-block-size:\s*calc\([^;]*\);/.exec(base)?.[0] ??
+      '';
+
+    expect(viewport).toMatch(/var\(--wc-writing-panels-offset\)/);
+    expect(viewport).not.toMatch(/var\(--wc-writing-sticky-offset\)/);
   });
 });
 

@@ -255,8 +255,8 @@
  *
  * `--wc-writing-sticky-offset` mide el armazón que queda fijo arriba (barra
  * superior y tira de pestañas, ~2.5rem): es una cota con margen para que la
- * barra sticky nunca se solape con la tira, y la comparten el alto útil y los
- * paneles laterales.
+ * barra sticky nunca se solape con la tira, y de ella derivan el alto útil y
+ * los paneles laterales.
  *
  * El margen superior de la hoja y la franja de la píldora sticky se descuentan
  * del alto útil para que la columna siga cabiendo en la ventana y no haya
@@ -266,15 +266,52 @@
  */
 .wc-writing-chapter-page {
   --wc-writing-sticky-offset: calc(var(--topbar-height) + 2.5rem);
+  --wc-writing-panels-gap: 0px;
+  --wc-writing-panels-offset: var(--wc-writing-sticky-offset);
   --wc-writing-toolbar-block-size: var(--space-8);
+  /* El alto real de la píldora no se encoge con la densidad compacta. */
+  --wc-writing-pill-block-size: max(
+    var(--wc-writing-toolbar-block-size),
+    2.5rem
+  );
   --wc-writing-sheet-offset: var(--space-4);
   --wc-writing-viewport-block-size: calc(
-    100dvh - var(--wc-writing-sticky-offset) - var(--space-7) - var(--space-9) -
+    100dvh - var(--wc-writing-panels-offset) - var(--space-7) - var(--space-9) -
       var(--wc-writing-sheet-offset) - var(--wc-writing-toolbar-block-size)
   );
 
   max-inline-size: 96rem;
   min-block-size: max(32rem, var(--wc-writing-viewport-block-size));
+}
+
+/*
+ * En cuanto se montan las tres columnas la barra de formato mide el escenario
+ * y desborda su columna, así que los paneles laterales deben arrancar por
+ * debajo del alto real de la barra más una separación para no cruzarse con sus
+ * cabeceras. `--wc-writing-panels-gap` mide ese hueco y se aplica tanto al
+ * margen en flujo de las secciones (en reposo) como a su anclaje sticky (al
+ * desplazar). En ventanas bajas el carril sticky se comprime por el mismo
+ * motivo. Fuera de esos casos se conserva el valor base, anclado al armazón.
+ */
+@media (min-width: 72rem), (max-height: 48rem) {
+  .wc-writing-chapter-page {
+    --wc-writing-panels-gap: calc(
+      var(--wc-writing-pill-block-size) + var(--space-3)
+    );
+    --wc-writing-panels-offset: calc(
+      var(--wc-writing-sticky-offset) + var(--wc-writing-panels-gap)
+    );
+  }
+
+  /*
+   * La fila de acciones se pinta sobre la píldora y la empuja: el hueco
+   * reserva también su alto para no cruzarse con las cabeceras en reposo.
+   */
+  .wc-writing-chapter-page:has(.wc-writing-editor__actions) {
+    --wc-writing-panels-gap: calc(
+      var(--wc-writing-pill-block-size) + var(--space-9)
+    );
+  }
 }
 
 /*
@@ -300,7 +337,7 @@
  * desplaza el capítulo. Cerrada, se reduce a su cabecera y no se fija. */
 .wc-writing-chapter-page__chapters {
   position: sticky;
-  inset-block-start: var(--wc-writing-sticky-offset);
+  inset-block-start: var(--wc-writing-panels-offset);
   display: flex;
   grid-column: 1;
   align-self: start;
@@ -309,6 +346,7 @@
   inline-size: 13rem;
   min-width: 0;
   max-block-size: var(--wc-writing-viewport-block-size);
+  margin-block-start: var(--wc-writing-panels-gap);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -388,14 +426,14 @@
  * ancho a la hoja. Abierta queda sticky bajo el armazón: notas y léxico siguen
  * a la vista al desplazar el capítulo, con su propio scroll interno.
  *
- * Arranca a la misma altura que la columna de capítulos: sin margen superior
- * propio y sin estirarse con la fila. Comparten el mismo offset sticky, así
- * que su primera tarjeta (notas) coincide con el borde superior del panel de
- * capítulos también al desplazar.
+ * Arranca a la misma altura que la columna de capítulos: con el mismo hueco
+ * superior compartido y sin estirarse con la fila. Comparten el mismo offset
+ * de paneles, así que su primera tarjeta (notas) coincide con el borde
+ * superior del panel de capítulos también al desplazar.
  */
 .wc-writing-chapter-page__support {
   position: sticky;
-  inset-block-start: var(--wc-writing-sticky-offset);
+  inset-block-start: var(--wc-writing-panels-offset);
   display: flex;
   grid-column: 3;
   align-self: start;
@@ -404,7 +442,7 @@
   inline-size: 19rem;
   min-width: 0;
   min-block-size: 0;
-  margin-block-start: 0;
+  margin-block-start: var(--wc-writing-panels-gap);
   /* Nunca crece más que la ventana útil: muchas notas o términos scrollean
    * dentro y no empujan la página. */
   max-block-size: var(--wc-writing-viewport-block-size);
