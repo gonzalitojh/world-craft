@@ -12,7 +12,7 @@
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
 import {
   memo,
@@ -292,6 +292,320 @@ function blockPosition(doc: ProseMirrorNode, index: number): number {
   }
 
   return position;
+}
+
+/**
+ * Clave del plugin de vista que separa las páginas de la hoja.
+ *
+ * El plugin solo decora con huecos no editables; nunca transforma el
+ * documento.
+ */
+const pageBreakPluginKey = new PluginKey<readonly PageBreakGap[]>(
+  'wcWritingPageBreaks',
+);
+
+/** Clase de la decoración con el hueco entre dos páginas. */
+const PAGE_GAP_CLASS = 'wc-writing-page-gap';
+
+/** Milímetros a píxeles CSS: una pulgada son 96 px y 25,4 mm. */
+const MM_TO_PX = 96 / 25.4;
+
+/** Separación entre superficies de página, en píxeles. */
+const PAGE_GAP_PX = 24;
+
+/** Espera antes de recalcular los cortes tras un cambio, en ms. */
+const PAGE_BREAK_DEBOUNCE_MS = 160;
+
+/** Bloque de primer nivel medido sobre la hoja, en píxeles. */
+export interface PageBreakBlock {
+  /** Posición del bloque en el documento de ProseMirror. */
+  readonly position: number;
+  /** Distancia al inicio del área de escritura, sin los huecos ya pintados. */
+  readonly top: number;
+  /** Alto del bloque. */
+  readonly height: number;
+}
+
+/** Hueco no editable que empuja un bloque al inicio de la página siguiente. */
+export interface PageBreakGap {
+  /** Posición del bloque empujado en el documento. */
+  readonly position: number;
+  /** Alto del hueco, en píxeles. */
+  readonly height: number;
+}
+
+/** Métricas del papel con las que se calculan los cortes. */
+export interface PageBreakMetrics {
+  /** Alto útil de una página: el papel menos sus márgenes verticales. */
+  readonly contentHeight: number;
+  /** Distancia entre inicios de página consecutivos: papel más hueco. */
+  readonly stride: number;
+}
+
+/**
+ * Calcula los huecos que impiden que un bloque normal cruce el pie de página.
+ *
+ * Los bloques llegan medidos sin huecos y en orden: cada uno se coloca con el
+ * desplazamiento que ya impusieron los anteriores. Si cruzaría el pie de su
+ * página se empuja al inicio de la siguiente con un hueco que rellena el resto
+ * de la página, sus márgenes y la separación. Un bloque más alto que una
+ * página fluye sin hueco (nunca se recorta) y el siguiente vuelve a encajarse
+ * en la página en la que caiga.
+ */
+export function computePageGaps(
+  blocks: readonly PageBreakBlock[],
+  metrics: PageBreakMetrics,
+): PageBreakGap[] {
+  const { contentHeight, stride } = metrics;
+
+  if (contentHeight <= 0 || stride <= 0) {
+    return [];
+  }
+
+  const gaps: PageBreakGap[] = [];
+  let shift = 0;
+
+  for (const block of blocks) {
+    const top = block.top + shift;
+    // El redondeo subpíxel nunca debe llevar la página por debajo de cero.
+    const page = Math.max(0, Math.floor(top / stride));
+    const pageEnd = page * stride + contentHeight;
+    const crossesPage =
+      top >= pageEnd ||
+      (block.height <= contentHeight && top + block.height > pageEnd);
+
+    if (!crossesPage) {
+      continue;
+    }
+
+    const height = (page + 1) * stride - top;
+
+    if (height > 0.5) {
+      gaps.push({ position: block.position, height });
+      shift += height;
+    }
+  }
+
+  return gaps;
+}
+
+/** Opciones del plugin de cortes de página. */
+interface PageBreakPluginOptions {
+  /** Alto del papel elegido, en milímetros. */
+  readonly paperHeightMm: number;
+  /** Separación entre superficies de página, en píxeles. */
+  readonly gapPx: number;
+}
+
+/**
+ * Mide los bloques de primer nivel de la hoja y el alto útil de la página.
+ *
+ * Los huecos ya pintados desplazan los bloques: se descuentan para trabajar
+ * siempre con las posiciones del documento sin cortes. El alto útil sale del
+ * papel elegido menos los márgenes verticales reales del área de escritura.
+ */
+function measurePageBlocks(
+  view: EditorView,
+  paperHeightMm: number,
+  gapPx: number,
+): { blocks: PageBreakBlock[]; metrics: PageBreakMetrics } {
+  const content = view.dom;
+  const style = window.getComputedStyle(content);
+  const paddingTop = Number.parseFloat(style.paddingTop) || 0;
+  const paddingBottom = Number.parseFloat(style.paddingBottom) || 0;
+  const borderTop = Number.parseFloat(style.borderTopWidth) || 0;
+  const contentRect = content.getBoundingClientRect();
+  const origin = contentRect.top + borderTop + paddingTop;
+  const positions: number[] = [];
+
+  view.state.doc.forEach((_node, offset) => {
+    positions.push(offset);
+  });
+
+  const blocks: PageBreakBlock[] = [];
+  let index = 0;
+  let shift = 0;
+
+  for (const child of Array.from(content.children)) {
+    const rect = child.getBoundingClientRect();
+
+    if (child.classList.contains(PAGE_GAP_CLASS)) {
+      shift += rect.height;
+      continue;
+    }
+
+    const position = positions[index];
+
+    index += 1;
+
+    if (position !== undefined) {
+      blocks.push({
+        position,
+        top: rect.top - origin - shift,
+        height: rect.height,
+      });
+    }
+  }
+
+  const pageHeight = paperHeightMm * MM_TO_PX;
+
+  return {
+    blocks,
+    metrics: {
+      contentHeight: pageHeight - paddingTop - paddingBottom,
+      stride: pageHeight + gapPx,
+    },
+  };
+}
+
+/**
+ * Plugin de vista que separa las páginas de la hoja.
+ *
+ * Tras montarse, al cambiar el documento (con debounce) y al redimensionar la
+ * ventana, mide los bloques, calcula los cortes y los publica como
+ * decoraciones no editables: el JSON no cambia y `onChange` no se dispara.
+ */
+function createPageBreakPlugin({
+  paperHeightMm,
+  gapPx,
+}: PageBreakPluginOptions): Plugin<readonly PageBreakGap[]> {
+  return new Plugin<readonly PageBreakGap[]>({
+    key: pageBreakPluginKey,
+    state: {
+      init: () => [],
+      apply(transaction, gaps) {
+        const published = transaction.getMeta(pageBreakPluginKey) as
+          readonly PageBreakGap[] | undefined;
+
+        if (published !== undefined) {
+          return published;
+        }
+
+        // Mientras no se remida, los huecos acompañan al documento para que
+        // ninguna decoración quede fuera de rango.
+        return transaction.docChanged
+          ? gaps.map((entry) => ({
+              ...entry,
+              position: transaction.mapping.map(entry.position),
+            }))
+          : gaps;
+      },
+    },
+    props: {
+      decorations(state) {
+        const gaps = pageBreakPluginKey.getState(state) ?? [];
+
+        if (gaps.length === 0) {
+          return null;
+        }
+
+        return DecorationSet.create(
+          state.doc,
+          gaps.map((entry) =>
+            Decoration.widget(
+              entry.position,
+              () => {
+                const element = document.createElement('div');
+
+                element.className = PAGE_GAP_CLASS;
+                element.setAttribute('aria-hidden', 'true');
+                element.contentEditable = 'false';
+                element.style.blockSize = `${entry.height}px`;
+
+                return element;
+              },
+              {
+                side: -1,
+                ignoreSelection: true,
+                key: `page-gap-${entry.position}-${Math.round(entry.height)}`,
+              },
+            ),
+          ),
+        );
+      },
+    },
+    view(editorView) {
+      let timer: number | null = null;
+      let disposed = false;
+
+      const measure = (): void => {
+        timer = null;
+
+        if (disposed) {
+          return;
+        }
+
+        // Una composición IME a medias mueve el DOM: se espera a que acabe.
+        if (editorView.composing) {
+          timer = window.setTimeout(measure, PAGE_BREAK_DEBOUNCE_MS);
+          return;
+        }
+
+        const { blocks, metrics } = measurePageBlocks(
+          editorView,
+          paperHeightMm,
+          gapPx,
+        );
+        const next = computePageGaps(blocks, metrics);
+        const current = pageBreakPluginKey.getState(editorView.state) ?? [];
+        const unchanged =
+          current.length === next.length &&
+          current.every((entry, index) => {
+            const candidate = next[index];
+
+            return (
+              candidate !== undefined &&
+              candidate.position === entry.position &&
+              Math.abs(candidate.height - entry.height) < 1
+            );
+          });
+
+        if (!unchanged) {
+          editorView.dispatch(
+            editorView.state.tr.setMeta(pageBreakPluginKey, next),
+          );
+        }
+      };
+
+      const schedule = (): void => {
+        if (disposed) {
+          return;
+        }
+
+        if (timer !== null) {
+          window.clearTimeout(timer);
+        }
+
+        timer = window.setTimeout(measure, PAGE_BREAK_DEBOUNCE_MS);
+      };
+
+      const handleResize = (): void => {
+        schedule();
+      };
+
+      window.addEventListener('resize', handleResize);
+      schedule();
+
+      return {
+        update(_view, previousState) {
+          // Solo los cambios del documento alteran las medidas; publicar los
+          // huecos es una transacción con metadatos y no vuelve a programar.
+          if (editorView.state.doc !== previousState.doc) {
+            schedule();
+          }
+        },
+        destroy() {
+          disposed = true;
+          window.removeEventListener('resize', handleResize);
+
+          if (timer !== null) {
+            window.clearTimeout(timer);
+            timer = null;
+          }
+        },
+      };
+    },
+  });
 }
 
 /**
@@ -1624,6 +1938,9 @@ export const WritingChapterPage = memo(function WritingChapterPage({
         // compartido: el ancho nunca lo decide el contenido.
         '--wc-writing-sheet-inline-size': `min(100%, ${writingPaperWidthMm(reading.paperSize)}mm)`,
         '--wc-writing-page-block-size': `${writingPaperHeightMm(reading.paperSize)}mm`,
+        // El hueco entre páginas lo comparten el plugin de cortes, que lo
+        // inserta, y la pintura de las superficies de la hoja.
+        '--wc-writing-page-gap': `${PAGE_GAP_PX}px`,
       }) as CSSProperties,
     [reading],
   );
@@ -1699,6 +2016,40 @@ export const WritingChapterPage = memo(function WritingChapterPage({
       }
     };
   }, [sheetReady]);
+
+  /*
+   * Cortes de página: solo con la hoja y el modo páginas activos. El plugin
+   * mide los bloques y decora el hueco entre páginas sin tocar el documento;
+   * al cambiar de papel se vuelve a registrar para recalcular con el alto
+   * nuevo. En modo continuo se retira y no queda ningún corte ni hueco.
+   *
+   * Depende de valores estables: escribir no re-registra el plugin; sus
+   * cambios llegan por el debounce interno del propio plugin.
+   */
+  useEffect(() => {
+    if (!sheetReady || !reading.pages) {
+      return;
+    }
+
+    const editor = editorRef.current;
+
+    if (editor === null) {
+      return;
+    }
+
+    const plugin = createPageBreakPlugin({
+      paperHeightMm: writingPaperHeightMm(reading.paperSize),
+      gapPx: PAGE_GAP_PX,
+    });
+
+    editor.registerPlugin(plugin);
+
+    return () => {
+      if (!editor.isDestroyed) {
+        editor.unregisterPlugin(pageBreakPluginKey);
+      }
+    };
+  }, [sheetReady, reading.pages, reading.paperSize]);
 
   return (
     <div

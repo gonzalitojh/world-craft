@@ -865,23 +865,49 @@
 }
 
 /*
- * Modo páginas: guías de corte con la proporción del papel elegido sobre la
- * hoja. Son solo fondo decorativo: el documento no se parte ni se transforma y
- * el espaciado entre guías es el alto de una página del tamaño elegido.
+ * Modo páginas: cada página se pinta como una superficie de papel separada de
+ * la siguiente por un hueco, con la proporción del tamaño elegido. Es solo
+ * presentación: el documento no se parte ni se transforma.
+ *
+ * La franja de papel repite el alto de página más el hueco, así que la guía de
+ * corte cae siempre dentro del hueco y nunca sobre el texto. El hueco lo
+ * inserta el plugin de cortes de la página como decoración no editable, con el
+ * mismo valor publicado en --wc-writing-page-gap.
  */
 .wc-writing-chapter-page--pages
   .wc-writing-chapter-page__editor
   .wc-editor__content {
-  /* Al menos una página: con un capítulo corto la primera guía sigue a la
-   * vista y el papel conserva la proporción. Es solo presentación. */
+  --wc-writing-page-stride: calc(
+    var(--wc-writing-page-block-size) + var(--wc-writing-page-gap, 1.5rem)
+  );
+
+  /* Al menos una página: con un capítulo corto la primera superficie sigue a
+   * la vista y el papel conserva la proporción. Es solo presentación. */
   min-block-size: var(--wc-writing-page-block-size);
+  /* El hueco deja ver el lienzo de la página: el papel solo se pinta en su
+   * franja y no como una sábana continua. */
+  background-color: transparent;
   background-image: repeating-linear-gradient(
     to bottom,
-    transparent 0,
-    transparent calc(var(--wc-writing-page-block-size) - 1px),
+    var(--surface-raised) 0,
+    var(--surface-raised) calc(var(--wc-writing-page-block-size) - 1px),
     var(--border) calc(var(--wc-writing-page-block-size) - 1px),
-    var(--border) var(--wc-writing-page-block-size)
+    var(--border) var(--wc-writing-page-block-size),
+    transparent var(--wc-writing-page-block-size),
+    transparent var(--wc-writing-page-stride)
   );
+  box-shadow: none;
+}
+
+/*
+ * Hueco entre páginas: lo pinta el plugin de cortes como decoración no
+ * editable. Su alto lo fija el cálculo de la página; aquí solo se neutraliza
+ * el margen entre bloques para que el desplazamiento sea exactamente el hueco.
+ */
+.wc-writing-chapter-page--pages .wc-editor__content > .wc-writing-page-gap {
+  margin-block: 0;
+  pointer-events: none;
+  user-select: none;
 }
 
 /*
@@ -1473,6 +1499,11 @@
   body:has(.wc-writing-chapter-page--sheet) .wc-mention,
   body:has(.wc-writing-chapter-page--sheet) .wc-menu,
   body:has(.wc-writing-chapter-page--sheet) dialog {
+    display: none;
+  }
+
+  /* Los huecos de página son de pantalla: en papel pagina el navegador. */
+  body:has(.wc-writing-chapter-page--sheet) .wc-writing-page-gap {
     display: none;
   }
 

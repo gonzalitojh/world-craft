@@ -13,7 +13,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import { es as messages } from '@/renderer/messages/es';
-import { WritingChapterPage } from '@/renderer/writing/writing-chapter-page';
+import {
+  WritingChapterPage,
+  computePageGaps,
+} from '@/renderer/writing/writing-chapter-page';
 import type { WritingChapterPageProps } from '@/renderer/writing/writing-chapter-page';
 import {
   ENTITY_LIST_LIMIT_DEFAULT,
@@ -1158,6 +1161,132 @@ describe('página del capítulo', () => {
     expect(pages).not.toBeChecked();
     expect(page).not.toHaveClass('wc-writing-chapter-page--pages');
     expect(editorContent().innerHTML).toBe(before);
+  });
+
+  it('en modo páginas inserta el hueco entre páginas sin tocar el documento', async () => {
+    const saveChapter = vi.fn(
+      async ({ chapterId, document }: WritingChapterSaveInput) =>
+        ipcOk(makeDetail(makeChapter({ id: chapterId }), document)),
+    );
+
+    installWritingApi({
+      getChapter: async ({ chapterId }: WritingChapterGetInput) =>
+        ipcOk(
+          makeDetail(
+            makeChapter({ id: chapterId }),
+            richDocument('Uno\nDos\nTres'),
+          ),
+        ),
+      saveChapter,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(editorContent()).toHaveTextContent('Tres');
+    });
+    // El montaje encola el guardado del documento cargado: se espera a que la
+    // cola quede en reposo para medir solo el efecto de las páginas.
+    expect(
+      await screen.findByText(
+        savedIndicator(BASE_TIME, 0),
+        {},
+        { timeout: 3_000 },
+      ),
+    ).toBeInTheDocument();
+
+    const content = editorContent();
+    const blocks = Array.from(content.children) as HTMLElement[];
+    const savesAfterLoad = saveChapter.mock.calls.length;
+
+    expect(blocks).toHaveLength(3);
+
+    // jsdom no calcula layout: se simula la disposición de los bloques sobre
+    // una hoja A4 para que los cortes tengan medidas reales que leer.
+    const layout = new Map<Element, { top: number; height: number }>([
+      [blocks[0]!, { top: 0, height: 1000 }],
+      [blocks[1]!, { top: 1000, height: 200 }],
+      [blocks[2]!, { top: 1200, height: 100 }],
+    ]);
+    const rect = (top: number, height: number): DOMRect =>
+      ({
+        top,
+        height,
+        bottom: top + height,
+        left: 0,
+        right: 800,
+        width: 800,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      function (this: Element) {
+        if (this === content) {
+          return rect(0, 5000);
+        }
+
+        if (this.classList.contains('wc-writing-page-gap')) {
+          return rect(
+            0,
+            Number.parseFloat((this as HTMLElement).style.blockSize) || 0,
+          );
+        }
+
+        const planned = layout.get(this);
+
+        return planned === undefined
+          ? rect(0, 0)
+          : rect(planned.top, planned.height);
+      },
+    );
+
+    const user = userEvent.setup();
+
+    await openSettings(user);
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
+    );
+
+    const gap = await waitFor(() => {
+      const element = content.querySelector<HTMLElement>(
+        '.wc-writing-page-gap',
+      );
+
+      expect(element).not.toBeNull();
+
+      return element!;
+    });
+
+    // A4 mide 297 mm de papel; sin márgenes medidos el alto útil es el del
+    // papel y el hueco de la primera página llega hasta el inicio de la
+    // segunda, con la separación entre superficies incluida.
+    const a4 = (297 * 96) / 25.4;
+
+    expect(Number.parseFloat(gap.style.blockSize)).toBeCloseTo(
+      a4 + 24 - 1000,
+      1,
+    );
+    expect(gap).toHaveAttribute('aria-hidden', 'true');
+    expect(gap.contentEditable).toBe('false');
+    // El hueco va justo antes del bloque que cruzaba el pie de página.
+    expect(gap.previousElementSibling).toBe(blocks[0]);
+    expect(gap.nextElementSibling).toBe(blocks[1]);
+
+    // Es una decoración: ni el texto ni el guardado cambian.
+    expect(content.textContent).toBe('UnoDosTres');
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
+
+    await user.click(
+      screen.getByRole('checkbox', { name: messages.writing.reading.pages }),
+    );
+
+    // En modo continuo el plugin se retira y con él sus huecos.
+    await waitFor(() => {
+      expect(content.querySelector('.wc-writing-page-gap')).toBeNull();
+    });
+    expect(saveChapter).toHaveBeenCalledTimes(savesAfterLoad);
   });
 
   it('sin distracciones retira la hoja y conserva sus preferencias', async () => {
@@ -3751,5 +3880,82 @@ describe('columna de capítulos del capítulo', () => {
       expect(expand.textContent).toBe('');
       expect(expand.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
     });
+  });
+});
+
+describe('cortes de página', () => {
+  // Una página de 800 px útiles cada 1000 px: el resto son márgenes y hueco.
+  const METRICS = { contentHeight: 800, stride: 1000 };
+
+  it('no abre huecos cuando los bloques caben en su página', () => {
+    expect(
+      computePageGaps(
+        [
+          { position: 0, top: 0, height: 300 },
+          { position: 10, top: 300, height: 500 },
+        ],
+        METRICS,
+      ),
+    ).toEqual([]);
+  });
+
+  it('un bloque que termina justo en el pie no se empuja', () => {
+    expect(
+      computePageGaps([{ position: 0, top: 0, height: 800 }], METRICS),
+    ).toEqual([]);
+  });
+
+  it('empuja al inicio de la página siguiente el bloque que cruza el pie', () => {
+    expect(
+      computePageGaps(
+        [
+          { position: 0, top: 0, height: 700 },
+          { position: 10, top: 700, height: 200 },
+        ],
+        METRICS,
+      ),
+    ).toEqual([{ position: 10, height: 300 }]);
+  });
+
+  it('acumula el desplazamiento de los huecos anteriores', () => {
+    // Sin el primer hueco el tercer bloque cabría (1550 + 100 < 1800); con
+    // los 300 px del empuje anterior cruza el pie y vuelve a empujarse.
+    expect(
+      computePageGaps(
+        [
+          { position: 0, top: 0, height: 700 },
+          { position: 10, top: 700, height: 200 },
+          { position: 20, top: 1550, height: 100 },
+        ],
+        METRICS,
+      ),
+    ).toEqual([
+      { position: 10, height: 300 },
+      { position: 20, height: 150 },
+    ]);
+  });
+
+  it('un bloque más alto que la página fluye sin hueco y el siguiente se reencaja', () => {
+    expect(
+      computePageGaps(
+        [
+          { position: 0, top: 0, height: 1900 },
+          { position: 10, top: 1900, height: 200 },
+        ],
+        METRICS,
+      ),
+    ).toEqual([{ position: 10, height: 100 }]);
+  });
+
+  it('sin alto útil o sin avance entre páginas no hay cortes', () => {
+    for (const metrics of [
+      { contentHeight: 0, stride: 1000 },
+      { contentHeight: -10, stride: 1000 },
+      { contentHeight: 800, stride: 0 },
+    ]) {
+      expect(
+        computePageGaps([{ position: 0, top: 0, height: 500 }], metrics),
+      ).toEqual([]);
+    }
   });
 });
