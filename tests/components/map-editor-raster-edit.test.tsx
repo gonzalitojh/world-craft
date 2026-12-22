@@ -1274,7 +1274,7 @@ describe('editor raster: página con salida y conflicto', () => {
     ).toBeInTheDocument();
   });
 
-  it('exporta el documento raster como PNG y anuncia el archivo guardado', async () => {
+  it('exporta el documento raster como PNG, anuncia el archivo y captura la miniatura', async () => {
     const user = userEvent.setup();
     const onNotify = vi.fn();
     const exportMap = vi.fn(async () => ({
@@ -1315,12 +1315,20 @@ describe('editor raster: página con salida y conflicto', () => {
       'success',
       messages.maps.editor.export.success('Costa raster.png'),
     );
+    await waitFor(() => {
+      expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledWith({
+        worldId: 'world-1',
+        id: 'map-raster',
+        content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+      });
+    });
   });
 
-  it('cancelar el diálogo nativo de exportación no muestra error', async () => {
+  it('cancelar el diálogo nativo de exportación no muestra error ni captura la miniatura', async () => {
     const user = userEvent.setup();
     const onNotify = vi.fn();
 
+    vi.mocked(exportRasterMapThumbnail).mockClear();
     window.worldCraft.maps.export = vi.fn(async () => ({
       ok: true as const,
       data: { status: 'cancelled' as const },
@@ -1346,7 +1354,72 @@ describe('editor raster: página con salida y conflicto', () => {
     await waitFor(() => {
       expect(window.worldCraft.maps.export).toHaveBeenCalledTimes(1);
     });
+    // La exportación terminó (el botón deja de estar ocupado) sin capturar.
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.editor.export.submit,
+        }),
+      ).toBeEnabled();
+    });
     expect(onNotify).not.toHaveBeenCalled();
+    expect(exportRasterMapThumbnail).not.toHaveBeenCalled();
+    expect(window.worldCraft.maps.setThumbnail).not.toHaveBeenCalled();
+  });
+
+  it('exportar dos veces sin cambios no duplica la captura de la miniatura', async () => {
+    const user = userEvent.setup();
+
+    vi.mocked(exportRasterMapThumbnail).mockClear();
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail()}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.editor.export.submit,
+        }),
+      ).toBeEnabled();
+    });
+
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.export.submit,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(window.worldCraft.maps.export).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.editor.export.submit,
+        }),
+      ).toBeEnabled();
+    });
+
+    // El documento no cambió: el segundo export no recaptura.
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+    expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(1);
   });
 
   it('un PNG que supera el máximo se rechaza sin llamar al canal', async () => {
@@ -1383,10 +1456,11 @@ describe('editor raster: página con salida y conflicto', () => {
     expect(exportMap).not.toHaveBeenCalled();
   });
 
-  it('un fallo de escritura del canal se comunica como error', async () => {
+  it('un fallo de escritura del canal se comunica como error sin capturar la miniatura', async () => {
     const user = userEvent.setup();
     const onNotify = vi.fn();
 
+    vi.mocked(exportRasterMapThumbnail).mockClear();
     window.worldCraft.maps.export = vi.fn(async () => ({
       ok: false as const,
       error: { code: 'INTERNAL_ERROR' as const },
@@ -1415,6 +1489,15 @@ describe('editor raster: página con salida y conflicto', () => {
         messages.maps.editor.export.writeError,
       );
     });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', {
+          name: messages.maps.editor.export.submit,
+        }),
+      ).toBeEnabled();
+    });
+    expect(exportRasterMapThumbnail).not.toHaveBeenCalled();
+    expect(window.worldCraft.maps.setThumbnail).not.toHaveBeenCalled();
   });
 
   describe('guardia al cerrar la pestaña', () => {

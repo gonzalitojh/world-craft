@@ -506,7 +506,8 @@ export interface RasterEditorActions {
   /** Rehace la última operación deshecha de la sesión. */
   readonly redo: () => void;
   /**
-   * Regenera la miniatura del documento actual (reintento desde la vista).
+   * Regenera la miniatura del documento actual si cambió desde la última
+   * captura confirmada (reintento desde la vista).
    */
   readonly captureThumbnail: () => void;
 }
@@ -545,6 +546,8 @@ export function useRasterEditor({
   const thumbnailRef = useRef<RasterThumbnailState>('idle');
   /** Documento al que corresponde la última miniatura confirmada. */
   const lastThumbnailDocumentRef = useRef<MapDocumentV4 | null>(null);
+  /** Última petición recibida con una captura de miniatura en vuelo. */
+  const pendingThumbnailDocumentRef = useRef<MapDocumentV4 | null>(null);
   const lastOpacityAnnouncementRef = useRef<string | null>(null);
   const autosaveRef = useRef<MapAutosaveController<MapDocumentV4> | null>(null);
   const undoStackRef = useRef<MapV4Operation[]>([]);
@@ -819,10 +822,17 @@ export function useRasterEditor({
     pathRef.current = EMPTY_PATH;
     setPathState(EMPTY_PATH);
     pathPreviousLayerRef.current = null;
-    // La miniatura describe el documento anterior: se descarta su estado.
-    thumbnailRef.current = 'idle';
+    // La miniatura describe el documento anterior: se descarta su estado y
+    // la última petición en cola. Con una captura en vuelo se conserva el
+    // cerrojo: su resultado se descartará por identidad y su drenaje lo
+    // liberará al terminar.
     lastThumbnailDocumentRef.current = null;
-    setThumbnail('idle');
+    pendingThumbnailDocumentRef.current = null;
+
+    if (thumbnailRef.current !== 'pending') {
+      thumbnailRef.current = 'idle';
+      setThumbnail('idle');
+    }
     // El historial pertenece a la sesión del documento anterior: se descarta.
     resetHistory();
 
@@ -1086,24 +1096,29 @@ export function useRasterEditor({
   /**
    * Regenera la miniatura del documento indicado.
    *
-   * Solo se invoca tras un guardado explícito o una acción del usuario. Marca
-   * el estado como `pending` de forma síncrona para no duplicar capturas
-   * concurrentes y nunca bloquea el guardado: cualquier fallo deja `error`.
-   * Si el mapa cambia en vuelo, el resultado se descarta sin escribir estado.
+   * Solo se invoca tras un guardado explícito, una exportación o una acción
+   * del usuario. Nunca hay dos capturas a la vez: si llega una petición nueva
+   * mientras otra está en vuelo, se recuerda la última y se lanza al terminar.
+   * Marca el estado como `pending` de forma síncrona y nunca bloquea el
+   * guardado: cualquier fallo deja `error`. Si el mapa o el documento cambian
+   * en vuelo, el resultado se descarta sin escribir estado.
    */
-  const captureThumbnailFor = useCallback(
-    async (document: MapDocumentV4): Promise<void> => {
-      if (thumbnailRef.current === 'pending') {
-        return;
-      }
+  const captureThumbnailFor = useCallback((document: MapDocumentV4): void => {
+    // Última petición ganadora: con una captura en vuelo solo se recuerda.
+    if (thumbnailRef.current === 'pending') {
+      pendingThumbnailDocumentRef.current = document;
 
+      return;
+    }
+
+    const run = async (target: MapDocumentV4): Promise<void> => {
       thumbnailRef.current = 'pending';
       setThumbnail('pending');
 
-      const target = idsRef.current;
+      const ids = idsRef.current;
 
       try {
-        const composed = await exportRasterMapThumbnail(document);
+        const composed = await exportRasterMapThumbnail(target);
 
         if (composed.status !== 'ready') {
           throw new Error('La miniatura no se pudo componer.');
@@ -1116,8 +1131,8 @@ export function useRasterEditor({
         }
 
         const result = await api.setThumbnail({
-          worldId: target.worldId,
-          id: target.mapId,
+          worldId: ids.worldId,
+          id: ids.mapId,
           content: composed.content,
         });
 
@@ -1125,41 +1140,68 @@ export function useRasterEditor({
           throw new Error('El proceso principal no guardó la miniatura.');
         }
 
-        // Un cambio de mapa en vuelo invalida el resultado: no se escribe.
+        // Un cambio de mapa o de documento en vuelo invalida el resultado:
+        // la miniatura pertenece a una versión que ya no se está editando.
         if (
-          idsRef.current.worldId !== target.worldId ||
-          idsRef.current.mapId !== target.mapId
+          !mountedRef.current ||
+          idsRef.current.worldId !== ids.worldId ||
+          idsRef.current.mapId !== ids.mapId ||
+          documentRef.current !== target
         ) {
           return;
         }
 
-        if (!mountedRef.current) {
-          return;
-        }
-
-        lastThumbnailDocumentRef.current = document;
+        lastThumbnailDocumentRef.current = target;
         thumbnailRef.current = 'success';
         setThumbnail('success');
       } catch {
-        if (!mountedRef.current) {
-          return;
-        }
-
-        // Un cambio de mapa en vuelo descarta también el error: pertenece al
-        // documento anterior.
+        // El error solo se publica si el mapa y el documento capturados siguen
+        // siendo los actuales; si no, pertenece a una versión anterior.
         if (
-          idsRef.current.worldId !== target.worldId ||
-          idsRef.current.mapId !== target.mapId
+          mountedRef.current &&
+          idsRef.current.worldId === ids.worldId &&
+          idsRef.current.mapId === ids.mapId &&
+          documentRef.current === target
         ) {
-          return;
+          thumbnailRef.current = 'error';
+          setThumbnail('error');
         }
-
-        thumbnailRef.current = 'error';
-        setThumbnail('error');
+      } finally {
+        drain();
       }
-    },
-    [],
-  );
+    };
+
+    const drain = (): void => {
+      const pending = pendingThumbnailDocumentRef.current;
+
+      pendingThumbnailDocumentRef.current = null;
+
+      if (!mountedRef.current) {
+        return;
+      }
+
+      // Solo se relanza lo pendiente si sigue siendo útil: el documento
+      // actual y sin miniatura confirmada. Un fallo no se re-encola solo.
+      if (
+        pending !== null &&
+        pending === documentRef.current &&
+        pending !== lastThumbnailDocumentRef.current
+      ) {
+        void run(pending);
+
+        return;
+      }
+
+      // Un resultado descartado deja el cerrojo tomado: se libera para no
+      // bloquear capturas futuras.
+      if (thumbnailRef.current === 'pending') {
+        thumbnailRef.current = 'idle';
+        setThumbnail('idle');
+      }
+    };
+
+    void run(document);
+  }, []);
 
   /**
    * Regenera la miniatura solo si el documento actual aún no la tiene.
@@ -1167,14 +1209,15 @@ export function useRasterEditor({
    * Los documentos v4 son inmutables, así que comparar por identidad evita
    * capturas duplicadas en guardados explícitos consecutivos sin cambios y,
    * a la vez, actualiza la miniatura cuando el autosave ya persistió el
-   * contenido y el guardado explícito no tiene nada que escribir.
+   * contenido y el guardado explícito no tiene nada que escribir. Tras un
+   * error sí se reintenta: el documento fallido nunca se marcó.
    */
   const captureThumbnailIfStale = useCallback((): void => {
     if (lastThumbnailDocumentRef.current === documentRef.current) {
       return;
     }
 
-    void captureThumbnailFor(documentRef.current);
+    captureThumbnailFor(documentRef.current);
   }, [captureThumbnailFor]);
 
   const saveNow = useCallback(async (): Promise<MapAutosaveSnapshot> => {
@@ -1281,6 +1324,17 @@ export function useRasterEditor({
         setMeasureState(EMPTY_MEASURE);
         strokeRef.current = EMPTY_STROKE;
         setStrokeState(EMPTY_STROKE);
+        // La miniatura describe el documento anterior: se descarta su estado y
+        // la última petición en cola. Con una captura en vuelo se conserva el
+        // cerrojo: su resultado se descartará por identidad y su drenaje lo
+        // liberará al terminar.
+        lastThumbnailDocumentRef.current = null;
+        pendingThumbnailDocumentRef.current = null;
+
+        if (thumbnailRef.current !== 'pending') {
+          thumbnailRef.current = 'idle';
+          setThumbnail('idle');
+        }
         // Al recargar desde el servidor el historial de sesión queda obsoleto.
         resetHistory();
         autosaveRef.current?.markSaved(detail.revision);
@@ -1985,8 +2039,10 @@ export function useRasterEditor({
   }, [announce, applyDocument, pushUndoOperation, syncHistoryFlags]);
 
   const captureThumbnail = useCallback((): void => {
-    void captureThumbnailFor(documentRef.current);
-  }, [captureThumbnailFor]);
+    // Reintento desde la vista: no recaptura si el documento no cambió desde
+    // la última miniatura confirmada.
+    captureThumbnailIfStale();
+  }, [captureThumbnailIfStale]);
 
   return {
     state: {

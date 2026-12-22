@@ -209,6 +209,9 @@ export function MapEditorRasterPage({
         'success',
         messages.maps.editor.export.success(response.data.fileName),
       );
+      // El PNG ya está en disco: se regenera la miniatura del mapa solo si el
+      // documento cambió desde la última captura confirmada.
+      editor.actions.captureThumbnail();
     } catch {
       onNotify('error', messages.maps.editor.export.error);
     } finally {

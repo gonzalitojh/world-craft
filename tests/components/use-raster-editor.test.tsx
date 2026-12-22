@@ -2460,6 +2460,297 @@ describe('miniatura del mapa (#221)', () => {
     });
   });
 
+  type ThumbnailExportResult = Awaited<
+    ReturnType<typeof exportRasterMapThumbnail>
+  >;
+
+  const READY_THUMBNAIL: ThumbnailExportResult = {
+    status: 'ready',
+    content: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+  };
+
+  interface Deferred<T> {
+    readonly promise: Promise<T>;
+    readonly resolve: (value: T) => void;
+  }
+
+  /** Promesa controlada para mantener una captura en vuelo dentro del test. */
+  function deferred<T>(): Deferred<T> {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((promiseResolve) => {
+      resolve = promiseResolve;
+    });
+
+    return { promise, resolve };
+  }
+
+  it('una petición durante la captura en vuelo relanza solo la última y una vez', async () => {
+    const first = deferred<ThumbnailExportResult>();
+    const second = deferred<ThumbnailExportResult>();
+
+    vi.mocked(exportRasterMapThumbnail)
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(2);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(3);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(4);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    // La primera captura sigue en vuelo: las peticiones solo quedan en cola.
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      first.resolve(READY_THUMBNAIL);
+      await first.promise;
+    });
+
+    // Exactamente una captura extra y con el último documento (no dos).
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(exportRasterMapThumbnail).mock.calls[1]?.[0],
+    ).toMatchObject({ canvas: { metersPerPixel: 4 } });
+
+    await act(async () => {
+      second.resolve(READY_THUMBNAIL);
+      await second.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('success');
+    });
+
+    // Sin cambios en el documento no se vuelve a capturar.
+    act(() => {
+      result.current.actions.captureThumbnail();
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+  });
+
+  it('un resultado de un documento anterior no marca success ni bloquea el estado', async () => {
+    const first = deferred<ThumbnailExportResult>();
+
+    vi.mocked(exportRasterMapThumbnail).mockReturnValueOnce(first.promise);
+
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(2);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    // El documento cambia mientras la captura del anterior sigue en vuelo.
+    act(() => {
+      result.current.actions.setMetersPerPixel(3);
+    });
+
+    await act(async () => {
+      first.resolve(READY_THUMBNAIL);
+      await first.promise;
+    });
+
+    // El resultado obsoleto se descarta: ni éxito ni cerrojo tomado.
+    expect(result.current.state.thumbnail).toBe('idle');
+
+    act(() => {
+      result.current.actions.captureThumbnail();
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('success');
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(exportRasterMapThumbnail).mock.calls[1]?.[0],
+    ).toMatchObject({ canvas: { metersPerPixel: 3 } });
+  });
+
+  it('un pendiente que falla no se re-encola en bucle', async () => {
+    const first = deferred<ThumbnailExportResult>();
+
+    vi.mocked(exportRasterMapThumbnail)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ status: 'unavailable' });
+
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(2);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    act(() => {
+      result.current.actions.setMetersPerPixel(3);
+    });
+
+    await act(async () => {
+      await result.current.actions.saveNow();
+    });
+
+    await act(async () => {
+      first.resolve(READY_THUMBNAIL);
+      await first.promise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.state.thumbnail).toBe('error');
+    });
+
+    // El pendiente se intenta una vez: no hay reintento automático en bucle.
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['discardChanges', 'reloadAfterConflict'] as const)(
+    '%s reinicia el estado de la miniatura y un guardado posterior vuelve a capturar',
+    async (action) => {
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.setMetersPerPixel(2);
+      });
+
+      await act(async () => {
+        await result.current.actions.saveNow();
+      });
+
+      await waitFor(() => {
+        expect(result.current.state.thumbnail).toBe('success');
+      });
+      expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+      expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await result.current.actions[action]();
+      });
+
+      expect(result.current.state.thumbnail).toBe('idle');
+
+      act(() => {
+        result.current.actions.setMetersPerPixel(4);
+      });
+
+      await act(async () => {
+        await result.current.actions.saveNow();
+      });
+
+      await waitFor(() => {
+        expect(result.current.state.thumbnail).toBe('success');
+      });
+      expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+      expect(window.worldCraft.maps.setThumbnail).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each(['discardChanges', 'reloadAfterConflict'] as const)(
+    '%s con una captura en vuelo no libera el cerrojo ni inicia una captura concurrente',
+    async (action) => {
+      const first = deferred<ThumbnailExportResult>();
+      const second = deferred<ThumbnailExportResult>();
+
+      vi.mocked(exportRasterMapThumbnail)
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.setMetersPerPixel(2);
+      });
+
+      await act(async () => {
+        await result.current.actions.saveNow();
+      });
+      expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+
+      // Recarga desde el servidor mientras la captura sigue en vuelo.
+      await act(async () => {
+        await result.current.actions[action]();
+      });
+
+      // El cerrojo se conserva: la vista sigue en `pending`, no en `idle`.
+      expect(result.current.state.thumbnail).toBe('pending');
+
+      act(() => {
+        result.current.actions.setMetersPerPixel(5);
+      });
+
+      await act(async () => {
+        await result.current.actions.saveNow();
+      });
+
+      // La petición del guardado queda en cola: no hay captura concurrente.
+      expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        first.resolve(READY_THUMBNAIL);
+        await first.promise;
+      });
+
+      // La captura vieja se descarta y se ejecuta como máximo una extra,
+      // con el documento más reciente.
+      expect(exportRasterMapThumbnail).toHaveBeenCalledTimes(2);
+      expect(
+        vi.mocked(exportRasterMapThumbnail).mock.calls[1]?.[0],
+      ).toMatchObject({ canvas: { metersPerPixel: 5 } });
+
+      await act(async () => {
+        second.resolve(READY_THUMBNAIL);
+        await second.promise;
+      });
+
+      await waitFor(() => {
+        expect(result.current.state.thumbnail).toBe('success');
+      });
+    },
+  );
+
   it('captura el documento guardado tras un guardado explícito', async () => {
     const { result } = renderHook(() => useRasterEditor(options()), {
       wrapper,
