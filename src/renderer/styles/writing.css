@@ -1048,7 +1048,7 @@
 
 /* Dentro de la tarjeta el textarea pierde su caja: el borde, el fondo y el
  * radio los aporta la superficie. `rows` fija el alto y el ancho lo manda la
- * columna, así que no se redimensiona. El anillo de foco global se conserva. */
+ * columna, así que no se redimensiona. */
 .wc-writing-margin-notes .wc-field__control--area {
   padding: 0;
   border: 0;
@@ -1061,6 +1061,23 @@
 .wc-writing-margin-notes
   .wc-field__control--area:hover:not(:disabled):not([readonly]) {
   border-color: transparent;
+}
+
+/*
+ * Sin recuadro de foco: ni la tarjeta por :focus-within ni el textarea por
+ * :focus/:focus-visible se remarcan. El texto editable conserva su indicador
+ * nativo (caret y selección) y la pista de teclado se limita al título. El
+ * contorno transparente mantiene el indicador en modo de contraste alto.
+ */
+.wc-writing-margin-notes:focus-within,
+.wc-writing-margin-notes .wc-field__control--area:focus,
+.wc-writing-margin-notes .wc-field__control--area:focus-visible {
+  outline-color: transparent;
+}
+
+/* Pista sutil de teclado: el título de la tarjeta se tiñe con el acento. */
+.wc-writing-margin-notes:focus-within .wc-writing-margin-notes__title {
+  color: var(--accent);
 }
 
 /* Estado del guardado: un icono discreto junto al título. El texto solo

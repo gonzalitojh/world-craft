@@ -2997,8 +2997,7 @@
   font-size: var(--text-lg);
   line-height: var(--leading-relaxed);
   /* Se conservan intactos, heredados de la regla compartida, el alto
-   * (12rem/32rem), el padding, el overflow y el foco visible
-   * (`:focus-visible` con outline de `--focus`): no se redeclarán. */
+   * (12rem/32rem), el padding y el overflow: no se redeclarán. */
 }
 
 .wc-page--entity
@@ -3665,9 +3664,11 @@
   border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
+/* El área editable no dibuja el recuadro de foco: el caret y la selección
+ * señalan el foco del texto y los controles de la barra conservan su propio
+ * anillo. El contorno transparente mantiene la pista en contraste alto. */
 .wc-editor__content:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-color: transparent;
 }
 
 .wc-editor__content > * + * {
