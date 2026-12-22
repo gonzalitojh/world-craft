@@ -1343,7 +1343,7 @@ describe('handlers IPC de escritura: exportación', () => {
         .success,
     ).toBe(false);
     expect(
-      handler.schema.safeParse({ ...payload, format: 'pdf' }).success,
+      handler.schema.safeParse({ ...payload, format: 'odt' }).success,
     ).toBe(false);
     expect(
       handler.schema.safeParse({ ...payload, content: new Uint8Array() })

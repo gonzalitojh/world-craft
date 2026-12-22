@@ -870,10 +870,11 @@ describe('contrato de exportación de capítulos', () => {
     expect(isWritingExportFormat('text')).toBe(true);
     expect(isWritingExportFormat('docx')).toBe(true);
     expect(isWritingExportFormat('epub')).toBe(true);
+    expect(isWritingExportFormat('pdf')).toBe(true);
   });
 
   it('rechaza formatos no soportados', () => {
-    expect(isWritingExportFormat('pdf')).toBe(false);
+    expect(isWritingExportFormat('odt')).toBe(false);
     expect(isWritingExportFormat(undefined)).toBe(false);
     expect(isWritingExportFormat(null)).toBe(false);
     expect(isWritingExportFormat('DOCX')).toBe(false);

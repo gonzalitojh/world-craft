@@ -2320,6 +2320,7 @@ export const es = {
         text: 'Texto plano',
         docx: 'Word (.docx)',
         epub: 'EPUB (.epub)',
+        pdf: 'PDF (.pdf)',
       },
       nameLabel: 'Nombre del archivo',
       nameHint: (max: string): string =>

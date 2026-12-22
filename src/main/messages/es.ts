@@ -31,6 +31,7 @@ export interface MainMessages {
       readonly text: string;
       readonly docx: string;
       readonly epub: string;
+      readonly pdf: string;
     };
   };
   readonly maps: {
@@ -139,6 +140,7 @@ export const messages: MainMessages = {
       text: 'Texto plano',
       docx: 'Documento Word',
       epub: 'Libro electrónico',
+      pdf: 'Documento PDF',
     },
   },
   maps: {

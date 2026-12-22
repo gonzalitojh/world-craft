@@ -141,15 +141,17 @@ export const WRITING_LEXICON_TERMS_MAX_PER_WORLD = 5_000;
 /**
  * Formatos de exportación admitidos. El texto visible se traduce en la UI.
  *
- * `markdown` y `text` viajan como el manuscrito ya serializado; `docx` y `epub`
- * viajan como un manifiesto JSON UTF-8 del libro que el proceso principal
- * valida y empaqueta en un ZIP.
+ * `markdown` y `text` viajan como el manuscrito ya serializado; `docx`, `epub` y
+ * `pdf` viajan como un manifiesto JSON UTF-8 del libro que el proceso principal
+ * valida. Solo `docx` y `epub` se empaquetan en un ZIP: el PDF se genera en el
+ * proceso principal a partir del HTML/XHTML serializado.
  */
 export const WRITING_EXPORT_FORMATS = [
   'markdown',
   'text',
   'docx',
   'epub',
+  'pdf',
 ] as const;
 
 export type WritingExportFormat = (typeof WRITING_EXPORT_FORMATS)[number];
@@ -160,8 +162,9 @@ export const WRITING_EXPORT_FILE_NAME_MAX_LENGTH = 120;
 /**
  * Tamaño máximo del contenido exportado: 8 MiB.
  *
- * En `markdown` y `text` son bytes de texto UTF-8; en `docx` y `epub` son los
- * bytes UTF-8 del manifiesto JSON del libro antes de empaquetarse.
+ * En `markdown` y `text` son bytes de texto UTF-8; en `docx`, `epub` y `pdf` son
+ * los bytes UTF-8 del manifiesto JSON del libro antes de empaquetarse o
+ * imprimirse.
  */
 export const WRITING_EXPORT_MAX_BYTES = 8 * 1024 * 1024;
 

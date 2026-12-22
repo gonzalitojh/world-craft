@@ -209,8 +209,8 @@ export function assertValidWritingExportInput(
  * Compone el nombre por defecto de la exportación con su extensión.
  *
  * Se descarta una extensión final conocida (`.md`, `.markdown`, `.txt`,
- * `.text`, `.docx`, `.epub`) por si llega en el nombre sugerido y se sanea
- * para Windows: nunca se devuelve una ruta.
+ * `.text`, `.docx`, `.epub`, `.pdf`) por si llega en el nombre sugerido y se
+ * sanea para Windows: nunca se devuelve una ruta.
  */
 export function buildWritingExportFileName(
   format: WritingExportFormat,
@@ -218,7 +218,7 @@ export function buildWritingExportFileName(
 ): string {
   const withoutExtension = suggestedName
     .trim()
-    .replace(/\.(md|markdown|txt|text|docx|epub)$/i, '');
+    .replace(/\.(md|markdown|txt|text|docx|epub|pdf)$/i, '');
   const safe = sanitizeWindowsFileName(
     withoutExtension,
     WRITING_FILE_NAME_FALLBACK,

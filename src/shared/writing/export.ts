@@ -1,6 +1,7 @@
 /**
  * Serializadores puros del manuscrito de escritura a Markdown, texto plano,
- * XHTML y OOXML, más el manifiesto JSON que empaqueta el proceso principal.
+ * XHTML y OOXML, más el manifiesto JSON que empaqueta o imprime el proceso
+ * principal y las opciones de la exportación PDF.
  *
  * Este módulo no conoce Electron, el DOM ni Node: recibe el documento
  * enriquecido (JSON de ProseMirror) y devuelve una cadena. Tampoco filtra
@@ -30,6 +31,11 @@ import {
   WRITING_CHAPTER_TITLE_MAX_LENGTH,
   type WritingExportFormat,
 } from '../contracts/writing';
+import {
+  normalizeWritingPaperSize,
+  writingPaperPageSizeCss,
+  type WritingPaperSize,
+} from './paper';
 
 /** Libro que se exporta: título y descripción corta opcional. */
 export interface WritingExportBook {
@@ -52,10 +58,182 @@ export interface WritingExportChapter {
   readonly document: EntityRichTextDocument | null;
 }
 
-/** Opciones de composición de la exportación. */
+/**
+ * Opciones de composición de la exportación.
+ *
+ * Se mantienen compatibles con los formatos y opciones existentes: las
+ * opciones PDF solo se aplican al formato `pdf` y el resto las ignora.
+ */
 export interface WritingExportOptions {
   /** Omite capítulos sin resumen ni contenido visible. Por defecto false. */
   readonly omitEmptyChapters?: boolean | undefined;
+  /** Opciones propias de la exportación PDF. */
+  readonly pdf?: WritingPdfExportOptions | undefined;
+}
+
+/** Márgenes PDF en milímetros, uno por lado de la hoja. */
+export interface WritingPdfMargins {
+  readonly topMm: number;
+  readonly rightMm: number;
+  readonly bottomMm: number;
+  readonly leftMm: number;
+}
+
+/**
+ * Opciones de la exportación PDF.
+ *
+ * El tamaño de papel sale del módulo compartido de papel y los márgenes se
+ * expresan en milímetros. Un valor desconocido no lanza: se normaliza con
+ * `normalizeWritingPdfExportOptions`.
+ */
+export interface WritingPdfExportOptions {
+  /** Tamaño de papel; un valor desconocido cae en A4. */
+  readonly paperSize?: WritingPaperSize | undefined;
+  /** Márgenes en milímetros; cada lado ausente usa el valor por defecto. */
+  readonly marginsMm?: Partial<WritingPdfMargins> | undefined;
+  /** Incluye el título numerado de cada capítulo. Por defecto true. */
+  readonly includeChapterTitles?: boolean | undefined;
+  /** Empieza cada capítulo en una página nueva. Por defecto true. */
+  readonly pageBreakBetweenChapters?: boolean | undefined;
+}
+
+/** Opciones PDF ya normalizadas, listas para el generador del main. */
+export interface WritingPdfExportSettings {
+  readonly paperSize: WritingPaperSize;
+  readonly marginsMm: WritingPdfMargins;
+  readonly includeChapterTitles: boolean;
+  readonly pageBreakBetweenChapters: boolean;
+}
+
+/** Margen PDF mínimo por lado, en milímetros: sin margen. */
+export const WRITING_PDF_MARGIN_MIN_MM = 0;
+
+/**
+ * Margen PDF máximo por lado, en milímetros.
+ *
+ * Con 50 mm por lado la caja de texto sigue siendo legible incluso en A5
+ * (148 mm de ancho); por encima, la página quedaría prácticamente vacía.
+ */
+export const WRITING_PDF_MARGIN_MAX_MM = 50;
+
+/** Márgenes PDF por defecto: 20 mm por lado. */
+export const WRITING_PDF_MARGINS_DEFAULT: WritingPdfMargins = Object.freeze({
+  topMm: 20,
+  rightMm: 20,
+  bottomMm: 20,
+  leftMm: 20,
+});
+
+/** Inclusión del título de capítulo activada por defecto. */
+export const WRITING_PDF_INCLUDE_CHAPTER_TITLES_DEFAULT = true;
+
+/** Salto de página entre capítulos activado por defecto. */
+export const WRITING_PDF_PAGE_BREAK_BETWEEN_CHAPTERS_DEFAULT = true;
+
+/** Indica si un valor es un margen PDF admitido, en milímetros. */
+export function isWritingPdfMarginMm(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= WRITING_PDF_MARGIN_MIN_MM &&
+    value <= WRITING_PDF_MARGIN_MAX_MM
+  );
+}
+
+/** Indica si un valor tiene los cuatro márgenes PDF dentro del rango. */
+export function isWritingPdfMargins(
+  value: unknown,
+): value is WritingPdfMargins {
+  return (
+    isRecord(value) &&
+    isWritingPdfMarginMm(value.topMm) &&
+    isWritingPdfMarginMm(value.rightMm) &&
+    isWritingPdfMarginMm(value.bottomMm) &&
+    isWritingPdfMarginMm(value.leftMm)
+  );
+}
+
+/**
+ * Normaliza márgenes PDF.
+ *
+ * Un número finito fuera de rango se recorta al límite; un lado que no es
+ * número cae en su valor por defecto. Nunca lanza.
+ */
+export function normalizeWritingPdfMargins(value: unknown): WritingPdfMargins {
+  const record = isRecord(value) ? value : {};
+
+  return {
+    topMm: normalizePdfMargin(record.topMm, WRITING_PDF_MARGINS_DEFAULT.topMm),
+    rightMm: normalizePdfMargin(
+      record.rightMm,
+      WRITING_PDF_MARGINS_DEFAULT.rightMm,
+    ),
+    bottomMm: normalizePdfMargin(
+      record.bottomMm,
+      WRITING_PDF_MARGINS_DEFAULT.bottomMm,
+    ),
+    leftMm: normalizePdfMargin(
+      record.leftMm,
+      WRITING_PDF_MARGINS_DEFAULT.leftMm,
+    ),
+  };
+}
+
+/**
+ * Normaliza las opciones de exportación PDF.
+ *
+ * El papel desconocido cae en A4, los márgenes se recortan a su rango y las
+ * banderas no booleanas usan su valor por defecto. Nunca lanza.
+ */
+export function normalizeWritingPdfExportOptions(
+  value?: WritingPdfExportOptions | null,
+): WritingPdfExportSettings {
+  const record = isRecord(value) ? value : {};
+
+  return {
+    paperSize: normalizeWritingPaperSize(record.paperSize),
+    marginsMm: normalizeWritingPdfMargins(record.marginsMm),
+    includeChapterTitles: readPdfFlag(
+      record.includeChapterTitles,
+      WRITING_PDF_INCLUDE_CHAPTER_TITLES_DEFAULT,
+    ),
+    pageBreakBetweenChapters: readPdfFlag(
+      record.pageBreakBetweenChapters,
+      WRITING_PDF_PAGE_BREAK_BETWEEN_CHAPTERS_DEFAULT,
+    ),
+  };
+}
+
+/**
+ * Regla CSS `@page` para imprimir el HTML del libro como PDF.
+ *
+ * Declara el tamaño de la hoja (el mismo del módulo compartido de papel) y los
+ * márgenes normalizados en milímetros, en orden vertical/horizontal.
+ */
+export function writingPdfPageCss(
+  value?: WritingPdfExportOptions | null,
+): string {
+  const settings = normalizeWritingPdfExportOptions(value);
+  const { topMm, rightMm, bottomMm, leftMm } = settings.marginsMm;
+
+  return `@page { size: ${writingPaperPageSizeCss(
+    settings.paperSize,
+  )}; margin: ${topMm}mm ${rightMm}mm ${bottomMm}mm ${leftMm}mm; }`;
+}
+
+function normalizePdfMargin(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+
+  return Math.min(
+    WRITING_PDF_MARGIN_MAX_MM,
+    Math.max(WRITING_PDF_MARGIN_MIN_MM, value),
+  );
+}
+
+function readPdfFlag(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
 }
 
 /**
@@ -95,11 +273,11 @@ export function serializeWritingDocumentText(
 /**
  * Compone la exportación completa de un libro en el formato pedido.
  *
- * Markdown y texto se serializan aquí; `docx` y `epub` devuelven el manifiesto
- * JSON del libro, que el proceso principal valida y empaqueta. Un formato
- * desconocido en tiempo de ejecución cae en texto sin lanzar, igual que un
- * documento inválido produce cuerpo vacío. El resultado no termina con salto
- * de línea.
+ * Markdown y texto se serializan aquí; `docx`, `epub` y `pdf` devuelven el
+ * manifiesto JSON del libro, que el proceso principal valida y empaqueta o
+ * imprime. Un formato desconocido en tiempo de ejecución cae en texto sin
+ * lanzar, igual que un documento inválido produce cuerpo vacío. El resultado
+ * no termina con salto de línea.
  */
 export function exportWritingBook(
   book: WritingExportBook,
@@ -113,6 +291,9 @@ export function exportWritingBook(
 
     case 'docx':
     case 'epub':
+    case 'pdf':
+      // DOCX y EPUB se empaquetan en el main; el PDF se imprime allí mismo a
+      // partir del HTML/XHTML serializado. Los tres viajan como manifiesto.
       return serializeWritingExportPackage(book, chapters, options);
 
     default:
@@ -197,6 +378,7 @@ export const WRITING_EXPORT_EXTENSIONS: Readonly<
   text: 'txt',
   docx: 'docx',
   epub: 'epub',
+  pdf: 'pdf',
 });
 
 /**

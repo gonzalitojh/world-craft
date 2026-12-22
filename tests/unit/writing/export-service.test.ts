@@ -152,6 +152,13 @@ describe('exportación de escritura: saneado de nombres', () => {
     );
     expect(buildWritingExportFileName('docx', '')).toBe('manuscrito.docx');
     expect(buildWritingExportFileName('epub', '   ')).toBe('manuscrito.epub');
+    expect(buildWritingExportFileName('pdf', 'El umbral')).toBe(
+      'El umbral.pdf',
+    );
+    expect(buildWritingExportFileName('pdf', 'El umbral.PDF')).toBe(
+      'El umbral.pdf',
+    );
+    expect(buildWritingExportFileName('pdf', '')).toBe('manuscrito.pdf');
   });
 
   it('añade la extensión del formato si la ruta elegida no la lleva', () => {
@@ -168,6 +175,7 @@ describe('exportación de escritura: saneado de nombres', () => {
     expect(ensureWritingExportExtension('epub', 'libro.docx')).toBe(
       'libro.docx.epub',
     );
+    expect(ensureWritingExportExtension('pdf', 'libro')).toBe('libro.pdf');
   });
 
   it('ofrece un filtro de diálogo por formato de paquete', () => {
@@ -176,6 +184,9 @@ describe('exportación de escritura: saneado de nombres', () => {
     ]);
     expect(writingExportDialogFilters('epub')).toEqual([
       { name: 'Libro electrónico', extensions: ['epub'] },
+    ]);
+    expect(writingExportDialogFilters('pdf')).toEqual([
+      { name: 'Documento PDF', extensions: ['pdf'] },
     ]);
   });
 });
@@ -205,7 +216,7 @@ describe('exportación de escritura: validación de entrada', () => {
       'texto',
       42,
       [],
-      { ...valid, format: 'pdf' },
+      { ...valid, format: 'odt' },
     ]) {
       expect(() => assertValidWritingExportInput(input)).toThrow(
         WritingExportError,

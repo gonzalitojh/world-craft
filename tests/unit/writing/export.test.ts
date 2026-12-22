@@ -6,20 +6,29 @@ import type {
   EntityRichTextNode,
 } from '@/shared/contracts/entities';
 import type { WritingExportFormat } from '@/shared/contracts/writing';
+import type { WritingPaperSize } from '@/shared/writing/paper';
 import {
   WRITING_EXPORT_EXTENSIONS,
   WRITING_EXPORT_PACKAGE_FORMATS,
+  WRITING_PDF_MARGINS_DEFAULT,
+  WRITING_PDF_MARGIN_MAX_MM,
+  WRITING_PDF_MARGIN_MIN_MM,
   buildWritingExportPackage,
   exportWritingBook,
   exportWritingBookMarkdown,
   exportWritingBookText,
   isWritingExportPackageFormat,
+  isWritingPdfMarginMm,
+  isWritingPdfMargins,
+  normalizeWritingPdfExportOptions,
+  normalizeWritingPdfMargins,
   parseWritingExportPackage,
   serializeWritingDocumentMarkdown,
   serializeWritingDocumentOoxml,
   serializeWritingDocumentText,
   serializeWritingDocumentXhtml,
   serializeWritingExportPackage,
+  writingPdfPageCss,
 } from '@/shared/writing/export';
 import type {
   WritingExportBook,
@@ -596,7 +605,7 @@ describe('exportación de un libro', () => {
       exportWritingBookText(book, chapters),
     );
 
-    const unknown = 'pdf' as unknown as WritingExportFormat;
+    const unknown = 'odt' as unknown as WritingExportFormat;
 
     expect(() => exportWritingBook(book, chapters, unknown)).not.toThrow();
     expect(exportWritingBook(book, chapters, unknown)).toBe(
@@ -687,6 +696,7 @@ describe('extensiones y formatos de paquete', () => {
       text: 'txt',
       docx: 'docx',
       epub: 'epub',
+      pdf: 'pdf',
     });
     expect(Object.isFrozen(WRITING_EXPORT_EXTENSIONS)).toBe(true);
   });
@@ -703,6 +713,92 @@ describe('extensiones y formatos de paquete', () => {
     expect(isWritingExportPackageFormat('pdf')).toBe(false);
     expect(isWritingExportPackageFormat(undefined)).toBe(false);
     expect(isWritingExportPackageFormat(42)).toBe(false);
+  });
+});
+
+describe('opciones de exportación PDF', () => {
+  it('normaliza cada tamaño de papel compartido y cae en A4', () => {
+    for (const paperSize of ['a4', 'a5', 'letter'] as const) {
+      expect(normalizeWritingPdfExportOptions({ paperSize }).paperSize).toBe(
+        paperSize,
+      );
+    }
+
+    expect(
+      normalizeWritingPdfExportOptions({
+        paperSize: 'folio' as unknown as WritingPaperSize,
+      }).paperSize,
+    ).toBe('a4');
+    expect(normalizeWritingPdfExportOptions().paperSize).toBe('a4');
+    expect(normalizeWritingPdfExportOptions(null).paperSize).toBe('a4');
+  });
+
+  it('valida y recorta los márgenes entre el mínimo y el máximo', () => {
+    expect(isWritingPdfMarginMm(WRITING_PDF_MARGIN_MIN_MM)).toBe(true);
+    expect(isWritingPdfMarginMm(WRITING_PDF_MARGIN_MAX_MM)).toBe(true);
+    expect(isWritingPdfMarginMm(WRITING_PDF_MARGIN_MAX_MM + 1)).toBe(false);
+    expect(isWritingPdfMarginMm(WRITING_PDF_MARGIN_MIN_MM - 1)).toBe(false);
+    expect(isWritingPdfMarginMm(Number.NaN)).toBe(false);
+    expect(isWritingPdfMarginMm('10')).toBe(false);
+
+    expect(
+      isWritingPdfMargins({
+        topMm: 10,
+        rightMm: 10,
+        bottomMm: 10,
+        leftMm: 10,
+      }),
+    ).toBe(true);
+    expect(isWritingPdfMargins({ topMm: 10 })).toBe(false);
+    expect(isWritingPdfMargins(undefined)).toBe(false);
+
+    expect(
+      normalizeWritingPdfMargins({
+        topMm: -5,
+        rightMm: 999,
+        bottomMm: 12.5,
+        leftMm: 'x',
+      }),
+    ).toEqual({ topMm: 0, rightMm: 50, bottomMm: 12.5, leftMm: 20 });
+    expect(normalizeWritingPdfMargins(undefined)).toEqual(
+      WRITING_PDF_MARGINS_DEFAULT,
+    );
+  });
+
+  it('activa títulos y saltos de capítulo por defecto y respeta el false explícito', () => {
+    const defaults = normalizeWritingPdfExportOptions();
+
+    expect(defaults.includeChapterTitles).toBe(true);
+    expect(defaults.pageBreakBetweenChapters).toBe(true);
+
+    const disabled = normalizeWritingPdfExportOptions({
+      includeChapterTitles: false,
+      pageBreakBetweenChapters: false,
+    });
+
+    expect(disabled.includeChapterTitles).toBe(false);
+    expect(disabled.pageBreakBetweenChapters).toBe(false);
+
+    const invalid = normalizeWritingPdfExportOptions({
+      includeChapterTitles: 'sí' as unknown as boolean,
+    });
+
+    expect(invalid.includeChapterTitles).toBe(true);
+  });
+
+  it('compone la regla @page con el tamaño de papel y los márgenes', () => {
+    expect(writingPdfPageCss()).toBe(
+      '@page { size: 210mm 297mm; margin: 20mm 20mm 20mm 20mm; }',
+    );
+    expect(
+      writingPdfPageCss({
+        paperSize: 'a5',
+        marginsMm: { topMm: 10, rightMm: 12, bottomMm: 14, leftMm: 16 },
+      }),
+    ).toBe('@page { size: 148mm 210mm; margin: 10mm 12mm 14mm 16mm; }');
+    expect(writingPdfPageCss({ paperSize: 'letter' })).toBe(
+      '@page { size: 215.9mm 279.4mm; margin: 20mm 20mm 20mm 20mm; }',
+    );
   });
 });
 
@@ -746,10 +842,9 @@ describe('manifiesto de exportación', () => {
 
   it('omite las cadenas opcionales vacías', () => {
     expect(
-      buildWritingExportPackage(
-        { title: 'Libro', description: '   ' },
-        [{ title: 'Uno', summary: '   ', orderIndex: 0, document: null }],
-      ),
+      buildWritingExportPackage({ title: 'Libro', description: '   ' }, [
+        { title: 'Uno', summary: '   ', orderIndex: 0, document: null },
+      ]),
     ).toEqual({
       title: 'Libro',
       chapters: [{ title: 'Uno', document: null }],
@@ -1000,7 +1095,9 @@ describe('serialización XHTML de un documento', () => {
       serializeWritingDocumentXhtml(
         doc(paragraph(text('<script>alert("x")</script> & más'))),
       ),
-    ).toBe('<p>&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; más</p>');
+    ).toBe(
+      '<p>&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; más</p>',
+    );
 
     expect(
       serializeWritingDocumentXhtml(doc(paragraph(text('a\u0000b\u0007c')))),
@@ -1057,7 +1154,11 @@ describe('serialización OOXML de un documento', () => {
   it('aplica estilos de título a los encabezados', () => {
     expect(
       serializeWritingDocumentOoxml(
-        doc({ type: 'heading', attrs: { level: 2 }, content: [text('Título')] }),
+        doc({
+          type: 'heading',
+          attrs: { level: 2 },
+          content: [text('Título')],
+        }),
       ),
     ).toBe(
       '<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t xml:space="preserve">Título</w:t></w:r></w:p>',
@@ -1171,11 +1272,12 @@ describe('exportación en formatos de paquete', () => {
     { title: 'Uno', orderIndex: 0, document: paragraphDocument('Texto.') },
   ];
 
-  it('devuelve el manifiesto JSON en docx y epub', () => {
+  it('devuelve el manifiesto JSON en docx, epub y pdf', () => {
     const expected = serializeWritingExportPackage(book, chapters);
 
     expect(exportWritingBook(book, chapters, 'docx')).toBe(expected);
     expect(exportWritingBook(book, chapters, 'epub')).toBe(expected);
+    expect(exportWritingBook(book, chapters, 'pdf')).toBe(expected);
     expect(
       exportWritingBook(book, chapters, 'docx', { omitEmptyChapters: true }),
     ).toBe(
