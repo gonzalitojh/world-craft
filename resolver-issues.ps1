@@ -14,33 +14,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# Forzar UTF-8 para evitar mojibake en consola, logs y argumentos
+# Forzar UTF-8 para evitar mojibake en consola y argumentos
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
-$utf8WithBom = New-Object System.Text.UTF8Encoding($true)
-
-# Resolver ruta absoluta del directorio de logs para que los reintentos nunca fallen por CWD
-$LogDir = Join-Path -Path (Get-Location).Path -ChildPath ".opencode-batch-logs"
-if (-not (Test-Path -Path $LogDir)) {
-    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
-}
-$LogDir = (Resolve-Path -Path $LogDir).Path
-
-function Write-LogLine {
-    param(
-        [string]$Path,
-        [string]$Text,
-        [System.Text.Encoding]$Encoding
-    )
-
-    $parent = Split-Path -Path $Path -Parent
-    if ($parent -and -not (Test-Path -Path $parent)) {
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }
-
-    [System.IO.File]::AppendAllText($Path, $Text, $Encoding)
-}
 
 function Test-QuotaFailure {
     param(
@@ -74,12 +51,8 @@ Reglas obligatorias para esta ejecución automatizada:
 - NO cierres la issue en GitHub (déjala abierta).
 "@
 
-    $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $logFile = Join-Path $LogDir "issue-$issue-$timestamp.log"
-
     Write-Host "==========================================" -ForegroundColor Cyan
     Write-Host "Iniciando nueva sesión para la issue #$issue" -ForegroundColor Cyan
-    Write-Host "Log: $logFile" -ForegroundColor Cyan
     Write-Host "==========================================" -ForegroundColor Cyan
 
     $opencodeArgs = @("run")
@@ -100,7 +73,7 @@ Reglas obligatorias para esta ejecución automatizada:
 
         if ($attempt -gt 1) {
             $retriesUsed++
-            Write-LogLine -Path $logFile -Text "--- Reintento $retriesUsed/$MaxRetries para issue #$issue ---`r`n" -Encoding $utf8WithBom
+            Write-Host "--- Reintento $retriesUsed/$MaxRetries para issue #$issue ---" -ForegroundColor Yellow
         }
 
         $prevErrorAction = $ErrorActionPreference
@@ -111,7 +84,6 @@ Reglas obligatorias para esta ejecución automatizada:
         & opencode @opencodeArgs 2>&1 | ForEach-Object {
             $line = $_.ToString()
             $outputLines.Add($line)
-            Write-LogLine -Path $logFile -Text ($line + "`r`n") -Encoding $utf8WithBom
 
             if ($_ -is [System.Management.Automation.ErrorRecord]) {
                 Write-Host $line -ForegroundColor Red
@@ -152,7 +124,6 @@ Reglas obligatorias para esta ejecución automatizada:
         else {
             Write-Host "ERROR EN OPENCODE (código de salida: $exitCode) en la issue #$issue" -ForegroundColor Red
         }
-        Write-Host "Detalle completo guardado en: $logFile" -ForegroundColor Yellow
         Write-Host "==========================================" -ForegroundColor Red
 
         $tail = $outputLines | Select-Object -Last 15
@@ -162,10 +133,6 @@ Reglas obligatorias para esta ejecución automatizada:
         }
 
         $failedIssues.Add($issue)
-
-        if (-not $ContinueOnError) {
-            break
-        }
         break
     }
 
