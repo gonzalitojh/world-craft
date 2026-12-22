@@ -1,16 +1,34 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 
 import {
   MAP_DESCRIPTION_MAX_LENGTH,
   MAP_NAME_MAX_LENGTH,
+  type MapCreateCanvasInput,
   type MapCreateInput,
   type MapDetail,
   type MapUpdateInput,
 } from '../../../shared/contracts/maps';
-import { MAP_DOCUMENT_V4_VERSION } from '../../../shared/maps/document-v4';
+import {
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
+  MAP_DOCUMENT_V4_CANVAS_PRESET,
+  MAP_DOCUMENT_V4_CANVAS_PRESETS,
+  MAP_DOCUMENT_V4_VERSION,
+  findMapV4CanvasPreset,
+  type MapV4BaseKind,
+  type MapV4CanvasPresetId,
+} from '../../../shared/maps/document-v4';
 import { useI18n } from '../../i18n/provider';
 import { Button } from '../button';
 import { Dialog } from '../dialog';
+import { Radio, RadioGroup } from '../radio';
+import { SelectField } from '../select-field';
 import { TextAreaField } from '../text-area-field';
 import { TextField } from '../text-field';
 
@@ -29,14 +47,25 @@ export interface MapFormDialogProps {
   ) => Promise<MapFormSubmitResult>;
 }
 
+/** Valor centinela del selector de lienzo para dimensiones propias. */
+const CANVAS_CUSTOM_VALUE = 'custom' as const;
+
+type CanvasChoice = MapV4CanvasPresetId | typeof CANVAS_CUSTOM_VALUE;
+
 interface FormValues {
   readonly name: string;
   readonly description: string;
+  readonly canvasChoice: CanvasChoice;
+  readonly canvasWidth: string;
+  readonly canvasHeight: string;
+  readonly base: MapV4BaseKind;
 }
 
 interface FormErrors {
   name?: string;
   description?: string;
+  width?: string;
+  height?: string;
   form?: string;
 }
 
@@ -44,15 +73,57 @@ function initialValues(map: MapDetail | null | undefined): FormValues {
   return {
     name: map?.name ?? '',
     description: map?.description ?? '',
+    canvasChoice: MAP_DOCUMENT_V4_CANVAS_PRESET.id,
+    canvasWidth: '',
+    canvasHeight: '',
+    base: 'land',
+  };
+}
+
+/**
+ * Lee una dimensión del lienzo escrita a mano.
+ *
+ * Solo acepta dígitos: vacío, signos, decimales, exponentes y texto se
+ * rechazan igual que un entero fuera de los límites compartidos.
+ */
+function parseCanvasDimension(
+  raw: string,
+  min: number,
+  max: number,
+): number | null {
+  if (!/^\d+$/.test(raw)) {
+    return null;
+  }
+
+  const value = Number.parseInt(raw, 10);
+
+  return value >= min && value <= max ? value : null;
+}
+
+/**
+ * Traduce el lienzo elegido al payload de creación.
+ *
+ * Debe llamarse tras validar: en el modo personalizado asume que el ancho y el
+ * alto ya son enteros dentro de los límites compartidos.
+ */
+function canvasInputOf(values: FormValues): MapCreateCanvasInput {
+  if (values.canvasChoice !== CANVAS_CUSTOM_VALUE) {
+    return { preset: values.canvasChoice };
+  }
+
+  return {
+    width: Number.parseInt(values.canvasWidth, 10),
+    height: Number.parseInt(values.canvasHeight, 10),
   };
 }
 
 /**
  * Diálogo de creación y edición de los metadatos de un mapa.
  *
- * La creación produce siempre un mapa raster (documento v4); no se elige tipo,
- * estilo, fondo ni miniatura. La captura es una acción explícita del visor. La
- * validación se ejecuta al enviar y el nombre ocupado vuelve como error de campo.
+ * La creación produce siempre un mapa raster (documento v4): se elige el
+ * tamaño del lienzo y la base inicial, pero no el tipo ni el estilo. La captura
+ * es una acción explícita del visor. La validación se ejecuta al enviar y el
+ * nombre ocupado vuelve como error de campo.
  */
 export function MapFormDialog({
   open,
@@ -66,6 +137,8 @@ export function MapFormDialog({
   const { messages, formats } = useI18n();
   const formId = useId();
   const nameId = useId();
+  const widthId = useId();
+  const heightId = useId();
   const formErrorRef = useRef<HTMLParagraphElement | null>(null);
   const [values, setValues] = useState<FormValues>(() => initialValues(map));
   const [errors, setErrors] = useState<FormErrors>({});
@@ -76,10 +149,63 @@ export function MapFormDialog({
     }
   }, [errors.form]);
 
-  const setValue = (field: 'name' | 'description', value: string): void => {
+  const setValue = (
+    field: 'name' | 'description' | 'canvasWidth' | 'canvasHeight',
+    value: string,
+  ): void => {
     setValues((current) => ({ ...current, [field]: value }));
     setErrors({});
   };
+
+  const handleCanvasChoice = (event: ChangeEvent<HTMLSelectElement>): void => {
+    const choice = event.target.value as CanvasChoice;
+
+    setValues((current) => {
+      if (choice !== CANVAS_CUSTOM_VALUE) {
+        return { ...current, canvasChoice: choice };
+      }
+
+      // Al pasar a dimensiones propias se parte del preset vigente, pero
+      // nunca se pisan valores que el usuario ya haya escrito.
+      const preset =
+        findMapV4CanvasPreset(current.canvasChoice) ??
+        MAP_DOCUMENT_V4_CANVAS_PRESET;
+
+      return {
+        ...current,
+        canvasChoice: choice,
+        canvasWidth:
+          current.canvasWidth.length === 0
+            ? String(preset.width)
+            : current.canvasWidth,
+        canvasHeight:
+          current.canvasHeight.length === 0
+            ? String(preset.height)
+            : current.canvasHeight,
+      };
+    });
+    setErrors({});
+  };
+
+  const handleBaseChange = (base: MapV4BaseKind): void => {
+    setValues((current) => ({ ...current, base }));
+  };
+
+  /**
+   * Formatea una medida en píxeles con separador de miles.
+   *
+   * El español no agrupa los números de cuatro cifras por defecto; aquí sí
+   * interesa (2.048) para que las medidas se lean igual que el resto de cifras
+   * del formulario.
+   */
+  const formatPixels = (value: number): string =>
+    formats.formatNumber(value, { useGrouping: true });
+
+  const dimensionHint = (min: number, max: number): string =>
+    messages.maps.form.canvasDimensionHint(
+      formatPixels(min),
+      formatPixels(max),
+    );
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -101,11 +227,45 @@ export function MapFormDialog({
       );
     }
 
+    if (mode === 'create' && values.canvasChoice === CANVAS_CUSTOM_VALUE) {
+      const limits = MAP_DOCUMENT_V4_CANVAS_LIMITS;
+
+      if (
+        parseCanvasDimension(
+          values.canvasWidth,
+          limits.minWidth,
+          limits.maxWidth,
+        ) === null
+      ) {
+        nextErrors.width = messages.maps.form.canvasDimensionInvalid(
+          formatPixels(limits.minWidth),
+          formatPixels(limits.maxWidth),
+        );
+      }
+
+      if (
+        parseCanvasDimension(
+          values.canvasHeight,
+          limits.minHeight,
+          limits.maxHeight,
+        ) === null
+      ) {
+        nextErrors.height = messages.maps.form.canvasDimensionInvalid(
+          formatPixels(limits.minHeight),
+          formatPixels(limits.maxHeight),
+        );
+      }
+    }
+
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
 
       if (nextErrors.name !== undefined) {
         document.getElementById(nameId)?.focus();
+      } else if (nextErrors.width !== undefined) {
+        document.getElementById(widthId)?.focus();
+      } else if (nextErrors.height !== undefined) {
+        document.getElementById(heightId)?.focus();
       }
 
       return;
@@ -121,6 +281,8 @@ export function MapFormDialog({
             name,
             description,
             documentVersion: MAP_DOCUMENT_V4_VERSION,
+            canvas: canvasInputOf(values),
+            base: values.base,
           },
     );
 
@@ -152,6 +314,32 @@ export function MapFormDialog({
   const descriptionMax = formats.formatNumber(MAP_DESCRIPTION_MAX_LENGTH, {
     useGrouping: true,
   });
+  const canvasOptions = [
+    ...MAP_DOCUMENT_V4_CANVAS_PRESETS.map((preset) => ({
+      value: preset.id,
+      label: messages.maps.form.canvasPresetLabel(
+        formatPixels(preset.width),
+        formatPixels(preset.height),
+      ),
+    })),
+    { value: CANVAS_CUSTOM_VALUE, label: messages.maps.form.canvasCustom },
+  ];
+  const baseOptions: readonly {
+    readonly value: MapV4BaseKind;
+    readonly label: string;
+    readonly description: string;
+  }[] = [
+    {
+      value: 'land',
+      label: messages.maps.form.baseLand,
+      description: messages.maps.form.baseLandDescription,
+    },
+    {
+      value: 'sea',
+      label: messages.maps.form.baseSea,
+      description: messages.maps.form.baseSeaDescription,
+    },
+  ];
 
   return (
     <Dialog
@@ -210,6 +398,69 @@ export function MapFormDialog({
             {messages.maps.form.counter(descriptionCount, descriptionMax)}
           </p>
         </div>
+
+        {mode === 'create' ? (
+          <>
+            <SelectField
+              label={messages.maps.form.canvasLabel}
+              hint={messages.maps.form.canvasHint}
+              options={canvasOptions}
+              value={values.canvasChoice}
+              onChange={handleCanvasChoice}
+            />
+
+            {values.canvasChoice === CANVAS_CUSTOM_VALUE ? (
+              <div className="wc-form-grid">
+                <TextField
+                  id={widthId}
+                  label={messages.maps.form.widthLabel}
+                  type="number"
+                  value={values.canvasWidth}
+                  onChange={(event) => {
+                    setValue('canvasWidth', event.target.value);
+                  }}
+                  hint={dimensionHint(
+                    MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth,
+                    MAP_DOCUMENT_V4_CANVAS_LIMITS.maxWidth,
+                  )}
+                  error={errors.width}
+                />
+                <TextField
+                  id={heightId}
+                  label={messages.maps.form.heightLabel}
+                  type="number"
+                  value={values.canvasHeight}
+                  onChange={(event) => {
+                    setValue('canvasHeight', event.target.value);
+                  }}
+                  hint={dimensionHint(
+                    MAP_DOCUMENT_V4_CANVAS_LIMITS.minHeight,
+                    MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight,
+                  )}
+                  error={errors.height}
+                />
+              </div>
+            ) : null}
+
+            <RadioGroup
+              legend={messages.maps.form.baseLegend}
+              hint={messages.maps.form.baseHint}
+            >
+              {baseOptions.map((option) => (
+                <Radio
+                  key={option.value}
+                  label={option.label}
+                  description={option.description}
+                  value={option.value}
+                  checked={values.base === option.value}
+                  onChange={() => {
+                    handleBaseChange(option.value);
+                  }}
+                />
+              ))}
+            </RadioGroup>
+          </>
+        ) : null}
 
         {errors.form !== undefined ? (
           <p

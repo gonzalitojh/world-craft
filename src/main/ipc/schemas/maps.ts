@@ -19,8 +19,12 @@ import { mapBoundsSchema } from '../../../shared/maps/bounds';
 import { MAP_ELEMENT_ID_PATTERN } from '../../../shared/maps/document';
 import { anyMapDocumentSchema } from '../../../shared/maps/document-dispatch';
 import {
+  MAP_DOCUMENT_V4_BASE_KINDS,
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
+  MAP_DOCUMENT_V4_CANVAS_PRESETS,
   MAP_DOCUMENT_V4_LIMITS,
   MAP_DOCUMENT_V4_VERSION,
+  type MapV4CanvasPresetId,
 } from '../../../shared/maps/document-v4';
 import { mapStyleSchema } from '../../../shared/maps/style';
 import { UUID_V7_PATTERN } from '../../db/ids';
@@ -168,12 +172,40 @@ export const mapGetPayloadSchema = z.strictObject({
   id: idSchema,
 });
 
+/**
+ * IDs de preset como tupla no vacía.
+ *
+ * `z.enum` exige una tupla de literales; se deriva del catálogo compartido
+ * para no duplicar los IDs publicados.
+ */
+const MAP_V4_CANVAS_PRESET_IDS = MAP_DOCUMENT_V4_CANVAS_PRESETS.map(
+  (preset) => preset.id,
+) as [MapV4CanvasPresetId, ...MapV4CanvasPresetId[]];
+
 /** Payload de `maps:create`. */
 export const mapCreatePayloadSchema = z.strictObject({
   worldId: idSchema,
   name: nameSchema,
   description: descriptionSchema,
   documentVersion: z.union([z.literal(3), z.literal(4)]).optional(),
+  canvas: z
+    .union([
+      z.strictObject({ preset: z.enum(MAP_V4_CANVAS_PRESET_IDS) }),
+      z.strictObject({
+        width: z
+          .number()
+          .int()
+          .min(MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth)
+          .max(MAP_DOCUMENT_V4_CANVAS_LIMITS.maxWidth),
+        height: z
+          .number()
+          .int()
+          .min(MAP_DOCUMENT_V4_CANVAS_LIMITS.minHeight)
+          .max(MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight),
+      }),
+    ])
+    .optional(),
+  base: z.enum(MAP_DOCUMENT_V4_BASE_KINDS).optional(),
 });
 
 /** Payload de `maps:update`. */

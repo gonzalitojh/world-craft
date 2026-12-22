@@ -17,6 +17,7 @@
 import type {
   MapConvertInput,
   MapConvertResult,
+  MapCreateCanvasInput,
   MapCreateInput,
   MapCreateResult,
   MapDetail,
@@ -51,7 +52,13 @@ import {
   type AnyMapDocument,
   type AnyMapDocumentErrorCode,
 } from '../../shared/maps/document-dispatch';
-import { createEmptyMapDocumentV4 } from '../../shared/maps/document-v4';
+import {
+  createEmptyMapDocumentV4,
+  findMapV4CanvasPreset,
+  isMapV4BaseKind,
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
+  type MapV4BaseKind,
+} from '../../shared/maps/document-v4';
 import {
   createDefaultMapStyle,
   parseMapStyleJson,
@@ -214,6 +221,63 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
       ? serializeAnyMapDocumentCompact(document)
       : serializeAnyMapDocument(document);
 
+  /**
+   * Traduce el lienzo pedido al tamaño concreto del documento v4.
+   *
+   * Sin lienzo se devuelve `{}` para conservar los valores por defecto del
+   * documento. Los presets y las dimensiones se validan contra el catálogo
+   * compartido de `document-v4`; un valor fuera de catálogo o de límites es
+   * entrada rechazada.
+   */
+  const resolveCreateCanvas = (
+    canvas: MapCreateCanvasInput | undefined,
+  ): { readonly width?: number; readonly height?: number } => {
+    if (canvas === undefined) {
+      return {};
+    }
+
+    if ('preset' in canvas) {
+      const preset = findMapV4CanvasPreset(canvas.preset);
+
+      if (preset === null) {
+        throw new MapInputError('MAP_CANVAS_INVALID');
+      }
+
+      return { width: preset.width, height: preset.height };
+    }
+
+    const limits = MAP_DOCUMENT_V4_CANVAS_LIMITS;
+    const validWidth =
+      Number.isInteger(canvas.width) &&
+      canvas.width >= limits.minWidth &&
+      canvas.width <= limits.maxWidth;
+    const validHeight =
+      Number.isInteger(canvas.height) &&
+      canvas.height >= limits.minHeight &&
+      canvas.height <= limits.maxHeight;
+
+    if (!validWidth || !validHeight) {
+      throw new MapInputError('MAP_CANVAS_INVALID');
+    }
+
+    return { width: canvas.width, height: canvas.height };
+  };
+
+  /** Base inicial del documento v4; sin base explícita, tierra. */
+  const resolveCreateBase = (
+    base: MapV4BaseKind | undefined,
+  ): MapV4BaseKind => {
+    if (base === undefined) {
+      return 'land';
+    }
+
+    if (!isMapV4BaseKind(base)) {
+      throw new MapInputError('MAP_BASE_INVALID');
+    }
+
+    return base;
+  };
+
   const buildNewRecord = (input: {
     readonly worldId: string;
     readonly name: string;
@@ -264,9 +328,22 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
       return record === null ? null : toDetail(record);
     },
 
+    /**
+     * Crea un mapa vacío.
+     *
+     * `canvas` y `base` solo existen en el documento v4: en v3 se ignoran por
+     * completo (sin validarlos), tal como indica el contrato.
+     */
     create(input) {
       const name = normalizeMapName(input.name);
       const description = normalizeMapDescription(input.description);
+      const document =
+        input.documentVersion === 4
+          ? createEmptyMapDocumentV4({
+              canvas: resolveCreateCanvas(input.canvas),
+              base: resolveCreateBase(input.base),
+            })
+          : createEmptyMapDocument();
 
       if (!worldAlive(input.worldId)) {
         return { status: 'not-found' };
@@ -281,10 +358,7 @@ export function createMapsService(options: MapsServiceOptions): MapsService {
         worldId: input.worldId,
         name,
         description,
-        document:
-          input.documentVersion === 4
-            ? createEmptyMapDocumentV4()
-            : createEmptyMapDocument(),
+        document,
         style: createDefaultMapStyle(),
         bounds: null,
         at,

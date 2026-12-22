@@ -553,6 +553,26 @@ export const es = {
       updated: (name: string): string =>
         `Se han guardado los cambios de «${name}».`,
       typeRaster: 'Raster',
+      canvasLabel: 'Tamaño del lienzo',
+      canvasHint:
+        'Elige un tamaño habitual o define el ancho y el alto en píxeles.',
+      canvasCustom: 'Personalizado',
+      canvasPresetLabel: (width: string, height: string): string =>
+        `${width} × ${height} px`,
+      widthLabel: 'Ancho',
+      heightLabel: 'Alto',
+      canvasDimensionHint: (min: string, max: string): string =>
+        `Entre ${min} y ${max} px, con números enteros.`,
+      canvasDimensionInvalid: (min: string, max: string): string =>
+        `Escribe un número entero entre ${min} y ${max}.`,
+      baseLegend: 'Base inicial',
+      baseHint:
+        'Decide el punto de partida del lienzo; podrás dibujar encima de cualquiera de las dos.',
+      baseLand: 'Todo tierra',
+      baseLandDescription: 'El lienzo empieza cubierto de tierra firme.',
+      baseSea: 'Todo mar',
+      baseSeaDescription:
+        'El lienzo empieza cubierto de agua; dibuja las islas encima.',
     },
     raster: {
       titleFallback: 'Mapa raster',

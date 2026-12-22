@@ -26,6 +26,7 @@ import {
   serializeMapDocument,
 } from '@/shared/maps/document';
 import {
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
   createEmptyMapDocumentV4,
   type MapV4Operation,
   type MapV4Point,
@@ -307,6 +308,81 @@ describe('handlers IPC de mapas', () => {
       }),
     ).resolves.toEqual({ ok: false, error: { code: 'INVALID_INPUT' } });
     expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('acepta canvas por preset o dimensiones y base inicial al crear', async () => {
+    const create = vi.fn((): ReturnType<MapsService['create']> => ({
+      status: 'name-taken',
+    }));
+    const route = createRoute(createService({ create }));
+
+    const accepted = [
+      { canvas: { preset: '1024x576' } },
+      { canvas: { width: 640, height: 480 }, base: 'sea' },
+      {
+        canvas: {
+          width: MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth,
+          height: MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight,
+        },
+      },
+    ];
+
+    for (const extra of accepted) {
+      expect(
+        mapCreatePayloadSchema.safeParse({
+          worldId: WORLD_ID,
+          name: 'Mapa',
+          ...extra,
+        }).success,
+      ).toBe(true);
+    }
+
+    const rejected = [
+      { canvas: { preset: '9999x9999' } },
+      {
+        canvas: {
+          width: MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth - 1,
+          height: 480,
+        },
+      },
+      {
+        canvas: {
+          width: 640,
+          height: MAP_DOCUMENT_V4_CANVAS_LIMITS.maxHeight + 1,
+        },
+      },
+      { canvas: { width: 640.5, height: 480 } },
+      { canvas: { width: 640 } },
+      { canvas: { preset: '1024x576', width: 640, height: 480 } },
+      { base: 'mountain' },
+    ];
+
+    for (const extra of rejected) {
+      expect(
+        mapCreatePayloadSchema.safeParse({
+          worldId: WORLD_ID,
+          name: 'Mapa',
+          ...extra,
+        }).success,
+      ).toBe(false);
+    }
+
+    await expect(
+      route(IPC_CHANNELS.mapsCreate, {
+        worldId: WORLD_ID,
+        name: 'Mapa v4',
+        documentVersion: 4,
+        canvas: { preset: '1024x576' },
+        base: 'sea',
+      }),
+    ).resolves.toEqual({ ok: true, data: { status: 'name-taken' } });
+    expect(create).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Mapa v4',
+      documentVersion: 4,
+      canvas: { preset: '1024x576' },
+      base: 'sea',
+    });
   });
 
   it('valida el esquema del payload de conversión directamente', () => {

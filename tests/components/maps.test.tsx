@@ -24,7 +24,10 @@ import type {
   WorldCraftMapsApi,
 } from '@/shared/contracts/maps';
 import { createEmptyMapDocument } from '@/shared/maps/document';
-import { createEmptyMapDocumentV4 } from '@/shared/maps/document-v4';
+import {
+  createEmptyMapDocumentV4,
+  MAP_DOCUMENT_V4_CANVAS_PRESET,
+} from '@/shared/maps/document-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 import type { WorldDetail } from '@/shared/contracts/worlds';
 import { plainTextToRichTextDocument } from '@/shared/entities/description';
@@ -425,6 +428,8 @@ describe('diálogo de metadatos del mapa', () => {
       name: 'Costa norte',
       description: 'Bajíos y rutas.',
       documentVersion: 4,
+      canvas: { preset: MAP_DOCUMENT_V4_CANVAS_PRESET.id },
+      base: 'land',
     });
   });
 
@@ -444,9 +449,10 @@ describe('diálogo de metadatos del mapa', () => {
     );
 
     expect(screen.getByText(/Se creará un mapa raster/)).toBeInTheDocument();
-    expect(screen.queryByRole('group')).not.toBeInTheDocument();
-    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
     expect(screen.queryByText('Vectorial')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('radio', { name: /vectorial/i }),
+    ).not.toBeInTheDocument();
 
     await user.type(
       screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
@@ -461,7 +467,255 @@ describe('diálogo de metadatos del mapa', () => {
       name: 'Costa raster',
       description: null,
       documentVersion: 4,
+      canvas: { preset: MAP_DOCUMENT_V4_CANVAS_PRESET.id },
+      base: 'land',
     });
+  });
+
+  it('envía el preset de lienzo por defecto y la base tierra', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="create"
+        worldId={WORLD_ID}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    expect(
+      screen.getByLabelText(messages.maps.form.canvasLabel),
+    ).toHaveValue(MAP_DOCUMENT_V4_CANVAS_PRESET.id);
+    expect(
+      screen.getByRole('radio', { name: messages.maps.form.baseLand }),
+    ).toBeChecked();
+
+    await user.type(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      'Costa norte',
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Costa norte',
+      description: null,
+      documentVersion: 4,
+      canvas: { preset: MAP_DOCUMENT_V4_CANVAS_PRESET.id },
+      base: 'land',
+    });
+  });
+
+  it('envía otro preset de lienzo cuando se elige', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="create"
+        worldId={WORLD_ID}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.maps.form.canvasLabel),
+      '1024x576',
+    );
+    await user.type(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      'Costa norte',
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Costa norte',
+      description: null,
+      documentVersion: 4,
+      canvas: { preset: '1024x576' },
+      base: 'land',
+    });
+  });
+
+  it('pasa a dimensiones propias con el preset vigente como punto de partida', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="create"
+        worldId={WORLD_ID}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.maps.form.canvasLabel),
+      '1024x576',
+    );
+    await user.selectOptions(
+      screen.getByLabelText(messages.maps.form.canvasLabel),
+      'custom',
+    );
+
+    const width = screen.getByLabelText(messages.maps.form.widthLabel);
+    const height = screen.getByLabelText(messages.maps.form.heightLabel);
+
+    expect(width).toHaveValue(1024);
+    expect(height).toHaveValue(576);
+
+    await user.clear(width);
+    await user.type(width, '800');
+    await user.clear(height);
+    await user.type(height, '600');
+    await user.type(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      'Costa norte',
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Costa norte',
+      description: null,
+      documentVersion: 4,
+      canvas: { width: 800, height: 600 },
+      base: 'land',
+    });
+  });
+
+  it('rechaza dimensiones propias no válidas y enfoca el primer campo', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="create"
+        worldId={WORLD_ID}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.selectOptions(
+      screen.getByLabelText(messages.maps.form.canvasLabel),
+      'custom',
+    );
+
+    const width = screen.getByLabelText(messages.maps.form.widthLabel);
+    const height = screen.getByLabelText(messages.maps.form.heightLabel);
+
+    await user.clear(width);
+    fireEvent.change(width, { target: { value: '12.5' } });
+    await user.clear(height);
+    await user.type(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      'Costa norte',
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(
+      screen.getAllByText(
+        messages.maps.form.canvasDimensionInvalid('256', '2.048'),
+      ),
+    ).toHaveLength(2);
+    expect(width).toHaveFocus();
+
+    await user.clear(width);
+    await user.type(width, '2049');
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(width).toHaveAttribute('aria-invalid', 'true');
+    expect(width).toHaveFocus();
+  });
+
+  it('envía la base mar cuando se elige', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn(async () => 'saved' as const);
+
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="create"
+        worldId={WORLD_ID}
+        pending={false}
+        onClose={noop}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('radio', { name: messages.maps.form.baseSea }),
+    );
+    await user.type(
+      screen.getByLabelText(messages.maps.form.nameLabel, { exact: false }),
+      'Mar abierto',
+    );
+    await user.click(
+      screen.getByRole('button', { name: messages.maps.form.createSubmit }),
+    );
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      worldId: WORLD_ID,
+      name: 'Mar abierto',
+      description: null,
+      documentVersion: 4,
+      canvas: { preset: MAP_DOCUMENT_V4_CANVAS_PRESET.id },
+      base: 'sea',
+    });
+  });
+
+  it('en edición no muestra los controles de lienzo ni de base', () => {
+    renderWithI18n(
+      <MapFormDialog
+        open
+        mode="edit"
+        worldId={WORLD_ID}
+        map={makeDetail()}
+        pending={false}
+        onClose={noop}
+        onSubmit={async () => 'saved'}
+      />,
+    );
+
+    expect(
+      screen.queryByLabelText(messages.maps.form.canvasLabel),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(messages.maps.form.widthLabel),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(messages.maps.form.heightLabel),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('group', { name: messages.maps.form.baseLegend }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 
   it('muestra el nombre ocupado como error de campo y el fallo como alerta', async () => {
@@ -1058,6 +1312,8 @@ describe('página de mapas', () => {
         name: 'Costa nueva',
         description: null,
         documentVersion: 4,
+        canvas: { preset: MAP_DOCUMENT_V4_CANVAS_PRESET.id },
+        base: 'land',
       });
     });
     expect(onNotify).toHaveBeenCalledWith(

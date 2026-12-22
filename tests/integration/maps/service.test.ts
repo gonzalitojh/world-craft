@@ -17,12 +17,16 @@ import {
   type MapDocument,
 } from '@/shared/maps/document';
 import {
+  MAP_DOCUMENT_V4_BASE_BACKGROUNDS,
+  MAP_DOCUMENT_V4_CANVAS_LIMITS,
   MAP_DOCUMENT_V4_LIMITS,
   MAP_DOCUMENT_V4_LAYER_IDS,
   byteLength,
   createEmptyMapDocumentV4,
   serializeMapDocumentV4Compact,
   type MapDocumentV4,
+  type MapV4BaseKind,
+  type MapV4CanvasPresetId,
   type MapV4Operation,
 } from '@/shared/maps/document-v4';
 import { createDefaultMapStyle, serializeMapStyle } from '@/shared/maps/style';
@@ -743,6 +747,249 @@ describe('servicio de mapas', () => {
         expect(legacy.map.document?.version).toBe(3);
         expect(legacy.map.layerCount).toBe(3);
       }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('crea un mapa v4 con canvas de preset y fondo de tierra por defecto', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 con preset',
+        documentVersion: 4,
+        canvas: { preset: '1024x576' },
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const detail = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+      const document = v4Document(detail);
+
+      expect(document?.canvas).toEqual({
+        width: 1_024,
+        height: 576,
+        background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.land,
+        metersPerPixel: 1,
+      });
+      expect(document?.layers.map((layer) => layer.id)).toEqual(
+        MAP_DOCUMENT_V4_LAYER_IDS,
+      );
+      expect(document?.operations).toEqual([]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('crea un mapa v4 con dimensiones de canvas personalizadas', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 a medida',
+        documentVersion: 4,
+        canvas: { width: 640, height: 480 },
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const detail = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+      const document = v4Document(detail);
+
+      expect(document?.canvas.width).toBe(640);
+      expect(document?.canvas.height).toBe(480);
+      expect(document?.layers.map((layer) => layer.id)).toEqual(
+        MAP_DOCUMENT_V4_LAYER_IDS,
+      );
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('crea un mapa v4 con base marina, su fondo y el orden de capas de mar', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 marino',
+        documentVersion: 4,
+        base: 'sea',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const detail = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+      const document = v4Document(detail);
+
+      expect(document?.canvas.background).toBe(
+        MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+      );
+      expect(document?.layers[0]?.id).toBe('water');
+      expect(document?.layers[1]?.id).toBe('terrain');
+      expect(document?.layers.map((layer) => layer.id)).toEqual([
+        'water',
+        'terrain',
+        ...MAP_DOCUMENT_V4_LAYER_IDS.slice(2),
+      ]);
+      // El mar solo cambia fondo y orden: no materializa operaciones.
+      expect(document?.operations).toEqual([]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('rechaza canvas y base inválidos al crear un v4 sin crear filas', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const limits = MAP_DOCUMENT_V4_CANVAS_LIMITS;
+      const invalidCanvases = [
+        { width: limits.minWidth - 1, height: 480 },
+        { width: 640, height: limits.maxHeight + 1 },
+        { width: 640.5, height: 480 },
+        { preset: '9999x9999' as MapV4CanvasPresetId },
+      ];
+
+      for (const canvas of invalidCanvases) {
+        expectMapInputError(
+          () =>
+            fixture.service.create({
+              worldId: WORLD_ID,
+              name: 'Canvas inválido',
+              documentVersion: 4,
+              canvas,
+            }),
+          'MAP_CANVAS_INVALID',
+        );
+      }
+
+      expectMapInputError(
+        () =>
+          fixture.service.create({
+            worldId: WORLD_ID,
+            name: 'Base inválida',
+            documentVersion: 4,
+            base: 'mountain' as MapV4BaseKind,
+          }),
+        'MAP_BASE_INVALID',
+      );
+
+      expect(fixture.service.list({ worldId: WORLD_ID }).items).toEqual([]);
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('ignora canvas y base inválidos al crear un documento v3', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const explicitV3 = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v3 explícito',
+        documentVersion: 3,
+        canvas: {
+          width: MAP_DOCUMENT_V4_CANVAS_LIMITS.minWidth - 1,
+          height: 10,
+        },
+        base: 'mountain' as MapV4BaseKind,
+      });
+      const legacyV3 = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v3 sin versión',
+        canvas: { preset: '9999x9999' as MapV4CanvasPresetId },
+        base: 'mountain' as MapV4BaseKind,
+      });
+
+      expect(explicitV3.status).toBe('created');
+      expect(legacyV3.status).toBe('created');
+
+      if (explicitV3.status === 'created') {
+        expect(
+          v3Document(explicitV3.map)?.layers.map((layer) => layer.id),
+        ).toEqual(['regions', 'paths', 'places']);
+      }
+
+      if (legacyV3.status === 'created') {
+        expect(legacyV3.map.document?.version).toBe(3);
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  it('editar metadatos de un v4 no altera el canvas personalizado', async () => {
+    const fixture = await createFixture();
+
+    try {
+      const created = fixture.service.create({
+        worldId: WORLD_ID,
+        name: 'Mapa v4 personalizado',
+        documentVersion: 4,
+        canvas: { width: 640, height: 480 },
+        base: 'sea',
+      });
+
+      expect(created.status).toBe('created');
+
+      if (created.status !== 'created') {
+        return;
+      }
+
+      const updated = fixture.service.update({
+        worldId: WORLD_ID,
+        id: created.map.id,
+        name: 'Mapa v4 renombrado',
+        description: 'Otro texto',
+      });
+
+      expect(updated.status).toBe('updated');
+
+      if (updated.status !== 'updated') {
+        return;
+      }
+
+      expect(v4Document(updated.map)?.canvas).toEqual(
+        v4Document(created.map)?.canvas,
+      );
+
+      const reread = fixture.service.get({
+        worldId: WORLD_ID,
+        id: created.map.id,
+      });
+
+      expect(reread?.name).toBe('Mapa v4 renombrado');
+      expect(v4Document(reread)?.canvas).toEqual({
+        width: 640,
+        height: 480,
+        background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+        metersPerPixel: 1,
+      });
     } finally {
       await fixture.close();
     }
