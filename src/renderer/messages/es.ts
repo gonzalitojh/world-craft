@@ -608,6 +608,8 @@ export const es = {
         stampGroup: 'Herramientas de sello',
         forest: 'Bosque',
         mountain: 'Montaña',
+        erase: 'Borrar trazos',
+        eraseGroup: 'Herramienta de borrado',
         withShortcut: (label: string, keys: string): string =>
           `${label} · ${keys}`,
       },

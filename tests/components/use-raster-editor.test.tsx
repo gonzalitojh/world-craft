@@ -1388,6 +1388,210 @@ describe('deshacer y rehacer', () => {
   });
 });
 
+describe('borrado por capa', () => {
+  /** Confirma un trazo de pincel de dos puntos en la capa activa. */
+  function commitStroke(
+    result: { current: RasterEditorController },
+    point: MapV4Point,
+  ): void {
+    act(() => {
+      result.current.actions.beginStroke(point);
+      result.current.actions.addStrokePoint({
+        x: point.x + 20,
+        y: point.y + 20,
+      });
+      result.current.actions.commitStroke();
+    });
+  }
+
+  it('borra solo las operaciones de la capa activa que intersectan el gesto', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    commitStroke(result, { x: 100, y: 100 });
+
+    act(() => {
+      result.current.actions.setActiveLayer('terrain');
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(2);
+
+    act(() => {
+      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
+    });
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+    expect(operations[0]?.layerId).toBe('water');
+  });
+
+  it('agrupa el borrado de varias operaciones en un único paso de undo/redo', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+    commitStroke(result, { x: 200, y: 200 });
+    commitStroke(result, { x: 320, y: 100 });
+
+    expect(result.current.state.document.operations).toHaveLength(3);
+
+    act(() => {
+      result.current.actions.eraseAt([
+        { x: 90, y: 90 },
+        { x: 210, y: 210 },
+      ]);
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(1);
+    expect(result.current.state.canUndo).toBe(true);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    // Un solo Ctrl+Z devuelve las dos operaciones borradas por el gesto.
+    expect(result.current.state.document.operations).toHaveLength(3);
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(1);
+  });
+
+  it('no borra en capa oculta o bloqueada y sí con opacidad cero', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+
+    act(() => {
+      result.current.actions.setLayerLocked('terrain', true);
+    });
+    act(() => {
+      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
+    });
+    expect(result.current.state.document.operations).toHaveLength(1);
+
+    act(() => {
+      result.current.actions.setLayerLocked('terrain', false);
+      result.current.actions.setLayerVisible('terrain', false);
+    });
+    act(() => {
+      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
+    });
+    expect(result.current.state.document.operations).toHaveLength(1);
+
+    act(() => {
+      result.current.actions.setLayerVisible('terrain', true);
+      result.current.actions.setLayerOpacity('terrain', 0);
+    });
+    act(() => {
+      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
+    });
+    expect(result.current.state.document.operations).toHaveLength(0);
+  });
+
+  it('un gesto sin intersecciones no modifica el documento', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.eraseAt([{ x: 900, y: 900 }]);
+    });
+
+    expect(result.current.state.document).toBe(document);
+  });
+
+  it('borra sellos de su capa sin tocar operaciones de otras capas', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.placeStamp('forest', { x: 100, y: 100 });
+      result.current.actions.placeStamp('mountain', { x: 100, y: 100 });
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(2);
+
+    act(() => {
+      result.current.actions.setActiveLayer('vegetation');
+      result.current.actions.eraseAt([{ x: 100, y: 100 }]);
+    });
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+    expect(operations[0]?.layerId).toBe('relief');
+  });
+
+  it('cambiar de capa no rompe undo/redo', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(1);
+  });
+
+  it('mutar visibilidad, bloqueo, opacidad u orden conserva operaciones e historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+
+    const operation = result.current.state.document.operations[0];
+
+    act(() => {
+      result.current.actions.setLayerVisible('terrain', false);
+      result.current.actions.setLayerLocked('terrain', true);
+      result.current.actions.setLayerOpacity('terrain', 0.25);
+      result.current.actions.moveLayer('terrain', 'up');
+    });
+
+    expect(result.current.state.document.operations).toEqual([operation]);
+    expect(result.current.state.canUndo).toBe(true);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+  });
+});
+
 describe('sellos', () => {
   beforeEach(() => {
     Object.defineProperty(window, 'worldCraft', {

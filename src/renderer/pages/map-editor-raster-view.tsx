@@ -34,6 +34,10 @@ import {
 import { useFullscreen } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
 import {
+  resolveRasterStampLayerId,
+  resolveRasterToolOwnerLayerId,
+} from '../raster/layers';
+import {
   RASTER_GRID_MAJOR,
   RASTER_GRID_MINOR,
   RASTER_GRID_MIN_SCREEN_GAP,
@@ -129,6 +133,10 @@ const SCALE_BAR_HEIGHT = 20;
 const PAN_STEP = 40;
 const PAN_STEP_LARGE = 160;
 
+/** Capas propietarias de las herramientas fijas, según el catálogo compartido. */
+const PATH_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('path');
+const LABEL_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('label');
+
 /**
  * Etiquetas provisionales del aviso de capacidad.
  *
@@ -166,10 +174,6 @@ function isInsideDocument(
     point.x <= size.width &&
     point.y <= size.height
   );
-}
-
-function resolveStampLayer(kind: MapV4StampKind): 'vegetation' | 'relief' {
-  return kind === 'forest' ? 'vegetation' : 'relief';
 }
 
 export function MapEditorRasterView({
@@ -218,6 +222,8 @@ export function MapEditorRasterView({
   const [labelMode, setLabelMode] = useState(false);
   const [labelText, setLabelText] = useState('');
   const [labelError, setLabelError] = useState(false);
+  const [eraseMode, setEraseMode] = useState(false);
+  const [erasePoints, setErasePoints] = useState<readonly MapV4Point[]>([]);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -226,6 +232,8 @@ export function MapEditorRasterView({
   const labelInputRef = useRef<HTMLInputElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
+  const erasePointerRef = useRef<number | null>(null);
+  const erasePointsRef = useRef<readonly MapV4Point[]>([]);
   const stampPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const labelPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const strokeQueueRef = useRef<MapV4Point[]>([]);
@@ -308,13 +316,23 @@ export function MapEditorRasterView({
     .join(' ');
   const pathColor = path.color ?? brush.color;
   const pathWidth = (path.width ?? brush.size) * camera.scale;
-  const routesLayer = mapDocument.layers.find((layer) => layer.id === 'routes');
+  const eraseScreenPoints = erasePoints.map((point) =>
+    documentToScreen(camera, viewport, point),
+  );
+  const erasePolyline = eraseScreenPoints
+    .map((point) => `${point.x},${point.y}`)
+    .join(' ');
+  const eraseWidth = brush.size * camera.scale;
+  const eraseRadius = Math.max(1, eraseWidth / 2);
+  const routesLayer = mapDocument.layers.find(
+    (layer) => layer.id === PATH_TOOL_LAYER_ID,
+  );
   const routesEditable =
     routesLayer !== undefined &&
     routesLayer.visible === true &&
     routesLayer.locked === false;
   const annotationsLayer = mapDocument.layers.find(
-    (layer) => layer.id === 'annotations',
+    (layer) => layer.id === LABEL_TOOL_LAYER_ID,
   );
   const annotationsEditable =
     annotationsLayer !== undefined &&
@@ -388,7 +406,7 @@ export function MapEditorRasterView({
   const leaveStampMode = useCallback((): void => {
     if (
       stampKind !== null &&
-      activeLayerId === resolveStampLayer(stampKind) &&
+      activeLayerId === resolveRasterStampLayerId(stampKind) &&
       stampPreviousLayerRef.current !== null
     ) {
       // El pincel solo pinta en terrain/water; por eso se restaura
@@ -403,7 +421,7 @@ export function MapEditorRasterView({
   const leaveLabelMode = useCallback((): void => {
     if (
       labelMode &&
-      activeLayerId === 'annotations' &&
+      activeLayerId === LABEL_TOOL_LAYER_ID &&
       labelPreviousLayerRef.current !== null
     ) {
       // Igual que los sellos: una etiqueta deja annotations activa, que no
@@ -414,6 +432,54 @@ export function MapEditorRasterView({
     labelPreviousLayerRef.current = null;
     setLabelMode(false);
   }, [activeLayerId, documentActions, labelMode]);
+
+  /** Descarta el gesto de borrado sin tocar el documento. */
+  const clearEraseGesture = useCallback((): void => {
+    erasePointerRef.current = null;
+    erasePointsRef.current = [];
+    setErasePoints([]);
+  }, []);
+
+  /** Sale del modo borrado y descarta cualquier gesto pendiente. */
+  const leaveEraseMode = useCallback((): void => {
+    clearEraseGesture();
+    setEraseMode(false);
+  }, [clearEraseGesture]);
+
+  /** Acumula muestras válidas del gesto de borrado, deduplicadas por distancia. */
+  const appendErasePoints = useCallback(
+    (points: readonly MapV4Point[]): void => {
+      const current = erasePointsRef.current;
+      const added: MapV4Point[] = [];
+
+      for (const point of points) {
+        if (!isInsideDocument(point, size)) {
+          continue;
+        }
+
+        const last = added[added.length - 1] ?? current[current.length - 1];
+
+        if (
+          last !== undefined &&
+          Math.hypot(point.x - last.x, point.y - last.y) < 0.5
+        ) {
+          continue;
+        }
+
+        added.push({ x: point.x, y: point.y });
+      }
+
+      if (added.length === 0) {
+        return;
+      }
+
+      const next = [...current, ...added];
+
+      erasePointsRef.current = next;
+      setErasePoints(next);
+    },
+    [size],
+  );
 
   // El campo de texto es la entrada principal del modo Etiqueta: al activarlo
   // se lleva el foco allí para poder escribir sin un clic extra.
@@ -426,6 +492,7 @@ export function MapEditorRasterView({
   const toggleMeasure = useCallback((): void => {
     leaveLabelMode();
     leaveStampMode();
+    leaveEraseMode();
 
     // Medir y Caminos son excluyentes: activar uno cancela el otro.
     if (pathActive) {
@@ -442,12 +509,45 @@ export function MapEditorRasterView({
   }, [
     documentActions,
     focusSurface,
+    leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
     pathActive,
   ]);
 
+  const toggleErase = useCallback((): void => {
+    if (eraseMode) {
+      leaveEraseMode();
+
+      return;
+    }
+
+    leaveLabelMode();
+    leaveStampMode();
+
+    if (measure.active) {
+      toggleMeasure();
+    }
+
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
+    setEraseMode(true);
+  }, [
+    documentActions,
+    eraseMode,
+    leaveEraseMode,
+    leaveLabelMode,
+    leaveStampMode,
+    measure.active,
+    pathActive,
+    toggleMeasure,
+  ]);
+
   const toggleStamp = (kind: MapV4StampKind): void => {
+    leaveEraseMode();
+
     if (stampKind === kind) {
       leaveStampMode();
 
@@ -476,10 +576,12 @@ export function MapEditorRasterView({
     }
 
     setStampKind(kind);
-    documentActions.setActiveLayer(resolveStampLayer(kind));
+    documentActions.setActiveLayer(resolveRasterStampLayerId(kind));
   };
 
   const togglePath = useCallback((): void => {
+    leaveEraseMode();
+
     if (pathActive) {
       documentActions.cancelPath();
 
@@ -503,6 +605,7 @@ export function MapEditorRasterView({
   }, [
     documentActions,
     focusSurface,
+    leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
     measure.active,
@@ -511,6 +614,8 @@ export function MapEditorRasterView({
   ]);
 
   const toggleLabel = useCallback((): void => {
+    leaveEraseMode();
+
     if (labelMode) {
       leaveLabelMode();
 
@@ -540,11 +645,14 @@ export function MapEditorRasterView({
 
     // Se selecciona annotations sin cambiar su visibilidad ni su bloqueo: si
     // está oculta o bloqueada, los clics no crearán operaciones.
-    documentActions.setActiveLayer('annotations');
+    if (LABEL_TOOL_LAYER_ID !== null) {
+      documentActions.setActiveLayer(LABEL_TOOL_LAYER_ID);
+    }
   }, [
     activeLayerId,
     documentActions,
     labelMode,
+    leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
     measure.active,
@@ -695,6 +803,13 @@ export function MapEditorRasterView({
         return;
       }
 
+      if (!modifier && !event.altKey && event.key === 'Escape' && eraseMode) {
+        event.preventDefault();
+        leaveEraseMode();
+
+        return;
+      }
+
       if (!modifier && !event.altKey && event.key === 'Escape' && labelMode) {
         event.preventDefault();
         leaveLabelMode();
@@ -727,7 +842,9 @@ export function MapEditorRasterView({
     };
   }, [
     documentActions,
+    eraseMode,
     labelMode,
+    leaveEraseMode,
     leaveLabelMode,
     measureActive,
     pathActive,
@@ -859,10 +976,12 @@ export function MapEditorRasterView({
   const handlePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
-    // Un gesto a la vez: con trazo o paneo en curso se ignoran nuevos pulsos.
+    // Un gesto a la vez: con trazo, borrado o paneo en curso se ignoran nuevos
+    // pulsos.
     if (
       !movable ||
       strokePointerRef.current !== null ||
+      erasePointerRef.current !== null ||
       panOriginRef.current !== null ||
       (event.button !== 0 && event.button !== 1)
     ) {
@@ -884,6 +1003,32 @@ export function MapEditorRasterView({
         setMeasureCursor(point);
         documentActions.addMeasurePoint(point);
       }
+
+      return;
+    }
+
+    // El borrado libera capacidad: se atiende antes del aviso de cuota llena.
+    if (eraseMode && event.button === 0 && !panWithButton) {
+      const point = pointerToDocument(event);
+
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+
+      if (!isInsideDocument(point, size)) {
+        return;
+      }
+
+      // La capa activa debe existir, ser visible y no estar bloqueada.
+      if (activeLayerStatus !== 'editable') {
+        announce(copy.layers.notEditable);
+
+        return;
+      }
+
+      erasePointerRef.current = event.pointerId;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      erasePointsRef.current = [{ x: point.x, y: point.y }];
+      setErasePoints(erasePointsRef.current);
 
       return;
     }
@@ -940,7 +1085,7 @@ export function MapEditorRasterView({
       event.currentTarget.focus({ preventScroll: true });
 
       if (isInsideDocument(point, size)) {
-        const layerId = resolveStampLayer(stampKind);
+        const layerId = resolveRasterStampLayerId(stampKind);
         const layer = mapDocument.layers.find((entry) => entry.id === layerId);
 
         // No se crea una operación sobre una capa oculta o bloqueada.
@@ -991,6 +1136,12 @@ export function MapEditorRasterView({
       return;
     }
 
+    if (erasePointerRef.current === event.pointerId) {
+      appendErasePoints(pointerSamplesToDocument(event));
+
+      return;
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       enqueueStrokePoints(pointerSamplesToDocument(event));
     }
@@ -1006,6 +1157,25 @@ export function MapEditorRasterView({
   };
 
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (erasePointerRef.current === event.pointerId) {
+      erasePointerRef.current = null;
+      appendErasePoints(pointerSamplesToDocument(event));
+
+      const points = erasePointsRef.current;
+
+      erasePointsRef.current = [];
+      setErasePoints([]);
+      // Un único commit por gesto: el hook agrupa todo el borrado en un paso
+      // de undo/redo y descarta las operaciones de otras capas.
+      documentActions.eraseAt(points);
+
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
+        event.currentTarget.releasePointerCapture?.(event.pointerId);
+      }
+
+      return;
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       // La ref se limpia antes de liberar la captura para que el
       // `lostpointercapture` posterior no cancele el trazo ya confirmado.
@@ -1031,6 +1201,10 @@ export function MapEditorRasterView({
       documentActions.cancelPath();
     }
 
+    if (erasePointerRef.current === event.pointerId) {
+      clearEraseGesture();
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       strokePointerRef.current = null;
       discardStrokePoints();
@@ -1043,7 +1217,12 @@ export function MapEditorRasterView({
   const handleLostPointerCapture = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
-    // Perder la captura significa perder el gesto: el trazo se descarta.
+    // Perder la captura significa perder el gesto: el trazo o el borrado se
+    // descarta sin tocar el documento.
+    if (erasePointerRef.current === event.pointerId) {
+      clearEraseGesture();
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       strokePointerRef.current = null;
       discardStrokePoints();
@@ -1246,6 +1425,8 @@ export function MapEditorRasterView({
       data-label-active={labelMode ? 'true' : 'false'}
       data-path-active={pathActive ? 'true' : 'false'}
       data-path-points={path.points.length}
+      data-erase-active={eraseMode ? 'true' : 'false'}
+      data-erase-points={erasePoints.length}
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
@@ -1425,6 +1606,23 @@ export function MapEditorRasterView({
               onClick={togglePath}
             >
               {messages.maps.editor.toolbar.line}
+            </Button>
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
+            aria-label={copy.toolbar.eraseGroup}
+          >
+            <Button
+              variant={eraseMode ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={eraseMode}
+              disabled={!ready}
+              data-raster-action="erase"
+              onClick={toggleErase}
+            >
+              {copy.toolbar.erase}
             </Button>
           </div>
 
@@ -1886,6 +2084,39 @@ export function MapEditorRasterView({
                         strokeLinejoin="round"
                       />
                     )}
+                  </svg>
+                ) : null}
+
+                {eraseMode && erasePoints.length > 0 ? (
+                  <svg
+                    className="wc-raster-editor__measure"
+                    data-raster-erase="overlay"
+                    data-raster-erase-points={erasePoints.length}
+                    aria-hidden="true"
+                  >
+                    {eraseScreenPoints.length >= 2 ? (
+                      <polyline
+                        points={erasePolyline}
+                        fill="none"
+                        stroke="#b3261e"
+                        strokeOpacity="0.35"
+                        strokeWidth={eraseWidth}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ) : null}
+                    {eraseScreenPoints.map((point, index) => (
+                      <circle
+                        // El orden de los puntos es la identidad del gesto.
+                        key={index}
+                        cx={point.x}
+                        cy={point.y}
+                        r={eraseRadius}
+                        fill="none"
+                        stroke="#b3261e"
+                        strokeDasharray="3 3"
+                      />
+                    ))}
                   </svg>
                 ) : null}
 

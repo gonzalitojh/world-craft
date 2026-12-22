@@ -152,6 +152,7 @@ function makeDocumentActions(
     cancelPath: vi.fn(),
     placeLabel: vi.fn(),
     placeStamp: vi.fn(),
+    eraseAt: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     captureThumbnail: vi.fn(),

@@ -256,6 +256,7 @@ function makeDocumentActions(
     cancelPath: vi.fn(),
     placeLabel: vi.fn(),
     placeStamp: vi.fn(),
+    eraseAt: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     captureThumbnail: vi.fn(),
@@ -2602,6 +2603,184 @@ describe('editor raster: trazo', () => {
     expect(screen.getByTestId('raster-editor')).toHaveAttribute(
       'data-stroke-active',
       'false',
+    );
+  });
+});
+
+describe('editor raster: borrado', () => {
+  const camera = fitCamera(SIZE, VIEWPORT);
+
+  function eraseSurface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  function activateErase(): void {
+    fireEvent.click(screen.getByRole('button', { name: COPY.toolbar.erase }));
+  }
+
+  it('activa el modo y un gesto llama a eraseAt una sola vez con las muestras', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+    activateErase();
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-erase-active',
+      'true',
+    );
+
+    const surface = eraseSurface();
+    const down = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+    const move = screenToDocument(camera, VIEWPORT, { x: 420, y: 270 });
+    const up = screenToDocument(camera, VIEWPORT, { x: 440, y: 290 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 9,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 9,
+      clientX: 420,
+      clientY: 270,
+    });
+    fireEvent.pointerUp(surface, {
+      pointerId: 9,
+      clientX: 440,
+      clientY: 290,
+    });
+
+    // Un único commit por gesto: el hook agrupa el borrado en un paso.
+    expect(actions.eraseAt).toHaveBeenCalledTimes(1);
+    expect(actions.eraseAt).toHaveBeenCalledWith([down, move, up]);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-erase-points',
+      '0',
+    );
+  });
+
+  it('con la capa activa bloqueada no inicia el gesto y lo anuncia', async () => {
+    const actions = makeDocumentActions();
+
+    renderView({
+      documentActions: actions,
+      documentState: makeState({ activeLayerStatus: 'locked' }),
+    });
+    activateErase();
+
+    fireEvent.pointerDown(eraseSurface(), {
+      button: 0,
+      pointerId: 9,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.eraseAt).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(
+        document.getElementById('wc-raster-editor-announcer'),
+      ).toHaveTextContent(COPY.layers.notEditable);
+    });
+  });
+
+  it('cancelar o perder la captura descarta el gesto sin borrar', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+    activateErase();
+
+    const surface = eraseSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 9,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerMove(surface, {
+      pointerId: 9,
+      clientX: 420,
+      clientY: 270,
+    });
+    fireEvent.pointerCancel(surface, { pointerId: 9 });
+
+    expect(actions.eraseAt).not.toHaveBeenCalled();
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-erase-points',
+      '0',
+    );
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 10,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.lostPointerCapture(surface, { pointerId: 10 });
+
+    expect(actions.eraseAt).not.toHaveBeenCalled();
+  });
+
+  it('con la cuota llena el borrado sigue disponible', () => {
+    const actions = makeDocumentActions();
+    const limit = MAP_DOCUMENT_V4_LIMITS.maxOperations;
+
+    renderView({
+      documentActions: actions,
+      documentState: makeState({
+        capacity: {
+          level: 'full',
+          quota: 'operations',
+          used: limit,
+          limit,
+          ratio: 1,
+        },
+      }),
+    });
+    activateErase();
+
+    const surface = eraseSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 9,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.pointerUp(surface, {
+      pointerId: 9,
+      clientX: 420,
+      clientY: 270,
+    });
+
+    expect(actions.eraseAt).toHaveBeenCalledTimes(1);
+  });
+
+  it('Esc sale del modo y descarta el gesto pendiente', () => {
+    renderView();
+    activateErase();
+
+    const surface = eraseSurface();
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 9,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-erase-active',
+      'false',
+    );
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-erase-points',
+      '0',
     );
   });
 });

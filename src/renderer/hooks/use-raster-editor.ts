@@ -21,6 +21,12 @@ import {
   type MapV4StampKind,
 } from '../../shared/maps/document-v4';
 import {
+  expandBoundsV4,
+  operationBoundsV4,
+  pointsBoundsV4,
+  type MapV4Rect,
+} from '../../shared/maps/geometry-v4';
+import {
   addMapV4Operation,
   createMapV4Operation,
   removeMapV4Operation,
@@ -40,6 +46,9 @@ import {
 } from '../maps/editor/measure';
 import {
   moveRasterLayer,
+  rasterLayerAcceptsTool,
+  resolveRasterStampLayerId,
+  resolveRasterToolOwnerLayerId,
   setRasterLayerLocked,
   setRasterLayerOpacity,
   setRasterLayerVisible,
@@ -306,6 +315,12 @@ const RASTER_STAMP_PRESET = {
 /** Capa activa inicial de una sesión del editor raster. */
 export const INITIAL_RASTER_ACTIVE_LAYER_ID: MapV4LayerId = 'terrain';
 
+/** Capa propietaria de la herramienta de caminos según el catálogo compartido. */
+const RASTER_PATH_LAYER_ID = resolveRasterToolOwnerLayerId('path');
+
+/** Capa propietaria de la herramienta de etiquetas según el catálogo compartido. */
+const RASTER_LABEL_LAYER_ID = resolveRasterToolOwnerLayerId('label');
+
 /**
  * Deriva la editabilidad de la capa activa desde el documento actual.
  *
@@ -335,14 +350,25 @@ function resolveActiveLayerStatus(
   return 'editable';
 }
 
-/** Acota las capas que admiten pincel en el esquema v4. */
+/** Acota las capas que admiten pincel según el catálogo compartido. */
 function isBrushLayerId(layerId: MapV4LayerId): layerId is 'terrain' | 'water' {
-  return layerId === 'terrain' || layerId === 'water';
+  return (
+    (layerId === 'terrain' || layerId === 'water') &&
+    rasterLayerAcceptsTool(layerId, 'brush')
+  );
 }
 
-/** Capa destino de cada sello: bosque sobre vegetación, montaña sobre relieve. */
-function resolveStampLayerId(kind: MapV4StampKind): 'vegetation' | 'relief' {
-  return kind === 'forest' ? 'vegetation' : 'relief';
+/**
+ * Capa destino de cada sello según el catálogo: bosque → vegetación,
+ * montaña → relieve. Devuelve `null` si el catálogo dejara de apuntar a una capa
+ * compatible con operaciones stamp.
+ */
+function resolveStampLayerId(
+  kind: MapV4StampKind,
+): 'vegetation' | 'relief' | null {
+  const layerId = resolveRasterStampLayerId(kind);
+
+  return layerId === 'vegetation' || layerId === 'relief' ? layerId : null;
 }
 
 /** Comprueba que un punto es finito y cae dentro del canvas. */
@@ -394,6 +420,295 @@ function createRasterOperationId(): string {
   }
 
   return `wc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Entrada del historial de la sesión.
+ *
+ * Agrupa una o varias operaciones para que un gesto completo (un trazo, un
+ * camino, un sello o un borrado selectivo) se deshaga y se rehaga de una vez.
+ * `kind` indica qué hizo el gesto: `added` si creó operaciones y `removed` si
+ * las borró, de modo que deshacer sepa si debe quitarlas o devolverlas.
+ */
+interface RasterHistoryEntry {
+  readonly kind: 'added' | 'removed';
+  readonly operations: readonly MapV4Operation[];
+}
+
+/** Distancia de un punto al segmento `start`–`end`. */
+function distancePointToSegment(
+  point: MapV4Point,
+  start: MapV4Point,
+  end: MapV4Point,
+): number {
+  const deltaX = end.x - start.x;
+  const deltaY = end.y - start.y;
+  const lengthSquared = deltaX * deltaX + deltaY * deltaY;
+
+  if (lengthSquared === 0) {
+    return Math.hypot(point.x - start.x, point.y - start.y);
+  }
+
+  const projection = Math.min(
+    1,
+    Math.max(
+      0,
+      ((point.x - start.x) * deltaX + (point.y - start.y) * deltaY) /
+        lengthSquared,
+    ),
+  );
+
+  return Math.hypot(
+    point.x - (start.x + projection * deltaX),
+    point.y - (start.y + projection * deltaY),
+  );
+}
+
+/** Orientación de `c` respecto a la recta `a`–`b`: -1, 0 (colineal) o 1. */
+function orientation(a: MapV4Point, b: MapV4Point, c: MapV4Point): number {
+  const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+  if (Math.abs(cross) < 1e-9) {
+    return 0;
+  }
+
+  return cross > 0 ? 1 : -1;
+}
+
+/** Indica si un punto colineal cae dentro de la caja del segmento. */
+function isPointOnSegment(
+  point: MapV4Point,
+  start: MapV4Point,
+  end: MapV4Point,
+): boolean {
+  return (
+    point.x >= Math.min(start.x, end.x) &&
+    point.x <= Math.max(start.x, end.x) &&
+    point.y >= Math.min(start.y, end.y) &&
+    point.y <= Math.max(start.y, end.y)
+  );
+}
+
+/** Indica si dos segmentos se cortan, incluido el caso colineal. */
+function segmentsIntersect(
+  a1: MapV4Point,
+  a2: MapV4Point,
+  b1: MapV4Point,
+  b2: MapV4Point,
+): boolean {
+  const o1 = orientation(a1, a2, b1);
+  const o2 = orientation(a1, a2, b2);
+  const o3 = orientation(b1, b2, a1);
+  const o4 = orientation(b1, b2, a2);
+
+  if (o1 !== o2 && o3 !== o4) {
+    return true;
+  }
+
+  return (
+    (o1 === 0 && isPointOnSegment(b1, a1, a2)) ||
+    (o2 === 0 && isPointOnSegment(b2, a1, a2)) ||
+    (o3 === 0 && isPointOnSegment(a1, b1, b2)) ||
+    (o4 === 0 && isPointOnSegment(a2, b1, b2))
+  );
+}
+
+/** Distancia mínima entre dos segmentos; 0 si se cortan. */
+function distanceBetweenSegments(
+  a1: MapV4Point,
+  a2: MapV4Point,
+  b1: MapV4Point,
+  b2: MapV4Point,
+): number {
+  if (segmentsIntersect(a1, a2, b1, b2)) {
+    return 0;
+  }
+
+  return Math.min(
+    distancePointToSegment(a1, b1, b2),
+    distancePointToSegment(a2, b1, b2),
+    distancePointToSegment(b1, a1, a2),
+    distancePointToSegment(b2, a1, a2),
+  );
+}
+
+/** Distancia mínima de un punto a una polilínea. */
+function distancePointToPolyline(
+  point: MapV4Point,
+  points: readonly MapV4Point[],
+): number {
+  const first = points[0];
+
+  if (first === undefined) {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  if (points.length === 1) {
+    return Math.hypot(point.x - first.x, point.y - first.y);
+  }
+
+  let minimum = Number.POSITIVE_INFINITY;
+
+  for (let index = 1; index < points.length; index += 1) {
+    const start = points[index - 1];
+    const end = points[index];
+
+    if (start === undefined || end === undefined) {
+      continue;
+    }
+
+    minimum = Math.min(minimum, distancePointToSegment(point, start, end));
+
+    if (minimum === 0) {
+      return 0;
+    }
+  }
+
+  return minimum;
+}
+
+/** Distancia mínima entre dos polilíneas, incluidos sus cruces. */
+function distanceBetweenPolylines(
+  a: readonly MapV4Point[],
+  b: readonly MapV4Point[],
+): number {
+  let minimum = Number.POSITIVE_INFINITY;
+
+  for (const point of a) {
+    minimum = Math.min(minimum, distancePointToPolyline(point, b));
+
+    if (minimum === 0) {
+      return 0;
+    }
+  }
+
+  for (const point of b) {
+    minimum = Math.min(minimum, distancePointToPolyline(point, a));
+
+    if (minimum === 0) {
+      return 0;
+    }
+  }
+
+  // Dos segmentos largos pueden cruzarse sin que ningún vértice quede cerca.
+  for (let aIndex = 1; aIndex < a.length; aIndex += 1) {
+    const aStart = a[aIndex - 1];
+    const aEnd = a[aIndex];
+
+    if (aStart === undefined || aEnd === undefined) {
+      continue;
+    }
+
+    for (let bIndex = 1; bIndex < b.length; bIndex += 1) {
+      const bStart = b[bIndex - 1];
+      const bEnd = b[bIndex];
+
+      if (bStart === undefined || bEnd === undefined) {
+        continue;
+      }
+
+      minimum = Math.min(
+        minimum,
+        distanceBetweenSegments(aStart, aEnd, bStart, bEnd),
+      );
+
+      if (minimum === 0) {
+        return 0;
+      }
+    }
+  }
+
+  return minimum;
+}
+
+/** Indica si dos rectángulos se solapan. */
+function rectsOverlap(a: MapV4Rect, b: MapV4Rect): boolean {
+  return (
+    a.x <= b.x + b.width &&
+    b.x <= a.x + a.width &&
+    a.y <= b.y + b.height &&
+    b.y <= a.y + a.height
+  );
+}
+
+/** Línea representativa de una operación para el borrado selectivo. */
+function operationLine(operation: MapV4Operation): readonly MapV4Point[] {
+  switch (operation.kind) {
+    case 'brush':
+    case 'path':
+      return operation.points;
+    case 'stamp':
+    case 'label':
+      return [{ x: operation.x, y: operation.y }];
+    default: {
+      const exhaustive: never = operation;
+
+      return exhaustive;
+    }
+  }
+}
+
+/** Radio de la línea de una operación brush/path. */
+function operationLineRadius(operation: MapV4Operation): number {
+  switch (operation.kind) {
+    case 'brush':
+      return operation.size / 2;
+    case 'path':
+      return operation.width / 2;
+    case 'stamp':
+    case 'label':
+      return 0;
+    default: {
+      const exhaustive: never = operation;
+
+      return exhaustive;
+    }
+  }
+}
+
+/**
+ * Indica si una operación se cruza con el gesto de borrado.
+ *
+ * Primero descarta por caja envolvente (barata) y después mide la distancia
+ * real: los trazos y caminos se comparan contra su polilínea y los sellos o
+ * etiquetas se dan por tocados cuando el gesto entra en su caja visible.
+ */
+function operationIntersectsGesture(
+  operation: MapV4Operation,
+  gesture: readonly MapV4Point[],
+  radius: number,
+): boolean {
+  const gestureBounds = pointsBoundsV4(gesture);
+
+  if (gestureBounds === null) {
+    return false;
+  }
+
+  const safeRadius = Number.isFinite(radius) ? Math.max(0, radius) : 0;
+
+  if (
+    !rectsOverlap(
+      operationBoundsV4(operation),
+      expandBoundsV4(gestureBounds, safeRadius),
+    )
+  ) {
+    return false;
+  }
+
+  if (operation.kind === 'stamp' || operation.kind === 'label') {
+    return true;
+  }
+
+  const line = operationLine(operation);
+
+  if (line.length === 0) {
+    return false;
+  }
+
+  return (
+    distanceBetweenPolylines(gesture, line) <=
+    safeRadius + operationLineRadius(operation)
+  );
 }
 
 /** Opciones del hook. */
@@ -501,6 +816,14 @@ export interface RasterEditorActions {
   readonly placeLabel: (text: string, point: MapV4Point) => void;
   /** Coloca un sello de bosque o montaña en la capa compatible. */
   readonly placeStamp: (kind: MapV4StampKind, point: MapV4Point) => void;
+  /**
+   * Borra las operaciones de la capa activa que intersectan el gesto.
+   *
+   * La capa debe existir, ser visible y no estar bloqueada; la opacidad no
+   * impide editar. Todo lo borrado se agrupa en un único paso de undo/redo y un
+   * gesto sin intersecciones no modifica el documento ni el historial.
+   */
+  readonly eraseAt: (points: readonly MapV4Point[]) => void;
   /** Deshace la última operación confirmada de la sesión. */
   readonly undo: () => void;
   /** Rehace la última operación deshecha de la sesión. */
@@ -550,8 +873,8 @@ export function useRasterEditor({
   const pendingThumbnailDocumentRef = useRef<MapDocumentV4 | null>(null);
   const lastOpacityAnnouncementRef = useRef<string | null>(null);
   const autosaveRef = useRef<MapAutosaveController<MapDocumentV4> | null>(null);
-  const undoStackRef = useRef<MapV4Operation[]>([]);
-  const redoStackRef = useRef<MapV4Operation[]>([]);
+  const undoStackRef = useRef<RasterHistoryEntry[]>([]);
+  const redoStackRef = useRef<RasterHistoryEntry[]>([]);
 
   const [documentState, setDocumentState] =
     useState<MapDocumentV4>(initialDocument);
@@ -663,10 +986,10 @@ export function useRasterEditor({
     );
   }, []);
 
-  /** Apila una operación en undo respetando el límite, sin vaciar redo. */
-  const pushUndoOperation = useCallback((operation: MapV4Operation): void => {
+  /** Apila una entrada en undo respetando el límite, sin vaciar redo. */
+  const pushUndoEntry = useCallback((entry: RasterHistoryEntry): void => {
     const stack = undoStackRef.current;
-    const next = [...stack, operation];
+    const next = [...stack, entry];
 
     if (next.length > RASTER_HISTORY_LIMIT) {
       next.splice(0, next.length - RASTER_HISTORY_LIMIT);
@@ -880,7 +1203,7 @@ export function useRasterEditor({
       activeLayerIdRef.current = layerId;
       setActiveLayerId(layerId);
 
-      if (layerId !== 'routes') {
+      if (layerId !== RASTER_PATH_LAYER_ID) {
         discardPathDraft();
       }
     },
@@ -958,7 +1281,7 @@ export function useRasterEditor({
 
       applyDocument(next);
 
-      if (layerId === 'routes' && !visible) {
+      if (layerId === RASTER_PATH_LAYER_ID && !visible) {
         discardPathDraft();
       }
 
@@ -984,7 +1307,7 @@ export function useRasterEditor({
 
       applyDocument(next);
 
-      if (layerId === 'routes' && locked) {
+      if (layerId === RASTER_PATH_LAYER_ID && locked) {
         discardPathDraft();
       }
 
@@ -1561,8 +1884,11 @@ export function useRasterEditor({
   const beginStroke = useCallback(
     (point: MapV4Point): void => {
       const current = strokeRef.current;
+      // El ref se actualiza al instante: un cambio de capa en el mismo lote se
+      // respeta aunque el estado de React aún no haya vuelto a renderizar.
+      const layerId = activeLayerIdRef.current;
 
-      if (current.active || !isBrushLayerId(activeLayerId)) {
+      if (current.active || !isBrushLayerId(layerId)) {
         return;
       }
 
@@ -1573,8 +1899,7 @@ export function useRasterEditor({
       }
 
       if (
-        resolveActiveLayerStatus(documentRef.current, activeLayerId) !==
-          'editable' ||
+        resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable' ||
         isRasterCapacityFull(documentRef.current)
       ) {
         return;
@@ -1582,12 +1907,12 @@ export function useRasterEditor({
 
       setStroke({
         active: true,
-        layerId: activeLayerId,
+        layerId,
         brush: { ...brushRef.current },
         points: [{ x: point.x, y: point.y }],
       });
     },
-    [activeLayerId, setStroke],
+    [setStroke],
   );
 
   const addStrokePoints = useCallback(
@@ -1691,11 +2016,11 @@ export function useRasterEditor({
 
     // Solo se registra en el historial cuando `applyDocument` se va a ejecutar
     // (la operación recién creada produce un documento nuevo).
-    pushUndoOperation(created.operation);
+    pushUndoEntry({ kind: 'added', operations: [created.operation] });
     redoStackRef.current = [];
     syncHistoryFlags();
     applyDocument(added.document);
-  }, [applyDocument, pushUndoOperation, setStroke, syncHistoryFlags]);
+  }, [applyDocument, pushUndoEntry, setStroke, syncHistoryFlags]);
 
   const cancelStroke = useCallback((): void => {
     setStroke(EMPTY_STROKE);
@@ -1716,9 +2041,12 @@ export function useRasterEditor({
       return;
     }
 
-    // La capa routes oculta o bloqueada no se edita: el modo no arranca.
+    // La capa propietaria del camino, oculta o bloqueada, no se edita: el modo
+    // no arranca.
     if (
-      resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable' ||
+      RASTER_PATH_LAYER_ID === null ||
+      resolveActiveLayerStatus(documentRef.current, RASTER_PATH_LAYER_ID) !==
+        'editable' ||
       isRasterCapacityFull(documentRef.current)
     ) {
       return;
@@ -1731,7 +2059,7 @@ export function useRasterEditor({
       color: brushRef.current.color,
       width: resolvePathWidth(brushRef.current.size),
     });
-    setActiveLayer('routes');
+    setActiveLayer(RASTER_PATH_LAYER_ID);
   }, [setActiveLayer, setPath]);
 
   const addPathPoint = useCallback(
@@ -1749,7 +2077,9 @@ export function useRasterEditor({
       }
 
       if (
-        resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable'
+        RASTER_PATH_LAYER_ID === null ||
+        resolveActiveLayerStatus(documentRef.current, RASTER_PATH_LAYER_ID) !==
+          'editable'
       ) {
         return;
       }
@@ -1802,7 +2132,9 @@ export function useRasterEditor({
 
     // Si la capa dejó de ser editable durante el borrador, no se persiste.
     if (
-      resolveActiveLayerStatus(documentRef.current, 'routes') !== 'editable'
+      RASTER_PATH_LAYER_ID !== 'routes' ||
+      resolveActiveLayerStatus(documentRef.current, RASTER_PATH_LAYER_ID) !==
+        'editable'
     ) {
       return;
     }
@@ -1810,7 +2142,7 @@ export function useRasterEditor({
     const created = createMapV4Operation(
       {
         kind: 'path',
-        layerId: 'routes',
+        layerId: RASTER_PATH_LAYER_ID,
         points: current.points,
         width: current.width,
         color: current.color,
@@ -1829,13 +2161,13 @@ export function useRasterEditor({
       return;
     }
 
-    pushUndoOperation(created.operation);
+    pushUndoEntry({ kind: 'added', operations: [created.operation] });
     redoStackRef.current = [];
     syncHistoryFlags();
     applyDocument(added.document);
   }, [
     applyDocument,
-    pushUndoOperation,
+    pushUndoEntry,
     restorePathLayer,
     setPath,
     syncHistoryFlags,
@@ -1861,7 +2193,8 @@ export function useRasterEditor({
       // Sin capa editable no se crea la operación, pero tampoco se tocan sus
       // propiedades: mostrar o desbloquear annotations es decisión del usuario.
       if (
-        resolveActiveLayerStatus(documentRef.current, 'annotations') !==
+        RASTER_LABEL_LAYER_ID !== 'annotations' ||
+        resolveActiveLayerStatus(documentRef.current, RASTER_LABEL_LAYER_ID) !==
           'editable' ||
         isRasterCapacityFull(documentRef.current)
       ) {
@@ -1871,7 +2204,7 @@ export function useRasterEditor({
       const created = createMapV4Operation(
         {
           kind: 'label',
-          layerId: 'annotations',
+          layerId: RASTER_LABEL_LAYER_ID,
           text,
           x: point.x,
           y: point.y,
@@ -1893,12 +2226,12 @@ export function useRasterEditor({
         return;
       }
 
-      pushUndoOperation(created.operation);
+      pushUndoEntry({ kind: 'added', operations: [created.operation] });
       redoStackRef.current = [];
       syncHistoryFlags();
       applyDocument(added.document);
     },
-    [applyDocument, pushUndoOperation, syncHistoryFlags],
+    [applyDocument, pushUndoEntry, syncHistoryFlags],
   );
 
   const placeStamp = useCallback(
@@ -1910,7 +2243,10 @@ export function useRasterEditor({
       const layerId = resolveStampLayerId(kind);
       const canvas = documentRef.current.canvas;
 
-      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+      if (
+        layerId === null ||
+        !isCanvasPoint(point, canvas.width, canvas.height)
+      ) {
         return;
       }
 
@@ -1945,12 +2281,66 @@ export function useRasterEditor({
         return;
       }
 
-      pushUndoOperation(created.operation);
+      pushUndoEntry({ kind: 'added', operations: [created.operation] });
       redoStackRef.current = [];
       syncHistoryFlags();
       applyDocument(added.document);
     },
-    [applyDocument, pushUndoOperation, syncHistoryFlags],
+    [applyDocument, pushUndoEntry, syncHistoryFlags],
+  );
+
+  const eraseAt = useCallback(
+    (points: readonly MapV4Point[]): void => {
+      const layerId = activeLayerIdRef.current;
+      const document = documentRef.current;
+
+      // Misma guarda que las herramientas de pintado: la capa debe existir,
+      // ser visible y no estar bloqueada. La opacidad no impide editar.
+      if (resolveActiveLayerStatus(document, layerId) !== 'editable') {
+        return;
+      }
+
+      const canvas = document.canvas;
+      const gesture = points.filter((point) =>
+        isCanvasPoint(point, canvas.width, canvas.height),
+      );
+
+      if (gesture.length === 0) {
+        return;
+      }
+
+      const radius = brushRef.current.size / 2;
+      const removed = document.operations.filter(
+        (operation) =>
+          operation.layerId === layerId &&
+          operationIntersectsGesture(operation, gesture, radius),
+      );
+
+      if (removed.length === 0) {
+        return;
+      }
+
+      const removedIds = new Set(removed.map((operation) => operation.id));
+      const next: MapDocumentV4 = {
+        ...document,
+        operations: document.operations.filter(
+          (operation) => !removedIds.has(operation.id),
+        ),
+      };
+
+      // Un gesto de borrado es un único paso de historial: undo devuelve todas
+      // las operaciones y redo las vuelve a quitar juntas.
+      pushUndoEntry({ kind: 'removed', operations: removed });
+      redoStackRef.current = [];
+      syncHistoryFlags();
+      applyDocument(next);
+      announce(
+        messagesRef.current.maps.editor.announcedMultiRemoved(
+          formatsRef.current.formatNumber(removed.length),
+        ),
+      );
+    },
+    [announce, applyDocument, pushUndoEntry, syncHistoryFlags],
   );
 
   const undo = useCallback((): void => {
@@ -1967,30 +2357,47 @@ export function useRasterEditor({
     const stack = undoStackRef.current;
 
     while (stack.length > 0) {
-      const operation = stack.pop();
+      const entry = stack.pop();
 
-      if (operation === undefined) {
+      if (entry === undefined) {
         break;
       }
 
-      // Si la operación ya no existe en el documento, se descarta la entrada
-      // sin bloquear el resto del historial.
-      if (
-        !documentRef.current.operations.some(
-          (entry) => entry.id === operation.id,
-        )
-      ) {
+      let next = documentRef.current;
+      const affected: MapV4Operation[] = [];
+
+      // Deshacer invierte el gesto: si creó operaciones, las retira; si las
+      // borró, las devuelve. Una entrada puede agrupar varias operaciones.
+      if (entry.kind === 'added') {
+        for (const operation of entry.operations) {
+          const candidate = removeMapV4Operation(next, operation.id);
+
+          if (candidate !== next) {
+            affected.push(operation);
+            next = candidate;
+          }
+        }
+      } else {
+        for (const operation of entry.operations) {
+          const result = addMapV4Operation(next, operation);
+
+          if (result.ok) {
+            affected.push(operation);
+            next = result.document;
+          }
+        }
+      }
+
+      // Ninguna operación del lote seguía siendo aplicable: se descarta la
+      // entrada sin bloquear el resto del historial.
+      if (affected.length === 0) {
         continue;
       }
 
-      const next = removeMapV4Operation(documentRef.current, operation.id);
-
-      // Misma referencia: el ID no estaba, se descarta la entrada.
-      if (next === documentRef.current) {
-        continue;
-      }
-
-      redoStackRef.current = [...redoStackRef.current, operation];
+      redoStackRef.current = [
+        ...redoStackRef.current,
+        { kind: entry.kind, operations: affected },
+      ];
       applyDocument(next);
       syncHistoryFlags();
       announce(messagesRef.current.maps.editor.announcedUndo);
@@ -2014,21 +2421,44 @@ export function useRasterEditor({
     const stack = redoStackRef.current;
 
     while (stack.length > 0) {
-      const operation = stack.pop();
+      const entry = stack.pop();
 
-      if (operation === undefined) {
+      if (entry === undefined) {
         break;
       }
 
-      const result = addMapV4Operation(documentRef.current, operation);
+      let next = documentRef.current;
+      const affected: MapV4Operation[] = [];
 
-      // Si no valida, se descarta la entrada sin modificar el documento.
-      if (!result.ok) {
+      // Rehacer repite el gesto original: vuelve a crear lo que se deshizo de
+      // una entrada `added` o vuelve a borrar lo de una `removed`.
+      if (entry.kind === 'added') {
+        for (const operation of entry.operations) {
+          const result = addMapV4Operation(next, operation);
+
+          if (result.ok) {
+            next = result.document;
+            affected.push(operation);
+          }
+        }
+      } else {
+        for (const operation of entry.operations) {
+          const candidate = removeMapV4Operation(next, operation.id);
+
+          if (candidate !== next) {
+            next = candidate;
+            affected.push(operation);
+          }
+        }
+      }
+
+      // Si no queda ninguna operación aplicable, se descarta la entrada.
+      if (affected.length === 0) {
         continue;
       }
 
-      pushUndoOperation(operation);
-      applyDocument(result.document);
+      pushUndoEntry({ kind: entry.kind, operations: affected });
+      applyDocument(next);
       syncHistoryFlags();
       announce(messagesRef.current.maps.editor.announcedRedo);
 
@@ -2036,7 +2466,7 @@ export function useRasterEditor({
     }
 
     syncHistoryFlags();
-  }, [announce, applyDocument, pushUndoOperation, syncHistoryFlags]);
+  }, [announce, applyDocument, pushUndoEntry, syncHistoryFlags]);
 
   const captureThumbnail = useCallback((): void => {
     // Reintento desde la vista: no recaptura si el documento no cambió desde
@@ -2094,6 +2524,7 @@ export function useRasterEditor({
       cancelPath,
       placeLabel,
       placeStamp,
+      eraseAt,
       undo,
       redo,
       captureThumbnail,
