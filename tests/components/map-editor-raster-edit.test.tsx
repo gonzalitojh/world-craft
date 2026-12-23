@@ -9,6 +9,8 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axeCore from 'axe-core';
+import { readFileSync } from 'node:fs';
+import type { ReactElement } from 'react';
 import {
   afterEach,
   beforeAll,
@@ -40,6 +42,8 @@ import {
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
 import {
+  RASTER_MAX_SCALE,
+  RASTER_MIN_SCALE,
   fitCamera,
   paperRect,
   screenToDocument,
@@ -297,10 +301,10 @@ function makeDocumentActions(
   };
 }
 
-function renderView(
+function viewElement(
   overrides: Partial<MapEditorRasterViewProps> = {},
-): ReturnType<typeof render> {
-  return render(
+): ReactElement {
+  return (
     <I18nProvider locale="es">
       <MapEditorRasterView
         detail={makeDetail()}
@@ -318,8 +322,14 @@ function renderView(
         onBack={vi.fn()}
         {...overrides}
       />
-    </I18nProvider>,
+    </I18nProvider>
   );
+}
+
+function renderView(
+  overrides: Partial<MapEditorRasterViewProps> = {},
+): ReturnType<typeof render> {
+  return render(viewElement(overrides));
 }
 
 describe('editor raster: panel de capas', () => {
@@ -1028,6 +1038,257 @@ describe('editor raster: medida', () => {
       document.querySelector('.wc-raster-editor__measure-area'),
     ).not.toBeNull();
     expect(screen.getByText(/Área:/)).toBeInTheDocument();
+  });
+});
+
+describe('editor raster: cursor del pincel', () => {
+  const RING_CLASS = {
+    outer: 'wc-raster-editor__brush-cursor-ring--outer',
+    inner: 'wc-raster-editor__brush-cursor-ring--inner',
+    dot: 'wc-raster-editor__brush-cursor-dot',
+  } as const;
+
+  function surface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  /** Activa la herramienta de borrado: es una de las que llevan pincel. */
+  function activateErase(): void {
+    fireEvent.click(screen.getByRole('button', { name: COPY.toolbar.erase }));
+  }
+
+  function movePointer(clientX: number, clientY: number): void {
+    fireEvent.pointerMove(surface(), { pointerId: 3, clientX, clientY });
+  }
+
+  function brushCursor(container: HTMLElement): SVGSVGElement | null {
+    return container.querySelector<SVGSVGElement>('[data-raster-brush-cursor]');
+  }
+
+  function brushRing(
+    container: HTMLElement,
+    part: keyof typeof RING_CLASS,
+  ): SVGCircleElement {
+    const ring = container.querySelector<SVGCircleElement>(
+      `.${RING_CLASS[part]}`,
+    );
+
+    if (ring === null) {
+      throw new Error(`Falta el aro ${part} del cursor del pincel.`);
+    }
+
+    return ring;
+  }
+
+  /**
+   * Cuerpo declarado de un bloque CSS. jsdom no calcula layout ni aplica la
+   * hoja, así que los contratos solo de estilo (como `pointer-events`) se fijan
+   * leyendo el archivo; la comprobación visual pertenece al arnés de e2e.
+   */
+  function cssBlock(selector: string): string {
+    const css = readFileSync('src/renderer/styles/raster-editor.css', 'utf8');
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+    return new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  }
+
+  it('aparece con aro y punto central al mover el puntero con una herramienta de dibujo', () => {
+    const { container } = renderView();
+
+    // Con la herramienta neutra (navegar) no hay aro.
+    movePointer(400, 250);
+    expect(brushCursor(container)).toBeNull();
+
+    activateErase();
+    movePointer(400, 250);
+
+    const cursor = brushCursor(container);
+
+    expect(cursor).not.toBeNull();
+    expect(cursor).toHaveAttribute(
+      'data-raster-brush-cursor-size',
+      String(RASTER_BRUSH_PRESET.size),
+    );
+    expect(brushRing(container, 'outer')).toHaveAttribute('cx', '400');
+    expect(brushRing(container, 'outer')).toHaveAttribute('cy', '250');
+    expect(brushRing(container, 'inner')).toHaveAttribute('cx', '400');
+    expect(brushRing(container, 'dot')).toHaveAttribute('cx', '400');
+    expect(brushRing(container, 'dot')).toHaveAttribute('cy', '250');
+    expect(
+      Number(brushRing(container, 'dot').getAttribute('r')),
+    ).toBeGreaterThan(0);
+
+    // Sigue al puntero, también en los bordes del lienzo.
+    movePointer(0, 0);
+    expect(brushRing(container, 'outer')).toHaveAttribute('cx', '0');
+    expect(brushRing(container, 'outer')).toHaveAttribute('cy', '0');
+
+    movePointer(VIEWPORT.width, VIEWPORT.height);
+    expect(brushRing(container, 'outer')).toHaveAttribute(
+      'cx',
+      String(VIEWPORT.width),
+    );
+    expect(brushRing(container, 'outer')).toHaveAttribute(
+      'cy',
+      String(VIEWPORT.height),
+    );
+  });
+
+  it('el diámetro del aro sigue al tamaño del pincel y al zoom, con sus extremos', () => {
+    const view = renderView({
+      camera: { centerX: SIZE.width / 2, centerY: SIZE.height / 2, scale: 0.5 },
+      documentState: makeState({
+        brush: { ...RASTER_BRUSH_PRESET, size: 40 },
+      }),
+    });
+
+    activateErase();
+    movePointer(300, 200);
+
+    expect(
+      Number(brushRing(view.container, 'outer').getAttribute('r')),
+    ).toBeCloseTo(10, 5);
+
+    // Al cambiar zoom y tamaño en caliente, el aro se recalcula.
+    view.rerender(
+      viewElement({
+        camera: { centerX: SIZE.width / 2, centerY: SIZE.height / 2, scale: 2 },
+        documentState: makeState({
+          brush: { ...RASTER_BRUSH_PRESET, size: 40 },
+        }),
+      }),
+    );
+
+    expect(brushCursor(view.container)).toHaveAttribute(
+      'data-raster-brush-cursor-size',
+      '40',
+    );
+    expect(
+      Number(brushRing(view.container, 'outer').getAttribute('r')),
+    ).toBeCloseTo(40, 5);
+
+    view.unmount();
+
+    // Extremos del pincel (0,5–1024 en el hook) y del zoom (10 %–800 %).
+    const cases: ReadonlyArray<{
+      readonly size: number;
+      readonly scale: number;
+    }> = [
+      { size: 0.5, scale: RASTER_MIN_SCALE },
+      { size: 1_024, scale: RASTER_MAX_SCALE },
+    ];
+
+    for (const { size, scale } of cases) {
+      const current = renderView({
+        camera: {
+          centerX: SIZE.width / 2,
+          centerY: SIZE.height / 2,
+          scale,
+        },
+        documentState: makeState({
+          brush: { ...RASTER_BRUSH_PRESET, size },
+        }),
+      });
+
+      activateErase();
+      movePointer(300, 200);
+
+      expect(brushCursor(current.container)).toHaveAttribute(
+        'data-raster-brush-cursor-size',
+        String(size),
+      );
+      expect(
+        Number(brushRing(current.container, 'outer').getAttribute('r')),
+      ).toBeCloseTo((size * scale) / 2, 5);
+      expect(
+        Number(brushRing(current.container, 'inner').getAttribute('r')),
+      ).toBeCloseTo((size * scale) / 2, 5);
+      current.unmount();
+    }
+  });
+
+  it('se oculta con la herramienta de medir y al volver a navegar', () => {
+    const measuring = renderView({
+      documentState: makeState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+    });
+
+    movePointer(400, 250);
+    expect(brushCursor(measuring.container)).toBeNull();
+    measuring.unmount();
+
+    const { container } = renderView();
+
+    activateErase();
+    movePointer(400, 250);
+    expect(brushCursor(container)).not.toBeNull();
+
+    // Volver a pulsar Borrar sale del modo: la herramienta pasa a navegar.
+    activateErase();
+    expect(brushCursor(container)).toBeNull();
+  });
+
+  it('se oculta al salir del lienzo', () => {
+    const { container } = renderView();
+
+    activateErase();
+    movePointer(400, 250);
+    expect(brushCursor(container)).not.toBeNull();
+
+    fireEvent.pointerLeave(surface());
+    expect(brushCursor(container)).toBeNull();
+  });
+
+  it('se oculta durante el paneo y vuelve al soltar', () => {
+    const { container } = renderView();
+
+    activateErase();
+    movePointer(400, 250);
+
+    fireEvent.pointerDown(surface(), {
+      button: 1,
+      pointerId: 5,
+      clientX: 400,
+      clientY: 250,
+    });
+    expect(surface()).toHaveAttribute('data-panning', 'true');
+
+    movePointer(420, 270);
+    expect(brushCursor(container)).toBeNull();
+
+    fireEvent.pointerUp(surface(), {
+      button: 1,
+      pointerId: 5,
+      clientX: 420,
+      clientY: 270,
+    });
+    expect(surface()).toHaveAttribute('data-panning', 'false');
+    expect(brushCursor(container)).not.toBeNull();
+  });
+
+  it('no intercepta punteros: capa propia, oculta a accesibilidad y pointer-events none', () => {
+    const { container } = renderView();
+
+    activateErase();
+    movePointer(400, 250);
+
+    const cursor = brushCursor(container);
+
+    expect(cursor).toHaveClass('wc-raster-editor__brush-cursor');
+    expect(cursor).toHaveAttribute('aria-hidden', 'true');
+    // El aro vive dentro de la superficie que recibe los gestos.
+    expect(surface().contains(cursor)).toBe(true);
+    expect(cssBlock('.wc-raster-editor__brush-cursor')).toMatch(
+      /pointer-events:\s*none/,
+    );
   });
 });
 

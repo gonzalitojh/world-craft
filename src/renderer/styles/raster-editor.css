@@ -453,6 +453,47 @@
   vector-effect: non-scaling-stroke;
 }
 
+/* --- Cursor circular del pincel ----------------------------------------- */
+
+/*
+ * Aro del pincel sobre el papel. Igual que la medida, se dibuja sobre
+ * contenido de color constante, así que usa colores fijos en vez de tokens de
+ * tema: tinta (`#222723`) y papel (`#fbfaf7`). El doble aro (oscuro ancho
+ * debajo, claro fino encima) mantiene el contraste tanto sobre el papel claro
+ * como sobre trazos oscuros. No captura punteros: el arrastre lo sigue
+ * recibiendo la superficie, y `overflow: hidden` recorta el aro si el puntero
+ * sale del lienzo durante un gesto con captura.
+ */
+.wc-raster-editor__brush-cursor {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wc-raster-editor__brush-cursor-ring--outer {
+  fill: none;
+  stroke: #222723;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.wc-raster-editor__brush-cursor-ring--inner {
+  fill: none;
+  stroke: #fbfaf7;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.wc-raster-editor__brush-cursor-dot {
+  fill: #222723;
+  stroke: #fbfaf7;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
 /* Conmutador de rejilla dentro del editor: el estado presionado no depende
  * solo del icono. */
 .wc-raster-editor [data-raster-action='grid'][aria-pressed='true'] {

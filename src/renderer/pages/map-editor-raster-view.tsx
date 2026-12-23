@@ -598,6 +598,8 @@ export function MapEditorRasterView({
   const [earthSea, setEarthSea] = useState<EarthSeaState | null>(null);
   const [activeAsset, setActiveAsset] = useState<MapAssetSummary | null>(null);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
+  // Posición del puntero relativa a la superficie para el aro del pincel.
+  const [brushCursor, setBrushCursor] = useState<RasterPoint | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
@@ -801,6 +803,15 @@ export function MapEditorRasterView({
                   : activeTool === 'mountain'
                     ? copy.toolbar.mountain
                     : copy.toolbar.navigate;
+  // Cursor circular del pincel: solo presentación, no toca documento ni
+  // historial. Se oculta con las herramientas sin pincel propio (navegar,
+  // medir) y mientras se panea; el diámetro depende del tamaño del pincel y
+  // del zoom, así que se recalcula en cada render.
+  const brushCursorEnabled =
+    activeTool !== 'navigate' && activeTool !== 'measure';
+  const brushCursorRadius = (previewBrush.size * camera.scale) / 2;
+  const brushCursorPosition =
+    brushCursorEnabled && !panning ? brushCursor : null;
   // El pincel libre sigue disponible en el modo neutro y lo usan Línea,
   // Borrar trazos y Etiqueta. Medir y Área tienen sus propios parámetros.
   const brushInspectorVisible =
@@ -2324,6 +2335,17 @@ export function MapEditorRasterView({
   const handlePointerMove = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
+    // El aro del pincel sigue al puntero en coordenadas de pantalla. Con las
+    // herramientas que lo ocultan no se actualiza para no re-renderizar de más.
+    if (brushCursorEnabled) {
+      const rect = event.currentTarget.getBoundingClientRect();
+
+      setBrushCursor({
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      });
+    }
+
     const origin = panOriginRef.current;
 
     // El paneo en curso tiene prioridad sobre cualquier trazo.
@@ -3181,6 +3203,8 @@ export function MapEditorRasterView({
                   if (panOriginRef.current === null) {
                     setPanning(false);
                   }
+
+                  setBrushCursor(null);
                 }}
                 onKeyDown={handleSurfaceKeyDown}
               >
@@ -3477,6 +3501,34 @@ export function MapEditorRasterView({
                         />
                       </g>
                     )}
+                  </svg>
+                ) : null}
+
+                {brushCursorPosition !== null ? (
+                  <svg
+                    className="wc-raster-editor__brush-cursor"
+                    data-raster-brush-cursor="true"
+                    data-raster-brush-cursor-size={String(previewBrush.size)}
+                    aria-hidden="true"
+                  >
+                    <circle
+                      className="wc-raster-editor__brush-cursor-ring--outer"
+                      cx={brushCursorPosition.x}
+                      cy={brushCursorPosition.y}
+                      r={brushCursorRadius}
+                    />
+                    <circle
+                      className="wc-raster-editor__brush-cursor-ring--inner"
+                      cx={brushCursorPosition.x}
+                      cy={brushCursorPosition.y}
+                      r={brushCursorRadius}
+                    />
+                    <circle
+                      className="wc-raster-editor__brush-cursor-dot"
+                      cx={brushCursorPosition.x}
+                      cy={brushCursorPosition.y}
+                      r={1.5}
+                    />
                   </svg>
                 ) : null}
 
