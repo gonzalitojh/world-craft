@@ -384,6 +384,25 @@ export function createMapAssetsService(
   };
 }
 
+/**
+ * Servicio de sustitución en modo seguro.
+ *
+ * Cualquier llamada lanza y el router devuelve `INTERNAL_ERROR`; la interfaz
+ * muestra un aviso en lugar de un catálogo inventado.
+ */
+export function createUnavailableMapAssetsService(): MapAssetsService {
+  const unavailable = (): never => {
+    throw new Error('Los assets de mapas no están disponibles en modo seguro.');
+  };
+
+  return {
+    list: unavailable,
+    importFiles: unavailable,
+    update: unavailable,
+    remove: unavailable,
+  };
+}
+
 /** Error interno de un archivo concreto, ya clasificado. */
 class MapAssetFileError extends Error {
   readonly code: MapAssetImportFailureCode;

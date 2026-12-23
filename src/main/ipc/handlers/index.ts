@@ -10,6 +10,8 @@ import type { DataService } from '../../data/service';
 import { createUnavailableDataService } from '../../data/unavailable';
 import type { EntitiesService } from '../../entities/service';
 import type { EntityTypesService } from '../../entity-types/service';
+import type { MapAssetsService } from '../../map-assets/service';
+import { createUnavailableMapAssetsService } from '../../map-assets/service';
 import type { MapsService } from '../../maps/service';
 import { createUnavailableMapsService } from '../../maps/service';
 import type { MapBackgroundService } from '../../maps/background';
@@ -34,6 +36,7 @@ import { createAssetIpcHandlers } from './assets';
 import { createDataIpcHandlers } from './data';
 import { createEntityIpcHandlers } from './entities';
 import { createEntityTypeIpcHandlers } from './entity-types';
+import { createMapAssetsIpcHandlers } from './map-assets';
 import { createMapsIpcHandlers } from './maps';
 import { createPreferencesIpcHandlers } from './preferences';
 import { createRelationIpcHandlers } from './relations';
@@ -63,6 +66,10 @@ export interface IpcDependencies {
   readonly mapImport?: MapImportService;
   /** Fondo raster con diálogo nativo; si falta, canal inerte. */
   readonly mapBackground?: MapBackgroundService;
+  /** Catálogo de assets de mapas; si falta, servicio inerte. */
+  readonly mapAssets?: MapAssetsService;
+  /** Selector nativo de PNG/SVG de mapas; si falta, el import se cancela. */
+  readonly pickMapAssets?: () => Promise<readonly string[]>;
   readonly search: SearchService;
   readonly assets: AssetsService;
   readonly trash: TrashService;
@@ -103,6 +110,10 @@ export function createIpcHandlers(dependencies: IpcDependencies): IpcHandlers {
           : { backgroundService: dependencies.mapBackground }),
       },
     ),
+    ...createMapAssetsIpcHandlers({
+      service: dependencies.mapAssets ?? createUnavailableMapAssetsService(),
+      pickFiles: dependencies.pickMapAssets ?? (async () => []),
+    }),
     ...createSearchIpcHandlers(dependencies.search),
     ...createTrashIpcHandlers(dependencies.trash),
     ...createVersionsIpcHandlers(dependencies.versions),

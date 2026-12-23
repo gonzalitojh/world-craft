@@ -13,6 +13,10 @@ export interface MainMessages {
     readonly title: string;
     readonly filterName: string;
   };
+  readonly mapAssetsPicker: {
+    readonly title: string;
+    readonly filterName: string;
+  };
   readonly transfer: {
     readonly exportDialogTitle: string;
     readonly exportFilterName: string;
@@ -121,6 +125,10 @@ export const messages: MainMessages = {
   assetsPicker: {
     title: 'Elegir imágenes',
     filterName: 'Imágenes',
+  },
+  mapAssetsPicker: {
+    title: 'Elegir assets del mapa',
+    filterName: 'Imágenes PNG y SVG',
   },
   transfer: {
     exportDialogTitle: 'Exportar mundo',

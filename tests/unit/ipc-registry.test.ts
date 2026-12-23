@@ -20,23 +20,7 @@ import { createUnavailableRelationsService } from '@/main/relations/service';
 import { createUnavailableSearchService } from '@/main/search/service';
 import { createUnavailableUpdatesService } from '@/main/updates/service';
 import { createUnavailableWorldsService } from '@/main/worlds/service';
-import {
-  IPC_CHANNELS,
-  IPC_CHANNEL_LIST,
-  type IpcChannel,
-} from '@/shared/contracts/channels';
-
-/**
- * Canales de assets cartográficos ya declarados en la allowlist cuyos handlers
- * IPC llegan en #464. Al implementarlos se retira esta exclusión y la
- * comparación vuelve a hacerse contra IPC_CHANNEL_LIST completo.
- */
-const PENDING_MAP_ASSET_HANDLER_CHANNELS: readonly IpcChannel[] = [
-  IPC_CHANNELS.mapAssetsList,
-  IPC_CHANNELS.mapAssetsImport,
-  IPC_CHANNELS.mapAssetsUpdate,
-  IPC_CHANNELS.mapAssetsRemove,
-];
+import { IPC_CHANNELS, IPC_CHANNEL_LIST } from '@/shared/contracts/channels';
 
 const createHandlers = () =>
   createIpcHandlers({
@@ -185,11 +169,8 @@ describe('createIpcRouter', () => {
 describe('createIpcHandlers', () => {
   it('registra exactamente los canales con handler', () => {
     const handlers = createHandlers();
-    const expectedChannels = IPC_CHANNEL_LIST.filter(
-      (channel) => !PENDING_MAP_ASSET_HANDLER_CHANNELS.includes(channel),
-    );
 
-    expect(Object.keys(handlers).sort()).toEqual([...expectedChannels].sort());
+    expect(Object.keys(handlers).sort()).toEqual([...IPC_CHANNEL_LIST].sort());
   });
 
   it('enruta los canales de libros y valida sus payloads', async () => {

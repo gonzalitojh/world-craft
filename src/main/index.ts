@@ -20,7 +20,11 @@ import {
   registerLocalAssetProtocol,
   registerLocalAssetScheme,
 } from './assets/composition';
-import { pickImageFiles, pickMapBackgroundFile } from './assets/dialog';
+import {
+  pickImageFiles,
+  pickMapAssetFiles,
+  pickMapBackgroundFile,
+} from './assets/dialog';
 import {
   createAssetsLogger,
   createAssetsService,
@@ -42,6 +46,10 @@ import {
 } from './entity-types/service';
 import { createIpcHandlers } from './ipc/handlers';
 import { registerIpcHandlers } from './ipc/registry';
+import {
+  createMapAssetsService,
+  createUnavailableMapAssetsService,
+} from './map-assets/service';
 import { createMapFileDialogPorts } from './maps/dialogs';
 import {
   createMapBackgroundService,
@@ -322,6 +330,15 @@ if (!hasSingleInstanceLock) {
               repository: createAssetRepository(database.orm),
               logger: createAssetsLogger(app.getPath('userData')),
             });
+      const mapAssets =
+        database === null
+          ? createUnavailableMapAssetsService()
+          : createMapAssetsService({
+              database: database.orm,
+              sqlite: database.sqlite,
+              userDataDir: app.getPath('userData'),
+              logger: createAssetsLogger(app.getPath('userData')),
+            });
       const relations =
         database === null
           ? createUnavailableRelationsService()
@@ -466,6 +483,8 @@ if (!hasSingleInstanceLock) {
           mapExport,
           mapImport,
           mapBackground,
+          mapAssets,
+          pickMapAssets: pickMapAssetFiles,
           search,
           assets,
           trash,

@@ -12,6 +12,9 @@ import { getMainWindow } from '../window';
 
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif'];
 
+/** El catálogo de mapas solo importa PNG y SVG. */
+const MAP_ASSET_EXTENSIONS = ['png', 'svg'];
+
 /** Abre el diálogo nativo y devuelve las rutas elegidas; vacío al cancelar. */
 export async function pickImageFiles(): Promise<readonly string[]> {
   const options: OpenDialogOptions = {
@@ -19,6 +22,32 @@ export async function pickImageFiles(): Promise<readonly string[]> {
     properties: ['openFile', 'multiSelections'],
     filters: [
       { name: messages.assetsPicker.filterName, extensions: IMAGE_EXTENSIONS },
+    ],
+  };
+  const window = getMainWindow();
+  const result =
+    window === null
+      ? await dialog.showOpenDialog(options)
+      : await dialog.showOpenDialog(window, options);
+
+  return result.canceled ? [] : result.filePaths;
+}
+
+/**
+ * Selector nativo de assets cartográficos (PNG y SVG, varios a la vez).
+ *
+ * Devuelve las rutas elegidas o una lista vacía al cancelar. Las rutas se
+ * quedan en el proceso principal: el renderer solo recibe los resúmenes.
+ */
+export async function pickMapAssetFiles(): Promise<readonly string[]> {
+  const options: OpenDialogOptions = {
+    title: messages.mapAssetsPicker.title,
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      {
+        name: messages.mapAssetsPicker.filterName,
+        extensions: MAP_ASSET_EXTENSIONS,
+      },
     ],
   };
   const window = getMainWindow();
