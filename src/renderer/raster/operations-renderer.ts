@@ -391,6 +391,36 @@ function drawOperation(
 }
 
 /**
+ * Ordena los sellos de una capa por profundidad Y, de atrás hacia delante.
+ *
+ * Un sello con mayor Y se pinta después, es decir, delante. La ordenación es
+ * estable y desempata por id. Solo afecta al render: no muta la lista del
+ * documento y las operaciones que no son sellos conservan su posición relativa.
+ */
+function orderStampsByDepth(
+  operations: readonly MapV4Operation[],
+): readonly MapV4Operation[] {
+  const stamps = operations.filter(
+    (operation): operation is MapV4StampOperation => operation.kind === 'stamp',
+  );
+
+  if (stamps.length < 2) {
+    return operations;
+  }
+
+  const sorted = [...stamps].sort(
+    (first, second) =>
+      first.y - second.y ||
+      (first.id < second.id ? -1 : first.id > second.id ? 1 : 0),
+  );
+  let stampIndex = 0;
+
+  return operations.map((operation) =>
+    operation.kind === 'stamp' ? sorted[stampIndex++]! : operation,
+  );
+}
+
+/**
  * Crea el renderer sobre un canvas existente.
  *
  * Devuelve `null` si el canvas no ofrece un contexto 2D. Nunca lanza por datos
@@ -675,16 +705,23 @@ export function createRasterOperationsRenderer(
     return offscreen;
   };
 
-  /** Pinta una capa de operaciones directas (sellos, caminos y etiquetas). */
+  /**
+   * Pinta una capa de operaciones directas (sellos, caminos y etiquetas).
+   *
+   * Los sellos de la capa se ordenan por profundidad antes de dibujar; el
+   * resto de operaciones conserva su orden relativo.
+   */
   const drawDirectLayer = (
     layer: MapV4Layer,
     document: MapDocumentV4,
     visible: VisibleDocumentRect,
   ): void => {
-    for (const operation of document.operations) {
-      if (operation.layerId === layer.id) {
-        drawOperation(context, operation, visible);
-      }
+    const layerOperations = document.operations.filter(
+      (operation) => operation.layerId === layer.id,
+    );
+
+    for (const operation of orderStampsByDepth(layerOperations)) {
+      drawOperation(context, operation, visible);
     }
   };
 

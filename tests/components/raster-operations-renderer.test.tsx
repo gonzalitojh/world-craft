@@ -1588,6 +1588,109 @@ describe('renderer de operaciones: sellos deterministas', () => {
   });
 });
 
+describe('renderer de operaciones: profundidad de sellos', () => {
+  it('pinta delante el sello con mayor Y aunque se creara antes', () => {
+    const far = stampOperation({ id: 'stamp-far', y: 200, seed: 1 });
+    const near = stampOperation({ id: 'stamp-near', y: 500, seed: 2 });
+    const document = documentWith([near, far]);
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    expect(callsOf(context, 'translate').map((call) => call.args)).toEqual([
+      [far.x, far.y],
+      [near.x, near.y],
+    ]);
+  });
+
+  it('desempata por id los sellos con la misma Y', () => {
+    const second = stampOperation({ id: 'stamp-b', x: 800, y: 300, seed: 2 });
+    const first = stampOperation({ id: 'stamp-a', x: 500, y: 300, seed: 1 });
+    const document = documentWith([second, first]);
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    expect(callsOf(context, 'translate').map((call) => call.args)).toEqual([
+      [first.x, first.y],
+      [second.x, second.y],
+    ]);
+  });
+
+  it('ordena cada capa por separado sin mutar el documento', () => {
+    const operations: MapV4Operation[] = [
+      stampOperation({
+        id: 'forest-high',
+        layerId: 'vegetation',
+        stamp: 'forest',
+        y: 500,
+        seed: 4,
+      }),
+      stampOperation({
+        id: 'mountain-high',
+        layerId: 'relief',
+        y: 500,
+        seed: 2,
+      }),
+      stampOperation({
+        id: 'forest-low',
+        layerId: 'vegetation',
+        stamp: 'forest',
+        y: 100,
+        seed: 3,
+      }),
+      stampOperation({ id: 'mountain-low', layerId: 'relief', y: 100, seed: 1 }),
+    ];
+    const document = documentWith(operations);
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    // Orden canónico de capas: relieve antes que vegetación; dentro de cada
+    // capa, de menor a mayor Y (el de mayor Y queda delante).
+    expect(callsOf(context, 'translate').map((call) => call.args[1])).toEqual([
+      100, 500, 100, 500,
+    ]);
+    // El Y-sort es solo de render: la lista original conserva su orden.
+    expect(operations.map((operation) => operation.id)).toEqual([
+      'forest-high',
+      'mountain-high',
+      'forest-low',
+      'mountain-low',
+    ]);
+  });
+
+  it('mantiene el orden de caminos y etiquetas', () => {
+    const firstPath = pathOperation({
+      id: 'path-a',
+      points: [
+        { x: 100, y: 100 },
+        { x: 200, y: 100 },
+      ],
+    });
+    const secondPath = pathOperation({
+      id: 'path-b',
+      points: [
+        { x: 300, y: 300 },
+        { x: 400, y: 300 },
+      ],
+    });
+    const document = documentWith([secondPath, firstPath]);
+    const { renderer, context } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+
+    expect(callsOf(context, 'moveTo').map((call) => call.args)).toEqual([
+      [300, 300],
+      [100, 100],
+    ]);
+  });
+});
+
 describe('renderer de operaciones: caminos', () => {
   it('pinta una polilínea con moveTo/lineTo y trazo', () => {
     const operation = pathOperation();
