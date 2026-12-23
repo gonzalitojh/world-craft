@@ -12,10 +12,19 @@
  * redibuja ante cambios y dejar trabajo pendiente lo perdería hasta la
  * siguiente interacción.
  *
+ * La máscara se compone en el orden Z de `document.layers` (de abajo arriba,
+ * como el renderer de operaciones): dentro de cada capa brush visible, sus
+ * operaciones se pintan en orden del array, así que la capa superior decide en
+ * los solapes.
+ *
  * Las distancias al agua y a la tierra se aproximan con chamfer de 8 vecinos
- * (pesos 1 y √2) sobre una región ampliada por `COAST_MAX_DISTANCE`. Cada capa
- * efecto se reescribe por bandas de color y los píxeles se escriben completos
- * (incluida la transparencia) para no dejar contenido viejo.
+ * (pesos 1 y √2) sobre una región ampliada por `COAST_MAX_DISTANCE`; el umbral
+ * binario solo construye esos campos. El alfa de cada banda se reparte por la
+ * cobertura fraccional de la máscara, de modo que la transición entre tierra y
+ * mar es complementaria: sin escalera, sin hueco y sin que una capa se derrame
+ * fuera de su cobertura. Cada capa efecto se reescribe por bandas de color y
+ * los píxeles se escriben completos (incluida la transparencia) para no dejar
+ * contenido viejo.
  *
  * Módulo puramente 2D, sin React ni IPC. Nunca lanza por datos del usuario ni
  * por contextos ausentes: si no puede crear un canvas efecto, esa capa
@@ -83,6 +92,12 @@ const DIAGONAL_WEIGHT = Math.SQRT2;
 
 /** Valor de la máscara a partir del cual un píxel cuenta como tierra. */
 const LAND_THRESHOLD = 128;
+
+/** Valor de máscara donde arranca la cobertura fraccional de tierra. */
+const LAND_COVERAGE_MIN = 64;
+
+/** Valor de máscara donde la cobertura fraccional de tierra llega a 1. */
+const LAND_COVERAGE_MAX = 192;
 
 /** Distancia al agua que marca el borde exterior de la tierra. */
 const LAND_EDGE_DISTANCE = 1.5;
@@ -186,6 +201,36 @@ function isLayerVisible(
   return layer === undefined || layer.visible !== false;
 }
 
+/**
+ * Orden Z de las capas brush del documento, de abajo arriba.
+ *
+ * Recorre `layers` en su orden (el mismo que usa el renderer de operaciones) y
+ * completa con las capas brush ausentes en orden canónico: una capa ausente se
+ * trata como visible, igual que `isLayerVisible`. Las IDs repetidas se ignoran.
+ */
+function brushLayerOrderOf(
+  layers: readonly MapV4Layer[],
+): readonly MapV4BrushOperation['layerId'][] {
+  const order: MapV4BrushOperation['layerId'][] = [];
+
+  for (const layer of layers) {
+    if (
+      (layer.id === 'terrain' || layer.id === 'water') &&
+      !order.includes(layer.id)
+    ) {
+      order.push(layer.id);
+    }
+  }
+
+  for (const layerId of ['terrain', 'water'] as const) {
+    if (!order.includes(layerId)) {
+      order.push(layerId);
+    }
+  }
+
+  return order;
+}
+
 /** Dimensión de canvas utilizable: entero positivo, o 0 si no lo es. */
 function sanitizeDimension(value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
@@ -231,6 +276,22 @@ function classifyWater(distance: number): CoastColor | null {
   }
 
   return null;
+}
+
+/**
+ * Cobertura fraccional de tierra de un valor de máscara, en `[0, 1]`.
+ *
+ * Suaviza el borde con un smoothstep entre `LAND_COVERAGE_MIN` y
+ * `LAND_COVERAGE_MAX`: el umbral binario sigue decidiendo los campos de
+ * distancia, pero el alfa de las bandas se reparte según esta cobertura para
+ * que tierra y agua se complementen en la transición.
+ */
+function landCoverage(value: number): number {
+  const t = clamp01(
+    (value - LAND_COVERAGE_MIN) / (LAND_COVERAGE_MAX - LAND_COVERAGE_MIN),
+  );
+
+  return t * t * (3 - 2 * t);
 }
 
 /**
@@ -356,6 +417,7 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
   let baseMaskValue = 255;
   let terrainVisible = true;
   let waterVisible = true;
+  let brushLayerOrder: readonly MapV4BrushOperation['layerId'][] = [];
   let mask = new Uint8Array(0);
   let operations: readonly MapV4Operation[] = [];
   let dabCache = new WeakMap<MapV4Operation, readonly MapBrushDab[]>();
@@ -511,12 +573,14 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
   };
 
   /**
-   * Reconstruye la máscara de un trozo desde la base y todas las operaciones
-   * brush de capas visibles, en orden del documento.
+   * Reconstruye la máscara de un trozo desde la base y las operaciones brush
+   * de capas visibles, en orden Z del documento.
    *
-   * La máscara es una aproximación binaria de cobertura: usa el alfa de cada
-   * dab pero ignora `operation.opacity` (el umbral decide presencia, no
-   * intensidad) y solo cuenta operaciones brush, no sellos ni etiquetas.
+   * Las capas se recorren de abajo arriba (`brushLayerOrder`) y, dentro de cada
+   * una, sus operaciones en orden del array: la capa visible superior pinta
+   * encima, como en el renderer de operaciones. La máscara es una aproximación
+   * de cobertura: usa el alfa de cada dab pero ignora `operation.opacity` y
+   * solo cuenta operaciones brush, no sellos ni etiquetas.
    */
   const rebuildChunkMask = (chunk: MapV4Rect): void => {
     for (let y = chunk.y; y < chunk.y + chunk.height; y += 1) {
@@ -525,19 +589,25 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
       mask.fill(baseMaskValue, start, start + chunk.width);
     }
 
-    for (const operation of operations) {
-      if (operation.kind !== 'brush' || !isBrushVisible(operation.layerId)) {
+    for (const layerId of brushLayerOrder) {
+      if (!isBrushVisible(layerId)) {
         continue;
       }
 
-      if (!overlaps(boundsFor(operation), chunk)) {
-        continue;
-      }
+      const target = layerId === 'terrain' ? 255 : 0;
 
-      const target = operation.layerId === 'terrain' ? 255 : 0;
+      for (const operation of operations) {
+        if (operation.kind !== 'brush' || operation.layerId !== layerId) {
+          continue;
+        }
 
-      for (const dab of dabsFor(operation)) {
-        paintDab(chunk, dab, target);
+        if (!overlaps(boundsFor(operation), chunk)) {
+          continue;
+        }
+
+        for (const dab of dabsFor(operation)) {
+          paintDab(chunk, dab, target);
+        }
       }
     }
   };
@@ -598,9 +668,12 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
   /**
    * Escribe el efecto de un rectángulo en el canvas de una capa.
    *
-   * Cada píxel se escribe completo (RGBA, incluida la transparencia) para que
-   * el `putImageData` no deje contenido viejo. Un contexto sin soporte real de
-   * ImageData simplemente no pinta.
+   * La banda se elige por la distancia al lado contrario (campos chamfer) y su
+   * alfa se reparte por la cobertura fraccional de la máscara: `terrain` usa
+   * `c` y `water` usa `1 − c`, de modo que ambas transiciones se complementan
+   * en el borde sin hueco ni derrame. Cada píxel se escribe completo (RGBA,
+   * incluida la transparencia) para que el `putImageData` no deje contenido
+   * viejo. Un contexto sin soporte real de ImageData simplemente no pinta.
    */
   const writeEffect = (
     surface: EffectSurface | null,
@@ -643,24 +716,22 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
         const sourceX = effectRect.x + x;
         const regionIndex = regionRow + sourceX;
         const value = mask[maskRow + sourceX] ?? 0;
-        const isLand = value >= LAND_THRESHOLD;
-        let color: CoastColor | null;
-
-        if (kind === 'terrain') {
-          color = isLand
+        const coverage = landCoverage(value);
+        const color =
+          kind === 'terrain'
             ? classifyLand(toWater[regionIndex] ?? Number.POSITIVE_INFINITY)
-            : null;
-        } else {
-          color = isLand
-            ? null
             : classifyWater(toLand[regionIndex] ?? Number.POSITIVE_INFINITY);
-        }
+        const weight = kind === 'terrain' ? coverage : 1 - coverage;
+        const alpha =
+          color === null
+            ? 0
+            : Math.max(0, Math.min(255, Math.round(color.a * weight)));
 
-        if (color !== null) {
+        if (color !== null && alpha > 0) {
           data[offset] = color.r;
           data[offset + 1] = color.g;
           data[offset + 2] = color.b;
-          data[offset + 3] = color.a;
+          data[offset + 3] = alpha;
         } else {
           data[offset] = 0;
           data[offset + 1] = 0;
@@ -995,10 +1066,12 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
         return;
       }
 
+      const layerOrder = brushLayerOrderOf(document.layers);
       const signature =
         `${document.canvas.background}|` +
-        `${isLayerVisible(document.layers, 'terrain')}|` +
-        `${isLayerVisible(document.layers, 'water')}`;
+        layerOrder
+          .filter((layerId) => isLayerVisible(document.layers, layerId))
+          .join(',');
       const sizeChanged = width !== canvasWidth || height !== canvasHeight;
       const visibilityChanged = signature !== visibilitySignature;
 
@@ -1012,6 +1085,7 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
         visibilitySignature = signature;
         terrainVisible = isLayerVisible(document.layers, 'terrain');
         waterVisible = isLayerVisible(document.layers, 'water');
+        brushLayerOrder = layerOrder;
         operations = document.operations;
         resetMask();
         dirty.length = 0;
@@ -1080,6 +1154,7 @@ export function createCoastRenderer(deps?: CoastRendererDeps): CoastRenderer {
       dabCache = new WeakMap<MapV4Operation, readonly MapBrushDab[]>();
       boundsCache = new WeakMap<MapV4Operation, MapV4Rect>();
       operations = [];
+      brushLayerOrder = [];
       canvasWidth = 0;
       canvasHeight = 0;
       visibilitySignature = '';

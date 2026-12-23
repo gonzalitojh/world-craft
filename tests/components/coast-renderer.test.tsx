@@ -294,6 +294,29 @@ function lastPut(surface: RecordingSurface): RecordedPut {
   return put;
 }
 
+/** Alfa del píxel `(x, y)`: el último put que lo cubre manda; 0 si ninguno. */
+function alphaAt(surface: RecordingSurface, x: number, y: number): number {
+  let alpha = 0;
+
+  for (const put of surface.puts) {
+    const localX = x - put.x;
+    const localY = y - put.y;
+
+    if (
+      localX < 0 ||
+      localY < 0 ||
+      localX >= put.image.width ||
+      localY >= put.image.height
+    ) {
+      continue;
+    }
+
+    alpha = put.image.data[(localY * put.image.width + localX) * 4 + 3] ?? 0;
+  }
+
+  return alpha;
+}
+
 /** RGB (`r,g,b`) de cada píxel no transparente escrito. */
 function paintedColors(puts: readonly RecordedPut[]): Set<string> {
   const colors = new Set<string>();
@@ -351,6 +374,24 @@ function expectSamePixels(
   }
 
   expect(mismatches.slice(0, 8), 'píxeles distintos').toEqual([]);
+}
+
+/** Primer índice donde dos bitmaps difieren; `null` si son iguales. */
+function firstMismatch(
+  a: Uint8ClampedArray,
+  b: Uint8ClampedArray,
+): number | null {
+  if (a.length !== b.length) {
+    return Math.min(a.length, b.length);
+  }
+
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) {
+      return index;
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -636,6 +677,144 @@ describe('renderer de costas: máscara derivada', () => {
       expect(harness.surfaces).toHaveLength(0);
     }
   });
+
+  it('un mapa vacío no crea efecto ni lanza', () => {
+    for (const background of [
+      MAP_DOCUMENT_V4_BASE_BACKGROUNDS.land,
+      MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    ]) {
+      const harness = createHarness();
+      const target = createRecordingSurface();
+
+      expect(() =>
+        settle(harness.renderer, documentWith([], { background })),
+      ).not.toThrow();
+      expect(harness.surfaces).toHaveLength(0);
+
+      harness.renderer.drawLayer(target.context, 'terrain');
+      harness.renderer.drawLayer(target.context, 'water');
+      expect(target.draws).toHaveLength(0);
+    }
+  });
+
+  it('suaviza el borde con cobertura: mezcla ambas capas sin hueco ni halo', () => {
+    const harness = createHarness();
+    const document = documentWith([brush({ size: 20 })], {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    });
+
+    settle(harness.renderer, document);
+
+    const terrain = surfaceAt(harness, 0).pixels();
+    const water = surfaceAt(harness, 1).pixels();
+    // Alfas constantes de las bandas: con un borde binario no habría otros.
+    const bandAlphas = new Set([128, 51, 115, 46, 66, 82]);
+    const mixedSums: number[] = [];
+    const soft = { terrain: 0, water: 0 };
+    const violations: string[] = [];
+
+    for (let offset = 3; offset < terrain.length; offset += 4) {
+      const terrainAlpha = terrain[offset] ?? 0;
+      const waterAlpha = water[offset] ?? 0;
+      const softTerrain = terrainAlpha > 0 && !bandAlphas.has(terrainAlpha);
+      const softWater = waterAlpha > 0 && !bandAlphas.has(waterAlpha);
+
+      if (terrainAlpha > 128 || waterAlpha > 128) {
+        violations.push(`alfa fuera de banda: ${terrainAlpha}/${waterAlpha}`);
+      }
+
+      if (softTerrain) {
+        soft.terrain += 1;
+      }
+
+      if (softWater) {
+        soft.water += 1;
+      }
+
+      if (terrainAlpha > 0 && waterAlpha > 0) {
+        mixedSums.push(terrainAlpha + waterAlpha);
+
+        // Sin halo ni doble pintado: dos bandas a la vez nunca superan el
+        // alfa máximo de una sola (128) más el redondeo.
+        if (terrainAlpha + waterAlpha > 129) {
+          violations.push(`doble pintado: ${terrainAlpha}+${waterAlpha}`);
+        }
+      }
+
+      // Sin hueco: si una capa pinta un alfa intermedio (cobertura
+      // fraccional), la otra también pinta en ese píxel.
+      if (softTerrain && waterAlpha === 0) {
+        violations.push(`hueco de agua: ${terrainAlpha}`);
+      }
+
+      if (softWater && terrainAlpha === 0) {
+        violations.push(`hueco de tierra: ${waterAlpha}`);
+      }
+    }
+
+    expect(violations).toEqual([]);
+    // El borde se mezcla: hay píxeles donde ambas capas pintan a la vez.
+    expect(mixedSums.length).toBeGreaterThan(0);
+    // Y en la transición hay al menos un par complementario: las dos bandas
+    // de borde reparten el alfa máximo entre las capas.
+    expect(mixedSums.some((sum) => sum >= 127)).toBe(true);
+    // Los alfas intermedios prueban el suavizado por cobertura.
+    expect(soft.terrain).toBeGreaterThan(0);
+    expect(soft.water).toBeGreaterThan(0);
+  });
+
+  it('en un borde recto la transición es continua y la batimetría queda alineada', () => {
+    const harness = createHarness();
+    const island = brush({
+      id: 'isla',
+      seed: 5,
+      points: [{ x: 8, y: 8 }],
+      size: 6,
+    });
+    const initial = documentWith([island], {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    });
+
+    settle(harness.renderer, initial);
+
+    // Trazo alargado: el lado plano de la cápsula (radio 10) es un borde recto
+    // entre x=16 y x=48.
+    const straight = brush({
+      id: 'franja',
+      seed: 17,
+      points: [
+        { x: 16, y: 32 },
+        { x: 48, y: 32 },
+      ],
+      size: 20,
+    });
+    const next: MapDocumentV4 = {
+      ...initial,
+      operations: [...initial.operations, straight],
+    };
+
+    harness.renderer.update(next);
+
+    const terrain = surfaceAt(harness, 0);
+    const water = surfaceAt(harness, 1);
+
+    // Tramo interior del borde recto, lejos de los extremos redondeados.
+    for (let x = 26; x <= 38; x += 1) {
+      // Sin hueco: ambas capas pintan su banda de borde en todo el tramo.
+      expect(alphaAt(terrain, x, 22), `tierra en ${x}`).toBeGreaterThan(0);
+      expect(alphaAt(water, x, 21), `agua en ${x}`).toBeGreaterThan(0);
+      // La batimetría es una banda horizontal: mismo alfa en toda la recta.
+      expect(alphaAt(water, x, 15), `batimetría en ${x}`).toBe(82);
+    }
+
+    // El incremental coincide con un renderer fresco.
+    const fresh = createHarness();
+
+    settle(fresh.renderer, next);
+
+    expectSamePixels(terrain.pixels(), surfaceAt(fresh, 0).pixels());
+    expectSamePixels(water.pixels(), surfaceAt(fresh, 1).pixels());
+  });
 });
 
 describe('renderer de costas: incremental', () => {
@@ -717,6 +896,49 @@ describe('renderer de costas: incremental', () => {
 
     harness.renderer.update(next);
     expect(terrain.puts.length).toBe(afterChange);
+  });
+
+  it('muchos trazos: el incremental coincide con uno fresco', () => {
+    const strokes: MapV4BrushOperation[] = [];
+
+    for (let index = 0; index < 40; index += 1) {
+      strokes.push(
+        brush({
+          id: `trazo-${index}`,
+          seed: 100 + index,
+          layerId: index % 3 === 0 ? 'water' : 'terrain',
+          points: [
+            { x: 6 + (index % 8) * 7, y: 5 + Math.floor(index / 8) * 9 },
+          ],
+          size: 5 + (index % 4) * 3,
+        }),
+      );
+    }
+
+    const initial = documentWith(strokes.slice(0, 10), {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    });
+    const full = documentWith(strokes, {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    });
+    const harness = createHarness();
+
+    settle(harness.renderer, initial);
+    // Un único update con treinta trazos nuevos: la cola fusiona zonas.
+    harness.renderer.update(full);
+
+    const fresh = createHarness();
+
+    settle(fresh.renderer, full);
+
+    expectSamePixels(
+      surfaceAt(harness, 0).pixels(),
+      surfaceAt(fresh, 0).pixels(),
+    );
+    expectSamePixels(
+      surfaceAt(harness, 1).pixels(),
+      surfaceAt(fresh, 1).pixels(),
+    );
   });
 
   it('fusiona entradas solapadas en cola sin duplicar trabajo', () => {
@@ -873,6 +1095,53 @@ describe('renderer de costas: incremental', () => {
     expect(collected).toEqual(plan.map(effectRectOf));
     expect(putRects(water).slice(-plan.length)).toEqual(collected);
   });
+
+  it('un trazo recortado por el borde del canvas no rompe', () => {
+    const harness = createHarness();
+    const island = brush({
+      id: 'isla',
+      seed: 31,
+      points: [{ x: 40, y: 40 }],
+      size: 16,
+    });
+    const initial = documentWith([island], {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    });
+
+    settle(harness.renderer, initial);
+
+    // Centro pegado a la esquina: el disco del dab se sale del canvas.
+    const clipped = brush({
+      id: 'esquina',
+      seed: 32,
+      points: [{ x: 1, y: 2 }],
+      size: 24,
+    });
+    const next: MapDocumentV4 = {
+      ...initial,
+      operations: [...initial.operations, clipped],
+    };
+
+    expect(() => harness.renderer.update(next)).not.toThrow();
+
+    const terrain = surfaceAt(harness, 0);
+    const water = surfaceAt(harness, 1);
+
+    for (const rect of [...putRects(terrain), ...putRects(water)]) {
+      expect(rect.x).toBeGreaterThanOrEqual(0);
+      expect(rect.y).toBeGreaterThanOrEqual(0);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(CANVAS_WIDTH);
+      expect(rect.y + rect.height).toBeLessThanOrEqual(CANVAS_HEIGHT);
+    }
+
+    // El resultado incremental coincide con un renderer fresco.
+    const fresh = createHarness();
+
+    settle(fresh.renderer, next);
+
+    expectSamePixels(terrain.pixels(), surfaceAt(fresh, 0).pixels());
+    expectSamePixels(water.pixels(), surfaceAt(fresh, 1).pixels());
+  });
 });
 
 describe('renderer de costas: visibilidad', () => {
@@ -921,6 +1190,123 @@ describe('renderer de costas: visibilidad', () => {
 
     expectSamePixels(water.pixels(), surfaceAt(fresh, 1).pixels());
     expectSamePixels(terrain.pixels(), surfaceAt(fresh, 0).pixels());
+  });
+
+  it('ocultar terrain invalida y no corrompe la caché al mostrarla', () => {
+    const harness = createHarness();
+    const document = documentWith([brush({ id: 'isla', size: 16 })], {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+    });
+
+    settle(harness.renderer, document);
+
+    const terrain = surfaceAt(harness, 0);
+    const water = surfaceAt(harness, 1);
+    const terrainPuts = terrain.puts.length;
+    const beforeWater = water.pixels().slice();
+    const hidden: MapDocumentV4 = {
+      ...document,
+      layers: layersWith({ terrain: { visible: false } }),
+    };
+
+    settle(harness.renderer, hidden);
+
+    // La capa oculta no se reescribe mientras está oculta.
+    expect(terrain.puts.length).toBe(terrainPuts);
+    // El efecto de agua sí se actualiza: sin la isla visible no queda costa.
+    expect(firstMismatch(beforeWater, water.pixels())).not.toBeNull();
+
+    // Al mostrarla de nuevo, el contenido acumulado coincide con uno fresco.
+    settle(harness.renderer, document);
+
+    const fresh = createHarness();
+
+    settle(fresh.renderer, document);
+
+    expectSamePixels(terrain.pixels(), surfaceAt(fresh, 0).pixels());
+    expectSamePixels(water.pixels(), surfaceAt(fresh, 1).pixels());
+  });
+});
+
+describe('renderer de costas: orden Z de capas', () => {
+  /** Orden canónico de las seis capas. */
+  const CANONICAL_ORDER: readonly MapV4LayerId[] = [
+    'terrain',
+    'water',
+    'relief',
+    'vegetation',
+    'routes',
+    'annotations',
+  ];
+
+  /** Mismo documento con el agua por debajo del terreno. */
+  const WATER_FIRST_ORDER: readonly MapV4LayerId[] = [
+    'water',
+    'terrain',
+    'relief',
+    'vegetation',
+    'routes',
+    'annotations',
+  ];
+
+  /** Capas canónicas en el orden Z indicado. */
+  function layersInOrder(
+    order: readonly MapV4LayerId[],
+  ): readonly MapV4Layer[] {
+    const layers = createDefaultMapV4Layers();
+
+    return order.map((id) => {
+      const layer = layers.find((candidate) => candidate.id === id);
+
+      if (layer === undefined) {
+        throw new Error(`Capa desconocida en la prueba: ${id}`);
+      }
+
+      return layer;
+    });
+  }
+
+  it('reordenar terrain/water invalida la máscara y coincide con uno fresco', () => {
+    const operations: readonly MapV4Operation[] = [
+      brush({ id: 'tierra', seed: 21, points: [{ x: 28, y: 32 }], size: 20 }),
+      brush({
+        id: 'agua',
+        seed: 22,
+        layerId: 'water',
+        points: [{ x: 36, y: 32 }],
+        size: 20,
+      }),
+    ];
+    const terrainFirst = documentWith(operations, {
+      background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea,
+      layers: layersInOrder(CANONICAL_ORDER),
+    });
+    const waterFirst: MapDocumentV4 = {
+      ...terrainFirst,
+      layers: layersInOrder(WATER_FIRST_ORDER),
+    };
+    const harness = createHarness();
+
+    settle(harness.renderer, terrainFirst);
+
+    const terrain = surfaceAt(harness, 0);
+    const water = surfaceAt(harness, 1);
+    const beforeTerrain = terrain.pixels().slice();
+    const beforeWater = water.pixels().slice();
+
+    settle(harness.renderer, waterFirst);
+
+    // El reordenado cambia la máscara: no es una actualización vacía.
+    expect(firstMismatch(beforeTerrain, terrain.pixels())).not.toBeNull();
+    expect(firstMismatch(beforeWater, water.pixels())).not.toBeNull();
+
+    // Tras la invalidación completa coincide con un renderer fresco.
+    const fresh = createHarness();
+
+    settle(fresh.renderer, waterFirst);
+
+    expectSamePixels(terrain.pixels(), surfaceAt(fresh, 0).pixels());
+    expectSamePixels(water.pixels(), surfaceAt(fresh, 1).pixels());
   });
 });
 
@@ -1100,5 +1486,34 @@ describe('renderer de costas: eliminación y undo', () => {
       ],
       1,
     );
+  });
+});
+
+describe('renderer de costas: inmutabilidad del documento', () => {
+  it('update no muta el documento', () => {
+    const document = documentWith(
+      [
+        brush({ id: 'tierra', seed: 3 }),
+        brush({
+          id: 'agua',
+          layerId: 'water',
+          seed: 4,
+          points: [{ x: 20, y: 40 }],
+        }),
+      ],
+      { background: MAP_DOCUMENT_V4_BASE_BACKGROUNDS.sea },
+    );
+    const operations = document.operations;
+    const layers = document.layers;
+    const before = JSON.stringify(document);
+    const harness = createHarness();
+
+    settle(harness.renderer, document);
+    harness.renderer.update(document);
+    harness.renderer.dispose();
+
+    expect(document.operations).toBe(operations);
+    expect(document.layers).toBe(layers);
+    expect(JSON.stringify(document)).toBe(before);
   });
 });
