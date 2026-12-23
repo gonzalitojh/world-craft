@@ -7,18 +7,40 @@
     "AGENTS.md"
   ],
   "default_agent": "tech-lead",
-  "permission": {
-    "bash": {
-      "*": "allow",
-      // Bloqueos de seguridad: nunca push directo a main ni force push
-      "git push * main*": "deny",
-      "git push * master*": "deny",
-      "git push --force*": "deny",
-      "git push -f*": "deny",
-      // Siempre pedir confirmación explícita antes de hacer push a dev
-      "git push*": "ask"
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "allow"
+    },
+    // Bloqueos de seguridad: nunca push directo a main ni force push
+    {
+      "action": "shell",
+      "resource": "git push *main*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push *master*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push --force*",
+      "effect": "deny"
+    },
+    {
+      "action": "shell",
+      "resource": "git push -f*",
+      "effect": "deny"
+    },
+    // Siempre pedir confirmación explícita antes de hacer push a dev
+    {
+      "action": "shell",
+      "resource": "git push*",
+      "effect": "ask"
     }
-  },
+  ],
   "agent": {
     "build": {
       "disable": true
