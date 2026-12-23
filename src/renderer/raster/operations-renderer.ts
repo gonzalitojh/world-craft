@@ -608,13 +608,51 @@ export function createRasterOperationsRenderer(
 
       buffer.context.fillStyle = pattern ?? group.color;
 
+      // El buffer se reutiliza entre grupos: si un dab deja una matriz
+      // compuesta hay que devolverla a identidad antes de terminar el grupo.
+      let dabTransformActive = false;
+
       for (const operation of group.operations) {
         for (const dab of mapBrushDabs(operation)) {
           buffer.context.globalAlpha = clampUnit(dab.alpha);
-          buffer.context.beginPath();
-          buffer.context.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
+
+          // Variación opcional del patrón por dab: rotación en radianes y
+          // escala con 1 como neutro. Un valor no finito (o una escala no
+          // positiva) cae al neutro en lugar de romper el dibujo.
+          const rotation = Number.isFinite(dab.rotation) ? dab.rotation! : 0;
+          const scale =
+            Number.isFinite(dab.scale) && dab.scale! > 0 ? dab.scale! : 1;
+
+          if (rotation === 0 && scale === 1) {
+            // Camino rápido: sin variación no se toca la matriz.
+            if (dabTransformActive) {
+              buffer.context.setTransform(1, 0, 0, 1, 0, 0);
+              dabTransformActive = false;
+            }
+
+            buffer.context.beginPath();
+            buffer.context.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
+          } else {
+            const cos = Math.cos(rotation) * scale;
+            const sin = Math.sin(rotation) * scale;
+
+            // Matriz compuesta T(x, y)·R(rotación)·S(escala): el disco se
+            // dibuja en el origen y la textura gira y escala con él alrededor
+            // de su centro. Se evita save/restore por dab para no apilar
+            // estado en trazos de miles de dabs.
+            buffer.context.setTransform(cos, sin, -sin, cos, dab.x, dab.y);
+            dabTransformActive = true;
+
+            buffer.context.beginPath();
+            buffer.context.arc(0, 0, dab.radius, 0, TWO_PI);
+          }
+
           buffer.context.fill();
         }
+      }
+
+      if (dabTransformActive) {
+        buffer.context.setTransform(1, 0, 0, 1, 0, 0);
       }
 
       buffer.context.globalAlpha = 1;

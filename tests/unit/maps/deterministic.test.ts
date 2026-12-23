@@ -588,3 +588,142 @@ describe('dabs deterministas del pincel', () => {
     }
   });
 });
+
+describe('variación de rotación y escala por dab', () => {
+  it('calcula los mismos dabs al repetir la operación', () => {
+    const operation = brushOperation({ roughness: 1 });
+
+    expect(mapBrushDabs(operation)).toEqual(mapBrushDabs(operation));
+  });
+
+  it('varía rotación o escala al cambiar la semilla', () => {
+    const first = mapBrushDabs(brushOperation({ roughness: 1, seed: 42 }));
+    const second = mapBrushDabs(brushOperation({ roughness: 1, seed: 43 }));
+
+    expect(first).toHaveLength(second.length);
+    expect(
+      first.some((dab, index) => {
+        const other = second[index];
+
+        return (
+          other !== undefined &&
+          (dab.rotation !== other.rotation || dab.scale !== other.scale)
+        );
+      }),
+    ).toBe(true);
+  });
+
+  it('omite rotación y escala con rugosidad cero', () => {
+    for (const dab of mapBrushDabs(brushOperation({ roughness: 0 }))) {
+      expect(dab.rotation).toBeUndefined();
+      expect(dab.scale).toBeUndefined();
+    }
+  });
+
+  it('acota rotación a ±π/12 y escala a [0,85, 1,15] con rugosidad máxima', () => {
+    const dabs = mapBrushDabs(brushOperation({ roughness: 1 }));
+    const maxRotation = Math.PI / 12;
+
+    expect(dabs.length).toBeGreaterThan(2);
+
+    for (const dab of [dabs[0], dabs.at(-1)]) {
+      expect(dab?.rotation).toBeUndefined();
+      expect(dab?.scale).toBeUndefined();
+    }
+
+    for (const dab of dabs.slice(1, -1)) {
+      expect(dab.rotation).toBeDefined();
+      expect(dab.scale).toBeDefined();
+      expect(Math.abs(dab.rotation ?? 0)).toBeLessThanOrEqual(maxRotation);
+      expect(dab.scale ?? 0).toBeGreaterThanOrEqual(0.85);
+      expect(dab.scale ?? 0).toBeLessThanOrEqual(1.15);
+    }
+  });
+
+  it('mantiene finitos y acotados todos los dabs de un trazo largo', () => {
+    const points = Array.from({ length: 400 }, (_, index) => ({
+      x: index * 5,
+      y: Math.sin(index / 12) * 80,
+    }));
+    const dabs = mapBrushDabs(
+      brushOperation({ points, size: 40, density: 1, roughness: 1, seed: 77 }),
+    );
+    const maxRotation = Math.PI / 12;
+
+    expect(dabs.length).toBeGreaterThan(100);
+
+    for (const dab of dabs) {
+      expect(Number.isFinite(dab.x)).toBe(true);
+      expect(Number.isFinite(dab.y)).toBe(true);
+      expect(Number.isFinite(dab.radius)).toBe(true);
+      expect(Number.isFinite(dab.alpha)).toBe(true);
+      expect(dab.radius).toBeGreaterThanOrEqual(0.5);
+      expect(dab.alpha).toBeGreaterThan(0);
+      expect(dab.alpha).toBeLessThanOrEqual(1);
+
+      if (dab.rotation !== undefined) {
+        expect(Number.isFinite(dab.rotation)).toBe(true);
+        expect(Math.abs(dab.rotation)).toBeLessThanOrEqual(maxRotation);
+      }
+
+      if (dab.scale !== undefined) {
+        expect(Number.isFinite(dab.scale)).toBe(true);
+        expect(dab.scale).toBeGreaterThanOrEqual(0.85);
+        expect(dab.scale).toBeLessThanOrEqual(1.15);
+      }
+    }
+  });
+
+  it('mantiene x, y, radio y alfa intactos al derivar rotación y escala', () => {
+    const seed = 13;
+    const baseRadius = 10;
+    const intervals = Math.ceil(1_000 / 2);
+    const operation = brushOperation({
+      points: [
+        { x: 0, y: 0 },
+        { x: 1_000, y: 0 },
+      ],
+      size: 20,
+      density: 1,
+      roughness: 1,
+      seed,
+    });
+    const dabs = mapBrushDabs(operation);
+
+    // Réplica de la secuencia PRNG del trazo: si la variación consumiera el
+    // generador, los campos base dejarían de coincidir.
+    const random = createMapRandom(seed);
+    const expected = [{ x: 0, y: 0, radius: baseRadius, alpha: 1 }];
+
+    for (let index = 1; index < intervals; index += 1) {
+      const target = (1_000 * index) / intervals;
+      const t = target / 1_000;
+      const x = 1_000 * t + random.float(-baseRadius * 0.1, baseRadius * 0.1);
+      const y = random.float(-baseRadius * 0.1, baseRadius * 0.1);
+      const radius = Math.max(
+        0.5,
+        baseRadius * (1 + random.float(-0.1, 0.1)),
+      );
+      const alpha = 1 - random.float(0, 0.2);
+
+      expected.push({ x, y, radius, alpha });
+    }
+
+    expected.push({ x: 1_000, y: 0, radius: baseRadius, alpha: 1 });
+
+    expect(dabs).toHaveLength(expected.length);
+
+    dabs.forEach((dab, index) => {
+      const reference = expected[index];
+
+      if (reference === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      expect(dab.x).toBeCloseTo(reference.x, 9);
+      expect(dab.y).toBeCloseTo(reference.y, 9);
+      expect(dab.radius).toBeCloseTo(reference.radius, 9);
+      expect(dab.alpha).toBeCloseTo(reference.alpha, 9);
+    });
+  });
+});

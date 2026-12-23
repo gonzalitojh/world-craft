@@ -9,7 +9,8 @@
  *   sesiones y equipos.
  * - `hashMapString` deriva semillas estables de identificadores.
  * - `mapBrushDabs` decide los dabs de un trazo sin conocer el motor; `density`
- *   reduce el espaciado y `roughness` desplaza y varía radio y alfa.
+ *   reduce el espaciado y `roughness` desplaza y varía radio, alfa, rotación y
+ *   escala.
  *
  * La garantía de igualdad es para la misma build: los cálculos usan
  * `Math.hypot`/`Math.sqrt`, que pueden diferir en el último bit entre motores
@@ -96,12 +97,23 @@ export function hashMapString(value: string): number {
 export const MAP_V4_BRUSH_MAX_DABS =
   MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation;
 
-/** Un dab circular del pincel en coordenadas del documento. */
+/**
+ * Un dab circular del pincel en coordenadas del documento.
+ *
+ * `rotation` (radianes) y `scale` (1 = neutra) son opcionales: solo se rellenan
+ * en los dabs intermedios cuando hay rugosidad. Los consumidores que únicamente
+ * leen `x`, `y`, `radius` y `alpha` siguen siendo compatibles y su salida no
+ * cambia.
+ */
 export interface MapBrushDab {
   readonly x: number;
   readonly y: number;
   readonly radius: number;
   readonly alpha: number;
+  /** Rotación del patrón en radianes; ausente si no hay variación. */
+  readonly rotation?: number;
+  /** Escala del patrón (1 = neutra); ausente si no hay variación. */
+  readonly scale?: number;
 }
 
 function distance(a: MapV4Point, b: MapV4Point): number {
@@ -114,6 +126,26 @@ function clamp(value: number, min: number, max: number): number {
   }
 
   return Math.min(max, Math.max(min, value));
+}
+
+/** Sal de la variación de rotación por dab. */
+const DAB_ROTATION_SALT = 0x9e3779b9;
+/** Sal de la variación de escala por dab. */
+const DAB_SCALE_SALT = 0x85ebca6b;
+
+/**
+ * Hash entero de 32 bits normalizado a [0, 1).
+ *
+ * Mezcla `seed`, el índice del dab y una sal con `Math.imul` (finalizador tipo
+ * murmur). No consume el PRNG secuencial: añadir rotación y escala no altera la
+ * secuencia de `x`, `y`, radio y alfa, que se mantiene bit a bit igual.
+ */
+function hashDabUnit(seed: number, index: number, salt: number): number {
+  let value = (seed ^ Math.imul(index + 1, 0x9e3779b1) ^ salt) >>> 0;
+  value = Math.imul(value ^ (value >>> 16), 0x21f0aaad);
+  value = Math.imul(value ^ (value >>> 15), 0x735a2d97);
+  value = (value ^ (value >>> 15)) >>> 0;
+  return value / 4_294_967_296;
 }
 
 /**
@@ -132,8 +164,10 @@ function clamp(value: number, min: number, max: number): number {
  * trazo sigue cubriendo la polilínea completa con menos dabs.
  *
  * La rugosidad usa el PRNG de la operación para desplazar ligeramente el centro
- * y variar radio y alfa de los dabs intermedios; el desplazamiento geométrico
- * es sutil para no romper la silueta continua del trazo. `alpha` es el factor de
+ * y variar radio y alfa de los dabs intermedios; además deriva de `seed` y del
+ * índice del dab una rotación y una escala deterministas (sin consumir el
+ * PRNG) para romper la uniformidad del patrón. El desplazamiento geométrico es
+ * sutil para no romper la silueta continua del trazo. `alpha` es el factor de
  * variación por dab; la opacidad de la operación la aplica el motor al componer
  * la capa.
  */
@@ -201,6 +235,8 @@ export function mapBrushDabs(
     let y = point.y;
     let radius = baseRadius;
     let alpha = 1;
+    let rotation: number | undefined;
+    let scale: number | undefined;
 
     if (roughness > 0) {
       const jitterRadius = baseRadius * roughness * 0.1;
@@ -208,9 +244,27 @@ export function mapBrushDabs(
       y += random.float(-jitterRadius, jitterRadius);
       radius *= 1 + random.float(-0.1, 0.1) * roughness;
       alpha = 1 - random.float(0, 0.2) * roughness;
+
+      // Índice del dab dentro del trazo: el primero ya está en `dabs`.
+      const dabIndex = dabs.length;
+      const rotationUnit = hashDabUnit(
+        operation.seed,
+        dabIndex,
+        DAB_ROTATION_SALT,
+      );
+      const scaleUnit = hashDabUnit(operation.seed, dabIndex, DAB_SCALE_SALT);
+
+      rotation = (rotationUnit * 2 - 1) * (Math.PI / 12) * roughness;
+      scale = Math.max(0.05, 1 + (scaleUnit * 2 - 1) * 0.15 * roughness);
     }
 
-    dabs.push({ x, y, radius: Math.max(0.5, radius), alpha });
+    const dabRadius = Math.max(0.5, radius);
+
+    if (rotation !== undefined && scale !== undefined) {
+      dabs.push({ x, y, radius: dabRadius, alpha, rotation, scale });
+    } else {
+      dabs.push({ x, y, radius: dabRadius, alpha });
+    }
   };
 
   // Cursor de dos punteros: los `target` crecen con `index`, así que el

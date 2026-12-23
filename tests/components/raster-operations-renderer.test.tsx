@@ -17,7 +17,10 @@ import {
   type RasterCamera,
   type RasterViewport,
 } from '@/renderer/raster/camera';
-import { mapBrushDabs } from '@/shared/maps/deterministic';
+import {
+  mapBrushDabs,
+  type MapBrushDab,
+} from '@/shared/maps/deterministic';
 import {
   MAP_DOCUMENT_V4_LAYER_IDS,
   createEmptyMapDocumentV4,
@@ -282,6 +285,68 @@ function callIndex(
   return context.calls.findIndex(
     (call) => call.method === method && (predicate?.(call) ?? true),
   );
+}
+
+/**
+ * Comprueba el dibujo de cada dab comparando contra `mapBrushDabs`: sin
+ * variación, un `arc` en coordenadas del documento; con variación,
+ * `setTransform` con la matriz T(x, y)·R(rotación)·S(escala) y `arc` en el
+ * origen.
+ */
+function expectDabDraws(
+  context: RecordingContext,
+  dabs: readonly MapBrushDab[],
+): void {
+  expect(callsOf(context, 'arc')).toHaveLength(dabs.length);
+
+  let dabIndex = 0;
+  let lastTransform: readonly unknown[] | null = null;
+
+  for (const call of context.calls) {
+    if (call.method === 'setTransform') {
+      lastTransform = call.args;
+      continue;
+    }
+
+    if (call.method !== 'arc') {
+      continue;
+    }
+
+    const dab = dabs[dabIndex];
+
+    if (dab === undefined) {
+      throw new Error('arc inesperado: la prueba no tiene más dabs.');
+    }
+
+    dabIndex += 1;
+
+    const rotation =
+      dab.rotation !== undefined && Number.isFinite(dab.rotation)
+        ? dab.rotation
+        : 0;
+    const scale =
+      dab.scale !== undefined && Number.isFinite(dab.scale) && dab.scale > 0
+        ? dab.scale
+        : 1;
+
+    if (rotation === 0 && scale === 1) {
+      expect(call.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
+      continue;
+    }
+
+    expect(call.args).toEqual([0, 0, dab.radius, 0, TWO_PI]);
+
+    const cos = Math.cos(rotation) * scale;
+    const sin = Math.sin(rotation) * scale;
+    const expected = [cos, sin, -sin, cos, dab.x, dab.y];
+    const actual = lastTransform ?? [];
+
+    expected.forEach((value, index) => {
+      expect(actual[index]).toBeCloseTo(value, 9);
+    });
+  }
+
+  expect(dabIndex).toBe(dabs.length);
 }
 
 function buildLayers(
@@ -652,14 +717,12 @@ describe('renderer de operaciones: pincel', () => {
       throw new Error('La capa brush no creó su canvas y buffer offscreen.');
     }
 
-    const arcs = callsOf(buffer.context, 'arc');
     const fills = callsOf(buffer.context, 'fill');
 
-    expect(arcs).toHaveLength(dabs.length);
+    expectDabDraws(buffer.context, dabs);
     expect(fills).toHaveLength(dabs.length);
 
     dabs.forEach((dab, index) => {
-      expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
       expect(fills[index]?.style.fillStyle).toBe(operation.color);
       // El buffer solo cuece la variación del dab: la opacidad del grupo se
       // aplica una única vez al componerlo sobre la capa.
@@ -767,10 +830,7 @@ describe('renderer de operaciones: pincel', () => {
 
     // El buffer acumula las dabs de las dos operaciones, en orden.
     expect(arcs).toHaveLength(firstDabs.length + secondDabs.length);
-
-    [...firstDabs, ...secondDabs].forEach((dab, index) => {
-      expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
-    });
+    expectDabDraws(bufferContext, [...firstDabs, ...secondDabs]);
     expect(
       fills
         .slice(0, firstDabs.length)
@@ -924,10 +984,11 @@ describe('renderer de operaciones: pincel', () => {
     // limpia una vez por grupo y pinta las dabs de A, A' y B en ese orden.
     expect(callsOf(bufferContext, 'clearRect')).toHaveLength(2);
     expect(arcs).toHaveLength(firstGroupLength + secondDabs.length);
-
-    [...firstDabs, ...repeatedDabs, ...secondDabs].forEach((dab, index) => {
-      expect(arcs[index]?.args).toEqual([dab.x, dab.y, dab.radius, 0, TWO_PI]);
-    });
+    expectDabDraws(bufferContext, [
+      ...firstDabs,
+      ...repeatedDabs,
+      ...secondDabs,
+    ]);
     expect(
       fills
         .slice(0, firstGroupLength)
@@ -1200,6 +1261,98 @@ describe('renderer de operaciones: pincel', () => {
       operation.opacity,
       9,
     );
+  });
+
+  it('sin rugosidad no emite setTransform en el bucle de dabs', () => {
+    const operation = brushOperation({ roughness: 0 });
+    const dabs = mapBrushDabs(operation);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    for (const dab of dabs) {
+      expect(dab.rotation).toBeUndefined();
+      expect(dab.scale).toBeUndefined();
+    }
+
+    // Solo la identidad que deja el buffer al empezar el grupo: ningún dab
+    // cambia la matriz.
+    const transforms = callsOf(buffer.context, 'setTransform');
+
+    expect(transforms).toHaveLength(1);
+    expect(transforms[0]?.args).toEqual([1, 0, 0, 1, 0, 0]);
+    expectDabDraws(buffer.context, dabs);
+  });
+
+  it('con rugosidad aplica la matriz por dab y dibuja el arc en el origen', () => {
+    const operation = brushOperation({ roughness: 1 });
+    const dabs = mapBrushDabs(operation);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    const arcs = callsOf(buffer.context, 'arc');
+    const varied = dabs.filter((dab) => {
+      const rotation = dab.rotation ?? 0;
+      const scale = dab.scale ?? 1;
+
+      return !(rotation === 0 && scale === 1);
+    });
+
+    expect(varied.length).toBeGreaterThan(0);
+    // Una matriz por dab variado, más la identidad inicial y la restauración
+    // final del grupo.
+    expect(
+      callsOf(buffer.context, 'setTransform').length,
+    ).toBeGreaterThanOrEqual(varied.length + 1);
+    expect(
+      arcs.filter((call) => call.args[0] === 0 && call.args[1] === 0),
+    ).toHaveLength(varied.length);
+    // El grupo termina sin dejar una matriz compuesta en el buffer.
+    expect(callsOf(buffer.context, 'setTransform').at(-1)?.args).toEqual([
+      1, 0, 0, 1, 0, 0,
+    ]);
+    expectDabDraws(buffer.context, dabs);
+  });
+
+  it('pinta los dabs con DPR 2 y la transformación de cámara escalada', () => {
+    const operation = brushOperation();
+    const dabs = mapBrushDabs(operation);
+    const { renderer, canvas, context, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 2);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    expect([canvas.width, canvas.height]).toEqual([2_000, 1_200]);
+
+    const transforms = callsOf(context, 'setTransform');
+
+    expect(transforms).toHaveLength(2);
+    expect(transforms[0]?.args).toEqual([1, 0, 0, 1, 0, 0]);
+    // ratio 2 × escala 0,5 = 1; el centro de cámara se compensa en píxeles.
+    expect(transforms[1]?.args).toEqual([1, 0, 0, 1, -24, 24]);
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    expectDabDraws(buffer.context, dabs);
   });
 });
 
