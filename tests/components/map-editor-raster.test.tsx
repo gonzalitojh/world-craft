@@ -1928,6 +1928,7 @@ describe('editor raster: rail vertical de herramientas', () => {
   const TOOL_NAMES = [
     COPY.toolbar.forest,
     COPY.toolbar.mountain,
+    COPY.earthSea.toggle,
     COPY.area.toggle,
     EDITOR.toolbar.line,
     COPY.toolbar.erase,
@@ -1936,7 +1937,7 @@ describe('editor raster: rail vertical de herramientas', () => {
     COPY.toolbar.navigate,
   ];
 
-  it('reúne las ocho herramientas en el rail y ninguna en la toolbar', () => {
+  it('reúne las nueve herramientas en el rail y ninguna en la toolbar', () => {
     const { container } = renderView();
     const rail = railOf(container);
     const toolbar = container.querySelector(
@@ -2054,5 +2055,71 @@ describe('editor raster: rail vertical de herramientas', () => {
 
     await user.keyboard(' ');
     expect(forest).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('editor raster: herramienta Tierra/Mar en el rail', () => {
+  const earthSeaButton = (): HTMLElement =>
+    screen.getByRole('button', { name: COPY.earthSea.toggle });
+
+  it('activa la herramienta con clic y es exclusiva con el resto del rail', async () => {
+    const user = userEvent.setup();
+    const documentActions = makeDocumentActions();
+
+    renderView({ documentActions });
+
+    const root = screen.getByTestId('raster-editor');
+    const earthSea = earthSeaButton();
+
+    expect(earthSea).toHaveAttribute('data-raster-action', 'earth-sea');
+    expect(earthSea).toHaveAttribute('aria-pressed', 'false');
+    expect(root).toHaveAttribute('data-earth-sea-active', 'false');
+    expect(root).not.toHaveAttribute('data-earth-sea-mode');
+
+    await user.click(earthSea);
+
+    expect(earthSea).toHaveAttribute('aria-pressed', 'true');
+    expect(root).toHaveAttribute('data-active-tool', 'earth-sea');
+    expect(root).toHaveAttribute('data-earth-sea-active', 'true');
+    expect(root).toHaveAttribute('data-earth-sea-mode', 'land');
+    expect(documentActions.setActiveLayer).toHaveBeenCalledWith('terrain');
+    // El foco pasa al lienzo para pintar sin un clic extra.
+    expect(
+      screen.getByRole('group', { name: COPY.canvasLabel('Costa raster') }),
+    ).toHaveFocus();
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.toolbar.forest }),
+    );
+
+    expect(earthSea).toHaveAttribute('aria-pressed', 'false');
+    expect(root).toHaveAttribute('data-earth-sea-active', 'false');
+    expect(root).not.toHaveAttribute('data-earth-sea-mode');
+
+    await user.click(earthSea);
+
+    expect(earthSea).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      screen.getByRole('button', { name: COPY.toolbar.forest }),
+    ).toHaveAttribute('aria-pressed', 'false');
+    expect(documentActions.undo).not.toHaveBeenCalled();
+    expect(documentActions.redo).not.toHaveBeenCalled();
+  });
+
+  it('el conmutador Tierra/Mar responde a Intro y Espacio', async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    const earthSea = earthSeaButton();
+
+    earthSea.focus();
+    await user.keyboard('{Enter}');
+    expect(earthSea).toHaveAttribute('aria-pressed', 'true');
+
+    // Al activar, el foco se mueve al lienzo: se devuelve para el segundo gesto.
+    earthSea.focus();
+    await user.keyboard(' ');
+    expect(earthSea).toHaveAttribute('aria-pressed', 'false');
   });
 });

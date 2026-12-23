@@ -37,6 +37,7 @@ import {
 import { scatterMapV4Stamps } from '../../shared/maps/scatter-v4';
 import {
   type RasterAreaBrushConfig,
+  type RasterBrushConfig,
   type RasterCapacityQuota,
   type RasterEditorActions,
   type RasterEditorState,
@@ -172,6 +173,35 @@ const LABEL_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('label');
 /** Herramienta de la brocha de área: reparte sellos o borra lo intersectado. */
 type RasterAreaTool = 'paint' | 'erase';
 
+/** Submodo de la herramienta Tierra/Mar: pintar tierra, mar o suavizar. */
+type EarthSeaMode = 'land' | 'sea' | 'smooth';
+
+/** Submodos de Tierra/Mar en el orden en que los ciclan las flechas. */
+const EARTH_SEA_MODES = ['land', 'sea', 'smooth'] as const;
+
+/** Herramienta Tierra/Mar activa; `null` cuando está inactiva. */
+interface EarthSeaState {
+  readonly mode: EarthSeaMode;
+}
+
+/** Tamaño mínimo y opacidad del pincel suave del submodo Suavizar. */
+const SMOOTH_BRUSH_SIZE = 128;
+const SMOOTH_BRUSH_OPACITY = 0.2;
+
+/** Siguiente submodo al ciclar con las flechas (derecha/abajo avanzan). */
+function cycleEarthSeaMode(
+  current: EarthSeaMode,
+  direction: 1 | -1,
+): EarthSeaMode {
+  const index = EARTH_SEA_MODES.indexOf(current);
+  const next =
+    EARTH_SEA_MODES[
+      (index + direction + EARTH_SEA_MODES.length) % EARTH_SEA_MODES.length
+    ];
+
+  return next ?? current;
+}
+
 /**
  * Configuración inicial de la brocha de área.
  *
@@ -303,6 +333,26 @@ function AssetsIcon() {
       <circle cx="6.4" cy="8.6" r="1" />
       <path d="m4.4 13.2 2.8-2.8 2 2 1.8-1.8 2 2.2" />
       <path d="M16.2 7.2v6.2a1.4 1.4 0 0 1-1.4 1.4H7.4" />
+    </svg>
+  );
+}
+
+/** Icono de la herramienta Tierra/Mar del rail: una colina sobre dos olas. */
+function EarthSeaIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4.2 8.8 7.6 5l2.6 2.6L12 6l3.8 2.8" />
+      <path d="M2.8 13c1.3-1 2.5-1 3.8 0s2.5 1 3.8 0 2.5-1 3.8 0 1.4.8 2.2 0" />
+      <path d="M2.8 16c1.3-1 2.5-1 3.8 0s2.5 1 3.8 0 2.5-1 3.8 0 1.4.8 2.2 0" />
     </svg>
   );
 }
@@ -544,6 +594,9 @@ export function MapEditorRasterView({
   const [areaTool, setAreaTool] = useState<RasterAreaTool>('paint');
   const [areaConfig, setAreaConfig] =
     useState<RasterAreaBrushConfig>(AREA_BRUSH_DEFAULTS);
+  // Herramienta Tierra/Mar: un único objeto con el submodo activo, o `null`
+  // cuando está inactiva. Tierra y Mar fuerzan la capa terrain/water.
+  const [earthSea, setEarthSea] = useState<EarthSeaState | null>(null);
   const [activeAsset, setActiveAsset] = useState<MapAssetSummary | null>(null);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -560,6 +613,12 @@ export function MapEditorRasterView({
   const stampPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const labelPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const areaPreviousLayerRef = useRef<MapV4LayerId | null>(null);
+  // Capa previa a Tierra/Mar y última capa forzada por Tierra/Mar: la forzada
+  // se conserva al pasar a Suavizar para poder restaurar al salir.
+  const earthSeaPreviousLayerRef = useRef<MapV4LayerId | null>(null);
+  const earthSeaForcedLayerRef = useRef<MapV4LayerId | null>(null);
+  // Configuración del pincel antes de Suavizar, para restaurarla al salir.
+  const smoothBrushRef = useRef<RasterBrushConfig | null>(null);
   const strokeQueueRef = useRef<MapV4Point[]>([]);
   const strokeFrameRef = useRef<number | null>(null);
   const helpId = useId();
@@ -568,6 +627,7 @@ export function MapEditorRasterView({
   const saveConflictHintId = useId();
   const labelErrorId = useId();
   const areaLayerHintId = useId();
+  const earthSeaLayerHintId = useId();
   const layersPanelId = useId();
   const propertiesPanelId = useId();
   const propertiesTitleId = useId();
@@ -687,6 +747,14 @@ export function MapEditorRasterView({
   const strokeDot =
     strokeScreenPoints.length === 1 ? strokeScreenPoints[0] : undefined;
   const pathActive = path.active;
+  const earthSeaMode = earthSea?.mode ?? null;
+  const earthSeaActive = earthSea !== null;
+  const earthSeaSmooth = earthSeaMode === 'smooth';
+  const earthSeaModeLabels: Record<EarthSeaMode, string> = {
+    land: copy.earthSea.land,
+    sea: copy.earthSea.sea,
+    smooth: copy.earthSea.smooth,
+  };
   // Modo neutro del rail: ninguna herramienta de dibujo (ni la medida) activa.
   const navigateActive =
     stampKind === null &&
@@ -694,6 +762,7 @@ export function MapEditorRasterView({
     !pathActive &&
     !eraseMode &&
     !labelMode &&
+    earthSea === null &&
     !measureActive;
   // Herramienta activa derivada del estado existente: el inspector contextual
   // no guarda una copia propia, solo decide qué controles ya existentes monta.
@@ -707,9 +776,11 @@ export function MapEditorRasterView({
           ? 'erase'
           : labelMode
             ? 'label'
-            : measureActive
-              ? 'measure'
-              : 'navigate');
+            : earthSeaActive
+              ? 'earth-sea'
+              : measureActive
+                ? 'measure'
+                : 'navigate');
   const activeToolLabel =
     activeTool === 'area'
       ? copy.area.toggle
@@ -719,24 +790,28 @@ export function MapEditorRasterView({
           ? copy.toolbar.erase
           : activeTool === 'label'
             ? editorLabel.title
-            : activeTool === 'measure'
-              ? copy.toolbar.measure
-              : activeTool === 'forest'
-                ? copy.toolbar.forest
-                : activeTool === 'mountain'
-                  ? copy.toolbar.mountain
-                  : copy.toolbar.navigate;
+            : activeTool === 'earth-sea'
+              ? copy.earthSea.toggle
+              : activeTool === 'measure'
+                ? copy.toolbar.measure
+                : activeTool === 'forest'
+                  ? copy.toolbar.forest
+                  : activeTool === 'mountain'
+                    ? copy.toolbar.mountain
+                    : copy.toolbar.navigate;
   // El pincel libre sigue disponible en el modo neutro y lo usan Línea,
   // Borrar trazos y Etiqueta. Medir y Área tienen sus propios parámetros.
   const brushInspectorVisible =
     activeTool === 'navigate' ||
     activeTool === 'path' ||
     activeTool === 'erase' ||
-    activeTool === 'label';
+    activeTool === 'label' ||
+    (earthSeaActive && !earthSeaSmooth);
   const brushColorVisible =
     activeTool === 'navigate' ||
     activeTool === 'path' ||
-    activeTool === 'label';
+    activeTool === 'label' ||
+    activeTool === 'earth-sea';
   const brushOpacityVisible = activeTool === 'navigate';
   const pathScreenPoints = path.points.map((point) =>
     documentToScreen(camera, viewport, point),
@@ -834,6 +909,13 @@ export function MapEditorRasterView({
     areaLayer.visible === true &&
     areaLayer.locked === false;
   const areaControlsDisabled = !ready || capacityFull || !areaLayerEditable;
+  // Capa activa de Tierra/Mar: solo las máscaras terrain/water admiten el
+  // pincel, y además la capa debe ser editable (visible y sin bloquear), dato
+  // que ya expone el estado del documento.
+  const earthSeaLayerAllowed =
+    activeLayerId === 'terrain' || activeLayerId === 'water';
+  const earthSeaLayerUsable =
+    earthSeaLayerAllowed && activeLayerStatus === 'editable';
 
   const focusSurface = useCallback((): void => {
     surfaceRef.current?.focus();
@@ -985,6 +1067,129 @@ export function MapEditorRasterView({
     documentActions,
   ]);
 
+  /** Restaura el pincel que había antes de entrar en el submodo Suavizar. */
+  const restoreSmoothBrush = useCallback((): void => {
+    const previous = smoothBrushRef.current;
+
+    if (previous === null) {
+      return;
+    }
+
+    documentActions.setBrushSize(previous.size);
+    documentActions.setBrushOpacity(previous.opacity);
+    smoothBrushRef.current = null;
+  }, [documentActions]);
+
+  /** Aplica el pincel suave de Suavizar conservando el anterior. */
+  const applySmoothBrush = useCallback((): void => {
+    if (smoothBrushRef.current !== null) {
+      return;
+    }
+
+    smoothBrushRef.current = { ...brush };
+    // Los setters leen el brush actual de forma síncrona: el orden es seguro.
+    documentActions.setBrushSize(Math.max(brush.size, SMOOTH_BRUSH_SIZE));
+    documentActions.setBrushOpacity(SMOOTH_BRUSH_OPACITY);
+  }, [brush, documentActions]);
+
+  /** Sale de Tierra/Mar: restaura el pincel y la capa previos. */
+  const leaveEarthSeaMode = useCallback((): void => {
+    restoreSmoothBrush();
+    const previousLayer = earthSeaPreviousLayerRef.current;
+
+    if (
+      earthSeaForcedLayerRef.current !== null &&
+      activeLayerId === earthSeaForcedLayerRef.current &&
+      previousLayer !== null
+    ) {
+      documentActions.setActiveLayer(previousLayer);
+    }
+
+    earthSeaForcedLayerRef.current = null;
+    earthSeaPreviousLayerRef.current = null;
+    setEarthSea(null);
+  }, [activeLayerId, documentActions, restoreSmoothBrush]);
+
+  /**
+   * Capa que había antes de Tierra/Mar. Se captura antes de salir del modo,
+   * porque `leaveEarthSeaMode` restaura la capa y limpia su referencia.
+   */
+  const resolveLayerBeforeEarthSea = useCallback(
+    (): MapV4LayerId =>
+      earthSeaActive && earthSeaPreviousLayerRef.current !== null
+        ? earthSeaPreviousLayerRef.current
+        : activeLayerId,
+    [activeLayerId, earthSeaActive],
+  );
+
+  /** Cambia el submodo de Tierra/Mar ajustando capa y pincel. */
+  const changeEarthSeaMode = useCallback(
+    (next: EarthSeaMode): void => {
+      if (earthSea === null || earthSea.mode === next) {
+        return;
+      }
+
+      if (next === 'smooth') {
+        applySmoothBrush();
+        setEarthSea({ mode: 'smooth' });
+        announce(copy.earthSea.announcedSmooth);
+
+        return;
+      }
+
+      restoreSmoothBrush();
+      const layerId: MapV4LayerId = next === 'land' ? 'terrain' : 'water';
+
+      earthSeaForcedLayerRef.current = layerId;
+      documentActions.setActiveLayer(layerId);
+      setEarthSea({ mode: next });
+      announce(
+        next === 'land'
+          ? copy.earthSea.announcedLand
+          : copy.earthSea.announcedSea,
+      );
+    },
+    [
+      announce,
+      applySmoothBrush,
+      copy.earthSea,
+      documentActions,
+      earthSea,
+      restoreSmoothBrush,
+    ],
+  );
+
+  /** Cicla el submodo con las flechas y lleva el foco a la opción nueva. */
+  const handleEarthSeaModeKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+      if (
+        event.key !== 'ArrowLeft' &&
+        event.key !== 'ArrowRight' &&
+        event.key !== 'ArrowUp' &&
+        event.key !== 'ArrowDown'
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+
+      const direction: 1 | -1 =
+        event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+      const next = cycleEarthSeaMode(earthSeaMode ?? 'land', direction);
+      const group = event.currentTarget;
+
+      changeEarthSeaMode(next);
+      window.requestAnimationFrame(() => {
+        group
+          .querySelector<HTMLElement>(
+            `[data-earth-sea-mode-option="${next}"]`,
+          )
+          ?.focus();
+      });
+    },
+    [changeEarthSeaMode, earthSeaMode],
+  );
+
   // El campo de texto es la entrada principal del modo Etiqueta: al activarlo
   // se lleva el foco allí para poder escribir sin un clic extra.
   useEffect(() => {
@@ -994,6 +1199,7 @@ export function MapEditorRasterView({
   }, [labelMode]);
 
   const toggleMeasure = useCallback((): void => {
+    leaveEarthSeaMode();
     leaveAreaMode();
     leaveLabelMode();
     leaveStampMode();
@@ -1023,6 +1229,7 @@ export function MapEditorRasterView({
     documentActions,
     focusSurface,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -1031,6 +1238,7 @@ export function MapEditorRasterView({
   ]);
 
   const toggleErase = useCallback((): void => {
+    leaveEarthSeaMode();
     leaveAreaMode();
 
     if (eraseMode) {
@@ -1056,6 +1264,7 @@ export function MapEditorRasterView({
     documentActions,
     eraseMode,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -1065,6 +1274,11 @@ export function MapEditorRasterView({
   ]);
 
   const toggleStamp = (kind: MapV4StampKind): void => {
+    // Se captura antes de salir de Tierra/Mar: al salir se restaura la capa
+    // previa y se limpia su referencia.
+    const earthSeaBaseLayer = resolveLayerBeforeEarthSea();
+
+    leaveEarthSeaMode();
     leaveAreaMode();
     leaveEraseMode();
 
@@ -1079,7 +1293,7 @@ export function MapEditorRasterView({
     const baseLayer =
       labelMode && labelPreviousLayerRef.current !== null
         ? labelPreviousLayerRef.current
-        : activeLayerId;
+        : earthSeaBaseLayer;
 
     leaveLabelMode();
 
@@ -1105,6 +1319,7 @@ export function MapEditorRasterView({
   };
 
   const togglePath = useCallback((): void => {
+    leaveEarthSeaMode();
     leaveAreaMode();
     leaveEraseMode();
 
@@ -1133,6 +1348,7 @@ export function MapEditorRasterView({
     documentActions,
     focusSurface,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -1142,6 +1358,11 @@ export function MapEditorRasterView({
   ]);
 
   const toggleLabel = useCallback((): void => {
+    // Se captura antes de salir de Tierra/Mar: al salir se restaura la capa
+    // previa y se limpia su referencia.
+    const earthSeaBaseLayer = resolveLayerBeforeEarthSea();
+
+    leaveEarthSeaMode();
     leaveAreaMode();
     leaveEraseMode();
 
@@ -1156,7 +1377,7 @@ export function MapEditorRasterView({
     const baseLayer =
       stampKind !== null && stampPreviousLayerRef.current !== null
         ? stampPreviousLayerRef.current
-        : activeLayerId;
+        : earthSeaBaseLayer;
 
     leaveStampMode();
 
@@ -1181,15 +1402,16 @@ export function MapEditorRasterView({
       documentActions.setActiveLayer(LABEL_TOOL_LAYER_ID);
     }
   }, [
-    activeLayerId,
     documentActions,
     labelMode,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
     measure.active,
     pathActive,
+    resolveLayerBeforeEarthSea,
     stampKind,
     toggleMeasure,
   ]);
@@ -1202,6 +1424,12 @@ export function MapEditorRasterView({
    * procede) para restaurarla al desactivar la brocha.
    */
   const toggleArea = useCallback((): void => {
+    // Se captura antes de salir de Tierra/Mar: al salir se restaura la capa
+    // previa y se limpia su referencia.
+    const earthSeaBaseLayer = resolveLayerBeforeEarthSea();
+
+    leaveEarthSeaMode();
+
     if (areaMode) {
       leaveAreaMode();
       announce(copy.area.announcedDeactivated);
@@ -1214,7 +1442,7 @@ export function MapEditorRasterView({
         ? stampPreviousLayerRef.current
         : labelMode && labelPreviousLayerRef.current !== null
           ? labelPreviousLayerRef.current
-          : activeLayerId;
+          : earthSeaBaseLayer;
 
     leaveStampMode();
     leaveLabelMode();
@@ -1240,7 +1468,6 @@ export function MapEditorRasterView({
 
     announce(copy.area.announcedActivated);
   }, [
-    activeLayerId,
     announce,
     areaConfig.stamp,
     areaMode,
@@ -1249,11 +1476,13 @@ export function MapEditorRasterView({
     focusSurface,
     labelMode,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
     measure.active,
     pathActive,
+    resolveLayerBeforeEarthSea,
     stampKind,
     toggleMeasure,
   ]);
@@ -1263,6 +1492,7 @@ export function MapEditorRasterView({
    * el documento ni el historial, y deja el lienzo en su paneo normal.
    */
   const activateNavigate = useCallback((): void => {
+    leaveEarthSeaMode();
     leaveAreaMode();
     leaveEraseMode();
     leaveLabelMode();
@@ -1283,11 +1513,79 @@ export function MapEditorRasterView({
     documentActions,
     focusSurface,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
     measure.active,
     pathActive,
+  ]);
+
+  /**
+   * Activa o desactiva Tierra/Mar.
+   *
+   * Sigue el patrón del resto del rail: antes de salir de los modos activos se
+   * calcula la capa que había debajo para restaurarla al desactivar.
+   */
+  const toggleEarthSea = useCallback((): void => {
+    if (earthSeaActive) {
+      leaveEarthSeaMode();
+      announce(copy.earthSea.announcedDeactivated);
+
+      return;
+    }
+
+    const baseLayer =
+      stampKind !== null && stampPreviousLayerRef.current !== null
+        ? stampPreviousLayerRef.current
+        : labelMode && labelPreviousLayerRef.current !== null
+          ? labelPreviousLayerRef.current
+          : areaMode && areaPreviousLayerRef.current !== null
+            ? areaPreviousLayerRef.current
+            : activeLayerId;
+
+    leaveStampMode();
+    leaveLabelMode();
+    leaveEraseMode();
+    leaveAreaMode();
+
+    if (measure.active) {
+      toggleMeasure();
+    }
+
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
+    earthSeaPreviousLayerRef.current = baseLayer;
+    earthSeaForcedLayerRef.current = 'terrain';
+    documentActions.setActiveLayer('terrain');
+    setPropertiesOpen(true);
+    setEarthSea({ mode: 'land' });
+
+    if (!isEditableTarget(window.document.activeElement)) {
+      focusSurface();
+    }
+
+    announce(copy.earthSea.announcedActivated);
+  }, [
+    activeLayerId,
+    announce,
+    areaMode,
+    copy.earthSea,
+    documentActions,
+    earthSeaActive,
+    focusSurface,
+    labelMode,
+    leaveAreaMode,
+    leaveEarthSeaMode,
+    leaveEraseMode,
+    leaveLabelMode,
+    leaveStampMode,
+    measure.active,
+    pathActive,
+    stampKind,
+    toggleMeasure,
   ]);
 
   const setAreaStamp = useCallback(
@@ -1613,6 +1911,18 @@ export function MapEditorRasterView({
         return;
       }
 
+      if (
+        !modifier &&
+        !event.altKey &&
+        event.key === 'Escape' &&
+        earthSeaActive
+      ) {
+        event.preventDefault();
+        leaveEarthSeaMode();
+
+        return;
+      }
+
       if (!modifier && !event.altKey && event.key === 'Escape' && areaMode) {
         event.preventDefault();
         leaveAreaMode();
@@ -1660,9 +1970,11 @@ export function MapEditorRasterView({
   }, [
     areaMode,
     documentActions,
+    earthSeaActive,
     eraseMode,
     labelMode,
     leaveAreaMode,
+    leaveEarthSeaMode,
     leaveEraseMode,
     leaveLabelMode,
     measureActive,
@@ -2365,6 +2677,8 @@ export function MapEditorRasterView({
       data-properties-open={propertiesOpen ? 'true' : 'false'}
       data-assets-open={assetsVisible ? 'true' : 'false'}
       data-active-tool={activeTool}
+      data-earth-sea-active={earthSeaActive}
+      data-earth-sea-mode={earthSeaMode ?? undefined}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-raster-editor__bar">
         <div className="wc-map-viewer__identity wc-raster-editor__identity">
@@ -3534,6 +3848,53 @@ export function MapEditorRasterView({
                       </div>
                     ) : null}
 
+                    {earthSeaActive ? (
+                      <div
+                        className="wc-raster-editor__toolbar-group wc-raster-editor__panel-section"
+                        role="group"
+                        aria-label={copy.earthSea.group}
+                        aria-describedby={
+                          earthSeaLayerUsable ? undefined : earthSeaLayerHintId
+                        }
+                        data-raster-earth-sea-controls="true"
+                      >
+                        <div
+                          className="wc-raster-editor__measure-mode"
+                          role="radiogroup"
+                          aria-label={copy.earthSea.modeGroup}
+                          data-earth-sea-mode-selector="true"
+                          onKeyDown={handleEarthSeaModeKeyDown}
+                        >
+                          {EARTH_SEA_MODES.map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              role="radio"
+                              aria-checked={earthSeaMode === mode}
+                              tabIndex={earthSeaMode === mode ? 0 : -1}
+                              className="wc-raster-editor__mode-option"
+                              data-earth-sea-mode-option={mode}
+                              onClick={() => {
+                                changeEarthSeaMode(mode);
+                              }}
+                            >
+                              {earthSeaModeLabels[mode]}
+                            </button>
+                          ))}
+                        </div>
+                        {earthSeaSmooth ? (
+                          <span>{copy.earthSea.smoothHint}</span>
+                        ) : null}
+                        {!earthSeaLayerUsable ? (
+                          <span role="note" id={earthSeaLayerHintId}>
+                            {copy.earthSea.layerUnavailable(
+                              copy.layers.names[activeLayerId],
+                            )}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+
                     {labelMode ? (
                       <div className="wc-raster-editor__panel-section">
                         <label>
@@ -3570,6 +3931,7 @@ export function MapEditorRasterView({
                     {!brushInspectorVisible &&
                     !measureActive &&
                     !areaMode &&
+                    !earthSeaActive &&
                     !labelMode ? (
                       <p
                         className="wc-raster-editor__panel-hint"
@@ -3926,7 +4288,7 @@ export function MapEditorRasterView({
             </div>
 
             {/*
-             * Rail vertical derecho: las ocho herramientas y el disparador de
+             * Rail vertical derecho: las nueve herramientas y el disparador de
              * la biblioteca de assets en una columna fija, fuera del marco del
              * lienzo para no tapar el papel ni los paneles flotantes. Conserva
              * los grupos, guardas y estados de cada botón; Navegar los
@@ -3971,6 +4333,22 @@ export function MapEditorRasterView({
                   disabled={!ready}
                   data-raster-action="area"
                   onClick={toggleArea}
+                />
+              </div>
+
+              <div
+                className="wc-raster-editor__rail-group"
+                role="group"
+                aria-label={copy.earthSea.group}
+              >
+                <IconButton
+                  label={copy.earthSea.toggle}
+                  tooltip={copy.earthSea.toggle}
+                  icon={<EarthSeaIcon />}
+                  pressed={earthSeaActive}
+                  disabled={!ready}
+                  data-raster-action="earth-sea"
+                  onClick={toggleEarthSea}
                 />
               </div>
 

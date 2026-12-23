@@ -727,6 +727,23 @@ export const es = {
         announcedMode: (mode: string): string => `Modo de brocha: ${mode}.`,
         announcedSeed: (seed: string): string => `Semilla ${seed}.`,
       },
+      earthSea: {
+        group: 'Herramienta Tierra/Mar',
+        toggle: 'Tierra/Mar',
+        modeGroup: 'Submodo de Tierra/Mar',
+        land: 'Tierra',
+        sea: 'Mar',
+        smooth: 'Suavizar',
+        smoothHint:
+          'Suavizar usa un pincel suave de baja opacidad y radio mayor sobre la capa activa.',
+        layerUnavailable: (layer: string): string =>
+          `La capa «${layer}» está oculta, bloqueada o no admite la máscara: Tierra/Mar no puede dibujar.`,
+        announcedActivated: 'Herramienta Tierra/Mar activada.',
+        announcedDeactivated: 'Herramienta Tierra/Mar desactivada.',
+        announcedLand: 'Submodo Tierra: se pinta en la capa de terreno.',
+        announcedSea: 'Submodo Mar: se pinta en la capa de agua.',
+        announcedSmooth: 'Submodo Suavizar: pincel suave sobre la capa activa.',
+      },
       empty: {
         badge: 'Lienzo vacío',
         description:

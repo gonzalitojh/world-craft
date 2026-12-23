@@ -1755,6 +1755,42 @@ describe('editor raster: página con salida y conflicto', () => {
       expect(isMapTabOpen(shell)).toBe(true);
     });
   });
+
+  it('con la capa de terreno oculta, Tierra/Mar avisa y el pintado no crea trazo', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <I18nProvider locale="es">
+        <MapEditorRasterPage
+          world={makeWorld()}
+          detail={makeDetail({
+            document: makeDocumentWithLayers({ terrain: { visible: false } }),
+          })}
+          onBack={vi.fn()}
+          onNotify={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.earthSea.toggle }),
+    );
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      COPY.earthSea.layerUnavailable(COPY.layers.names.terrain),
+    );
+
+    fireEvent.pointerDown(
+      screen.getByRole('group', { name: COPY.canvasLabel('Costa raster') }),
+      { button: 0, pointerId: 5, clientX: 400, clientY: 250 },
+    );
+
+    // El hook descarta el inicio sobre una capa no editable: no hay trazo
+    // activo ni, por tanto, operación nueva en el historial.
+    expect(
+      document.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
+  });
 });
 
 describe('editor raster: controles de pincel', () => {
@@ -1886,6 +1922,481 @@ describe('editor raster: controles de pincel', () => {
     expect(
       (screen.getByLabelText(LABEL.colorLabel) as HTMLInputElement).value,
     ).toBe('#ff8800');
+  });
+});
+
+describe('editor raster: herramienta Tierra/Mar', () => {
+  const earthSeaButton = (): HTMLElement =>
+    screen.getByRole('button', { name: COPY.earthSea.toggle });
+  const modeOption = (name: string): HTMLElement =>
+    screen.getByRole('radio', { name });
+
+  /** Vista con las mismas props que `renderView`, reutilizable en rerenders. */
+  function viewElement(
+    overrides: Partial<MapEditorRasterViewProps> = {},
+  ) {
+    return (
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="empty"
+          camera={fitCamera(SIZE, VIEWPORT)}
+          viewport={VIEWPORT}
+          actions={makeCameraActions()}
+          documentState={makeState()}
+          documentActions={makeDocumentActions()}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+          {...overrides}
+        />
+      </I18nProvider>
+    );
+  }
+
+  it('Tierra fuerza terrain, Mar water y Suavizar conserva la capa con pincel suave', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    render(viewElement({ documentActions: actions }));
+
+    const root = screen.getByTestId('raster-editor');
+
+    await user.click(earthSeaButton());
+
+    expect(
+      screen.getByRole('radiogroup', { name: COPY.earthSea.modeGroup }),
+    ).toBeInTheDocument();
+    expect(modeOption(COPY.earthSea.land)).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(root).toHaveAttribute('data-earth-sea-mode', 'land');
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(1, 'terrain');
+
+    await user.click(modeOption(COPY.earthSea.sea));
+
+    expect(modeOption(COPY.earthSea.land)).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(modeOption(COPY.earthSea.sea)).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(root).toHaveAttribute('data-earth-sea-mode', 'sea');
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'water');
+
+    await user.click(modeOption(COPY.earthSea.smooth));
+
+    expect(root).toHaveAttribute('data-earth-sea-mode', 'smooth');
+    // Suavizar no cambia de capa: aplica un pincel amplio y translúcido.
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+    expect(actions.setBrushSize).toHaveBeenLastCalledWith(128);
+    expect(actions.setBrushOpacity).toHaveBeenLastCalledWith(0.2);
+    expect(screen.getByText(COPY.earthSea.smoothHint)).toBeInTheDocument();
+
+    await user.click(modeOption(COPY.earthSea.land));
+
+    // Al abandonar Suavizar se restaura la configuración previa del pincel.
+    expect(actions.setBrushSize).toHaveBeenLastCalledWith(
+      RASTER_BRUSH_PRESET.size,
+    );
+    expect(actions.setBrushOpacity).toHaveBeenLastCalledWith(
+      RASTER_BRUSH_PRESET.opacity,
+    );
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('terrain');
+  });
+
+  it('las flechas ciclan el submodo y llevan el foco a la opción activa', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const frames: FrameRequestCallback[] = [];
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+
+      return frames.length;
+    });
+
+    render(viewElement({ documentActions: actions }));
+
+    await user.click(earthSeaButton());
+
+    const group = screen.getByRole('radiogroup', {
+      name: COPY.earthSea.modeGroup,
+    });
+    const flush = (): void => {
+      for (const callback of frames.splice(0)) {
+        callback(performance.now());
+      }
+    };
+
+    expect(modeOption(COPY.earthSea.land)).toHaveAttribute('tabindex', '0');
+    expect(modeOption(COPY.earthSea.sea)).toHaveAttribute('tabindex', '-1');
+
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    flush();
+
+    expect(modeOption(COPY.earthSea.sea)).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(modeOption(COPY.earthSea.sea)).toHaveFocus();
+    expect(modeOption(COPY.earthSea.sea)).toHaveAttribute('tabindex', '0');
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('water');
+
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    flush();
+
+    expect(modeOption(COPY.earthSea.smooth)).toHaveFocus();
+    expect(actions.setBrushSize).toHaveBeenLastCalledWith(128);
+
+    fireEvent.keyDown(group, { key: 'ArrowRight' });
+    flush();
+
+    expect(modeOption(COPY.earthSea.land)).toHaveFocus();
+
+    // Flecha izquierda retrocede y da la vuelta desde el primero.
+    fireEvent.keyDown(group, { key: 'ArrowLeft' });
+    flush();
+
+    expect(modeOption(COPY.earthSea.smooth)).toHaveFocus();
+  });
+
+  it('Escape sale de la herramienta y restaura la capa previa', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const { rerender } = render(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId: 'water' }),
+      }),
+    );
+
+    await user.click(earthSeaButton());
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(1, 'terrain');
+
+    // El hook real habría activado terrain; se sincroniza como en sellos.
+    rerender(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId: 'terrain' }),
+      }),
+    );
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-earth-sea-active',
+      'false',
+    );
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(2);
+    expect(actions.setActiveLayer).toHaveBeenNthCalledWith(2, 'water');
+
+    // En Suavizar, salir también devuelve el pincel a su configuración previa.
+    await user.click(earthSeaButton());
+    await user.click(modeOption(COPY.earthSea.smooth));
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(actions.setBrushSize).toHaveBeenLastCalledWith(
+      RASTER_BRUSH_PRESET.size,
+    );
+    expect(actions.setBrushOpacity).toHaveBeenLastCalledWith(
+      RASTER_BRUSH_PRESET.opacity,
+    );
+  });
+
+  it('al salir de Bosque activado desde Tierra/Mar recupera la capa original', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const view = (activeLayerId: MapV4LayerId) =>
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId }),
+      });
+    const { rerender } = render(view('water'));
+
+    await user.click(earthSeaButton());
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('terrain');
+
+    // El hook real habría activado terrain; se sincroniza como en sellos.
+    rerender(view('terrain'));
+
+    const forestButton = screen.getByRole('button', {
+      name: COPY.toolbar.forest,
+    });
+
+    await user.click(forestButton);
+    // El sello pinta en su capa (vegetación) sin perder la capa original.
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('vegetation');
+
+    rerender(view('vegetation'));
+    await user.click(forestButton);
+
+    // Regresión #482: la capa previa a Tierra/Mar (agua) manda sobre terrain.
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('water');
+  });
+
+  it('al salir de la brocha de área activada desde Tierra/Mar recupera la capa original', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const view = (activeLayerId: MapV4LayerId) =>
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId }),
+      });
+    const { rerender } = render(view('water'));
+
+    await user.click(earthSeaButton());
+    rerender(view('terrain'));
+
+    const areaButton = screen.getByRole('button', { name: COPY.area.toggle });
+
+    await user.click(areaButton);
+    // La brocha arranca en su sello por defecto (bosque ⇒ vegetación).
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('vegetation');
+
+    rerender(view('vegetation'));
+    await user.click(areaButton);
+
+    // Regresión #482: al cerrar la brocha vuelve el agua, no terrain.
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('water');
+  });
+
+  it('al salir de Etiqueta activada desde Tierra/Mar recupera la capa original', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const view = (activeLayerId: MapV4LayerId) =>
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId }),
+      });
+    const { rerender } = render(view('water'));
+
+    await user.click(earthSeaButton());
+    rerender(view('terrain'));
+
+    const labelButton = screen.getByRole('button', {
+      name: messages.maps.editor.label.title,
+    });
+
+    await user.click(labelButton);
+    // La etiqueta pinta en la capa de anotaciones.
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('annotations');
+
+    rerender(view('annotations'));
+    await user.click(labelButton);
+
+    // Regresión #482: al cerrar la etiqueta vuelve el agua, no terrain.
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('water');
+  });
+
+  it('salir con el botón del rail restaura capa y pincel previos', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const view = (activeLayerId: MapV4LayerId) =>
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId }),
+      });
+    const { rerender } = render(view('water'));
+
+    await user.click(earthSeaButton());
+    rerender(view('terrain'));
+    await user.click(modeOption(COPY.earthSea.smooth));
+
+    expect(actions.setBrushSize).toHaveBeenLastCalledWith(128);
+
+    // El botón del rail pasa por la misma salida que Escape.
+    await user.click(earthSeaButton());
+
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-earth-sea-active',
+      'false',
+    );
+    expect(actions.setActiveLayer).toHaveBeenLastCalledWith('water');
+    expect(actions.setBrushSize).toHaveBeenLastCalledWith(
+      RASTER_BRUSH_PRESET.size,
+    );
+    expect(actions.setBrushOpacity).toHaveBeenLastCalledWith(
+      RASTER_BRUSH_PRESET.opacity,
+    );
+  });
+
+  it('con una capa ajena a las máscaras avisa aunque sea editable', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const view = (activeLayerId: MapV4LayerId) =>
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ activeLayerId }),
+      });
+    const { rerender } = render(view('water'));
+
+    await user.click(earthSeaButton());
+    // El usuario cambia a una capa que no es terrain/water desde el panel.
+    rerender(view('vegetation'));
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      COPY.earthSea.layerUnavailable(COPY.layers.names.vegetation),
+    );
+  });
+
+  it('con la capa activa oculta o bloqueada avisa y no confirma operación', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const unavailable = COPY.earthSea.layerUnavailable(
+      COPY.layers.names.terrain,
+    );
+    const { container, rerender } = render(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({
+          document: makeDocumentWithLayers({ terrain: { visible: false } }),
+          // El estado del hook deriva de la capa activa: oculta ⇒ hidden.
+          activeLayerStatus: 'hidden',
+        }),
+      }),
+    );
+
+    await user.click(earthSeaButton());
+
+    const note = screen.getByRole('note');
+
+    expect(note).toHaveTextContent(unavailable);
+    expect(
+      container.querySelector('[data-raster-earth-sea-controls]'),
+    ).toHaveAttribute('aria-describedby', note.id);
+
+    fireEvent.pointerDown(
+      screen.getByRole('group', { name: COPY.canvasLabel('Costa raster') }),
+      { button: 0, pointerId: 3, clientX: 400, clientY: 250 },
+    );
+
+    // El pincel genérico delega en el hook: la vista inicia el gesto, pero el
+    // hook lo descarta sobre una capa no editable (use-raster-editor.ts) y no
+    // llega a haber trazo activo ni operación en el historial.
+    expect(actions.beginStroke).toHaveBeenCalledTimes(1);
+    expect(actions.addStrokePoints).not.toHaveBeenCalled();
+    expect(actions.commitStroke).not.toHaveBeenCalled();
+    expect(actions.cancelStroke).not.toHaveBeenCalled();
+    expect(actions.undo).not.toHaveBeenCalled();
+    expect(actions.redo).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
+
+    rerender(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({
+          document: makeDocumentWithLayers({ terrain: { locked: true } }),
+          activeLayerStatus: 'locked',
+        }),
+      }),
+    );
+
+    expect(screen.getByRole('note')).toHaveTextContent(unavailable);
+  });
+
+  it('cambiar de submodo no toca otras capas ni vacía el historial', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const { container } = render(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({ canUndo: true, canRedo: true }),
+      }),
+    );
+
+    await user.click(earthSeaButton());
+    await user.click(modeOption(COPY.earthSea.sea));
+    await user.click(modeOption(COPY.earthSea.smooth));
+    await user.click(modeOption(COPY.earthSea.land));
+
+    expect(actions.setLayerVisible).not.toHaveBeenCalled();
+    expect(actions.setLayerLocked).not.toHaveBeenCalled();
+    expect(actions.setLayerOpacity).not.toHaveBeenCalled();
+    expect(actions.undo).not.toHaveBeenCalled();
+    expect(actions.redo).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-raster-action="undo"]')).toBeEnabled();
+    expect(container.querySelector('[data-raster-action="redo"]')).toBeEnabled();
+    // Solo la capa activa cambia: activación, Mar y vuelta a Tierra.
+    expect(actions.setActiveLayer).toHaveBeenCalledTimes(3);
+    // Sigue siendo el mapa vacío, sin operaciones nuevas.
+    expect(screen.getByText(COPY.empty.badge)).toBeInTheDocument();
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+    expect(actions.commitStroke).not.toHaveBeenCalled();
+  });
+
+  it('cambiar de submodo con un trazo activo no confirma ni cancela el trazo', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const { container } = render(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({
+          stroke: {
+            active: true,
+            layerId: 'terrain',
+            brush: RASTER_BRUSH_PRESET,
+            points: [{ x: 100, y: 100 }],
+          },
+        }),
+      }),
+    );
+
+    await user.click(earthSeaButton());
+    await user.click(modeOption(COPY.earthSea.sea));
+    await user.click(modeOption(COPY.earthSea.smooth));
+
+    expect(actions.commitStroke).not.toHaveBeenCalled();
+    expect(actions.cancelStroke).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toHaveAttribute('data-raster-stroke-points', '1');
+  });
+
+  it('Medir y Tierra/Mar son excluyentes en ambos sentidos', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    render(
+      viewElement({
+        documentActions: actions,
+        documentState: makeState({
+          measure: {
+            active: true,
+            mode: 'distance',
+            points: [],
+            finished: false,
+          },
+        }),
+      }),
+    );
+
+    await user.click(earthSeaButton());
+
+    // Al activarse, Tierra/Mar apaga la medida en curso.
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-earth-sea-active',
+      'true',
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.toolbar.measure }),
+    );
+
+    expect(actions.toggleMeasure).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-earth-sea-active',
+      'false',
+    );
   });
 });
 
