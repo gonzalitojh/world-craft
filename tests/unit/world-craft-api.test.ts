@@ -13,6 +13,7 @@ import {
 } from '@/shared/contracts/updates';
 import type { EntityTypeSummary } from '@/shared/contracts/entity-types';
 import type { EntityDetail } from '@/shared/contracts/entities';
+import type { MapAssetSummary } from '@/shared/contracts/map-assets';
 import type { UiPreferences } from '@/shared/contracts/preferences';
 import type { WritingBookSummary } from '@/shared/contracts/writing';
 import type {
@@ -147,6 +148,7 @@ describe('world-craft-api', () => {
       'maps',
       'search',
       'assets',
+      'mapAssets',
       'trash',
       'versions',
       'writing',
@@ -209,6 +211,7 @@ describe('world-craft-api', () => {
     expect(Object.isFrozen(api.maps)).toBe(true);
     expect(Object.isFrozen(api.search)).toBe(true);
     expect(Object.isFrozen(api.assets)).toBe(true);
+    expect(Object.isFrozen(api.mapAssets)).toBe(true);
     expect(Object.isFrozen(api.writing)).toBe(true);
     expect(Object.isFrozen(api.transfer)).toBe(true);
     expect(Object.isFrozen(api.data)).toBe(true);
@@ -567,6 +570,138 @@ describe('world-craft-api', () => {
       ok: false,
       error: { code: 'INTERNAL_ERROR' },
     });
+  });
+
+  it('envía los canales de assets cartográficos y valida la forma', async () => {
+    const mapAsset: MapAssetSummary = {
+      id: '01900000-0000-7000-8000-000000000050',
+      worldId: world.id,
+      name: 'Faro costero',
+      category: 'stamp',
+      pivot: { x: 0.5, y: 0.5 },
+      thumbnailAssetId: '01900000-0000-7000-8000-000000000051',
+      image: { width: 512, height: 256, mimeType: 'image/png', byteSize: 2048 },
+      createdAt: 1_760_000_000_000,
+      updatedAt: 1_760_000_001_000,
+    };
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === IPC_CHANNELS.mapAssetsList) {
+        return { ok: true, data: [] };
+      }
+
+      if (channel === IPC_CHANNELS.mapAssetsImport) {
+        return { ok: true, data: { status: 'imported', asset: mapAsset } };
+      }
+
+      if (channel === IPC_CHANNELS.mapAssetsUpdate) {
+        return { ok: true, data: { status: 'updated', asset: mapAsset } };
+      }
+
+      return { ok: true, data: { status: 'deleted' } };
+    });
+    const api = createWorldCraftApi({ invoke });
+
+    expect(Object.keys(api.mapAssets)).toEqual([
+      'list',
+      'import',
+      'update',
+      'delete',
+    ]);
+
+    for (const channel of [
+      IPC_CHANNELS.mapAssetsList,
+      IPC_CHANNELS.mapAssetsImport,
+      IPC_CHANNELS.mapAssetsUpdate,
+      IPC_CHANNELS.mapAssetsRemove,
+    ]) {
+      expect(isIpcChannel(channel)).toBe(true);
+    }
+
+    expect(isIpcChannel('mapAssets:desconocido')).toBe(false);
+
+    await expect(api.mapAssets.list(world.id)).resolves.toEqual({
+      ok: true,
+      data: [],
+    });
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.mapAssetsList, {
+      worldId: world.id,
+    });
+
+    const importInput = { worldId: world.id, category: 'stamp' as const };
+
+    await expect(api.mapAssets.import(importInput)).resolves.toEqual({
+      ok: true,
+      data: { status: 'imported', asset: mapAsset },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.mapAssetsImport,
+      importInput,
+    );
+
+    const updateInput = {
+      worldId: world.id,
+      id: mapAsset.id,
+      name: 'Faro norte',
+      pivot: { x: 0, y: 1 },
+    };
+
+    await expect(api.mapAssets.update(updateInput)).resolves.toEqual({
+      ok: true,
+      data: { status: 'updated', asset: mapAsset },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.mapAssetsUpdate,
+      updateInput,
+    );
+
+    const deleteInput = { worldId: world.id, id: mapAsset.id };
+
+    await expect(api.mapAssets.delete(deleteInput)).resolves.toEqual({
+      ok: true,
+      data: { status: 'deleted' },
+    });
+    expect(invoke).toHaveBeenLastCalledWith(
+      IPC_CHANNELS.mapAssetsRemove,
+      deleteInput,
+    );
+  });
+
+  it('degrada a INTERNAL_ERROR las respuestas de assets cartográficos incoherentes', async () => {
+    const assetId = '01900000-0000-7000-8000-000000000050';
+    interface MapAssetGuardCase {
+      readonly data: unknown;
+      readonly call: (api: WorldCraftApi) => Promise<unknown>;
+    }
+    const cases: readonly MapAssetGuardCase[] = [
+      {
+        data: [{ category: 'other' }],
+        call: (api) => api.mapAssets.list(world.id),
+      },
+      {
+        data: { status: 'inventado' },
+        call: (api) =>
+          api.mapAssets.import({ worldId: world.id, category: 'stamp' }),
+      },
+      {
+        data: { status: 'updated' },
+        call: (api) => api.mapAssets.update({ worldId: world.id, id: assetId }),
+      },
+      {
+        data: { status: 'otro' },
+        call: (api) => api.mapAssets.delete({ worldId: world.id, id: assetId }),
+      },
+    ];
+
+    for (const { data, call } of cases) {
+      const api = createWorldCraftApi({
+        invoke: async () => ({ ok: true, data }),
+      });
+
+      await expect(call(api)).resolves.toEqual({
+        ok: false,
+        error: { code: 'INTERNAL_ERROR' },
+      });
+    }
   });
 
   it('envía preferencias por sus canales y valida la forma', async () => {

@@ -100,6 +100,16 @@ import {
   type WorldCraftMapsApi,
 } from './maps';
 import {
+  isMapAssetDeleteResult,
+  isMapAssetImportResult,
+  isMapAssetList,
+  isMapAssetUpdateResult,
+  type MapAssetDeleteInput,
+  type MapAssetImportInput,
+  type MapAssetUpdateInput,
+  type WorldCraftMapAssetsApi,
+} from './map-assets';
+import {
   isUiPreferences,
   type UiPreferences,
   type UiPreferencesPatch,
@@ -340,6 +350,7 @@ export interface WorldCraftApi {
   readonly maps: WorldCraftMapsApi;
   readonly search: WorldCraftSearchApi;
   readonly assets: WorldCraftAssetsApi;
+  readonly mapAssets: WorldCraftMapAssetsApi;
   readonly trash: WorldCraftTrashApi;
   readonly versions: WorldCraftVersionsApi;
   readonly writing: WorldCraftWritingApi;
@@ -490,8 +501,8 @@ function isNullableWritingLexiconEntry(
  *
  * Se congelan el objeto raíz, `appInfo`, `shell`, `updates`, `preferences`,
  * `worlds`, `entityTypes`, `entities`, `tags`, `relationTypes`, `relations`,
- * `search`, `assets`, `trash`, `versions`, `writing`, `transfer` y `data` para
- * que el renderer no pueda sustituirlos en tiempo de ejecución.
+ * `search`, `assets`, `mapAssets`, `trash`, `versions`, `writing`, `transfer` y
+ * `data` para que el renderer no pueda sustituirlos en tiempo de ejecución.
  */
 export function createWorldCraftApi(
   options: WorldCraftApiOptions,
@@ -713,6 +724,33 @@ export function createWorldCraftApi(
       invokeWorldCommand(IPC_CHANNELS.assetsList, { worldId }, isAssetList),
     import: (input: AssetImportInput) =>
       invokeWorldCommand(IPC_CHANNELS.assetsImport, input, isAssetImportResult),
+  });
+
+  const mapAssets: WorldCraftMapAssetsApi = Object.freeze({
+    list: (worldId: string) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapAssetsList,
+        { worldId },
+        isMapAssetList,
+      ),
+    import: (input: MapAssetImportInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapAssetsImport,
+        input,
+        isMapAssetImportResult,
+      ),
+    update: (input: MapAssetUpdateInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapAssetsUpdate,
+        input,
+        isMapAssetUpdateResult,
+      ),
+    delete: (input: MapAssetDeleteInput) =>
+      invokeWorldCommand(
+        IPC_CHANNELS.mapAssetsRemove,
+        input,
+        isMapAssetDeleteResult,
+      ),
   });
 
   const relationTypes: WorldCraftRelationTypesApi = Object.freeze({
@@ -1148,6 +1186,7 @@ export function createWorldCraftApi(
     maps,
     search,
     assets,
+    mapAssets,
     trash,
     versions,
     writing,
