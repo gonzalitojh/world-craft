@@ -11,6 +11,13 @@
  * hace un `drawImage` por capa brush. El resto de operaciones se dibuja directo
  * con recorte al papel y descarte de las que quedan fuera del viewport.
  *
+ * El cache de pincel se actualiza por rectángulo sucio (#485): al cambiar la
+ * referencia de `document.operations` se comparan las listas por identidad, se
+ * calcula la región afectada de la capa (cerrada sobre las operaciones que la
+ * cruzan y con margen de antialias) y solo se limpia y repinta esa región. Un
+ * cambio en otra capa no repinta nada; una región grande cae al repintado
+ * completo.
+ *
  * Las operaciones brush de cada capa se agrupan por color, opacidad y variante
  * de textura exactos. Cada grupo se pinta primero en un buffer intermedio
  * transparente y se compone sobre el cache de la capa una sola vez: los trazos
@@ -38,7 +45,9 @@ import {
 import {
   MAP_V4_LABEL_HALO_PADDING_FACTOR,
   MAP_V4_LABEL_ICON_SIZE_FACTOR,
+  expandBoundsV4,
   operationBoundsV4,
+  unionBoundsV4,
   type MapV4Rect,
 } from '../../shared/maps/geometry-v4';
 import { createBrushTexturePatternCache } from './brush-textures';
@@ -127,13 +136,28 @@ interface BrushPaintGroup {
 interface BrushLayerCache {
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D;
-  /** Referencia de operaciones con la que se construyó el cache. */
-  readonly operations: readonly MapV4Operation[];
+  /**
+   * Referencia de operaciones con la que se construyó el cache; se actualiza
+   * tras cada repintado incremental sin reconstruirlo (#485).
+   */
+  operations: readonly MapV4Operation[];
   readonly width: number;
   readonly height: number;
 }
 
 const TWO_PI = Math.PI * 2;
+
+/**
+ * Margen en píxeles de la región sucia para cubrir el antialias del borde de
+ * los dabs (#485).
+ */
+const DIRTY_ANTIALIAS_MARGIN = 2;
+
+/**
+ * Proporción del canvas a partir de la cual el repintado por región cuesta más
+ * que repintar la capa completa (#485).
+ */
+const DIRTY_FULL_REPAINT_RATIO = 0.5;
 
 /** Color de tinta del sello de bosque. */
 const FOREST_INK = '#4c6b45';
@@ -172,6 +196,56 @@ function intersectsVisible(
     bounds.y <= visible.bottom &&
     bounds.y + bounds.height >= visible.top
   );
+}
+
+/** Solape con área positiva entre dos rectángulos. */
+function rectsOverlap(a: MapV4Rect, b: MapV4Rect): boolean {
+  return (
+    a.x < b.x + b.width &&
+    b.x < a.x + a.width &&
+    a.y < b.y + b.height &&
+    b.y < a.y + a.height
+  );
+}
+
+/** Igualdad exacta de rectángulos; detecta el punto fijo del cierre (#485). */
+function sameRect(a: MapV4Rect, b: MapV4Rect): boolean {
+  return (
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+  );
+}
+
+/**
+ * Recorta un rectángulo a píxeles enteros dentro del canvas (#485).
+ *
+ * El borde izquierdo y el superior se redondean hacia abajo y los derechos
+ * hacia arriba para no perder cobertura parcial. Devuelve `null` si no queda
+ * área o si el rectángulo no es finito.
+ */
+function clipRegionToCanvas(
+  rect: MapV4Rect,
+  width: number,
+  height: number,
+): MapV4Rect | null {
+  if (
+    !Number.isFinite(rect.x) ||
+    !Number.isFinite(rect.y) ||
+    !Number.isFinite(rect.width) ||
+    !Number.isFinite(rect.height)
+  ) {
+    return null;
+  }
+
+  const left = Math.max(0, Math.floor(rect.x));
+  const top = Math.max(0, Math.floor(rect.y));
+  const right = Math.min(width, Math.ceil(rect.x + rect.width));
+  const bottom = Math.min(height, Math.ceil(rect.y + rect.height));
+
+  if (right <= left || bottom <= top) {
+    return null;
+  }
+
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** Dibuja varias copas de bosque legibles dentro del sello unitario. */
@@ -424,11 +498,16 @@ const PREVIEW_MAX_SIZE = 4_096;
  * ambos pinten exactamente los mismos discos. Multiplica el alfa de cada dab
  * por `alphaScale` (la opacidad del conjunto) y deja el contexto con su
  * transformación y alfa originales al terminar.
+ *
+ * Con `region` solo se pintan los dabs cuyo disco conservador la toca: es el
+ * filtro del repintado incremental por rectángulo sucio (#485). Sin región el
+ * comportamiento es el de siempre.
  */
 function paintBrushDabs(
   target: CanvasRenderingContext2D,
   operation: MapV4BrushOperation,
   alphaScale = 1,
+  region?: MapV4Rect | null,
 ): void {
   // Transformación base del contexto: la cámara en el overlay e identidad en
   // el buffer del cache. Los dabs con variación la componen en lugar de
@@ -459,6 +538,21 @@ function paintBrushDabs(
     // neutro en lugar de romper el dibujo.
     const rotation = Number.isFinite(dab.rotation) ? dab.rotation! : 0;
     const scale = Number.isFinite(dab.scale) && dab.scale! > 0 ? dab.scale! : 1;
+
+    // Repintado por región (#485): el disco conservador usa la escala efectiva
+    // (nunca menor que 1) más 1 px de antialias; la rotación no cambia el disco.
+    if (region !== undefined && region !== null) {
+      const extent = dab.radius * Math.max(1, scale) + 1;
+
+      if (
+        dab.x + extent < region.x ||
+        dab.x - extent > region.x + region.width ||
+        dab.y + extent < region.y ||
+        dab.y - extent > region.y + region.height
+      ) {
+        continue;
+      }
+    }
 
     if (rotation === 0 && scale === 1) {
       // Camino rápido: sin variación no se toca la matriz.
@@ -578,6 +672,26 @@ export function createRasterOperationsRenderer(
   const surface = { ratio: 1 };
   let paintBuffer: BrushPaintBuffer | null = null;
   let disposed = false;
+  /**
+   * Bbox por identidad de operación (#485): la misma operación se consulta en
+   * cada fotograma y en el cierre de la región sucia.
+   */
+  let boundsCache = new WeakMap<MapV4Operation, MapV4Rect>();
+
+  /** Bbox en memoria de una operación, cacheado por identidad. */
+  const boundsFor = (operation: MapV4Operation): MapV4Rect => {
+    const cached = boundsCache.get(operation);
+
+    if (cached !== undefined) {
+      return cached;
+    }
+
+    const bounds = operationBoundsV4(operation);
+
+    boundsCache.set(operation, bounds);
+
+    return bounds;
+  };
 
   /** Libera el canvas offscreen de una capa, si existe. */
   const discardBrushCache = (layerId: RasterBrushLayerId): void => {
@@ -643,8 +757,222 @@ export function createRasterOperationsRenderer(
   };
 
   /**
-   * Devuelve el cache de una capa brush, reconstruyéndolo solo si cambia la
-   * referencia de `document.operations` o el tamaño del documento.
+   * Agrupa operaciones de pincel por color, opacidad y variante exactos.
+   *
+   * El orden del Map es el de primera aparición y cada grupo se crea aunque
+   * ninguna de sus operaciones toque `region`: el repintado por partes no puede
+   * cambiar el orden de composición entre grupos (#485). Con región, cada grupo
+   * guarda solo las operaciones cuyo bbox la intersecta.
+   */
+  const groupBrushOperations = (
+    brushOperations: readonly MapV4BrushOperation[],
+    region: MapV4Rect | null,
+  ): Map<string, BrushPaintGroup> => {
+    const groups = new Map<string, BrushPaintGroup>();
+
+    for (const operation of brushOperations) {
+      const opacity = clampUnit(operation.opacity);
+      const key = `${operation.color}\u0000${opacity}\u0000${operation.variant}`;
+      const group = groups.get(key);
+      const inRegion =
+        region === null || rectsOverlap(boundsFor(operation), region);
+
+      if (group === undefined) {
+        groups.set(key, {
+          color: operation.color,
+          opacity,
+          variant: operation.variant,
+          operations: inRegion ? [operation] : [],
+        });
+      } else if (inRegion) {
+        group.operations.push(operation);
+      }
+    }
+
+    return groups;
+  };
+
+  /**
+   * Región sucia, en píxeles del canvas, del cambio de operaciones (#485).
+   *
+   * Compara por identidad el prefijo y el sufijo comunes y une los bbox de las
+   * operaciones brush de la capa que quedan en el medio: un append deja vacío
+   * el sufijo antiguo y un deshacer el nuevo. Después cierra la región: toda
+   * operación de la capa que la interseque aporta su bbox completo, iterando
+   * hasta punto fijo, para que ningún dab de una operación fuera de la lista
+   * cruce el borde. Se añade el margen de antialias y se recorta al canvas en
+   * píxeles enteros.
+   *
+   * Devuelve `null` si no hay nada que repintar: solo cambió otra capa u
+   * operaciones no brush, o la región queda vacía.
+   */
+  const dirtyBrushRegion = (
+    previous: readonly MapV4Operation[],
+    next: readonly MapV4Operation[],
+    brushOperations: readonly MapV4BrushOperation[],
+    layerId: RasterBrushLayerId,
+    width: number,
+    height: number,
+  ): MapV4Rect | null => {
+    const previousLength = previous.length;
+    const nextLength = next.length;
+    let prefix = 0;
+
+    while (
+      prefix < previousLength &&
+      prefix < nextLength &&
+      previous[prefix] === next[prefix]
+    ) {
+      prefix += 1;
+    }
+
+    let suffix = 0;
+
+    while (
+      suffix < previousLength - prefix &&
+      suffix < nextLength - prefix &&
+      previous[previousLength - 1 - suffix] === next[nextLength - 1 - suffix]
+    ) {
+      suffix += 1;
+    }
+
+    /** Bbox de una operación si es un pincel de esta capa; si no, `null`. */
+    const brushBoundsOf = (
+      operation: MapV4Operation | undefined,
+    ): MapV4Rect | null => {
+      if (
+        operation === undefined ||
+        operation.kind !== 'brush' ||
+        operation.layerId !== layerId
+      ) {
+        return null;
+      }
+
+      return boundsFor(operation);
+    };
+
+    let dirty: MapV4Rect | null = null;
+
+    for (let index = prefix; index < previousLength - suffix; index += 1) {
+      dirty = unionBoundsV4(dirty, brushBoundsOf(previous[index]));
+    }
+
+    for (let index = prefix; index < nextLength - suffix; index += 1) {
+      dirty = unionBoundsV4(dirty, brushBoundsOf(next[index]));
+    }
+
+    if (dirty === null) {
+      return null;
+    }
+
+    // Cierre: incluir los bounds completos de toda operación que toque la
+    // región para que ningún dab quede a medias en el borde.
+    let region: MapV4Rect = dirty;
+    let growing = true;
+
+    while (growing) {
+      growing = false;
+
+      for (const operation of brushOperations) {
+        const bounds = boundsFor(operation);
+
+        if (!rectsOverlap(bounds, region)) {
+          continue;
+        }
+
+        const merged = unionBoundsV4(region, bounds);
+
+        if (merged !== null && !sameRect(merged, region)) {
+          region = merged;
+          growing = true;
+        }
+      }
+    }
+
+    return clipRegionToCanvas(
+      expandBoundsV4(region, DIRTY_ANTIALIAS_MARGIN),
+      width,
+      height,
+    );
+  };
+
+  /**
+   * Repinta por partes el cache de una capa brush (#485).
+   *
+   * Limpia solo la región del cache y reconstruye ahí la composición por
+   * grupos: cada grupo se pinta en el buffer con los dabs que tocan la región y
+   * se compone una única vez con su opacidad, recortando el blit a la región.
+   * Devuelve `false` si no hay buffer de pintura disponible.
+   */
+  const repaintBrushRegion = (
+    cache: BrushLayerCache,
+    brushOperations: readonly MapV4BrushOperation[],
+    region: MapV4Rect,
+    width: number,
+    height: number,
+  ): boolean => {
+    const groups = groupBrushOperations(brushOperations, region);
+    const { x, y, width: regionWidth, height: regionHeight } = region;
+
+    cache.context.setTransform(1, 0, 0, 1, 0, 0);
+    cache.context.globalAlpha = 1;
+    cache.context.clearRect(x, y, regionWidth, regionHeight);
+
+    for (const group of groups.values()) {
+      if (group.operations.length === 0) {
+        continue;
+      }
+
+      const buffer = ensurePaintBuffer(width, height);
+
+      if (buffer === null) {
+        cache.context.globalAlpha = 1;
+        return false;
+      }
+
+      buffer.context.setTransform(1, 0, 0, 1, 0, 0);
+      buffer.context.clearRect(x, y, regionWidth, regionHeight);
+      buffer.context.globalAlpha = 1;
+
+      const pattern = brushTextures.get({
+        context: buffer.context,
+        variant: group.variant,
+        color: group.color,
+        opacity: group.opacity,
+      });
+
+      buffer.context.fillStyle = pattern ?? group.color;
+
+      for (const operation of group.operations) {
+        paintBrushDabs(buffer.context, operation, 1, region);
+      }
+
+      cache.context.globalAlpha = group.opacity;
+      cache.context.drawImage(
+        buffer.canvas,
+        x,
+        y,
+        regionWidth,
+        regionHeight,
+        x,
+        y,
+        regionWidth,
+        regionHeight,
+      );
+    }
+
+    cache.context.globalAlpha = 1;
+
+    return true;
+  };
+
+  /**
+   * Devuelve el cache de una capa brush, actualizándolo solo en lo necesario.
+   *
+   * Con la misma referencia de operaciones y tamaño se reutiliza tal cual. Si
+   * cambia la referencia pero no el tamaño, se repinta solo el rectángulo sucio
+   * (#485); si el cambio no toca esta capa solo se actualiza la referencia. Un
+   * área sucia grande o un cambio de tamaño caen al repintado completo.
    *
    * Las operaciones se agrupan por color, opacidad y variante de textura
    * exactos. Cada grupo se pinta en el buffer común y se compone una sola vez,
@@ -679,6 +1007,46 @@ export function createRasterOperationsRenderer(
     if (brushOperations.length === 0) {
       discardBrushCache(layerId);
       return null;
+    }
+
+    // Camino incremental (#485): hay cache del mismo tamaño y solo cambió la
+    // referencia de operaciones.
+    if (
+      existing !== undefined &&
+      existing.width === width &&
+      existing.height === height
+    ) {
+      const region = dirtyBrushRegion(
+        existing.operations,
+        document.operations,
+        brushOperations,
+        layerId,
+        width,
+        height,
+      );
+
+      if (region === null) {
+        existing.operations = document.operations;
+        return existing.canvas;
+      }
+
+      if (
+        region.width * region.height <
+        DIRTY_FULL_REPAINT_RATIO * width * height
+      ) {
+        const repainted = repaintBrushRegion(
+          existing,
+          brushOperations,
+          region,
+          width,
+          height,
+        );
+
+        if (repainted) {
+          existing.operations = document.operations;
+          return existing.canvas;
+        }
+      }
     }
 
     let offscreen: HTMLCanvasElement;
@@ -716,24 +1084,7 @@ export function createRasterOperationsRenderer(
     offscreenContext.clearRect(0, 0, width, height);
     offscreenContext.globalAlpha = 1;
 
-    const groups = new Map<string, BrushPaintGroup>();
-
-    for (const operation of brushOperations) {
-      const opacity = clampUnit(operation.opacity);
-      const key = `${operation.color}\u0000${opacity}\u0000${operation.variant}`;
-      const group = groups.get(key);
-
-      if (group === undefined) {
-        groups.set(key, {
-          color: operation.color,
-          opacity,
-          variant: operation.variant,
-          operations: [operation],
-        });
-      } else {
-        group.operations.push(operation);
-      }
-    }
+    const groups = groupBrushOperations(brushOperations, null);
 
     for (const group of groups.values()) {
       const buffer = ensurePaintBuffer(width, height);
@@ -1042,6 +1393,7 @@ export function createRasterOperationsRenderer(
 
       brushCaches.clear();
       coasts.dispose();
+      boundsCache = new WeakMap<MapV4Operation, MapV4Rect>();
 
       if (paintBuffer !== null) {
         paintBuffer.canvas.width = 0;

@@ -31,6 +31,12 @@ import {
   type MapV4PathOperation,
   type MapV4StampOperation,
 } from '@/shared/maps/document-v4';
+import {
+  expandBoundsV4,
+  operationBoundsV4,
+  unionBoundsV4,
+  type MapV4Rect,
+} from '@/shared/maps/geometry-v4';
 
 const VIEWPORT: RasterViewport = { width: 1_000, height: 600 };
 
@@ -466,6 +472,40 @@ function sceneWith(
   return { camera, viewport, document };
 }
 
+/**
+ * Región sucia esperada del cache de pincel (#485): unión de los bboxes de las
+ * operaciones afectadas, margen de antialias de 2 px y recorte a píxeles
+ * enteros dentro del canvas del documento.
+ */
+function expectedDirtyRegion(
+  operations: readonly MapV4Operation[],
+  document: MapDocumentV4 = documentWith([]),
+): MapV4Rect {
+  let union: MapV4Rect | null = null;
+
+  for (const operation of operations) {
+    union = unionBoundsV4(union, operationBoundsV4(operation));
+  }
+
+  if (union === null) {
+    throw new Error('La región sucia necesita al menos una operación.');
+  }
+
+  const expanded = expandBoundsV4(union, 2);
+  const left = Math.max(0, Math.floor(expanded.x));
+  const top = Math.max(0, Math.floor(expanded.y));
+  const right = Math.min(
+    document.canvas.width,
+    Math.ceil(expanded.x + expanded.width),
+  );
+  const bottom = Math.min(
+    document.canvas.height,
+    Math.ceil(expanded.y + expanded.height),
+  );
+
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 describe('renderer de operaciones: creación', () => {
   it('devuelve null si el contexto 2D no existe', () => {
     expect(
@@ -746,7 +786,7 @@ describe('renderer de operaciones: pincel', () => {
     expect(layerBlits[0]?.style.globalAlpha).toBe(0.4);
   });
 
-  it('reutiliza el offscreen con la misma referencia de operations y lo reconstruye al cambiar', () => {
+  it('reutiliza el offscreen con la misma referencia de operations y repinta al cambiar una operación', () => {
     const operation = brushOperation();
     const document = documentWith([operation]);
     const dabs = mapBrushDabs(operation);
@@ -771,16 +811,28 @@ describe('renderer de operaciones: pincel', () => {
 
     expect(callsOf(bufferContext, 'arc')).toHaveLength(0);
 
-    // Otra referencia de array fuerza reconstrucción aunque el contenido sea
-    // equivalente: el cache se invalida por identidad.
-    const nextDocument: MapDocumentV4 = {
+    // Otra referencia de array con el mismo contenido tampoco repinta: el
+    // diff por identidad reconoce todas las operaciones y solo actualiza la
+    // referencia del cache.
+    const sameContent: MapDocumentV4 = {
       ...document,
       operations: [...document.operations],
     };
 
-    renderer.draw(sceneWith(nextDocument));
+    renderer.draw(sceneWith(sameContent));
 
-    expect(callsOf(bufferContext, 'arc')).toHaveLength(dabs.length);
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(0);
+
+    // La reconstrucción real se provoca cambiando una operación: se repintan
+    // sus dabs dentro de la región sucia.
+    const changed = brushOperation({ seed: 99 });
+
+    bufferContext.reset();
+    renderer.draw(sceneWith(documentWith([changed])));
+
+    expect(callsOf(bufferContext, 'arc')).toHaveLength(
+      mapBrushDabs(changed).length,
+    );
     // Ni el canvas de capa ni el buffer se recrean: no aparecen offscreens
     // extra al reutilizar.
     expect(offscreens).toHaveLength(offscreenCount);
@@ -1445,8 +1497,8 @@ describe('renderer de operaciones: pincel con texturas', () => {
 
     expect(callsOf(buffer.context, 'createPattern')).toHaveLength(1);
 
-    // Un documento equivalente con otra referencia de operations reconstruye
-    // el cache de capa (vuelve a pintar dabs) pero no regenera el patrón: la
+    // Un documento equivalente con otra referencia de operations no repinta
+    // (el diff por identidad no encuentra cambios) ni regenera el patrón: la
     // caché de texturas persiste entre fotogramas.
     const next: MapDocumentV4 = {
       ...document,
@@ -1455,6 +1507,23 @@ describe('renderer de operaciones: pincel con texturas', () => {
 
     buffer.context.reset();
     renderer.draw(sceneWith(next));
+
+    expect(callsOf(buffer.context, 'arc')).toHaveLength(0);
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(0);
+
+    // Incluso cuando un cambio real repinta una región, el patrón del grupo ya
+    // cacheado se reutiliza en vez de crearse de nuevo.
+    const appended = brushOperation({
+      id: 'brush-appended',
+      seed: 77,
+      points: [
+        { x: 700, y: 500 },
+        { x: 800, y: 520 },
+      ],
+    });
+
+    buffer.context.reset();
+    renderer.draw(sceneWith(documentWith([operation, appended])));
 
     expect(callsOf(buffer.context, 'arc').length).toBeGreaterThan(0);
     expect(callsOf(buffer.context, 'createPattern')).toHaveLength(0);
@@ -1541,6 +1610,312 @@ describe('renderer de operaciones: pincel con texturas', () => {
     renderer.dispose();
 
     expect([tile.canvas.width, tile.canvas.height]).toEqual([0, 0]);
+  });
+});
+
+describe('renderer de operaciones: rectángulo sucio del cache de pincel (#485)', () => {
+  it('al añadir una operación brush limpia y repinta solo su región', () => {
+    const far = brushOperation({
+      id: 'brush-far',
+      seed: 71,
+      points: [
+        { x: 100, y: 200 },
+        { x: 200, y: 220 },
+      ],
+    });
+    const appended = brushOperation({
+      id: 'brush-appended',
+      seed: 72,
+      points: [
+        { x: 700, y: 500 },
+        { x: 800, y: 520 },
+      ],
+    });
+    const appendedDabs = mapBrushDabs(appended);
+    const first = documentWith([far]);
+    const next = documentWith([far, appended]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(first));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó sus offscreens.');
+    }
+
+    layerCanvas.context.reset();
+    buffer.context.reset();
+
+    renderer.draw(sceneWith(next));
+
+    const region = expectedDirtyRegion([appended], next);
+    const clears = callsOf(layerCanvas.context, 'clearRect');
+
+    // Solo se limpia la región de la operación añadida, nunca el canvas entero.
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.args).toEqual([
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+    ]);
+    expect(clears[0]?.args).not.toEqual([
+      0,
+      0,
+      layerCanvas.canvas.width,
+      layerCanvas.canvas.height,
+    ]);
+
+    // El volcado a la capa es un drawImage de 9 argumentos limitado a la
+    // región.
+    const blits = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(blits).toHaveLength(1);
+    expect(blits[0]?.args).toEqual([
+      buffer.canvas,
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+    ]);
+
+    // Solo se repintan los dabs de la operación que toca la región: la
+    // operación lejana no aporta ningún arc.
+    expectDabDraws(buffer.context, appendedDabs);
+  });
+
+  it('un cambio en otra capa brush no repinta la capa cacheada', () => {
+    const terrain = brushOperation({
+      id: 'brush-terrain',
+      layerId: 'terrain',
+      seed: 111,
+      color: '#224466',
+      opacity: 0.6,
+    });
+    const water = brushOperation({
+      id: 'brush-water',
+      layerId: 'water',
+      seed: 222,
+      color: '#337799',
+      opacity: 0.35,
+    });
+    const changedWater = brushOperation({
+      id: 'brush-water',
+      layerId: 'water',
+      seed: 333,
+      color: '#337799',
+      opacity: 0.35,
+    });
+    const first = documentWith([terrain, water]);
+    const next = documentWith([terrain, changedWater]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(first));
+
+    // Mismo reparto que el test del buffer compartido: costas, cache de
+    // terrain, buffer y cache de water.
+    const terrainLayer = offscreens[2];
+    const buffer = offscreens[3];
+    const waterLayer = offscreens[4];
+
+    if (
+      terrainLayer === undefined ||
+      buffer === undefined ||
+      waterLayer === undefined
+    ) {
+      throw new Error('Las capas brush no crearon sus offscreens.');
+    }
+
+    terrainLayer.context.reset();
+    buffer.context.reset();
+    waterLayer.context.reset();
+
+    renderer.draw(sceneWith(next));
+
+    // El cambio es de water: la capa terrain no se limpia ni se repinta.
+    expect(terrainLayer.context.calls).toHaveLength(0);
+
+    // water sí se repinta, solo su región, y el buffer pinta sus dabs.
+    expect(callsOf(waterLayer.context, 'clearRect')).toHaveLength(1);
+    expect(callsOf(buffer.context, 'arc')).toHaveLength(
+      mapBrushDabs(changedWater).length,
+    );
+  });
+
+  it('al deshacer limpia la región de la operación eliminada sin repintar el resto', () => {
+    const kept = brushOperation({
+      id: 'brush-kept',
+      seed: 81,
+      points: [
+        { x: 100, y: 200 },
+        { x: 200, y: 220 },
+      ],
+    });
+    const removed = brushOperation({
+      id: 'brush-removed',
+      seed: 82,
+      points: [
+        { x: 700, y: 500 },
+        { x: 800, y: 520 },
+      ],
+    });
+    const withBoth = documentWith([kept, removed]);
+    const undone = documentWith([kept]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(withBoth));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó sus offscreens.');
+    }
+
+    layerCanvas.context.reset();
+    buffer.context.reset();
+
+    renderer.draw(sceneWith(undone));
+
+    const region = expectedDirtyRegion([removed], undone);
+    const clears = callsOf(layerCanvas.context, 'clearRect');
+
+    // Solo se limpia la región del trazo eliminado: el resto del canvas de la
+    // capa conserva lo ya pintado para las demás operaciones.
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.args).toEqual([
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+    ]);
+    // Nada vuelve a pintarse en esa región (la operación restante está lejos),
+    // así que no queda contenido previo bajo ella.
+    expect(callsOf(layerCanvas.context, 'drawImage')).toHaveLength(0);
+    expect(callsOf(buffer.context, 'arc')).toHaveLength(0);
+  });
+
+  it('si la región sucia supera la mitad del canvas repinta la capa completa', () => {
+    const small = brushOperation({ id: 'brush-small', seed: 91 });
+    const huge = brushOperation({
+      id: 'brush-huge',
+      seed: 92,
+      size: 400,
+      points: [
+        { x: 100, y: 100 },
+        { x: 1_900, y: 1_000 },
+      ],
+    });
+    const first = documentWith([small]);
+    const next = documentWith([small, huge]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(first));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó sus offscreens.');
+    }
+
+    // La región de la operación enorme cubre todo el canvas, así que el
+    // repintado por región se descarta.
+    const region = expectedDirtyRegion([small, huge], next);
+
+    expect(region).toEqual({
+      x: 0,
+      y: 0,
+      width: layerCanvas.canvas.width,
+      height: layerCanvas.canvas.height,
+    });
+
+    layerCanvas.context.reset();
+
+    renderer.draw(sceneWith(next));
+
+    const clears = callsOf(layerCanvas.context, 'clearRect');
+
+    // Fallback: se limpia el canvas entero y se compone con el blit completo
+    // de 3 argumentos.
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.args).toEqual([
+      0,
+      0,
+      layerCanvas.canvas.width,
+      layerCanvas.canvas.height,
+    ]);
+
+    const blits = callsOf(layerCanvas.context, 'drawImage');
+
+    expect(blits).toHaveLength(1);
+    expect(blits[0]?.args).toEqual([buffer.canvas, 0, 0]);
+  });
+
+  it('cierra la región sobre las operaciones solapadas antes de repintar', () => {
+    const first = brushOperation({
+      id: 'brush-first',
+      seed: 61,
+      points: [
+        { x: 100, y: 200 },
+        { x: 200, y: 220 },
+      ],
+    });
+    const second = brushOperation({
+      id: 'brush-second',
+      seed: 62,
+      points: [
+        { x: 180, y: 210 },
+        { x: 280, y: 230 },
+      ],
+    });
+    const firstDabs = mapBrushDabs(first);
+    const secondDabs = mapBrushDabs(second);
+    const initial = documentWith([first]);
+    const next = documentWith([first, second]);
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(initial));
+
+    const layerCanvas = offscreens[0];
+    const buffer = offscreens[1];
+
+    if (layerCanvas === undefined || buffer === undefined) {
+      throw new Error('La capa brush no creó sus offscreens.');
+    }
+
+    layerCanvas.context.reset();
+    buffer.context.reset();
+
+    renderer.draw(sceneWith(next));
+
+    // La región cerrada cubre la unión de ambas bboxes (margen incluido), no
+    // solo la de la operación nueva.
+    const region = expectedDirtyRegion([first, second], next);
+    const clears = callsOf(layerCanvas.context, 'clearRect');
+
+    expect(clears).toHaveLength(1);
+    expect(clears[0]?.args).toEqual([
+      region.x,
+      region.y,
+      region.width,
+      region.height,
+    ]);
+
+    // Al cubrir la región de ambas operaciones se repintan también los dabs
+    // de la operación antigua que la cruza.
+    expectDabDraws(buffer.context, [...firstDabs, ...secondDabs]);
   });
 });
 
@@ -1981,6 +2356,55 @@ describe('renderer de operaciones: preview del trazo', () => {
     expect(secondPass).toEqual(firstPass);
     // El documento de entrada conserva sus operaciones intactas.
     expect(document.operations).toHaveLength(1);
+  });
+
+  it('pinta todos sus dabs sin filtro de región y no toca el documento', () => {
+    const operation = brushOperation({ id: 'brush-doc', seed: 51 });
+    const document = documentWith([operation]);
+    const preview = previewWith();
+    const harness = createHarness();
+
+    harness.renderer.resize(1_000, 600, 1);
+    harness.renderer.draw(sceneWith(document));
+
+    const buffer = harness.offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    // Referencia: la misma preview sin documento, donde no existe ninguna
+    // región sucia que pueda filtrar dabs.
+    const isolated = createHarness();
+
+    isolated.renderer.resize(1_000, 600, 1);
+    isolated.renderer.draw({ ...sceneWith(documentWith([])), preview });
+
+    const isolatedBuffer = isolated.offscreens[0];
+
+    if (isolatedBuffer === undefined) {
+      throw new Error('La preview no creó su buffer de pintura.');
+    }
+
+    buffer.context.reset();
+    harness.renderer.draw({ ...sceneWith(document), preview });
+
+    const arcs = callsOf(buffer.context, 'arc');
+
+    expect(arcs.length).toBeGreaterThan(0);
+    expect(arcs.map((call) => call.args)).toEqual(
+      callsOf(isolatedBuffer.context, 'arc').map((call) => call.args),
+    );
+
+    // Ni el documento ni la referencia del cache cambian: el siguiente
+    // fotograma sin preview no repinta la capa.
+    expect(document.operations).toHaveLength(1);
+    expect(document.operations[0]).toBe(operation);
+
+    buffer.context.reset();
+    harness.renderer.draw(sceneWith(document));
+
+    expect(callsOf(buffer.context, 'arc')).toHaveLength(0);
   });
 
   it('tras dispose el draw con preview es no-op', () => {
