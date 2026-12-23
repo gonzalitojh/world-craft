@@ -36,11 +36,14 @@ import {
 } from '../../shared/maps/geometry-v4';
 import { scatterMapV4Stamps } from '../../shared/maps/scatter-v4';
 import {
+  RASTER_SMOOTH_BRUSH_OPACITY,
+  RASTER_SMOOTH_BRUSH_SIZE,
   type RasterAreaBrushConfig,
   type RasterBrushConfig,
   type RasterCapacityQuota,
   type RasterEditorActions,
   type RasterEditorState,
+  type RasterStrokeMode,
 } from '../hooks/use-raster-editor';
 import { useFullscreen } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
@@ -174,7 +177,7 @@ const LABEL_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('label');
 type RasterAreaTool = 'paint' | 'erase';
 
 /** Submodo de la herramienta Tierra/Mar: pintar tierra, mar o suavizar. */
-type EarthSeaMode = 'land' | 'sea' | 'smooth';
+type EarthSeaMode = RasterStrokeMode;
 
 /** Submodos de Tierra/Mar en el orden en que los ciclan las flechas. */
 const EARTH_SEA_MODES = ['land', 'sea', 'smooth'] as const;
@@ -183,10 +186,6 @@ const EARTH_SEA_MODES = ['land', 'sea', 'smooth'] as const;
 interface EarthSeaState {
   readonly mode: EarthSeaMode;
 }
-
-/** Tamaño mínimo y opacidad del pincel suave del submodo Suavizar. */
-const SMOOTH_BRUSH_SIZE = 128;
-const SMOOTH_BRUSH_OPACITY = 0.2;
 
 /** Siguiente submodo al ciclar con las flechas (derecha/abajo avanzan). */
 function cycleEarthSeaMode(
@@ -743,7 +742,10 @@ export function MapEditorRasterView({
   const previewBrush = stroke.brush ?? brush;
   const strokeRadius = (previewBrush.size * camera.scale) / 2;
   const strokeWidth = previewBrush.size * camera.scale;
-  const strokeVisible = stroke.active && strokeScreenPoints.length > 0;
+  // El trazo suave no se previsualiza aquí: lo dibuja el overlay de operaciones
+  // con los parámetros que el hook capturó al iniciar el gesto.
+  const strokeVisible =
+    stroke.active && strokeScreenPoints.length > 0 && stroke.mode !== 'smooth';
   const strokeDot =
     strokeScreenPoints.length === 1 ? strokeScreenPoints[0] : undefined;
   const pathActive = path.active;
@@ -909,11 +911,16 @@ export function MapEditorRasterView({
     areaLayer.visible === true &&
     areaLayer.locked === false;
   const areaControlsDisabled = !ready || capacityFull || !areaLayerEditable;
-  // Capa activa de Tierra/Mar: solo las máscaras terrain/water admiten el
-  // pincel, y además la capa debe ser editable (visible y sin bloquear), dato
-  // que ya expone el estado del documento.
+  // Capa activa de Tierra/Mar: cada submodo pinta en su máscara (Tierra en
+  // terrain, Mar en water) y Suavizar o el pincel sin submodo admiten ambas.
+  // Solo terrain/water aceptan el pincel, y además la capa debe ser editable
+  // (visible y sin bloquear), dato que ya expone el estado del documento.
   const earthSeaLayerAllowed =
-    activeLayerId === 'terrain' || activeLayerId === 'water';
+    earthSeaMode === 'land'
+      ? activeLayerId === 'terrain'
+      : earthSeaMode === 'sea'
+        ? activeLayerId === 'water'
+        : activeLayerId === 'terrain' || activeLayerId === 'water';
   const earthSeaLayerUsable =
     earthSeaLayerAllowed && activeLayerStatus === 'editable';
 
@@ -1088,8 +1095,12 @@ export function MapEditorRasterView({
 
     smoothBrushRef.current = { ...brush };
     // Los setters leen el brush actual de forma síncrona: el orden es seguro.
-    documentActions.setBrushSize(Math.max(brush.size, SMOOTH_BRUSH_SIZE));
-    documentActions.setBrushOpacity(SMOOTH_BRUSH_OPACITY);
+    // Los valores viven en el hook para que la preview del overlay use
+    // exactamente los mismos que el trazo confirmado.
+    documentActions.setBrushSize(
+      Math.max(brush.size, RASTER_SMOOTH_BRUSH_SIZE),
+    );
+    documentActions.setBrushOpacity(RASTER_SMOOTH_BRUSH_OPACITY);
   }, [brush, documentActions]);
 
   /** Sale de Tierra/Mar: restaura el pincel y la capa previos. */
@@ -2298,7 +2309,7 @@ export function MapEditorRasterView({
       strokePointerRef.current = event.pointerId;
       event.currentTarget.setPointerCapture?.(event.pointerId);
       discardStrokePoints();
-      documentActions.beginStroke(point);
+      documentActions.beginStroke(point, earthSeaMode ?? undefined);
 
       return;
     }

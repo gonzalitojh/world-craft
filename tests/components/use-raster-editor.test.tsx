@@ -5,9 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/renderer/i18n/provider';
 import {
   RASTER_BRUSH_PRESET,
+  RASTER_SMOOTH_BRUSH_OPACITY,
+  RASTER_SMOOTH_BRUSH_SIZE,
   useRasterEditor,
   type RasterAreaBrushConfig,
   type RasterEditorController,
+  type RasterStrokeMode,
 } from '@/renderer/hooks/use-raster-editor';
 import type { MapAutosaveSnapshot } from '@/renderer/maps/editor/autosave';
 import { exportRasterMapThumbnail } from '@/renderer/raster/export-png';
@@ -523,6 +526,33 @@ describe('trazo de pincel', () => {
     expect(result.current.state.stroke.active).toBe(false);
   });
 
+  it('permite pintar y deshacer en un paso sobre una capa con opacidad cero', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setLayerOpacity('terrain', 0);
+    });
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+      result.current.actions.addStrokePoint({ x: 40, y: 50 });
+      result.current.actions.commitStroke();
+    });
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ kind: 'brush', layerId: 'terrain' });
+    expect(result.current.state.canUndo).toBe(true);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+  });
+
   it('no confirma si la capa capturada se bloquea u oculta durante el gesto', () => {
     const locked = renderHook(() => useRasterEditor(options()), { wrapper });
 
@@ -900,11 +930,298 @@ describe('trazo de pincel', () => {
     expect(result.current.state.stroke).toEqual({
       active: false,
       layerId: null,
+      mode: null,
       brush: null,
       points: [],
     });
     expect(result.current.state.document).toBe(document);
     expect(result.current.state.save.dirty).toBe(false);
+  });
+});
+
+describe('submodos Tierra/Mar/Suavizar', () => {
+  /** Punto de inicio seguro dentro del canvas. */
+  const POINT = { x: 10, y: 10 };
+
+  /** Primera operación del documento, exigida de tipo pincel. */
+  function firstBrushOperation(result: {
+    current: RasterEditorController;
+  }): MapV4BrushOperation {
+    const operation = result.current.state.document.operations[0];
+
+    if (operation === undefined || operation.kind !== 'brush') {
+      throw new Error('La operación confirmada no es un trazo de pincel.');
+    }
+
+    return operation;
+  }
+
+  it('Tierra pinta en terrain y se deshace en un solo paso', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'land');
+    });
+
+    expect(result.current.state.stroke.active).toBe(true);
+    expect(result.current.state.stroke.layerId).toBe('terrain');
+    expect(result.current.state.stroke.mode).toBe('land');
+
+    act(() => {
+      result.current.actions.addStrokePoint({ x: 40, y: 50 });
+      result.current.actions.commitStroke();
+    });
+
+    const operation = firstBrushOperation(result);
+
+    expect(operation.layerId).toBe('terrain');
+    expect(result.current.state.canUndo).toBe(true);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.document.operations).toEqual([operation]);
+  });
+
+  it('Tierra se rechaza con la capa activa Mar', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'land');
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+    expect(result.current.state.stroke.mode).toBeNull();
+
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canUndo).toBe(false);
+  });
+
+  it('Mar pinta en water y se rechaza con la capa activa Tierra', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'sea');
+    });
+
+    expect(result.current.state.stroke.active).toBe(true);
+    expect(result.current.state.stroke.layerId).toBe('water');
+    expect(result.current.state.stroke.mode).toBe('sea');
+
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    expect(firstBrushOperation(result).layerId).toBe('water');
+
+    act(() => {
+      result.current.actions.setActiveLayer('terrain');
+    });
+    act(() => {
+      result.current.actions.beginStroke({ x: 20, y: 20 }, 'sea');
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+  });
+
+  it('Suavizar captura el pincel suave sin mutar el compartido y se deshace en un paso', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    // Preset de partida: 24 / 0.8.
+    expect(result.current.state.brush).toEqual(RASTER_BRUSH_PRESET);
+
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'smooth');
+    });
+
+    expect(result.current.state.stroke.mode).toBe('smooth');
+    expect(result.current.state.stroke.brush).toEqual({
+      ...RASTER_BRUSH_PRESET,
+      size: RASTER_SMOOTH_BRUSH_SIZE,
+      opacity: RASTER_SMOOTH_BRUSH_OPACITY,
+    });
+    // El pincel público de la sesión no se toca.
+    expect(result.current.state.brush).toEqual(RASTER_BRUSH_PRESET);
+
+    act(() => {
+      result.current.actions.addStrokePoint({ x: 40, y: 50 });
+      result.current.actions.commitStroke();
+    });
+
+    const operation = firstBrushOperation(result);
+
+    expect(operation.size).toBe(RASTER_SMOOTH_BRUSH_SIZE);
+    expect(operation.opacity).toBe(RASTER_SMOOTH_BRUSH_OPACITY);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+  });
+
+  it('Suavizar conserva un tamaño previo mayor que el mínimo', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(300);
+    });
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'smooth');
+    });
+
+    expect(result.current.state.stroke.brush?.size).toBe(300);
+    expect(result.current.state.stroke.brush?.opacity).toBe(
+      RASTER_SMOOTH_BRUSH_OPACITY,
+    );
+  });
+
+  it('Suavizar se rechaza en una capa que no admite pincel', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('relief');
+    });
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'smooth');
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+  });
+
+  it.each(['land', 'sea', 'smooth'] as const)(
+    'con la capa de %s bloqueada u oculta no inicia trazo',
+    (mode: RasterStrokeMode) => {
+      const layerId = mode === 'sea' ? 'water' : 'terrain';
+      const { result } = renderHook(() => useRasterEditor(options()), {
+        wrapper,
+      });
+
+      act(() => {
+        result.current.actions.setActiveLayer(layerId);
+      });
+      act(() => {
+        result.current.actions.setLayerLocked(layerId, true);
+      });
+      act(() => {
+        result.current.actions.beginStroke(POINT, mode);
+      });
+
+      expect(result.current.state.stroke.active).toBe(false);
+
+      act(() => {
+        result.current.actions.setLayerLocked(layerId, false);
+      });
+      act(() => {
+        result.current.actions.setLayerVisible(layerId, false);
+      });
+      act(() => {
+        result.current.actions.beginStroke(POINT, mode);
+      });
+
+      expect(result.current.state.stroke.active).toBe(false);
+    },
+  );
+
+  it('cancelar tras varios puntos deja documento e historial intactos', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'land');
+      result.current.actions.addStrokePoint({ x: 40, y: 50 });
+      result.current.actions.addStrokePoint({ x: 80, y: 90 });
+    });
+
+    expect(result.current.state.stroke.active).toBe(true);
+    expect(result.current.state.stroke.points).toHaveLength(3);
+
+    act(() => {
+      result.current.actions.cancelStroke();
+    });
+
+    expect(result.current.state.stroke.active).toBe(false);
+    expect(result.current.state.stroke.points).toEqual([]);
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canUndo).toBe(false);
+    expect(result.current.state.canRedo).toBe(false);
+  });
+
+  it('Tierra conserva la capa capturada si la selección cambia durante el gesto', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 12, y: 14 }, 'land');
+    });
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.commitStroke();
+    });
+
+    expect(firstBrushOperation(result).layerId).toBe('terrain');
+    expect(result.current.state.activeLayerId).toBe('water');
+  });
+
+  it('addStrokePoints descarta puntos fuera del canvas durante un submodo', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+    act(() => {
+      result.current.actions.beginStroke(POINT, 'sea');
+    });
+    act(() => {
+      result.current.actions.addStrokePoints([
+        { x: -1, y: 10 },
+        { x: 30, y: 40 },
+        { x: 2_100, y: 40 },
+        { x: 60, y: Number.POSITIVE_INFINITY },
+      ]);
+    });
+
+    expect(result.current.state.stroke.points).toEqual([
+      { x: 10, y: 10 },
+      { x: 30, y: 40 },
+    ]);
   });
 });
 

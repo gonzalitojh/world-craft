@@ -212,7 +212,13 @@ function makeState(
       points: [],
       finished: false,
     },
-    stroke: { active: false, layerId: null, brush: null, points: [] },
+    stroke: {
+      active: false,
+      layerId: null,
+      mode: null,
+      brush: null,
+      points: [],
+    },
     path: { active: false, points: [], color: null, width: null },
     erase: { active: false, layerId: null, points: [], operations: [] },
     area: { active: false, layerId: null, brush: null, points: [] },
@@ -1874,6 +1880,7 @@ describe('editor raster: controles de pincel', () => {
         stroke: {
           active: true,
           layerId: 'terrain',
+          mode: null,
           brush: RASTER_BRUSH_PRESET,
           points: [{ x: 100, y: 100 }],
         },
@@ -2343,6 +2350,7 @@ describe('editor raster: herramienta Tierra/Mar', () => {
           stroke: {
             active: true,
             layerId: 'terrain',
+            mode: null,
             brush: RASTER_BRUSH_PRESET,
             points: [{ x: 100, y: 100 }],
           },
@@ -2359,6 +2367,117 @@ describe('editor raster: herramienta Tierra/Mar', () => {
     expect(
       container.querySelector('[data-raster-stroke="overlay"]'),
     ).toHaveAttribute('data-raster-stroke-points', '1');
+  });
+
+  it('el pointer down pasa el submodo activo al trazo', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+
+    render(viewElement({ documentActions: actions }));
+
+    const surface = screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+    const point = screenToDocument(fitCamera(SIZE, VIEWPORT), VIEWPORT, {
+      x: 400,
+      y: 250,
+    });
+    const paint = (pointerId: number): void => {
+      fireEvent.pointerDown(surface, {
+        button: 0,
+        pointerId,
+        clientX: 400,
+        clientY: 250,
+      });
+      fireEvent.pointerUp(surface, { pointerId });
+    };
+
+    // Sin Tierra/Mar el submodo llega como undefined explícito.
+    paint(1);
+    expect(actions.beginStroke).toHaveBeenLastCalledWith(point, undefined);
+
+    await user.click(earthSeaButton());
+    paint(2);
+    expect(actions.beginStroke).toHaveBeenLastCalledWith(point, 'land');
+
+    await user.click(modeOption(COPY.earthSea.sea));
+    paint(3);
+    expect(actions.beginStroke).toHaveBeenLastCalledWith(point, 'sea');
+
+    await user.click(modeOption(COPY.earthSea.smooth));
+    paint(4);
+    expect(actions.beginStroke).toHaveBeenLastCalledWith(point, 'smooth');
+  });
+
+  it('en modo Tierra con la capa activa Mar avisa y Suavizar la rehabilita', async () => {
+    const user = userEvent.setup();
+
+    render(
+      viewElement({
+        documentState: makeState({ activeLayerId: 'water' }),
+      }),
+    );
+
+    await user.click(earthSeaButton());
+
+    expect(screen.getByRole('note')).toHaveTextContent(
+      COPY.earthSea.layerUnavailable(COPY.layers.names.water),
+    );
+
+    await user.click(modeOption(COPY.earthSea.smooth));
+
+    // Suavizar admite terrain y water: con agua activa no hay aviso.
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('con el trazo suave activo no se pinta el overlay SVG del trazo', () => {
+    const { container } = renderView({
+      documentState: makeState({
+        stroke: {
+          active: true,
+          layerId: 'terrain',
+          mode: 'smooth',
+          brush: {
+            ...RASTER_BRUSH_PRESET,
+            size: 128,
+            opacity: 0.2,
+          },
+          points: [{ x: 100, y: 100 }],
+        },
+      }),
+    });
+
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
+  });
+
+  it('cambiar de Suavizar a Tierra no reexpone el overlay de un trazo suave capturado', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView({
+      documentState: makeState({
+        stroke: {
+          active: true,
+          layerId: 'terrain',
+          mode: 'smooth',
+          brush: { ...RASTER_BRUSH_PRESET, size: 128, opacity: 0.2 },
+          points: [{ x: 100, y: 100 }],
+        },
+      }),
+    });
+
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
+
+    await user.click(earthSeaButton());
+    await user.click(modeOption(COPY.earthSea.smooth));
+    await user.click(modeOption(COPY.earthSea.land));
+
+    // El submodo quedó capturado en el trazo: el overlay sigue oculto.
+    expect(
+      container.querySelector('[data-raster-stroke="overlay"]'),
+    ).toBeNull();
   });
 
   it('Medir y Tierra/Mar son excluyentes en ambos sentidos', async () => {
@@ -2500,7 +2619,8 @@ describe('editor raster: trazo', () => {
     });
 
     expect(actions.beginStroke).toHaveBeenCalledTimes(1);
-    expect(actions.beginStroke).toHaveBeenCalledWith(down);
+    // Sin Tierra/Mar el submodo llega como undefined explícito.
+    expect(actions.beginStroke).toHaveBeenCalledWith(down, undefined);
 
     fireEvent.pointerMove(surface, {
       pointerId: 7,
@@ -3139,6 +3259,7 @@ describe('editor raster: trazo', () => {
         stroke: {
           active: true,
           layerId: 'terrain',
+          mode: null,
           brush: RASTER_BRUSH_PRESET,
           points: [{ x: 100, y: 100 }],
         },
@@ -3162,6 +3283,7 @@ describe('editor raster: trazo', () => {
         stroke: {
           active: true,
           layerId: 'water',
+          mode: null,
           brush: RASTER_BRUSH_PRESET,
           points: [
             { x: 100, y: 100 },
@@ -3514,6 +3636,7 @@ describe('editor raster: deshacer y rehacer', () => {
         stroke: {
           active: true,
           layerId: 'terrain',
+          mode: null,
           brush: RASTER_BRUSH_PRESET,
           points: [{ x: 100, y: 100 }],
         },
@@ -3853,7 +3976,7 @@ describe('editor raster: sellos', () => {
     });
 
     expect(actions.beginStroke).toHaveBeenCalledTimes(1);
-    expect(actions.beginStroke).toHaveBeenCalledWith(point);
+    expect(actions.beginStroke).toHaveBeenCalledWith(point, undefined);
     expect(actions.placeStamp).not.toHaveBeenCalled();
   });
 });
@@ -4102,7 +4225,7 @@ describe('editor raster: caminos', () => {
       clientY: 250,
     });
 
-    expect(actions.beginStroke).toHaveBeenCalledWith(point);
+    expect(actions.beginStroke).toHaveBeenCalledWith(point, undefined);
     expect(actions.addPathPoint).not.toHaveBeenCalled();
   });
 

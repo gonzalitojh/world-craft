@@ -27,6 +27,7 @@ import type {
   MapV4LayerId,
   MapV4Operation,
   MapV4PathOperation,
+  MapV4Point,
   MapV4StampOperation,
 } from '../../shared/maps/document-v4';
 import {
@@ -50,11 +51,31 @@ import {
 import { createCoastRenderer } from './coast-renderer';
 import { RASTER_MAX_DPR } from './webgl2-renderer';
 
+/**
+ * Trazo en curso que se previsualiza sobre el documento sin modificarlo.
+ *
+ * Lleva los mismos parámetros que captura el hook al iniciar el gesto (capa,
+ * puntos y configuración del pincel) para que la preview coincida con la
+ * operación que se confirmará al soltar.
+ */
+export interface RasterOperationsPreview {
+  readonly layerId: RasterBrushLayerId;
+  readonly points: readonly MapV4Point[];
+  readonly size: number;
+  readonly opacity: number;
+  readonly roughness: number;
+  readonly density: number;
+  readonly color: string;
+  readonly variant: number;
+}
+
 /** Escena que dibuja el renderer en cada fotograma. */
 export interface RasterOperationsScene {
   readonly camera: RasterCamera;
   readonly viewport: RasterViewport;
   readonly document: MapDocumentV4;
+  /** Trazo en curso, por encima del documento y fuera de sus caches. */
+  readonly preview?: RasterOperationsPreview | null;
 }
 
 /** Renderer de operaciones; `null` si no hay contexto 2D. */
@@ -390,6 +411,100 @@ function drawOperation(
   }
 }
 
+/** Semilla fija de la preview: su forma no cambia entre fotogramas. */
+const PREVIEW_BRUSH_SEED = 0x5eed1eaf;
+
+/** Cota defensiva del tamaño de la preview; fuera de rango se descarta. */
+const PREVIEW_MAX_SIZE = 4_096;
+
+/**
+ * Pinta los dabs de una operación de pincel con su alfa por dab.
+ *
+ * Compartido por el cache de capa y la preview del trazo en curso para que
+ * ambos pinten exactamente los mismos discos. Multiplica el alfa de cada dab
+ * por `alphaScale` (la opacidad del conjunto) y deja el contexto con su
+ * transformación y alfa originales al terminar.
+ */
+function paintBrushDabs(
+  target: CanvasRenderingContext2D,
+  operation: MapV4BrushOperation,
+  alphaScale = 1,
+): void {
+  // Transformación base del contexto: la cámara en el overlay e identidad en
+  // el buffer del cache. Los dabs con variación la componen en lugar de
+  // pisarla, y el camino rápido la restaura al dejar de necesitarla.
+  const base =
+    typeof target.getTransform === 'function' ? target.getTransform() : null;
+
+  /** Devuelve el contexto a la transformación base. */
+  const resetTransform = (): void => {
+    if (base === null) {
+      target.setTransform(1, 0, 0, 1, 0, 0);
+    } else {
+      target.setTransform(base.a, base.b, base.c, base.d, base.e, base.f);
+    }
+  };
+
+  // Si un dab deja una matriz compuesta hay que devolverla a la base.
+  let dabTransformActive = false;
+  // La opacidad del conjunto se acota una sola vez: el bucle por dab solo
+  // multiplica.
+  const alpha = clampUnit(alphaScale);
+
+  for (const dab of mapBrushDabs(operation)) {
+    target.globalAlpha = clampUnit(dab.alpha) * alpha;
+
+    // Variación opcional del patrón por dab: rotación en radianes y escala con
+    // 1 como neutro. Un valor no finito (o una escala no positiva) cae al
+    // neutro en lugar de romper el dibujo.
+    const rotation = Number.isFinite(dab.rotation) ? dab.rotation! : 0;
+    const scale = Number.isFinite(dab.scale) && dab.scale! > 0 ? dab.scale! : 1;
+
+    if (rotation === 0 && scale === 1) {
+      // Camino rápido: sin variación no se toca la matriz.
+      if (dabTransformActive) {
+        resetTransform();
+        dabTransformActive = false;
+      }
+
+      target.beginPath();
+      target.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
+    } else {
+      const cos = Math.cos(rotation) * scale;
+      const sin = Math.sin(rotation) * scale;
+
+      if (base === null) {
+        target.setTransform(cos, sin, -sin, cos, dab.x, dab.y);
+      } else {
+        // Compone base·T(x, y)·R(rotación)·S(escala): el disco se dibuja en
+        // el origen y la textura gira y escala con él alrededor de su centro
+        // sin perder la transformación del contexto.
+        target.setTransform(
+          base.a * cos + base.c * sin,
+          base.b * cos + base.d * sin,
+          base.c * cos - base.a * sin,
+          base.d * cos - base.b * sin,
+          base.a * dab.x + base.c * dab.y + base.e,
+          base.b * dab.x + base.d * dab.y + base.f,
+        );
+      }
+
+      dabTransformActive = true;
+
+      target.beginPath();
+      target.arc(0, 0, dab.radius, 0, TWO_PI);
+    }
+
+    target.fill();
+  }
+
+  if (dabTransformActive) {
+    resetTransform();
+  }
+
+  target.globalAlpha = 1;
+}
+
 /**
  * Ordena los sellos de una capa por profundidad Y, de atrás hacia delante.
  *
@@ -640,54 +755,10 @@ export function createRasterOperationsRenderer(
 
       buffer.context.fillStyle = pattern ?? group.color;
 
-      // El buffer se reutiliza entre grupos: si un dab deja una matriz
-      // compuesta hay que devolverla a identidad antes de terminar el grupo.
-      let dabTransformActive = false;
-
       for (const operation of group.operations) {
-        for (const dab of mapBrushDabs(operation)) {
-          buffer.context.globalAlpha = clampUnit(dab.alpha);
-
-          // Variación opcional del patrón por dab: rotación en radianes y
-          // escala con 1 como neutro. Un valor no finito (o una escala no
-          // positiva) cae al neutro en lugar de romper el dibujo.
-          const rotation = Number.isFinite(dab.rotation) ? dab.rotation! : 0;
-          const scale =
-            Number.isFinite(dab.scale) && dab.scale! > 0 ? dab.scale! : 1;
-
-          if (rotation === 0 && scale === 1) {
-            // Camino rápido: sin variación no se toca la matriz.
-            if (dabTransformActive) {
-              buffer.context.setTransform(1, 0, 0, 1, 0, 0);
-              dabTransformActive = false;
-            }
-
-            buffer.context.beginPath();
-            buffer.context.arc(dab.x, dab.y, dab.radius, 0, TWO_PI);
-          } else {
-            const cos = Math.cos(rotation) * scale;
-            const sin = Math.sin(rotation) * scale;
-
-            // Matriz compuesta T(x, y)·R(rotación)·S(escala): el disco se
-            // dibuja en el origen y la textura gira y escala con él alrededor
-            // de su centro. Se evita save/restore por dab para no apilar
-            // estado en trazos de miles de dabs.
-            buffer.context.setTransform(cos, sin, -sin, cos, dab.x, dab.y);
-            dabTransformActive = true;
-
-            buffer.context.beginPath();
-            buffer.context.arc(0, 0, dab.radius, 0, TWO_PI);
-          }
-
-          buffer.context.fill();
-        }
+        paintBrushDabs(buffer.context, operation);
       }
 
-      if (dabTransformActive) {
-        buffer.context.setTransform(1, 0, 0, 1, 0, 0);
-      }
-
-      buffer.context.globalAlpha = 1;
       offscreenContext.globalAlpha = group.opacity;
       offscreenContext.drawImage(buffer.canvas, 0, 0);
     }
@@ -723,6 +794,100 @@ export function createRasterOperationsRenderer(
     for (const operation of orderStampsByDepth(layerOperations)) {
       drawOperation(context, operation, visible);
     }
+  };
+
+  /**
+   * Dibuja el trazo en curso sobre el lienzo principal, sin tocar documento ni
+   * caches.
+   *
+   * Construye una operación brush efímera con los parámetros que el hook
+   * capturó al iniciar el gesto y pinta sus dabs acumulados en el buffer de
+   * pintura, igual que el trazo confirmado: la opacidad del conjunto se aplica
+   * una sola vez al componer el buffer sobre el lienzo, no se reparte por dab.
+   * La semilla es fija y la operación nunca se añade al documento: dibujar dos
+   * veces la misma escena produce el mismo resultado. Los parámetros se
+   * validan aquí porque llegan del estado de la sesión y un valor corrupto no
+   * debe romper el resto del fotograma.
+   */
+  const drawStrokePreview = (
+    preview: RasterOperationsPreview,
+    documentWidth: number,
+    documentHeight: number,
+  ): void => {
+    const { color, density, opacity, points, roughness, size, variant } =
+      preview;
+
+    if (
+      points.length === 0 ||
+      !points.every(
+        (point) => Number.isFinite(point.x) && Number.isFinite(point.y),
+      ) ||
+      !Number.isFinite(size) ||
+      size <= 0 ||
+      size > PREVIEW_MAX_SIZE ||
+      !Number.isFinite(opacity) ||
+      opacity <= 0 ||
+      opacity > 1 ||
+      !Number.isFinite(roughness) ||
+      roughness < 0 ||
+      roughness > 1 ||
+      !Number.isFinite(density) ||
+      density <= 0 ||
+      density > 1
+    ) {
+      return;
+    }
+
+    const buffer = ensurePaintBuffer(documentWidth, documentHeight);
+
+    if (buffer === null) {
+      return;
+    }
+
+    const operation: MapV4BrushOperation = {
+      kind: 'brush',
+      id: 'preview',
+      layerId: preview.layerId,
+      seed: PREVIEW_BRUSH_SEED,
+      points,
+      size,
+      opacity,
+      roughness,
+      density,
+      color,
+      variant,
+    };
+
+    buffer.context.setTransform(1, 0, 0, 1, 0, 0);
+    buffer.context.clearRect(0, 0, documentWidth, documentHeight);
+    buffer.context.globalAlpha = 1;
+
+    // El patrón se crea con el contexto del buffer: los `CanvasPattern` están
+    // atados al contexto que los crea.
+    const pattern = brushTextures.get({
+      context: buffer.context,
+      variant,
+      color,
+      opacity,
+    });
+
+    buffer.context.fillStyle = pattern ?? color;
+
+    try {
+      // Solo el alfa por dab: la opacidad del conjunto se aplica una única vez
+      // al blitear, así que los dabs solapados no acumulan opacidad.
+      paintBrushDabs(buffer.context, operation);
+    } finally {
+      buffer.context.setTransform(1, 0, 0, 1, 0, 0);
+      buffer.context.clearRect(0, 0, documentWidth, documentHeight);
+      buffer.context.globalAlpha = 1;
+    }
+
+    // La capa de pincel hace exactamente este blit dentro de la misma
+    // transformación de cámara que sigue activa en el contexto principal.
+    context.globalAlpha = clampUnit(opacity);
+    context.drawImage(buffer.canvas, 0, 0);
+    context.globalAlpha = 1;
   };
 
   return {
@@ -770,7 +935,7 @@ export function createRasterOperationsRenderer(
         return;
       }
 
-      const { camera, viewport, document } = scene;
+      const { camera, viewport, document, preview } = scene;
       const ratio = surface.ratio;
 
       // El lienzo es transparente: cada fotograma parte de cero con la
@@ -845,6 +1010,16 @@ export function createRasterOperationsRenderer(
           }
 
           drawDirectLayer(layer, document, visible);
+        }
+
+        // El trazo en curso se pinta al final, por encima del documento y de
+        // sus caches: nunca forma parte de `document.operations`.
+        if (preview !== undefined && preview !== null) {
+          drawStrokePreview(
+            preview,
+            document.canvas.width,
+            document.canvas.height,
+          );
         }
       } finally {
         context.globalAlpha = 1;

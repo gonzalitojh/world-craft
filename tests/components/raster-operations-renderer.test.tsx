@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   createRasterOperationsRenderer,
+  type RasterOperationsPreview,
   type RasterOperationsRenderer,
   type RasterOperationsScene,
 } from '@/renderer/raster/operations-renderer';
@@ -1828,5 +1829,174 @@ describe('renderer de operaciones: dispose', () => {
       0, 0,
     ]);
     expect([buffer?.canvas.width, buffer?.canvas.height]).toEqual([0, 0]);
+  });
+});
+
+describe('renderer de operaciones: preview del trazo', () => {
+  function previewWith(
+    overrides: Partial<RasterOperationsPreview> = {},
+  ): RasterOperationsPreview {
+    return {
+      layerId: 'terrain',
+      points: [
+        { x: 100, y: 200 },
+        { x: 300, y: 220 },
+      ],
+      size: 80,
+      opacity: 0.5,
+      roughness: 0.3,
+      density: 0.7,
+      color: '#336699',
+      variant: 1,
+      ...overrides,
+    };
+  }
+
+  /** Redimensiona y dibuja la escena con la preview indicada. */
+  function drawPreview(
+    harness: Harness,
+    preview: RasterOperationsPreview,
+    document: MapDocumentV4 = documentWith([]),
+  ): void {
+    harness.renderer.resize(1_000, 600, 1);
+    harness.renderer.draw({ ...sceneWith(document), preview });
+  }
+
+  it('pinta los dabs en el buffer y los compone una vez tras las capas', () => {
+    const harness = createHarness();
+    const document = documentWith([labelOperation()]);
+
+    drawPreview(harness, previewWith(), document);
+
+    const { context, offscreens } = harness;
+    const buffer = offscreens[0];
+
+    if (buffer === undefined) {
+      throw new Error('La preview no creó su buffer de pintura.');
+    }
+
+    const bufferArcs = callsOf(buffer.context, 'arc');
+    const bufferFills = callsOf(buffer.context, 'fill');
+
+    // Los dabs se pintan en el buffer con su alfa, no en el contexto principal.
+    expect(bufferArcs.length).toBeGreaterThan(0);
+    expect(bufferFills).toHaveLength(bufferArcs.length);
+    expect(callsOf(context, 'arc')).toHaveLength(0);
+    expect(callsOf(context, 'fill')).toHaveLength(0);
+
+    // Una única composición sobre el lienzo y después de la etiqueta del
+    // documento.
+    const compositions = callsOf(context, 'drawImage').filter(
+      (call) => call.args[0] === buffer.canvas,
+    );
+
+    expect(compositions).toHaveLength(1);
+    expect(callIndex(context, 'drawImage')).toBeGreaterThan(
+      callIndex(context, 'fillText'),
+    );
+    // La preview se dibuja fuera del documento: no añade operaciones.
+    expect(document.operations).toHaveLength(1);
+  });
+
+  it('aplica la opacidad una sola vez al componer y conserva el alfa por dab en el buffer', () => {
+    const harness = createHarness();
+    const preview = previewWith({ roughness: 0.5 });
+
+    drawPreview(harness, { ...preview, opacity: 1 });
+
+    const buffer = harness.offscreens[0];
+
+    if (buffer === undefined) {
+      throw new Error('La preview no creó su buffer de pintura.');
+    }
+
+    const reference = callsOf(buffer.context, 'fill').map(
+      (call) => call.style.globalAlpha,
+    );
+
+    expect(reference.length).toBeGreaterThan(0);
+    // La rugosidad varía el alfa por dab: hay valores por debajo de 1.
+    expect(reference.some((alpha) => alpha < 1)).toBe(true);
+    // Con opacidad 1 el blit no altera el alfa.
+    expect(callsOf(harness.context, 'drawImage')[0]?.style.globalAlpha).toBe(1);
+
+    buffer.context.reset();
+    harness.context.reset();
+    drawPreview(harness, { ...preview, opacity: 0.5 });
+
+    // El buffer solo conoce el alfa por dab: no se reparte la opacidad.
+    expect(
+      callsOf(buffer.context, 'fill').map((call) => call.style.globalAlpha),
+    ).toEqual(reference);
+
+    // La opacidad del conjunto se aplica una única vez en la composición.
+    const blits = callsOf(harness.context, 'drawImage');
+
+    expect(blits).toHaveLength(1);
+    expect(blits[0]?.style.globalAlpha).toBe(0.5);
+  });
+
+  it.each([
+    ['sin puntos', previewWith({ points: [] })],
+    ['tamaño no finito', previewWith({ size: Number.NaN })],
+    ['opacidad cero', previewWith({ opacity: 0 })],
+  ])('una preview inválida (%s) no rompe ni dibuja', (_label, preview) => {
+    const harness = createHarness();
+
+    harness.renderer.resize(1_000, 600, 1);
+
+    expect(() => {
+      harness.renderer.draw({ ...sceneWith(documentWith([])), preview });
+    }).not.toThrow();
+
+    expect(callsOf(harness.context, 'arc')).toHaveLength(0);
+    expect(callsOf(harness.context, 'fill')).toHaveLength(0);
+    expect(callsOf(harness.context, 'drawImage')).toHaveLength(0);
+    // Una preview inválida ni siquiera crea el buffer de pintura.
+    expect(harness.offscreens).toHaveLength(0);
+  });
+
+  it('no contamina: la misma escena repite llamadas y el documento no cambia', () => {
+    const harness = createHarness();
+    const document = documentWith([pathOperation()]);
+    const preview = previewWith();
+
+    harness.renderer.resize(1_000, 600, 1);
+    harness.renderer.draw({ ...sceneWith(document), preview });
+
+    const firstPass = harness.context.calls.map((call) => ({
+      method: call.method,
+      args: call.args,
+    }));
+
+    harness.context.reset();
+    harness.renderer.draw({ ...sceneWith(document), preview });
+
+    const secondPass = harness.context.calls.map((call) => ({
+      method: call.method,
+      args: call.args,
+    }));
+
+    // Determinista entre fotogramas: misma secuencia exacta de llamadas.
+    expect(secondPass).toEqual(firstPass);
+    // El documento de entrada conserva sus operaciones intactas.
+    expect(document.operations).toHaveLength(1);
+  });
+
+  it('tras dispose el draw con preview es no-op', () => {
+    const harness = createHarness();
+
+    harness.renderer.resize(1_000, 600, 1);
+    harness.renderer.dispose();
+    harness.context.reset();
+
+    harness.renderer.draw({
+      ...sceneWith(documentWith([])),
+      preview: previewWith(),
+    });
+
+    expect(harness.context.calls).toHaveLength(0);
+    expect(callsOf(harness.context, 'arc')).toHaveLength(0);
+    expect(callsOf(harness.context, 'drawImage')).toHaveLength(0);
   });
 });

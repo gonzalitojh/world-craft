@@ -63,6 +63,9 @@ import { exportRasterMapThumbnail } from '../raster/export-png';
 /** Modo de la herramienta Medir. Solo de sesión. */
 export type RasterMeasureMode = 'distance' | 'area';
 
+/** Submodo de la herramienta Tierra/Mar que origina un trazo. */
+export type RasterStrokeMode = 'land' | 'sea' | 'smooth';
+
 /** Estado de la miniatura del mapa, independiente del guardado. */
 export type RasterThumbnailState = 'idle' | 'pending' | 'success' | 'error';
 
@@ -91,11 +94,20 @@ const EMPTY_MEASURE: RasterMeasureState = Object.freeze({
 export type RasterActiveLayerStatus =
   'editable' | 'hidden' | 'locked' | 'hidden-locked';
 
-/** Estado efímero del trazo de pincel. */
+/**
+ * Estado efímero del trazo de pincel.
+ *
+ * Captura la capa, el submodo Tierra/Mar y la instantánea del pincel al
+ * iniciar: el commit usa exactamente esos valores aunque la selección o el
+ * pincel cambien durante el gesto. El pincel compartido nunca se muta desde
+ * aquí.
+ */
 export interface RasterStrokeState {
   readonly active: boolean;
   /** Capa capturada al iniciar el trazo; `null` si no hay trazo. */
   readonly layerId: MapV4LayerId | null;
+  /** Submodo capturado al iniciar el trazo; `null` si es el pincel genérico. */
+  readonly mode: RasterStrokeMode | null;
   /** Instantánea del pincel capturada al iniciar el trazo; `null` si no hay trazo. */
   readonly brush: RasterBrushConfig | null;
   readonly points: readonly MapV4Point[];
@@ -104,6 +116,7 @@ export interface RasterStrokeState {
 const EMPTY_STROKE: RasterStrokeState = Object.freeze({
   active: false,
   layerId: null,
+  mode: null,
   brush: null,
   points: Object.freeze([]),
 });
@@ -214,6 +227,15 @@ export interface RasterBrushConfig {
   readonly color: string;
   readonly variant: number;
 }
+
+/**
+ * Radio mínimo del pincel del submodo Suavizar de Tierra/Mar: el trazo suave
+ * nunca es más fino que este tamaño.
+ */
+export const RASTER_SMOOTH_BRUSH_SIZE = 128;
+
+/** Opacidad fija del pincel del submodo Suavizar de Tierra/Mar. */
+export const RASTER_SMOOTH_BRUSH_OPACITY = 0.2;
 
 /** Cota inferior del tamaño del pincel (el esquema v4 no exporta estas cotas). */
 const RASTER_BRUSH_SIZE_MIN = 0.5;
@@ -437,6 +459,28 @@ function isBrushLayerId(layerId: MapV4LayerId): layerId is 'terrain' | 'water' {
     (layerId === 'terrain' || layerId === 'water') &&
     rasterLayerAcceptsTool(layerId, 'brush')
   );
+}
+
+/**
+ * Comprueba que la capa capturada es admisible para el submodo del trazo.
+ *
+ * Tierra exige terrain y Mar exige water aunque el panel de capas tenga otra
+ * seleccionada; Suavizar y el pincel genérico exigen una capa de pincel. Acota
+ * la capa a las que admiten pincel para conservar el estrechamiento del tipo.
+ */
+function isStrokeLayerAllowed(
+  mode: RasterStrokeMode | null | undefined,
+  layerId: MapV4LayerId,
+): layerId is 'terrain' | 'water' {
+  if (mode === 'land') {
+    return layerId === 'terrain' && isBrushLayerId(layerId);
+  }
+
+  if (mode === 'sea') {
+    return layerId === 'water' && isBrushLayerId(layerId);
+  }
+
+  return isBrushLayerId(layerId);
 }
 
 /**
@@ -922,7 +966,16 @@ export interface RasterEditorActions {
   readonly addMeasurePoint: (point: MapV4Point) => void;
   readonly finishMeasure: () => void;
   readonly clearMeasure: () => void;
-  readonly beginStroke: (point: MapV4Point) => void;
+  /**
+   * Inicia un trazo de pincel sobre la capa activa.
+   *
+   * El submodo Tierra/Mar, si se indica, manda sobre la capa seleccionada:
+   * `land` solo pinta en terrain, `sea` solo en water y `smooth` exige una capa
+   * de pincel. La capa debe existir, ser visible y no estar bloqueada; la
+   * opacidad no impide editar. En `smooth` la instantánea usa el radio mínimo y
+   * la opacidad fija del pincel suave sin mutar el pincel compartido.
+   */
+  readonly beginStroke: (point: MapV4Point, mode?: RasterStrokeMode) => void;
   readonly addStrokePoint: (point: MapV4Point) => void;
   /**
    * Incorpora varias muestras del trazo en una única actualización de estado.
@@ -2104,13 +2157,15 @@ export function useRasterEditor({
   }, []);
 
   const beginStroke = useCallback(
-    (point: MapV4Point): void => {
+    (point: MapV4Point, mode?: RasterStrokeMode): void => {
       const current = strokeRef.current;
       // El ref se actualiza al instante: un cambio de capa en el mismo lote se
       // respeta aunque el estado de React aún no haya vuelto a renderizar.
       const layerId = activeLayerIdRef.current;
 
-      if (current.active || !isBrushLayerId(layerId)) {
+      // El submodo Tierra/Mar manda sobre la capa seleccionada: si la capa
+      // activa no es la suya, el trazo se rechaza en silencio.
+      if (current.active || !isStrokeLayerAllowed(mode, layerId)) {
         return;
       }
 
@@ -2127,16 +2182,35 @@ export function useRasterEditor({
         return;
       }
 
+      // El pincel compartido no se toca: Suavizar ajusta solo la instantánea.
+      const snapshot = brushRef.current;
+      const brush: RasterBrushConfig =
+        mode === 'smooth'
+          ? {
+              ...snapshot,
+              size: Math.max(snapshot.size, RASTER_SMOOTH_BRUSH_SIZE),
+              opacity: RASTER_SMOOTH_BRUSH_OPACITY,
+            }
+          : { ...snapshot };
+
       setStroke({
         active: true,
         layerId,
-        brush: { ...brushRef.current },
+        mode: mode ?? null,
+        brush,
         points: [{ x: point.x, y: point.y }],
       });
     },
     [setStroke],
   );
 
+  /**
+   * Acumula muestras del trazo activo en una única actualización de estado.
+   *
+   * Descarta puntos no finitos o fuera del canvas, corta al alcanzar el límite
+   * de puntos por operación y deduplica muestras a menos de medio píxel de la
+   * anterior.
+   */
   const addStrokePoints = useCallback(
     (points: readonly MapV4Point[]): void => {
       const current = strokeRef.current;
@@ -2205,7 +2279,9 @@ export function useRasterEditor({
 
     if (
       layer === undefined ||
-      !isBrushLayerId(layerId) ||
+      // Coherencia defensiva: el submodo capturado debe seguir admitiendo la
+      // capa del trazo; si no, se descarta sin tocar documento ni historial.
+      !isStrokeLayerAllowed(current.mode, layerId) ||
       resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable'
     ) {
       return;

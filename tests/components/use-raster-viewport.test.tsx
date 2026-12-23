@@ -1,7 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { RasterOperationsRenderer } from '@/renderer/raster/operations-renderer';
+import type {
+  RasterOperationsPreview,
+  RasterOperationsRenderer,
+} from '@/renderer/raster/operations-renderer';
 import { useRasterViewport } from '@/renderer/raster/use-raster-viewport';
 import type { RasterWebglRenderer } from '@/renderer/raster/webgl2-renderer';
 import {
@@ -248,6 +251,75 @@ describe('viewport raster: overlay Canvas2D de operaciones', () => {
       camera: result.current.camera,
       viewport: { width: 1_000, height: 600 },
       document: DOCUMENT,
+      preview: null,
+    });
+
+    unmount();
+  });
+
+  it('pasa la preview del trazo al overlay y repinta al cambiarla', async () => {
+    stubResizeObserver();
+    const operations = makeOperationsRenderer();
+    const operationsDraw = vi.mocked(operations.draw);
+    const createOperationsRenderer = vi.fn(() => operations);
+    const canvas = document.createElement('canvas');
+    const operationsCanvas = document.createElement('canvas');
+    const container = makeContainer();
+    const preview: RasterOperationsPreview = {
+      layerId: 'terrain',
+      points: [
+        { x: 10, y: 20 },
+        { x: 30, y: 40 },
+      ],
+      size: 128,
+      opacity: 0.2,
+      roughness: 0.3,
+      density: 0.5,
+      color: '#2e5b45',
+      variant: 0,
+    };
+
+    const { result, rerender, unmount } = renderHook(
+      ({ current }: { current: RasterOperationsPreview | null }) =>
+        useRasterViewport({
+          document: DOCUMENT,
+          preview: current,
+          probe: vi.fn(() => true),
+          createRenderer: vi.fn(() => makeRenderer()),
+          createOperationsRenderer,
+        }),
+      { initialProps: { current: preview } },
+    );
+
+    act(() => {
+      result.current.setCanvasRef(canvas);
+      result.current.setOperationsCanvasRef(operationsCanvas);
+      result.current.setContainerRef(container);
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe('ready');
+      expect(result.current.viewport).toEqual({ width: 1_000, height: 600 });
+    });
+    await waitFor(() => {
+      expect(operationsDraw).toHaveBeenLastCalledWith({
+        camera: result.current.camera,
+        viewport: { width: 1_000, height: 600 },
+        document: DOCUMENT,
+        preview,
+      });
+    });
+
+    const next: RasterOperationsPreview = { ...preview, opacity: 0.5 };
+
+    operationsDraw.mockClear();
+    rerender({ current: next });
+
+    expect(operationsDraw).toHaveBeenLastCalledWith({
+      camera: result.current.camera,
+      viewport: { width: 1_000, height: 600 },
+      document: DOCUMENT,
+      preview: next,
     });
 
     unmount();
@@ -297,6 +369,7 @@ describe('viewport raster: overlay Canvas2D de operaciones', () => {
       camera: cameraBefore,
       viewport: { width: 1_000, height: 600 },
       document: UPDATED_DOCUMENT,
+      preview: null,
     });
 
     // A encuadre completo el papel cabe en el viewport y el centro está fijado;
@@ -318,6 +391,7 @@ describe('viewport raster: overlay Canvas2D de operaciones', () => {
       camera: result.current.camera,
       viewport: { width: 1_000, height: 600 },
       document: UPDATED_DOCUMENT,
+      preview: null,
     });
 
     unmount();
@@ -383,6 +457,7 @@ describe('viewport raster: overlay Canvas2D de operaciones', () => {
       camera: result.current.camera,
       viewport: { width: 800, height: 500 },
       document: DOCUMENT,
+      preview: null,
     });
 
     unmount();

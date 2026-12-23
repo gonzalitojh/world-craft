@@ -16,6 +16,7 @@ import { MapEditorExitDialog } from '../components/maps/map-editor-exit-dialog';
 import { useRasterEditor } from '../hooks/use-raster-editor';
 import { useI18n } from '../i18n/provider';
 import { exportRasterMapPng } from '../raster/export-png';
+import type { RasterOperationsPreview } from '../raster/operations-renderer';
 import { useRasterViewport } from '../raster/use-raster-viewport';
 import { tabKey } from '../shell/tabs';
 import { registerCloseGuard } from '../shell/use-shell-tabs';
@@ -58,10 +59,34 @@ export function MapEditorRasterPage({
     style: detail.style,
     onNotify,
   });
+  // Preview del trazo suave en curso: solo Suavizar la dibuja en el overlay de
+  // operaciones; Tierra y Mar siguen con la capa SVG de la vista. Se deriva del
+  // estado capturado por el hook para que coincida con la operación final.
+  const strokePreview = useMemo((): RasterOperationsPreview | null => {
+    const stroke = editor.state.stroke;
+
+    if (
+      !stroke.active ||
+      stroke.mode !== 'smooth' ||
+      stroke.brush === null ||
+      (stroke.layerId !== 'terrain' && stroke.layerId !== 'water')
+    ) {
+      return null;
+    }
+
+    return {
+      layerId: stroke.layerId,
+      points: stroke.points,
+      ...stroke.brush,
+    };
+  }, [editor.state.stroke]);
   // El viewport observa el documento vivo del editor: cada cambio publicado por
   // el hook (capas, operaciones, escala…) vuelve a pintar sin recrear WebGL2 ni
   // reiniciar la cámara.
-  const viewport = useRasterViewport({ document: editor.state.document });
+  const viewport = useRasterViewport({
+    document: editor.state.document,
+    preview: strokePreview,
+  });
   const [exitOpen, setExitOpen] = useState(false);
   const [exitPending, setExitPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);

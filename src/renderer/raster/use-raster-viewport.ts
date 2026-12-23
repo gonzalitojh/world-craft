@@ -23,6 +23,7 @@ import {
 } from './camera';
 import {
   createRasterOperationsRenderer,
+  type RasterOperationsPreview,
   type RasterOperationsRenderer,
 } from './operations-renderer';
 import {
@@ -47,6 +48,11 @@ export interface RasterViewportActions {
 
 export interface UseRasterViewportOptions {
   readonly document: MapDocumentV4;
+  /**
+   * Trazo en curso que el overlay de operaciones previsualiza sin tocar el
+   * documento; `null` cuando no hay gesto que previsualizar.
+   */
+  readonly preview?: RasterOperationsPreview | null;
   /** Sonda inyectable; por defecto comprueba WebGL2 de verdad. */
   readonly probe?: () => boolean;
   /** Fábrica inyectable del renderer para pruebas de componente. */
@@ -79,6 +85,9 @@ const INITIAL_VIEWPORT: RasterViewport = { width: 0, height: 0 };
  */
 export function useRasterViewport({
   document,
+  // Normalizado a `null`: con exactOptionalPropertyTypes no se pasa `undefined`
+  // explícito a una propiedad opcional de la escena.
+  preview = null,
   probe = probeWebgl2,
   createRenderer = createRasterWebglRenderer,
   createOperationsRenderer: createOperations = createRasterOperationsRenderer,
@@ -322,12 +331,18 @@ export function useRasterViewport({
       paper: paperRect(camera, viewport, document.canvas),
       background: document.canvas.background,
     });
-    operationsRendererRef.current?.draw({ camera, viewport, document });
-  }, [camera, document, operationsCanvasElement, status, viewport]);
+    operationsRendererRef.current?.draw({
+      camera,
+      viewport,
+      document,
+      preview,
+    });
+  }, [camera, document, operationsCanvasElement, preview, status, viewport]);
 
   // Reacciona a cambios de DPR (mover la ventana entre monitores). El documento
   // entero es una dependencia: el overlay de operaciones debe repintarse con la
-  // versión viva y no con la del primer montaje.
+  // versión viva y no con la del primer montaje. La preview entra igual para
+  // que el repintado por DPR conserve el trazo en curso.
   useEffect(() => {
     const handleResize = (): void => {
       const current = viewportRef.current;
@@ -356,6 +371,7 @@ export function useRasterViewport({
         camera: cameraRef.current,
         viewport: current,
         document,
+        preview,
       });
     };
 
@@ -364,7 +380,7 @@ export function useRasterViewport({
     return () => {
       window.removeEventListener('resize', handleResize);
     };
-  }, [document]);
+  }, [document, preview]);
 
   const fit = useCallback((): void => {
     updateCamera(() => fitCamera(document.canvas, viewportRef.current));
