@@ -11,10 +11,13 @@
  * hace un `drawImage` por capa brush. El resto de operaciones se dibuja directo
  * con recorte al papel y descarte de las que quedan fuera del viewport.
  *
- * Las operaciones brush de cada capa se agrupan por color y opacidad exactos.
- * Cada grupo se pinta primero en un buffer intermedio transparente y se compone
- * sobre el cache de la capa una sola vez: los trazos del mismo color y opacidad
- * no acumulan alfa al cruzarse. Grupos distintos sí se componen en orden.
+ * Las operaciones brush de cada capa se agrupan por color, opacidad y variante
+ * de textura exactos. Cada grupo se pinta primero en un buffer intermedio
+ * transparente y se compone sobre el cache de la capa una sola vez: los trazos
+ * del mismo grupo no acumulan alfa al cruzarse. Grupos distintos sí se componen
+ * en orden. La opacidad forma parte de la identidad del grupo y también de la
+ * clave de caché de los patrones de textura, que se tiñen una sola vez por
+ * combinación.
  */
 import type {
   MapDocumentV4,
@@ -37,6 +40,7 @@ import {
   operationBoundsV4,
   type MapV4Rect,
 } from '../../shared/maps/geometry-v4';
+import { createBrushTexturePatternCache } from './brush-textures';
 import {
   paperRect,
   screenToDocument,
@@ -79,17 +83,21 @@ interface VisibleDocumentRect {
 
 /**
  * Buffer reutilizable del tamaño del documento donde se compone un grupo de
- * pintura (color y opacidad) antes de volcarlo sobre el cache de su capa.
+ * pintura (color, opacidad y variante) antes de volcarlo sobre el cache de su
+ * capa.
  */
 interface BrushPaintBuffer {
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D;
 }
 
-/** Operaciones de pincel que comparten exactamente color y opacidad. */
+/**
+ * Operaciones de pincel que comparten exactamente color, opacidad y variante.
+ */
 interface BrushPaintGroup {
   readonly color: string;
   readonly opacity: number;
+  readonly variant: number;
   readonly operations: MapV4BrushOperation[];
 }
 
@@ -417,6 +425,9 @@ export function createRasterOperationsRenderer(
     });
 
   const brushCaches = new Map<RasterBrushLayerId, BrushLayerCache>();
+  const brushTextures = createBrushTexturePatternCache({
+    createCanvas: createOffscreenCanvas,
+  });
   const surface = { ratio: 1 };
   let paintBuffer: BrushPaintBuffer | null = null;
   let disposed = false;
@@ -488,12 +499,13 @@ export function createRasterOperationsRenderer(
    * Devuelve el cache de una capa brush, reconstruyéndolo solo si cambia la
    * referencia de `document.operations` o el tamaño del documento.
    *
-   * Las operaciones se agrupan por color y opacidad exactos. Cada grupo se
-   * pinta en el buffer común y se compone una sola vez, evitando que trazos del
-   * mismo color y opacidad acumulen alfa al cruzarse. Los grupos distintos se
-   * componen por orden de primera aparición. La opacidad de capa sigue sin
-   * cocerse: se aplica al blit para que mover su control no obligue a repintar
-   * miles de dabs.
+   * Las operaciones se agrupan por color, opacidad y variante de textura
+   * exactos. Cada grupo se pinta en el buffer común y se compone una sola vez,
+   * evitando que trazos del mismo grupo acumulen alfa al cruzarse. Los grupos
+   * distintos se componen por orden de primera aparición. La opacidad de capa
+   * sigue sin cocerse: se aplica al blit para que mover su control no obligue a
+   * repintar miles de dabs. La opacidad del grupo también forma parte de la
+   * clave de caché de los patrones de textura.
    */
   const ensureBrushCache = (
     layerId: RasterBrushLayerId,
@@ -561,13 +573,14 @@ export function createRasterOperationsRenderer(
 
     for (const operation of brushOperations) {
       const opacity = clampUnit(operation.opacity);
-      const key = `${operation.color}\u0000${opacity}`;
+      const key = `${operation.color}\u0000${opacity}\u0000${operation.variant}`;
       const group = groups.get(key);
 
       if (group === undefined) {
         groups.set(key, {
           color: operation.color,
           opacity,
+          variant: operation.variant,
           operations: [operation],
         });
       } else {
@@ -585,7 +598,15 @@ export function createRasterOperationsRenderer(
       buffer.context.setTransform(1, 0, 0, 1, 0, 0);
       buffer.context.clearRect(0, 0, width, height);
       buffer.context.globalAlpha = 1;
-      buffer.context.fillStyle = group.color;
+
+      const pattern = brushTextures.get({
+        context: buffer.context,
+        variant: group.variant,
+        color: group.color,
+        opacity: group.opacity,
+      });
+
+      buffer.context.fillStyle = pattern ?? group.color;
 
       for (const operation of group.operations) {
         for (const dab of mapBrushDabs(operation)) {
@@ -755,6 +776,8 @@ export function createRasterOperationsRenderer(
       }
 
       disposed = true;
+
+      brushTextures.clear();
 
       for (const cache of brushCaches.values()) {
         cache.canvas.width = 0;

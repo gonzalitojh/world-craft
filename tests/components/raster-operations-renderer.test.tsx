@@ -42,8 +42,8 @@ const TWO_PI = Math.PI * 2;
 
 type StyleState = {
   globalAlpha: number;
-  fillStyle: string;
-  strokeStyle: string;
+  fillStyle: string | CanvasPattern;
+  strokeStyle: string | CanvasPattern;
   lineWidth: number;
   font: string;
   textAlign: CanvasTextAlign;
@@ -80,8 +80,14 @@ interface RecordedWrite {
 type RecordingContext = CanvasRenderingContext2D & {
   readonly calls: RecordedCall[];
   readonly writes: RecordedWrite[];
+  readonly patterns: readonly CanvasPattern[];
   reset(): void;
 };
+
+interface RecordingContextOptions {
+  /** Expone `createPattern` devolviendo un patrón centinela por llamada. */
+  readonly textures?: boolean;
+}
 
 function defaultStyle(): StyleState {
   return {
@@ -103,9 +109,12 @@ function defaultStyle(): StyleState {
  * argumentos se comparan en coordenadas del documento; basta con registrar las
  * llamadas.
  */
-function createRecordingContext(): RecordingContext {
+function createRecordingContext(
+  options: RecordingContextOptions = {},
+): RecordingContext {
   const calls: RecordedCall[] = [];
   const writes: RecordedWrite[] = [];
+  const patterns: CanvasPattern[] = [];
   const style = defaultStyle();
   const stack: StyleState[] = [];
   const target: Record<string, unknown> = {};
@@ -126,7 +135,7 @@ function createRecordingContext(): RecordingContext {
     });
   }
 
-  const methods: Record<string, (...args: never[]) => void> = {
+  const methods: Record<string, (...args: never[]) => unknown> = {
     save: () => {
       record('save', []);
       stack.push({ ...style });
@@ -158,12 +167,24 @@ function createRecordingContext(): RecordingContext {
     closePath: (...args) => record('closePath', args),
   };
 
+  if (options.textures === true) {
+    methods['createPattern'] = (...args) => {
+      record('createPattern', args);
+      const pattern = { id: patterns.length } as unknown as CanvasPattern;
+
+      patterns.push(pattern);
+
+      return pattern;
+    };
+  }
+
   for (const [name, implementation] of Object.entries(methods)) {
     target[name] = implementation;
   }
 
   target['calls'] = calls;
   target['writes'] = writes;
+  target['patterns'] = patterns;
   target['reset'] = (): void => {
     calls.length = 0;
     writes.length = 0;
@@ -177,8 +198,10 @@ interface CanvasDouble {
   readonly context: RecordingContext;
 }
 
-function createCanvasDouble(): CanvasDouble {
-  const context = createRecordingContext();
+function createCanvasDouble(
+  options: RecordingContextOptions = {},
+): CanvasDouble {
+  const context = createRecordingContext(options);
   const canvas = {
     width: 0,
     height: 0,
@@ -217,12 +240,12 @@ interface Harness {
   readonly offscreens: readonly CanvasDouble[];
 }
 
-function createHarness(): Harness {
+function createHarness(options: RecordingContextOptions = {}): Harness {
   const main = createCanvasDouble();
   const offscreens: CanvasDouble[] = [];
   const renderer = createRasterOperationsRenderer(main.canvas, {
     createCanvas: () => {
-      const offscreen = createCanvasDouble();
+      const offscreen = createCanvasDouble(options);
 
       offscreens.push(offscreen);
 
@@ -1177,6 +1200,194 @@ describe('renderer de operaciones: pincel', () => {
       operation.opacity,
       9,
     );
+  });
+});
+
+describe('renderer de operaciones: pincel con texturas', () => {
+  it('sin createPattern cae al color plano de la operación', () => {
+    const operation = brushOperation();
+    const { renderer, offscreens } = createHarness();
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    const fills = callsOf(buffer.context, 'fill');
+
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(0);
+    expect(fills.length).toBeGreaterThan(0);
+    expect(
+      fills.every((fill) => fill.style.fillStyle === operation.color),
+    ).toBe(true);
+  });
+
+  it('rellena cada dab con el patrón de textura en vez del color plano', () => {
+    const operation = brushOperation();
+    const dabs = mapBrushDabs(operation);
+    const { renderer, offscreens } = createHarness({ textures: true });
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    const fills = callsOf(buffer.context, 'fill');
+    const pattern = buffer.context.patterns[0];
+
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(1);
+    expect(pattern).toBeDefined();
+    expect(fills).toHaveLength(dabs.length);
+    expect(fills.every((fill) => fill.style.fillStyle === pattern)).toBe(true);
+    expect(fills[0]?.style.fillStyle).not.toBe(operation.color);
+  });
+
+  it('genera un solo patrón por grupo aunque el trazo tenga muchos dabs', () => {
+    const operation = brushOperation({
+      density: 1,
+      points: [
+        { x: 100, y: 300 },
+        { x: 900, y: 320 },
+      ],
+    });
+    const dabs = mapBrushDabs(operation);
+    const { renderer, offscreens } = createHarness({ textures: true });
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([operation])));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    expect(dabs.length).toBeGreaterThan(10);
+    expect(callsOf(buffer.context, 'fill')).toHaveLength(dabs.length);
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(1);
+  });
+
+  it('no regenera el patrón al redibujar el mismo documento', () => {
+    const operation = brushOperation();
+    const document = documentWith([operation]);
+    const { renderer, offscreens } = createHarness({ textures: true });
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(document));
+    renderer.draw(sceneWith(document));
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(1);
+
+    // Un documento equivalente con otra referencia de operations reconstruye
+    // el cache de capa (vuelve a pintar dabs) pero no regenera el patrón: la
+    // caché de texturas persiste entre fotogramas.
+    const next: MapDocumentV4 = {
+      ...document,
+      operations: [...document.operations],
+    };
+
+    buffer.context.reset();
+    renderer.draw(sceneWith(next));
+
+    expect(callsOf(buffer.context, 'arc').length).toBeGreaterThan(0);
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(0);
+  });
+
+  it('comparte el patrón dentro del grupo y lo separa al cambiar variante o color', () => {
+    const shared = brushOperation({ id: 'brush-shared', seed: 11 });
+    const sameGroup = brushOperation({
+      id: 'brush-same',
+      seed: 22,
+      points: [
+        { x: 400, y: 500 },
+        { x: 480, y: 510 },
+      ],
+    });
+    const otherVariant = brushOperation({
+      id: 'brush-variant',
+      seed: 33,
+      variant: 2,
+    });
+    const otherColor = brushOperation({
+      id: 'brush-color',
+      seed: 44,
+      color: '#884422',
+    });
+    const { renderer, offscreens } = createHarness({ textures: true });
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(
+      sceneWith(documentWith([shared, sameGroup, otherVariant, otherColor])),
+    );
+
+    const buffer = offscreens[1];
+
+    if (buffer === undefined) {
+      throw new Error('La capa brush no creó su buffer offscreen.');
+    }
+
+    const fills = callsOf(buffer.context, 'fill');
+    const [sharedPattern, variantPattern, colorPattern] =
+      buffer.context.patterns;
+
+    // Mismo color+opacidad+variant ⇒ un patrón; distinta variant o color ⇒
+    // patrones distintos.
+    expect(callsOf(buffer.context, 'createPattern')).toHaveLength(3);
+    expect(new Set([sharedPattern, variantPattern, colorPattern]).size).toBe(3);
+
+    const sharedCount =
+      mapBrushDabs(shared).length + mapBrushDabs(sameGroup).length;
+    const variantCount = mapBrushDabs(otherVariant).length;
+
+    expect(
+      fills
+        .slice(0, sharedCount)
+        .every((fill) => fill.style.fillStyle === sharedPattern),
+    ).toBe(true);
+    expect(
+      fills
+        .slice(sharedCount, sharedCount + variantCount)
+        .every((fill) => fill.style.fillStyle === variantPattern),
+    ).toBe(true);
+    expect(
+      fills
+        .slice(sharedCount + variantCount)
+        .every((fill) => fill.style.fillStyle === colorPattern),
+    ).toBe(true);
+  });
+
+  it('dispose libera también los tiles de textura cacheados', () => {
+    const { renderer, offscreens } = createHarness({ textures: true });
+
+    renderer.resize(1_000, 600, 1);
+    renderer.draw(sceneWith(documentWith([brushOperation()])));
+
+    // [0] canvas de capa, [1] buffer y [2] tile de la textura.
+    const tile = offscreens[2];
+
+    if (tile === undefined) {
+      throw new Error('La caché de texturas no creó su tile.');
+    }
+
+    expect([tile.canvas.width, tile.canvas.height]).toEqual([64, 64]);
+
+    renderer.dispose();
+
+    expect([tile.canvas.width, tile.canvas.height]).toEqual([0, 0]);
   });
 });
 
