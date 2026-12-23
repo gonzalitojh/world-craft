@@ -127,7 +127,16 @@ function scaleInput(page: Page): Locator {
   return page.locator('[data-raster-scale="true"]');
 }
 
+async function openScalePopover(page: Page): Promise<void> {
+  const trigger = page.locator('[data-raster-action="metadata"]');
+
+  if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+    await trigger.click();
+  }
+}
+
 async function setScale(page: Page, value: string): Promise<void> {
+  await openScalePopover(page);
   await scaleInput(page).fill(value);
   await scaleInput(page).press('Enter');
 }
@@ -146,6 +155,7 @@ test('editor raster: capas, escala, medida, guardado y reapertura', async ({
 
   // Caso normal a 1024×700: escala y barra de estado dentro del viewport.
   await setViewport(electronApp, page, 1024, 700);
+  await openScalePopover(page);
 
   const root = page.getByTestId('raster-editor');
   const rootBox = await root.boundingBox();
@@ -162,6 +172,9 @@ test('editor raster: capas, escala, medida, guardado y reapertura', async ({
   expect((statusBox?.y ?? 0) + (statusBox?.height ?? 0)).toBeLessThanOrEqual(
     701,
   );
+
+  // El popover se cierra para no tapar las interacciones con el lienzo.
+  await page.keyboard.press('Escape');
 
   await expect(root).toHaveAttribute('data-raster-status', 'empty');
   await expect(page.locator('[data-raster-panel="true"]')).toBeVisible();

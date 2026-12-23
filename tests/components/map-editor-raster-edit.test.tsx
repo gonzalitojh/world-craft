@@ -69,6 +69,21 @@ const DOCUMENT = createEmptyMapDocumentV4();
 const SIZE = DOCUMENT.canvas;
 const VIEWPORT = { width: 1_000, height: 600 };
 
+/** Abre el popover de escala de la cabecera y devuelve su campo. */
+function openScaleField(container: HTMLElement): HTMLInputElement {
+  fireEvent.click(
+    container.querySelector('[data-raster-action="metadata"]') as HTMLElement,
+  );
+
+  const input = container.querySelector('[data-raster-scale="true"]');
+
+  if (input === null) {
+    throw new Error('El campo de escala no está en el popover.');
+  }
+
+  return input as HTMLInputElement;
+}
+
 interface ActiveStatusCase {
   readonly description: string;
   readonly layer: Partial<MapV4Layer>;
@@ -493,9 +508,7 @@ describe('editor raster: escala del lienzo', () => {
     const actions = makeDocumentActions();
 
     const { container } = renderView({ documentActions: actions });
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const input = openScaleField(container);
 
     expect(screen.getByText(COPY.scale.hint)).toBeInTheDocument();
     expect(
@@ -508,14 +521,14 @@ describe('editor raster: escala del lienzo', () => {
     // No se guarda ni se anuncia en cada pulsación.
     expect(actions.setMetersPerPixel).not.toHaveBeenCalled();
 
-    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(actions.setMetersPerPixel).toHaveBeenCalled();
     expect(vi.mocked(actions.setMetersPerPixel).mock.calls.at(-1)?.[0]).toBe(2);
 
     await user.clear(input);
     await user.type(input, '0');
-    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(screen.getByRole('alert')).toHaveTextContent(COPY.scale.invalid);
     expect(input).toHaveAttribute('aria-invalid', 'true');
@@ -526,13 +539,11 @@ describe('editor raster: escala del lienzo', () => {
     const actions = makeDocumentActions();
 
     const { container } = renderView({ documentActions: actions });
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const input = openScaleField(container);
 
     await user.clear(input);
     await user.type(input, '0.000000001');
-    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
 
     expect(screen.getByRole('alert')).toHaveTextContent(COPY.scale.invalid);
     expect(actions.setMetersPerPixel).not.toHaveBeenCalled();
@@ -547,21 +558,55 @@ describe('editor raster: escala del lienzo', () => {
       }),
     });
 
+    openScaleField(container);
+
     expect(
       container.querySelector('[data-raster-scale-summary]'),
     ).toHaveTextContent('< 1 m');
   });
 
-  it('oculta la escala gráfica cuando la cámara no tiene escala válida', () => {
-    renderView({ camera: { centerX: 1_024, centerY: 576, scale: 0 } });
+  it('conserva el borrador al cerrar el popover y lo descarta al cancelar', () => {
+    const actions = makeDocumentActions();
+    const { container } = renderView({ documentActions: actions });
+    let input = openScaleField(container);
+
+    fireEvent.change(input, { target: { value: '3' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
 
     expect(
-      screen.queryByRole('img', { name: /Escala gráfica/ }),
+      screen.queryByRole('group', { name: COPY.scale.title }),
+    ).not.toBeInTheDocument();
+
+    input = openScaleField(container);
+
+    // El borrador sobrevive al cierre: aún no se ha confirmado nada.
+    expect(input).toHaveValue(3);
+    expect(actions.setMetersPerPixel).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-raster-action="scale-cancel"]',
+      ) as HTMLElement,
+    );
+
+    expect(input).toHaveValue(1);
+    expect(actions.setMetersPerPixel).not.toHaveBeenCalled();
+  });
+
+  it('oculta la escala gráfica en el popover cuando la cámara no tiene escala válida', () => {
+    const { container } = renderView({
+      camera: { centerX: 1_024, centerY: 576, scale: 0 },
+    });
+
+    openScaleField(container);
+
+    expect(
+      screen.queryByText(messages.maps.editor.scale.label),
     ).not.toBeInTheDocument();
   });
 
   it('oculta la escala gráfica con metros por píxel no positivos', () => {
-    renderView({
+    const { container } = renderView({
       documentState: makeState({
         document: createEmptyMapDocumentV4({
           canvas: { metersPerPixel: 0 },
@@ -569,8 +614,10 @@ describe('editor raster: escala del lienzo', () => {
       }),
     });
 
+    openScaleField(container);
+
     expect(
-      screen.queryByRole('img', { name: /Escala gráfica/ }),
+      screen.queryByText(messages.maps.editor.scale.label),
     ).not.toBeInTheDocument();
   });
 });
@@ -612,9 +659,7 @@ describe('editor raster: guardado y conflictos', () => {
     const actions = makeDocumentActions();
 
     const { container } = renderView({ documentActions: actions });
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const input = openScaleField(container);
 
     input.focus();
     expect(input).toHaveFocus();
@@ -1082,13 +1127,10 @@ describe('editor raster: página con salida y conflicto', () => {
       </I18nProvider>,
     );
 
-    fireEvent.change(
-      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
-      { target: { value: '2' } },
-    );
-    fireEvent.blur(
-      container.querySelector('[data-raster-scale="true"]') as HTMLInputElement,
-    );
+    const scale = openScaleField(container);
+
+    fireEvent.change(scale, { target: { value: '2' } });
+    fireEvent.keyDown(scale, { key: 'Enter' });
 
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
 
@@ -1128,9 +1170,7 @@ describe('editor raster: página con salida y conflicto', () => {
       </I18nProvider>,
     );
 
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const input = openScaleField(container);
 
     fireEvent.change(input, { target: { value: '5' } });
     input.focus();
@@ -1157,12 +1197,10 @@ describe('editor raster: página con salida y conflicto', () => {
       </I18nProvider>,
     );
 
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const input = openScaleField(container);
 
     fireEvent.change(input, { target: { value: '2' } });
-    fireEvent.blur(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
 
     await waitFor(() => {
       expect(screen.getByTestId('raster-editor')).toHaveAttribute(
@@ -1255,12 +1293,10 @@ describe('editor raster: página con salida y conflicto', () => {
       </I18nProvider>,
     );
 
-    const scale = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const scale = openScaleField(container);
 
     fireEvent.change(scale, { target: { value: '2' } });
-    fireEvent.blur(scale);
+    fireEvent.keyDown(scale, { key: 'Enter' });
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
 
     await waitFor(() => {
@@ -1555,12 +1591,10 @@ describe('editor raster: página con salida y conflicto', () => {
     }
 
     async function makeDirty(container: HTMLElement): Promise<void> {
-      const scale = container.querySelector(
-        '[data-raster-scale="true"]',
-      ) as HTMLInputElement;
+      const scale = openScaleField(container);
 
       fireEvent.change(scale, { target: { value: '2' } });
-      fireEvent.blur(scale);
+      fireEvent.keyDown(scale, { key: 'Enter' });
       await waitFor(() => {
         expect(screen.getByTestId('raster-editor')).toHaveAttribute(
           'data-save-state',
@@ -3041,9 +3075,7 @@ describe('editor raster: deshacer y rehacer', () => {
       documentActions: actions,
     });
 
-    const input = container.querySelector(
-      '[data-raster-scale="true"]',
-    ) as HTMLInputElement;
+    const input = openScaleField(container);
 
     input.focus();
     fireEvent.keyDown(input, { key: 'z', ctrlKey: true });

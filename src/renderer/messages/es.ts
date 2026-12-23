@@ -615,9 +615,9 @@ export const es = {
           `${label} · ${keys}`,
       },
       layers: {
-        title: 'Capas y escala',
+        title: 'Capas',
         orderNote: 'Arriba se pinta encima. Alt+↑/↓ mueve con foco.',
-        panelLabel: 'Capas y escala del lienzo',
+        panelLabel: 'Capas del lienzo',
         summary: (visible: string, total: string): string =>
           `${visible} de ${total} capas visibles`,
         names: {
@@ -659,6 +659,8 @@ export const es = {
         label: 'Metros por píxel',
         unit: 'm/px',
         hint: 'Metros por píxel. Se guarda al confirmar.',
+        apply: 'Aplicar',
+        cancel: 'Cancelar',
         invalid:
           'Escribe un número mayor que cero con hasta seis decimales, por ejemplo 2.',
         committed: (value: string): string =>

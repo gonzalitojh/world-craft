@@ -44,6 +44,7 @@ import {
 import { useFullscreen } from '../hooks/use-fullscreen';
 import { useI18n } from '../i18n/provider';
 import {
+  normalizeRasterScale,
   resolveRasterStampLayerId,
   resolveRasterToolOwnerLayerId,
 } from '../raster/layers';
@@ -70,7 +71,11 @@ import {
   measureRasterArea,
   measureRasterDistance,
 } from '../raster/measure';
-import { formatScaleBarValue } from '../maps/editor/measure';
+import {
+  formatScaleBarValue,
+  type MapMeasureNumberFormat,
+  type MapMeasureUnits,
+} from '../maps/editor/measure';
 import { chooseScaleBar } from '../maps/editor/scale-bar';
 import { Button } from '../components/button';
 import { IconButton } from '../components/icon-button';
@@ -145,9 +150,6 @@ export interface MapEditorRasterViewProps {
 /** Color de las líneas de la rejilla: contenido de color constante. */
 const GRID_MINOR_COLOR = 'rgba(34, 39, 35, 0.16)';
 const GRID_MAJOR_COLOR = 'rgba(34, 39, 35, 0.32)';
-
-/** Altura fija de la escala gráfica sobre el papel, en px. */
-const SCALE_BAR_HEIGHT = 20;
 
 const PAN_STEP = 40;
 const PAN_STEP_LARGE = 160;
@@ -300,6 +302,44 @@ function CaretDownIcon() {
       <path d="m6 8 4 4 4-4" />
     </svg>
   );
+}
+
+/** Convierte el texto del campo de escala a un número positivo, o `null`. */
+function parseScale(raw: string): number | null {
+  const trimmed = raw.trim().replace(',', '.');
+
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const value = Number(trimmed);
+
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Normaliza el texto del campo de escala, o `null` si no es válido. */
+function normalizeScaleText(raw: string): number | null {
+  const parsed = parseScale(raw);
+
+  return parsed === null ? null : normalizeRasterScale(parsed);
+}
+
+/**
+ * Formatea el tamaño del lienzo en el mapa.
+ *
+ * Una escala muy pequeña produciría «0 m»; se muestra «< 1 m» para no dar una
+ * lectura falsa de tamaño cero.
+ */
+function formatCanvasSize(
+  meters: number,
+  format: MapMeasureNumberFormat,
+  units: MapMeasureUnits,
+): string {
+  if (meters > 0 && meters < 1) {
+    return `< 1 ${units.m}`;
+  }
+
+  return formatScaleBarValue(meters, format, units);
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -459,6 +499,14 @@ export function MapEditorRasterView({
   const [layersOpen, setLayersOpen] = useState(true);
   const [propertiesOpen, setPropertiesOpen] = useState(() => measure.active);
   const [metadataOpen, setMetadataOpen] = useState(false);
+  // Borrador del campo de escala. Se conserva al cerrar el popover (Escape o
+  // clic fuera) y solo se descarta al confirmar o cancelar explícitamente.
+  const [scaleDraft, setScaleDraft] = useState<{
+    readonly mapId: string;
+    readonly source: number;
+    readonly text: string;
+  } | null>(null);
+  const [scaleAttempted, setScaleAttempted] = useState(false);
   const [localAnnouncement, setLocalAnnouncement] = useState('');
   const [panning, setPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -498,6 +546,9 @@ export function MapEditorRasterView({
   const propertiesPanelId = useId();
   const propertiesTitleId = useId();
   const metadataPanelId = useId();
+  const scaleInputId = useId();
+  const scaleHelpId = useId();
+  const scaleErrorId = useId();
   // El id de `useId` puede traer caracteres que no son válidos en una
   // referencia `url(#…)`; se sanea para usarlo como id del patrón del damero.
   const erasePatternId = `erase-checker-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -517,6 +568,48 @@ export function MapEditorRasterView({
   const atMax = camera.scale >= maxZoom - 1e-6;
   const movable = ready;
   const measureActive = measure.active;
+
+  const scaleUnits = editorMeasure.unit;
+  const scaleDraftActive =
+    scaleDraft !== null &&
+    scaleDraft.mapId === detail.id &&
+    scaleDraft.source === metersPerPixel;
+  const scaleText = scaleDraftActive ? scaleDraft.text : String(metersPerPixel);
+  const normalizedScale = normalizeScaleText(scaleText);
+  const scaleError =
+    scaleAttempted && scaleDraftActive && normalizedScale === null
+      ? copy.scale.invalid
+      : null;
+  const widthSize = formatCanvasSize(
+    size.width * metersPerPixel,
+    formats.formatNumber,
+    scaleUnits,
+  );
+  const heightSize = formatCanvasSize(
+    size.height * metersPerPixel,
+    formats.formatNumber,
+    scaleUnits,
+  );
+  const scaleSizeSummary = copy.scale.summary(
+    copy.scale.sizeValue(widthSize, heightSize),
+  );
+
+  const commitScale = (): void => {
+    setScaleAttempted(true);
+
+    if (normalizedScale === null) {
+      return;
+    }
+
+    setScaleAttempted(false);
+    setScaleDraft(null);
+    documentActions.setMetersPerPixel(normalizedScale);
+  };
+
+  const cancelScale = (): void => {
+    setScaleAttempted(false);
+    setScaleDraft(null);
+  };
 
   const distance = measureRasterDistance(measure.points, metersPerPixel);
   const area = measureRasterArea(measure.points, metersPerPixel);
@@ -1397,15 +1490,19 @@ export function MapEditorRasterView({
       ) {
         event.preventDefault();
 
-        // Si el campo de escala tiene un borrador, se confirma antes de
-        // guardar; el blur es síncrono y programa el autosave con el valor.
+        // Si el campo de escala tiene un borrador válido, se confirma antes
+        // de guardar para que el guardado incluya el valor escrito.
         const active = window.document.activeElement;
 
         if (
-          active instanceof HTMLElement &&
+          active instanceof HTMLInputElement &&
           active.matches('[data-raster-scale="true"]')
         ) {
-          active.blur();
+          const pending = normalizeScaleText(active.value);
+
+          if (pending !== null) {
+            documentActions.setMetersPerPixel(pending);
+          }
         }
 
         void documentActions.saveNow();
@@ -2247,6 +2344,12 @@ export function MapEditorRasterView({
               >
                 {sizeLabel}
               </span>
+              <span
+                className="wc-raster-editor__meta-item"
+                data-raster-scale-value="true"
+              >
+                {formats.formatNumber(metersPerPixel)} {copy.scale.unit}
+              </span>
               <span className="wc-raster-editor__meta-caret" aria-hidden="true">
                 <CaretDownIcon />
               </span>
@@ -2276,6 +2379,77 @@ export function MapEditorRasterView({
                     </span>
                   </p>
                 ) : null}
+                <p
+                  className="wc-raster-editor__panel-summary"
+                  data-raster-scale-summary
+                >
+                  {scaleSizeSummary}
+                </p>
+                <label className="wc-raster-editor__scale-field">
+                  <span>{copy.scale.label}</span>
+                  <span className="wc-raster-editor__scale-input">
+                    <input
+                      id={scaleInputId}
+                      type="number"
+                      min={0}
+                      step="any"
+                      inputMode="decimal"
+                      value={scaleText}
+                      disabled={!ready}
+                      aria-describedby={`${scaleHelpId}${
+                        scaleError === null ? '' : ` ${scaleErrorId}`
+                      }`}
+                      aria-invalid={scaleError === null ? undefined : true}
+                      data-raster-scale="true"
+                      onChange={(event) => {
+                        setScaleDraft({
+                          mapId: detail.id,
+                          source: metersPerPixel,
+                          text: event.target.value,
+                        });
+                        setScaleAttempted(false);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          commitScale();
+                        }
+                      }}
+                    />
+                    <span aria-hidden="true">{copy.scale.unit}</span>
+                  </span>
+                </label>
+                <p className="wc-raster-editor__panel-hint" id={scaleHelpId}>
+                  {copy.scale.hint}
+                </p>
+                {scaleError === null ? null : (
+                  <p
+                    className="wc-raster-editor__panel-error"
+                    id={scaleErrorId}
+                    role="alert"
+                  >
+                    {scaleError}
+                  </p>
+                )}
+                <div className="wc-raster-editor__scale-actions">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!ready}
+                    data-raster-action="scale-apply"
+                    onClick={commitScale}
+                  >
+                    {copy.scale.apply}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-raster-action="scale-cancel"
+                    onClick={cancelScale}
+                  >
+                    {copy.scale.cancel}
+                  </Button>
+                </div>
               </div>
             ) : null}
           </div>
@@ -2677,48 +2851,6 @@ export function MapEditorRasterView({
                         backgroundSize: gridSize.join(', '),
                       }}
                     />
-                  ) : null}
-                  {ready && scaleBar !== null && scaleLabel !== null ? (
-                    <svg
-                      className="wc-raster-editor__scale-bar"
-                      width={scaleBar.widthPx}
-                      height={SCALE_BAR_HEIGHT}
-                      role="img"
-                      aria-label={editorScale.ariaLabel(scaleLabel)}
-                      focusable="false"
-                    >
-                      <g aria-hidden="true" focusable="false">
-                        <text
-                          className="wc-raster-editor__scale-bar-label"
-                          x={scaleBar.widthPx / 2}
-                          y={11}
-                          textAnchor="middle"
-                        >
-                          {scaleLabel}
-                        </text>
-                        <line
-                          className="wc-raster-editor__scale-bar-line"
-                          x1={1}
-                          y1={17}
-                          x2={scaleBar.widthPx - 1}
-                          y2={17}
-                        />
-                        <line
-                          className="wc-raster-editor__scale-bar-line"
-                          x1={1}
-                          y1={12}
-                          x2={1}
-                          y2={17}
-                        />
-                        <line
-                          className="wc-raster-editor__scale-bar-line"
-                          x1={scaleBar.widthPx - 1}
-                          y1={12}
-                          x2={scaleBar.widthPx - 1}
-                          y2={17}
-                        />
-                      </g>
-                    </svg>
                   ) : null}
                 </div>
 
@@ -3443,7 +3575,6 @@ export function MapEditorRasterView({
                 >
                   <RasterLayersPanel
                     layers={mapDocument.layers}
-                    canvas={mapDocument.canvas}
                     activeLayerId={activeLayerId}
                     activeLayerStatus={activeLayerStatus}
                     onSelectLayer={documentActions.setActiveLayer}
@@ -3452,7 +3583,6 @@ export function MapEditorRasterView({
                     onOpacityChange={documentActions.setLayerOpacity}
                     onOpacityCommit={documentActions.announceLayerOpacity}
                     onMove={documentActions.moveLayer}
-                    onMetersPerPixelChange={documentActions.setMetersPerPixel}
                   />
                 </div>
               ) : null}

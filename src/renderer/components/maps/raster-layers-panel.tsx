@@ -1,39 +1,27 @@
 /**
- * Panel de capas y escala del editor raster v4 (#191).
+ * Panel de capas del editor raster v4 (#191).
  *
  * Presenta las seis capas canónicas en orden de pintado inverso (la primera
  * fila queda encima). No crea, renombra ni borra capas: solo selección,
  * visibilidad, bloqueo, opacidad y orden. El estado nunca depende solo del
  * color: cada fila lleva texto, atributos `data-*` y nombres accesibles. La
- * sección de escala edita `canvas.metersPerPixel` y resume el tamaño del
- * lienzo en el mapa.
+ * escala del lienzo vive en el popover de metadatos de la cabecera.
  */
-import { useId, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 
 import type {
   MapV4Layer,
   MapV4LayerId,
-  MapV4Canvas,
 } from '../../../shared/maps/document-v4';
 import type { RasterActiveLayerStatus } from '../../hooks/use-raster-editor';
 import { useI18n } from '../../i18n/provider';
-import {
-  formatScaleBarValue,
-  type MapMeasureNumberFormat,
-  type MapMeasureUnits,
-} from '../../maps/editor/measure';
-import {
-  normalizeRasterScale,
-  type RasterLayerDirection,
-} from '../../raster/layers';
+import type { RasterLayerDirection } from '../../raster/layers';
 import { Button } from '../button';
 import { IconButton } from '../icon-button';
 import { EyeIcon, EyeOffIcon, LockIcon, UnlockIcon } from './map-icons';
 
 export interface RasterLayersPanelProps {
   readonly layers: readonly MapV4Layer[];
-  readonly canvas: MapV4Canvas;
   /** Capa que recibirá las próximas acciones de dibujo. */
   readonly activeLayerId: MapV4LayerId;
   /** Editabilidad derivada de la capa activa según el documento actual. */
@@ -48,7 +36,6 @@ export interface RasterLayersPanelProps {
     layerId: MapV4LayerId,
     direction: RasterLayerDirection,
   ) => void;
-  readonly onMetersPerPixelChange: (metersPerPixel: number) => void;
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -61,40 +48,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** Convierte el texto del campo a un número positivo, o `null` si no lo es. */
-function parseScale(raw: string): number | null {
-  const trimmed = raw.trim().replace(',', '.');
-
-  if (trimmed.length === 0) {
-    return null;
-  }
-
-  const value = Number(trimmed);
-
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-/**
- * Formatea el tamaño del lienzo en el mapa.
- *
- * Una escala muy pequeña produciría «0 m»; se muestra «< 1 m» para no dar una
- * lectura falsa de tamaño cero.
- */
-function formatCanvasSize(
-  meters: number,
-  format: MapMeasureNumberFormat,
-  units: MapMeasureUnits,
-): string {
-  if (meters > 0 && meters < 1) {
-    return `< 1 ${units.m}`;
-  }
-
-  return formatScaleBarValue(meters, format, units);
-}
-
 export function RasterLayersPanel({
   layers,
-  canvas,
   activeLayerId,
   activeLayerStatus,
   onSelectLayer,
@@ -103,60 +58,11 @@ export function RasterLayersPanel({
   onOpacityChange,
   onOpacityCommit,
   onMove,
-  onMetersPerPixelChange,
 }: RasterLayersPanelProps) {
   const { messages, formats } = useI18n();
   const copy = messages.maps.raster;
-  const units = messages.maps.editor.measure.unit;
-  const scaleId = useId();
-  const scaleHelpId = useId();
-  const scaleErrorId = useId();
-  const [scaleDraft, setScaleDraft] = useState<{
-    readonly source: number;
-    readonly text: string;
-  } | null>(null);
-  const [scaleAttempted, setScaleAttempted] = useState(false);
-
-  // El campo es controlado por un borrador local. Si la escala guardada cambia
-  // (por recarga o copia), el borrador deja de aplicar y se muestra el valor
-  // nuevo sin un efecto que provoque renders en cascada.
-  const draftActive =
-    scaleDraft !== null && scaleDraft.source === canvas.metersPerPixel;
-  const scaleText = draftActive
-    ? scaleDraft.text
-    : String(canvas.metersPerPixel);
-  const parsedScale = parseScale(scaleText);
-  const normalizedScale =
-    parsedScale === null ? null : normalizeRasterScale(parsedScale);
-  // El error aparece solo tras intentar confirmar o salir del campo.
-  const scaleError =
-    scaleAttempted && draftActive && normalizedScale === null
-      ? copy.scale.invalid
-      : null;
-
   const frontToBack = [...layers].reverse();
   const visibleCount = layers.filter((layer) => layer.visible).length;
-  const widthSize = formatCanvasSize(
-    canvas.width * canvas.metersPerPixel,
-    formats.formatNumber,
-    units,
-  );
-  const heightSize = formatCanvasSize(
-    canvas.height * canvas.metersPerPixel,
-    formats.formatNumber,
-    units,
-  );
-
-  const commitScale = (): void => {
-    setScaleAttempted(true);
-
-    if (normalizedScale === null) {
-      return;
-    }
-
-    setScaleAttempted(false);
-    onMetersPerPixelChange(normalizedScale);
-  };
 
   const handleRowKeyDown = (
     event: KeyboardEvent<HTMLLIElement>,
@@ -374,64 +280,6 @@ export function RasterLayersPanel({
             );
           })}
         </ul>
-      </section>
-
-      <section
-        className="wc-raster-editor__panel-section wc-raster-editor__panel-scale"
-        aria-labelledby={`${scaleId}-title`}
-      >
-        <h3 className="wc-raster-editor__panel-title" id={`${scaleId}-title`}>
-          {copy.scale.title}
-        </h3>
-        <label className="wc-raster-editor__scale-field">
-          <span>{copy.scale.label}</span>
-          <span className="wc-raster-editor__scale-input">
-            <input
-              id={scaleId}
-              type="number"
-              min={0}
-              step="any"
-              inputMode="decimal"
-              value={scaleText}
-              aria-describedby={`${scaleHelpId}${scaleError === null ? '' : ` ${scaleErrorId}`}`}
-              aria-invalid={scaleError === null ? undefined : true}
-              data-raster-scale="true"
-              onChange={(event) => {
-                setScaleDraft({
-                  source: canvas.metersPerPixel,
-                  text: event.target.value,
-                });
-                setScaleAttempted(false);
-              }}
-              onBlur={commitScale}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  commitScale();
-                }
-              }}
-            />
-            <span aria-hidden="true">{copy.scale.unit}</span>
-          </span>
-        </label>
-        <p className="wc-raster-editor__panel-hint" id={scaleHelpId}>
-          {copy.scale.hint}
-        </p>
-        {scaleError === null ? null : (
-          <p
-            className="wc-raster-editor__panel-error"
-            id={scaleErrorId}
-            role="alert"
-          >
-            {scaleError}
-          </p>
-        )}
-        <p
-          className="wc-raster-editor__panel-summary"
-          data-raster-scale-summary
-        >
-          {copy.scale.summary(copy.scale.sizeValue(widthSize, heightSize))}
-        </p>
       </section>
     </aside>
   );

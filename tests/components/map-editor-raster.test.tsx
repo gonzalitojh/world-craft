@@ -530,19 +530,8 @@ describe('editor raster: escala gráfica', () => {
     );
   }
 
-  function scaleBar() {
-    const svg = screen.getByRole('img', { name: /^Escala gráfica: / });
-    const label = svg.querySelector('.wc-raster-editor__scale-bar-label');
-
-    return {
-      svg,
-      label: label?.textContent ?? '',
-      width: Number(svg.getAttribute('width')),
-    };
-  }
-
-  /** Barra esperada con la misma lógica pura que usa la vista. */
-  function expectedScaleBar(metersPerPixel: number, scale: number) {
+  /** Etiqueta esperada con la misma lógica pura que usa la vista. */
+  function expectedScaleLabel(metersPerPixel: number, scale: number) {
     const bar = chooseScaleBar(metersPerPixel / scale);
 
     if (bar === null) {
@@ -551,100 +540,69 @@ describe('editor raster: escala gráfica', () => {
       );
     }
 
-    return {
-      label: formatScaleBarValue(
-        bar.meters,
-        FORMATS.formatNumber,
-        messages.maps.editor.measure.unit,
-      ),
-      width: bar.widthPx,
-    };
+    return formatScaleBarValue(
+      bar.meters,
+      FORMATS.formatNumber,
+      messages.maps.editor.measure.unit,
+    );
   }
 
-  it('pinta la escala como imagen accesible dentro del papel', () => {
-    const { container } = render(view(camera));
-    const { svg, label, width } = scaleBar();
-
-    expect(svg).toHaveAttribute(
-      'aria-label',
-      messages.maps.editor.scale.ariaLabel(label),
+  function openPopover(container: HTMLElement): void {
+    fireEvent.click(
+      container.querySelector('[data-raster-action="metadata"]') as HTMLElement,
     );
-    expect(label.trim()).not.toBe('');
-    expect(width).toBeGreaterThanOrEqual(64);
-    expect(width).toBeLessThanOrEqual(144);
+  }
 
+  it('no pinta la escala gráfica sobre el papel', () => {
+    const { container } = render(view(camera));
     const paper = container.querySelector('.wc-raster-editor__paper');
 
     expect(paper).not.toBeNull();
-    expect(paper).toContainElement(svg);
-    expect(paper).not.toHaveAttribute('aria-hidden');
+    expect(paper?.querySelector('.wc-raster-editor__scale-bar')).toBeNull();
+    expect(
+      screen.queryByRole('img', { name: /^Escala gráfica: / }),
+    ).not.toBeInTheDocument();
   });
 
-  it('recalcula la barra al cambiar el zoom y mantiene el ancho en rango', () => {
+  it('recalcula la escala del popover al cambiar el zoom', () => {
     const zoomedScale = camera.scale * 2;
-    const { rerender } = render(view(camera));
-    const before = scaleBar();
-    const initial = expectedScaleBar(
-      DOCUMENT.canvas.metersPerPixel,
-      camera.scale,
-    );
+    const { container, rerender } = render(view(camera));
 
-    expect(before.label).toBe(initial.label);
-    expect(before.svg).toHaveAttribute('width', String(initial.width));
+    openPopover(container);
+
+    expect(
+      screen.getByText(
+        expectedScaleLabel(DOCUMENT.canvas.metersPerPixel, camera.scale),
+      ),
+    ).toBeInTheDocument();
 
     rerender(view({ ...camera, scale: zoomedScale }));
 
-    const after = scaleBar();
-    const expected = expectedScaleBar(
-      DOCUMENT.canvas.metersPerPixel,
-      zoomedScale,
-    );
-
-    expect(after.label).toBe(expected.label);
-    expect(after.svg).toHaveAttribute(
-      'aria-label',
-      messages.maps.editor.scale.ariaLabel(expected.label),
-    );
-    expect(after.svg).toHaveAttribute('width', String(expected.width));
-    expect(after.width).toBeGreaterThanOrEqual(64);
-    expect(after.width).toBeLessThanOrEqual(144);
-    expect([after.label, after.width]).not.toEqual([
-      before.label,
-      before.width,
-    ]);
+    expect(
+      screen.getByText(
+        expectedScaleLabel(DOCUMENT.canvas.metersPerPixel, zoomedScale),
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('actualiza el texto accesible y el ancho al cambiar la escala del documento', () => {
+  it('actualiza el resumen al cambiar la escala del documento', () => {
     const metersPerPixel = DOCUMENT.canvas.metersPerPixel * 2;
     const document = createEmptyMapDocumentV4({ canvas: { metersPerPixel } });
-    const { rerender } = render(view(camera));
-    const before = scaleBar();
+    const { container, rerender } = render(view(camera));
+
+    openPopover(container);
+
+    expect(
+      screen.getByText(
+        expectedScaleLabel(DOCUMENT.canvas.metersPerPixel, camera.scale),
+      ),
+    ).toBeInTheDocument();
 
     rerender(view(camera, makeDocumentState({ document })));
 
-    const after = scaleBar();
-    const expected = expectedScaleBar(metersPerPixel, camera.scale);
-
-    expect(after.label).toBe(expected.label);
-    expect(after.svg).toHaveAttribute(
-      'aria-label',
-      messages.maps.editor.scale.ariaLabel(expected.label),
-    );
-    expect(after.svg).toHaveAttribute('width', String(expected.width));
-    expect(after.width).toBeGreaterThanOrEqual(64);
-    expect(after.width).toBeLessThanOrEqual(144);
-    expect([after.label, after.width]).not.toEqual([
-      before.label,
-      before.width,
-    ]);
-  });
-
-  it('no pinta la escala fuera de los estados listos para pintar', () => {
-    renderView({ status: 'loading' });
-
     expect(
-      screen.queryByRole('img', { name: /Escala gráfica/ }),
-    ).not.toBeInTheDocument();
+      screen.getByText(expectedScaleLabel(metersPerPixel, camera.scale)),
+    ).toBeInTheDocument();
   });
 });
 
@@ -1510,7 +1468,11 @@ describe('editor raster: cabecera compacta', () => {
       screen.getByRole('group', { name: COPY.scale.title }),
     ).toBeInTheDocument();
 
-    await user.tab();
+    // El popover contiene campo, aplicar y cancelar: el foco sale del
+    // contenedor tras recorrerlos.
+    for (let step = 0; step < 4; step += 1) {
+      await user.tab();
+    }
 
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(
