@@ -11,6 +11,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -27,8 +28,15 @@ import {
   type MapV4Point,
   type MapV4StampKind,
 } from '../../shared/maps/document-v4';
-import { operationBoundsV4 } from '../../shared/maps/geometry-v4';
 import {
+  expandBoundsV4,
+  operationBoundsV4,
+  pointsBoundsV4,
+  type MapV4Rect,
+} from '../../shared/maps/geometry-v4';
+import { scatterMapV4Stamps } from '../../shared/maps/scatter-v4';
+import {
+  type RasterAreaBrushConfig,
   type RasterCapacityQuota,
   type RasterEditorActions,
   type RasterEditorState,
@@ -151,6 +159,49 @@ const ERASER_PREVIEW_COLOR = '#b3261e';
 const PATH_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('path');
 const LABEL_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('label');
 
+/** Herramienta de la brocha de área: reparte sellos o borra lo intersectado. */
+type RasterAreaTool = 'paint' | 'erase';
+
+/**
+ * Configuración inicial de la brocha de área.
+ *
+ * Atada al contrato v4: densidad en sellos por cada 1 000 px², radio y
+ * separación en píxeles del documento, escalas positivas con la máxima nunca
+ * menor que la mínima y semilla entera de 32 bits (el reparto la trunca con
+ * `>>> 0`).
+ */
+const AREA_BRUSH_DEFAULTS = Object.freeze({
+  stamp: 'forest',
+  density: 12,
+  radius: 24,
+  minScale: 0.6,
+  maxScale: 1.4,
+  minSeparation: 12,
+  seed: 1,
+} as const);
+
+/*
+ * Límites de la interfaz de la brocha de área.
+ *
+ * El tamaño de un sello v4 es `radio × escala × 2` y no puede superar 4 096 px:
+ * con radio ≤ 256 y escala ≤ 4 el máximo posible es 2 048 px, holgado. La
+ * escala mínima se mantiene > 0 y nunca mayor que la máxima porque
+ * `scatterMapV4Stamps` rechaza rangos invertidos o no positivos.
+ */
+const AREA_RADIUS_MIN = 1;
+const AREA_RADIUS_MAX = 256;
+const AREA_DENSITY_MIN = 0;
+const AREA_DENSITY_MAX = 100;
+const AREA_SCALE_MIN = 0.1;
+const AREA_SCALE_MAX = 4;
+const AREA_SEPARATION_MIN = 0;
+const AREA_SEPARATION_MAX = 256;
+const AREA_SEED_MIN = 0;
+const AREA_SEED_MAX = 0xffffffff;
+
+/** Tope de círculos dibujados en la previsualización por rendimiento. */
+const AREA_PREVIEW_MAX_STAMPS = 600;
+
 /**
  * Etiquetas provisionales del aviso de capacidad.
  *
@@ -207,6 +258,94 @@ function isInsideDocument(
   );
 }
 
+/**
+ * Acota un valor al rango indicado.
+ *
+ * Devuelve `null` para valores no finitos: los setters ignoran el cambio en
+ * lugar de propagar `NaN` al reparto de sellos.
+ */
+function clampAreaValue(
+  value: number,
+  min: number,
+  max: number,
+): number | null {
+  if (!Number.isFinite(value)) {
+    return null;
+  }
+
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Recorta un rectángulo a los límites del canvas.
+ *
+ * Replica el recorte del commit de la brocha de área: devuelve `null` si no
+ * queda ancho o alto positivos, por ejemplo con un gesto pegado al borde.
+ */
+function clipAreaToCanvas(
+  rect: MapV4Rect,
+  width: number,
+  height: number,
+): MapV4Rect | null {
+  const left = Math.max(0, rect.x);
+  const top = Math.max(0, rect.y);
+  const right = Math.min(width, rect.x + rect.width);
+  const bottom = Math.min(height, rect.y + rect.height);
+
+  if (right - left <= 0 || bottom - top <= 0) {
+    return null;
+  }
+
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+interface AreaRangeControlProps {
+  /** Identificador del control para los tests (`data-raster-area`). */
+  readonly id: string;
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly valueText: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: number) => void;
+}
+
+/** Control deslizante etiquetado de la brocha de área. */
+function AreaRangeControl({
+  id,
+  label,
+  value,
+  min,
+  max,
+  step,
+  valueText,
+  disabled,
+  onChange,
+}: AreaRangeControlProps) {
+  return (
+    <label>
+      <span>{label}</span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={label}
+        aria-valuetext={valueText}
+        data-raster-area={id}
+        disabled={disabled}
+        onChange={(event) => {
+          onChange(Number(event.target.value));
+        }}
+      />
+      <span aria-hidden="true">{valueText}</span>
+    </label>
+  );
+}
+
 export function MapEditorRasterView({
   detail,
   status,
@@ -237,6 +376,7 @@ export function MapEditorRasterView({
     stroke,
     path,
     erase,
+    area: areaGesture,
     brush,
     activeLayerId,
     activeLayerStatus,
@@ -255,6 +395,10 @@ export function MapEditorRasterView({
   const [labelText, setLabelText] = useState('');
   const [labelError, setLabelError] = useState(false);
   const [eraseMode, setEraseMode] = useState(false);
+  const [areaMode, setAreaMode] = useState(false);
+  const [areaTool, setAreaTool] = useState<RasterAreaTool>('paint');
+  const [areaConfig, setAreaConfig] =
+    useState<RasterAreaBrushConfig>(AREA_BRUSH_DEFAULTS);
   const [activeAsset, setActiveAsset] = useState<MapAssetSummary | null>(null);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -265,8 +409,10 @@ export function MapEditorRasterView({
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
   const erasePointerRef = useRef<number | null>(null);
+  const areaPointerRef = useRef<number | null>(null);
   const stampPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const labelPreviousLayerRef = useRef<MapV4LayerId | null>(null);
+  const areaPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const strokeQueueRef = useRef<MapV4Point[]>([]);
   const strokeFrameRef = useRef<number | null>(null);
   const helpId = useId();
@@ -274,6 +420,7 @@ export function MapEditorRasterView({
   const actualSizeHintId = useId();
   const saveConflictHintId = useId();
   const labelErrorId = useId();
+  const areaLayerHintId = useId();
   // El id de `useId` puede traer caracteres que no son válidos en una
   // referencia `url(#…)`; se sanea para usarlo como id del patrón del damero.
   const erasePatternId = `erase-checker-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -428,6 +575,16 @@ export function MapEditorRasterView({
             : CAPACITY_WARNING_SUFFIX
         }`;
   const capacityFull = capacity.level === 'full';
+  // Capa que recibirá los sellos de la brocha de área y si admite dibujo.
+  const areaLayerId = resolveRasterStampLayerId(areaConfig.stamp);
+  const areaLayer = mapDocument.layers.find(
+    (layer) => layer.id === areaLayerId,
+  );
+  const areaLayerEditable =
+    areaLayer !== undefined &&
+    areaLayer.visible === true &&
+    areaLayer.locked === false;
+  const areaControlsDisabled = !ready || capacityFull || !areaLayerEditable;
 
   const focusSurface = useCallback((): void => {
     surfaceRef.current?.focus();
@@ -518,6 +675,42 @@ export function MapEditorRasterView({
     setEraseMode(false);
   }, [clearEraseGesture]);
 
+  /**
+   * Sale de la brocha de área y descarta cualquier gesto pendiente.
+   *
+   * Cancela el reparto en curso y, si el modo borrar de la brocha reutilizaba
+   * el gesto de borrado, lo descarta también. Solo restaura la capa anterior
+   * cuando la activa sigue siendo la del sello: si el usuario eligió otra, su
+   * elección manda.
+   */
+  const leaveAreaMode = useCallback((): void => {
+    areaPointerRef.current = null;
+    documentActions.cancelArea();
+
+    if (erasePointerRef.current !== null) {
+      clearEraseGesture();
+    }
+
+    const previousLayer = areaPreviousLayerRef.current;
+
+    if (
+      areaMode &&
+      activeLayerId === resolveRasterStampLayerId(areaConfig.stamp) &&
+      previousLayer !== null
+    ) {
+      documentActions.setActiveLayer(previousLayer);
+    }
+
+    areaPreviousLayerRef.current = null;
+    setAreaMode(false);
+  }, [
+    activeLayerId,
+    areaConfig.stamp,
+    areaMode,
+    clearEraseGesture,
+    documentActions,
+  ]);
+
   // El campo de texto es la entrada principal del modo Etiqueta: al activarlo
   // se lleva el foco allí para poder escribir sin un clic extra.
   useEffect(() => {
@@ -527,6 +720,7 @@ export function MapEditorRasterView({
   }, [labelMode]);
 
   const toggleMeasure = useCallback((): void => {
+    leaveAreaMode();
     leaveLabelMode();
     leaveStampMode();
     leaveEraseMode();
@@ -546,6 +740,7 @@ export function MapEditorRasterView({
   }, [
     documentActions,
     focusSurface,
+    leaveAreaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -553,6 +748,8 @@ export function MapEditorRasterView({
   ]);
 
   const toggleErase = useCallback((): void => {
+    leaveAreaMode();
+
     if (eraseMode) {
       leaveEraseMode();
 
@@ -574,6 +771,7 @@ export function MapEditorRasterView({
   }, [
     documentActions,
     eraseMode,
+    leaveAreaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -583,6 +781,7 @@ export function MapEditorRasterView({
   ]);
 
   const toggleStamp = (kind: MapV4StampKind): void => {
+    leaveAreaMode();
     leaveEraseMode();
 
     if (stampKind === kind) {
@@ -617,6 +816,7 @@ export function MapEditorRasterView({
   };
 
   const togglePath = useCallback((): void => {
+    leaveAreaMode();
     leaveEraseMode();
 
     if (pathActive) {
@@ -642,6 +842,7 @@ export function MapEditorRasterView({
   }, [
     documentActions,
     focusSurface,
+    leaveAreaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -651,6 +852,7 @@ export function MapEditorRasterView({
   ]);
 
   const toggleLabel = useCallback((): void => {
+    leaveAreaMode();
     leaveEraseMode();
 
     if (labelMode) {
@@ -689,6 +891,7 @@ export function MapEditorRasterView({
     activeLayerId,
     documentActions,
     labelMode,
+    leaveAreaMode,
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
@@ -697,6 +900,245 @@ export function MapEditorRasterView({
     stampKind,
     toggleMeasure,
   ]);
+
+  /**
+   * Activa o desactiva la brocha de área.
+   *
+   * Sigue el patrón de Etiqueta: antes de salir de los modos activos se
+   * calcula la capa que había debajo (la previa del sello o de la etiqueta si
+   * procede) para restaurarla al desactivar la brocha.
+   */
+  const toggleArea = useCallback((): void => {
+    if (areaMode) {
+      leaveAreaMode();
+      announce(copy.area.announcedDeactivated);
+
+      return;
+    }
+
+    const baseLayer =
+      stampKind !== null && stampPreviousLayerRef.current !== null
+        ? stampPreviousLayerRef.current
+        : labelMode && labelPreviousLayerRef.current !== null
+          ? labelPreviousLayerRef.current
+          : activeLayerId;
+
+    leaveStampMode();
+    leaveLabelMode();
+    leaveEraseMode();
+
+    if (measure.active) {
+      toggleMeasure();
+    }
+
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
+    areaPreviousLayerRef.current = baseLayer;
+    setAreaMode(true);
+    documentActions.setActiveLayer(resolveRasterStampLayerId(areaConfig.stamp));
+
+    if (!isEditableTarget(window.document.activeElement)) {
+      focusSurface();
+    }
+
+    announce(copy.area.announcedActivated);
+  }, [
+    activeLayerId,
+    announce,
+    areaConfig.stamp,
+    areaMode,
+    copy.area,
+    documentActions,
+    focusSurface,
+    labelMode,
+    leaveAreaMode,
+    leaveEraseMode,
+    leaveLabelMode,
+    leaveStampMode,
+    measure.active,
+    pathActive,
+    stampKind,
+    toggleMeasure,
+  ]);
+
+  const setAreaStamp = useCallback(
+    (kind: MapV4StampKind): void => {
+      setAreaConfig((current) => ({ ...current, stamp: kind }));
+      // La brocha pinta en la capa del sello: al cambiarlo, se selecciona la
+      // nueva para que el panel y el borrado apunten al mismo sitio.
+      documentActions.setActiveLayer(resolveRasterStampLayerId(kind));
+    },
+    [documentActions],
+  );
+
+  const setAreaRadius = useCallback((value: number): void => {
+    const next = clampAreaValue(value, AREA_RADIUS_MIN, AREA_RADIUS_MAX);
+
+    if (next === null) {
+      return;
+    }
+
+    setAreaConfig((current) => ({ ...current, radius: next }));
+  }, []);
+
+  const setAreaDensity = useCallback((value: number): void => {
+    const next = clampAreaValue(value, AREA_DENSITY_MIN, AREA_DENSITY_MAX);
+
+    if (next === null) {
+      return;
+    }
+
+    setAreaConfig((current) => ({ ...current, density: next }));
+  }, []);
+
+  const setAreaMinScale = useCallback((value: number): void => {
+    const next = clampAreaValue(value, AREA_SCALE_MIN, AREA_SCALE_MAX);
+
+    if (next === null) {
+      return;
+    }
+
+    // La escala máxima nunca queda por debajo de la mínima.
+    setAreaConfig((current) => ({
+      ...current,
+      minScale: next,
+      maxScale: Math.max(current.maxScale, next),
+    }));
+  }, []);
+
+  const setAreaMaxScale = useCallback((value: number): void => {
+    const next = clampAreaValue(value, AREA_SCALE_MIN, AREA_SCALE_MAX);
+
+    if (next === null) {
+      return;
+    }
+
+    // La escala mínima nunca queda por encima de la máxima.
+    setAreaConfig((current) => ({
+      ...current,
+      maxScale: next,
+      minScale: Math.min(current.minScale, next),
+    }));
+  }, []);
+
+  const setAreaSeparation = useCallback((value: number): void => {
+    const next = clampAreaValue(
+      value,
+      AREA_SEPARATION_MIN,
+      AREA_SEPARATION_MAX,
+    );
+
+    if (next === null) {
+      return;
+    }
+
+    setAreaConfig((current) => ({ ...current, minSeparation: next }));
+  }, []);
+
+  const setAreaSeed = useCallback((value: number): void => {
+    const next = clampAreaValue(value, AREA_SEED_MIN, AREA_SEED_MAX);
+
+    if (next === null) {
+      return;
+    }
+
+    setAreaConfig((current) => ({ ...current, seed: Math.trunc(next) }));
+  }, []);
+
+  /** Avanza la semilla con un paso LCG determinista y la anuncia. */
+  const regenerateAreaSeed = useCallback((): void => {
+    // La misma semilla da siempre la misma siguiente: la secuencia es
+    // reproducible y testeable.
+    const next = (Math.imul(areaConfig.seed >>> 0, 1664525) + 1013904223) >>> 0;
+
+    setAreaConfig((current) => ({ ...current, seed: next }));
+    announce(copy.area.announcedSeed(formats.formatNumber(next)));
+  }, [announce, areaConfig.seed, copy.area, formats]);
+
+  const changeAreaTool = useCallback(
+    (tool: RasterAreaTool): void => {
+      setAreaTool(tool);
+      announce(
+        copy.area.announcedMode(
+          tool === 'paint' ? copy.area.paint : copy.area.erase,
+        ),
+      );
+    },
+    [announce, copy.area],
+  );
+
+  /**
+   * Previsualización del reparto de la brocha de área.
+   *
+   * Usa `area.brush` (la configuración capturada al iniciar el gesto) y no la
+   * selección actual: la previsualización y el commit deben compartir semilla y
+   * parámetros. Solo se calcula en el modo pintar con un gesto activo.
+   */
+  const areaPreview = useMemo(() => {
+    const brushSnapshot = areaGesture.brush;
+
+    if (
+      !areaMode ||
+      areaTool !== 'paint' ||
+      !areaGesture.active ||
+      brushSnapshot === null
+    ) {
+      return null;
+    }
+
+    const bounds = pointsBoundsV4(areaGesture.points);
+
+    if (bounds === null) {
+      return null;
+    }
+
+    const rect = clipAreaToCanvas(
+      expandBoundsV4(bounds, brushSnapshot.radius),
+      size.width,
+      size.height,
+    );
+
+    if (rect === null) {
+      return null;
+    }
+
+    return {
+      area: rect,
+      ...scatterMapV4Stamps({ area: rect, ...brushSnapshot }),
+    };
+  }, [
+    areaGesture.active,
+    areaGesture.brush,
+    areaGesture.points,
+    areaMode,
+    areaTool,
+    size.height,
+    size.width,
+  ]);
+
+  const areaPreviewRect =
+    areaPreview === null
+      ? null
+      : (() => {
+          const topLeft = documentToScreen(camera, viewport, {
+            x: areaPreview.area.x,
+            y: areaPreview.area.y,
+          });
+          const bottomRight = documentToScreen(camera, viewport, {
+            x: areaPreview.area.x + areaPreview.area.width,
+            y: areaPreview.area.y + areaPreview.area.height,
+          });
+
+          return {
+            x: topLeft.x,
+            y: topLeft.y,
+            width: bottomRight.x - topLeft.x,
+            height: bottomRight.y - topLeft.y,
+          };
+        })();
+  const areaStampRadius = areaGesture.brush?.radius ?? 0;
 
   const moveMeasureCursor = useCallback(
     (deltaX: number, deltaY: number): void => {
@@ -840,6 +1282,13 @@ export function MapEditorRasterView({
         return;
       }
 
+      if (!modifier && !event.altKey && event.key === 'Escape' && areaMode) {
+        event.preventDefault();
+        leaveAreaMode();
+
+        return;
+      }
+
       if (!modifier && !event.altKey && event.key === 'Escape' && eraseMode) {
         event.preventDefault();
         leaveEraseMode();
@@ -878,9 +1327,11 @@ export function MapEditorRasterView({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [
+    areaMode,
     documentActions,
     eraseMode,
     labelMode,
+    leaveAreaMode,
     leaveEraseMode,
     leaveLabelMode,
     measureActive,
@@ -1013,12 +1464,13 @@ export function MapEditorRasterView({
   const handlePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
-    // Un gesto a la vez: con trazo, borrado o paneo en curso se ignoran nuevos
-    // pulsos.
+    // Un gesto a la vez: con trazo, borrado, área o paneo en curso se ignoran
+    // nuevos pulsos.
     if (
       !movable ||
       strokePointerRef.current !== null ||
       erasePointerRef.current !== null ||
+      areaPointerRef.current !== null ||
       panOriginRef.current !== null ||
       (event.button !== 0 && event.button !== 1)
     ) {
@@ -1044,8 +1496,13 @@ export function MapEditorRasterView({
       return;
     }
 
-    // El borrado libera capacidad: se atiende antes del aviso de cuota llena.
-    if (eraseMode && event.button === 0 && !panWithButton) {
+    // El borrado (de la herramienta o del modo borrar de la brocha de área)
+    // libera capacidad: se atiende antes del aviso de cuota llena.
+    if (
+      (eraseMode || (areaMode && areaTool === 'erase')) &&
+      event.button === 0 &&
+      !panWithButton
+    ) {
       const point = pointerToDocument(event);
 
       event.preventDefault();
@@ -1057,7 +1514,11 @@ export function MapEditorRasterView({
 
       // La capa activa debe existir, ser visible y no estar bloqueada.
       if (activeLayerStatus !== 'editable') {
-        announce(copy.layers.notEditable);
+        announce(
+          areaMode && areaTool === 'erase'
+            ? copy.area.layerUnavailable(copy.layers.names[activeLayerId])
+            : copy.layers.notEditable,
+        );
 
         return;
       }
@@ -1065,6 +1526,42 @@ export function MapEditorRasterView({
       erasePointerRef.current = event.pointerId;
       event.currentTarget.setPointerCapture?.(event.pointerId);
       documentActions.beginErase(point);
+
+      return;
+    }
+
+    // Brocha de área en modo pintar: inicia el gesto que repartirá sellos al
+    // soltar. Se comprueba la capa del sello y la capacidad antes de empezar.
+    if (
+      areaMode &&
+      areaTool === 'paint' &&
+      event.button === 0 &&
+      !panWithButton
+    ) {
+      const point = pointerToDocument(event);
+
+      event.preventDefault();
+      event.currentTarget.focus({ preventScroll: true });
+
+      if (!isInsideDocument(point, size)) {
+        return;
+      }
+
+      if (!areaLayerEditable) {
+        announce(copy.area.layerUnavailable(copy.layers.names[areaLayerId]));
+
+        return;
+      }
+
+      if (capacityFull) {
+        announce(capacityNotice);
+
+        return;
+      }
+
+      areaPointerRef.current = event.pointerId;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      documentActions.beginArea(areaConfig, point);
 
       return;
     }
@@ -1178,6 +1675,12 @@ export function MapEditorRasterView({
       return;
     }
 
+    if (areaPointerRef.current === event.pointerId) {
+      documentActions.addAreaPoints(pointerSamplesToDocument(event));
+
+      return;
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       enqueueStrokePoints(pointerSamplesToDocument(event));
     }
@@ -1199,6 +1702,22 @@ export function MapEditorRasterView({
       // Un único commit por gesto: el hook agrupa todo el borrado en un paso
       // de undo/redo y descarta las operaciones de otras capas.
       documentActions.commitErase();
+
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
+        event.currentTarget.releasePointerCapture?.(event.pointerId);
+      }
+
+      return;
+    }
+
+    if (areaPointerRef.current === event.pointerId) {
+      // La ref se limpia antes de liberar la captura para que el
+      // `lostpointercapture` posterior no cancele el gesto ya confirmado.
+      areaPointerRef.current = null;
+      documentActions.addAreaPoints(pointerSamplesToDocument(event));
+      // Un único commit por gesto: el hook reparte los sellos y los agrupa en
+      // un solo paso de undo/redo.
+      documentActions.commitArea();
 
       if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
         event.currentTarget.releasePointerCapture?.(event.pointerId);
@@ -1236,6 +1755,11 @@ export function MapEditorRasterView({
       clearEraseGesture();
     }
 
+    if (areaPointerRef.current === event.pointerId) {
+      areaPointerRef.current = null;
+      documentActions.cancelArea();
+    }
+
     if (strokePointerRef.current === event.pointerId) {
       strokePointerRef.current = null;
       discardStrokePoints();
@@ -1248,10 +1772,15 @@ export function MapEditorRasterView({
   const handleLostPointerCapture = (
     event: ReactPointerEvent<HTMLDivElement>,
   ): void => {
-    // Perder la captura significa perder el gesto: el trazo o el borrado se
-    // descarta sin tocar el documento.
+    // Perder la captura significa perder el gesto: el trazo, el borrado o el
+    // área se descarta sin tocar el documento.
     if (erasePointerRef.current === event.pointerId) {
       clearEraseGesture();
+    }
+
+    if (areaPointerRef.current === event.pointerId) {
+      areaPointerRef.current = null;
+      documentActions.cancelArea();
     }
 
     if (strokePointerRef.current === event.pointerId) {
@@ -1461,6 +1990,12 @@ export function MapEditorRasterView({
       data-erase-active={eraseMode ? 'true' : 'false'}
       data-erase-points={erase.points.length}
       data-erase-operations={erase.operations.length}
+      data-area-active={areaMode ? 'true' : 'false'}
+      data-area-tool={areaMode ? areaTool : undefined}
+      data-area-stamp={areaConfig.stamp}
+      data-area-points={areaGesture.points.length}
+      data-area-seed={areaConfig.seed}
+      data-area-preview-stamps={areaPreview?.stamps.length ?? 0}
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
@@ -1623,7 +2158,196 @@ export function MapEditorRasterView({
             >
               {copy.toolbar.mountain}
             </Button>
+            <Button
+              variant={areaMode ? 'secondary' : 'ghost'}
+              size="sm"
+              aria-pressed={areaMode}
+              disabled={!ready}
+              data-raster-action="area"
+              onClick={toggleArea}
+            >
+              {copy.area.toggle}
+            </Button>
           </div>
+
+          {areaMode ? (
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={copy.area.group}
+              aria-describedby={areaLayerEditable ? undefined : areaLayerHintId}
+              data-raster-area-controls="true"
+            >
+              <div
+                className="wc-raster-editor__measure-mode"
+                role="radiogroup"
+                aria-label={copy.area.modeGroup}
+                data-area-mode-selector="true"
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== 'ArrowLeft' &&
+                    event.key !== 'ArrowRight' &&
+                    event.key !== 'ArrowUp' &&
+                    event.key !== 'ArrowDown'
+                  ) {
+                    return;
+                  }
+
+                  event.preventDefault();
+
+                  const next: RasterAreaTool =
+                    areaTool === 'paint' ? 'erase' : 'paint';
+                  const group = event.currentTarget;
+
+                  changeAreaTool(next);
+                  window.requestAnimationFrame(() => {
+                    group
+                      .querySelector<HTMLElement>(
+                        `[data-area-mode-option="${next}"]`,
+                      )
+                      ?.focus();
+                  });
+                }}
+              >
+                {(['paint', 'erase'] as const).map((tool) => (
+                  <button
+                    key={tool}
+                    type="button"
+                    role="radio"
+                    aria-checked={areaTool === tool}
+                    tabIndex={areaTool === tool ? 0 : -1}
+                    className="wc-raster-editor__mode-option"
+                    data-area-mode-option={tool}
+                    onClick={() => {
+                      changeAreaTool(tool);
+                    }}
+                  >
+                    {tool === 'paint' ? copy.area.paint : copy.area.erase}
+                  </button>
+                ))}
+              </div>
+              {areaTool === 'paint' ? (
+                <>
+                  <label>
+                    <span>{copy.area.stampLabel}</span>
+                    <select
+                      value={areaConfig.stamp}
+                      aria-label={copy.area.stampLabel}
+                      data-raster-area="stamp"
+                      disabled={areaControlsDisabled}
+                      onChange={(event) => {
+                        setAreaStamp(
+                          event.target.value === 'mountain'
+                            ? 'mountain'
+                            : 'forest',
+                        );
+                      }}
+                    >
+                      <option value="forest">{copy.toolbar.forest}</option>
+                      <option value="mountain">{copy.toolbar.mountain}</option>
+                    </select>
+                  </label>
+                  <AreaRangeControl
+                    id="radius"
+                    label={copy.area.radiusLabel}
+                    value={areaConfig.radius}
+                    min={AREA_RADIUS_MIN}
+                    max={AREA_RADIUS_MAX}
+                    step={1}
+                    valueText={copy.area.radiusValue(
+                      formats.formatNumber(areaConfig.radius),
+                    )}
+                    disabled={areaControlsDisabled}
+                    onChange={setAreaRadius}
+                  />
+                  <AreaRangeControl
+                    id="density"
+                    label={copy.area.densityLabel}
+                    value={areaConfig.density}
+                    min={AREA_DENSITY_MIN}
+                    max={AREA_DENSITY_MAX}
+                    step={1}
+                    valueText={copy.area.densityValue(
+                      formats.formatNumber(areaConfig.density),
+                    )}
+                    disabled={areaControlsDisabled}
+                    onChange={setAreaDensity}
+                  />
+                  <AreaRangeControl
+                    id="min-scale"
+                    label={copy.area.minScaleLabel}
+                    value={areaConfig.minScale}
+                    min={AREA_SCALE_MIN}
+                    max={AREA_SCALE_MAX}
+                    step={0.1}
+                    valueText={copy.area.scaleValue(
+                      formats.formatNumber(areaConfig.minScale),
+                    )}
+                    disabled={areaControlsDisabled}
+                    onChange={setAreaMinScale}
+                  />
+                  <AreaRangeControl
+                    id="max-scale"
+                    label={copy.area.maxScaleLabel}
+                    value={areaConfig.maxScale}
+                    min={AREA_SCALE_MIN}
+                    max={AREA_SCALE_MAX}
+                    step={0.1}
+                    valueText={copy.area.scaleValue(
+                      formats.formatNumber(areaConfig.maxScale),
+                    )}
+                    disabled={areaControlsDisabled}
+                    onChange={setAreaMaxScale}
+                  />
+                  <AreaRangeControl
+                    id="separation"
+                    label={copy.area.separationLabel}
+                    value={areaConfig.minSeparation}
+                    min={AREA_SEPARATION_MIN}
+                    max={AREA_SEPARATION_MAX}
+                    step={1}
+                    valueText={copy.area.separationValue(
+                      formats.formatNumber(areaConfig.minSeparation),
+                    )}
+                    disabled={areaControlsDisabled}
+                    onChange={setAreaSeparation}
+                  />
+                  <label>
+                    <span>{copy.area.seedLabel}</span>
+                    <input
+                      type="number"
+                      min={AREA_SEED_MIN}
+                      max={AREA_SEED_MAX}
+                      step={1}
+                      value={areaConfig.seed}
+                      aria-label={copy.area.seedLabel}
+                      data-raster-area="seed"
+                      disabled={areaControlsDisabled}
+                      onChange={(event) => {
+                        setAreaSeed(Number(event.target.value));
+                      }}
+                    />
+                  </label>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={areaControlsDisabled}
+                    data-raster-action="area-regenerate-seed"
+                    onClick={regenerateAreaSeed}
+                  >
+                    {copy.area.regenerateSeed}
+                  </Button>
+                </>
+              ) : (
+                <span>{copy.area.eraseHint}</span>
+              )}
+              {!areaLayerEditable ? (
+                <span role="note" id={areaLayerHintId}>
+                  {copy.area.layerUnavailable(copy.layers.names[areaLayerId])}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
 
           {activeAsset !== null ? (
             <div
@@ -1768,6 +2492,7 @@ export function MapEditorRasterView({
                 stroke.active ||
                 pathActive ||
                 erase.active ||
+                areaGesture.active ||
                 save.state === 'conflict'
               }
               aria-keyshortcuts="Control+Z Meta+Z"
@@ -1787,6 +2512,7 @@ export function MapEditorRasterView({
                 stroke.active ||
                 pathActive ||
                 erase.active ||
+                areaGesture.active ||
                 save.state === 'conflict'
               }
               aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
@@ -2169,7 +2895,8 @@ export function MapEditorRasterView({
                   </svg>
                 ) : null}
 
-                {eraseMode && eraseScreenPoints.length > 0 ? (
+                {(eraseMode || (areaMode && areaTool === 'erase')) &&
+                eraseScreenPoints.length > 0 ? (
                   <svg
                     className="wc-raster-editor__measure"
                     data-raster-erase="overlay"
@@ -2252,6 +2979,56 @@ export function MapEditorRasterView({
                         strokeDasharray="3 3"
                       />
                     ))}
+                  </svg>
+                ) : null}
+
+                {areaPreview !== null && areaPreviewRect !== null ? (
+                  <svg
+                    className="wc-raster-editor__measure"
+                    data-raster-area="overlay"
+                    data-raster-area-stamps={areaPreview.stamps.length}
+                    data-raster-area-requested={areaPreview.requested}
+                    data-raster-area-dropped={areaPreview.dropped}
+                    aria-hidden="true"
+                  >
+                    <rect
+                      data-raster-area-bounds="true"
+                      x={areaPreviewRect.x}
+                      y={areaPreviewRect.y}
+                      width={areaPreviewRect.width}
+                      height={areaPreviewRect.height}
+                      fill="none"
+                      stroke="#2e5b45"
+                      strokeOpacity="0.7"
+                      strokeDasharray="4 4"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    {areaPreview.stamps
+                      .slice(0, AREA_PREVIEW_MAX_STAMPS)
+                      .map((stamp, index) => {
+                        const center = documentToScreen(
+                          camera,
+                          viewport,
+                          stamp,
+                        );
+
+                        return (
+                          <circle
+                            // El orden del reparto identifica la vista previa.
+                            key={index}
+                            cx={center.x}
+                            cy={center.y}
+                            r={Math.max(
+                              1,
+                              areaStampRadius * stamp.scale * camera.scale,
+                            )}
+                            fill="rgba(46, 91, 69, 0.18)"
+                            stroke="#2e5b45"
+                            strokeOpacity="0.5"
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        );
+                      })}
                   </svg>
                 ) : null}
 

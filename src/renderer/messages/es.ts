@@ -695,6 +695,35 @@ export const es = {
         cursorHintArea:
           'Tres puntos como mínimo. Alt+flechas: mover la mira · Intro: añadir punto · Mayús+Intro: terminar · Esc: cancelar. La medida no se guarda.',
       },
+      area: {
+        title: 'Brocha de área',
+        group: 'Brocha de área',
+        toggle: 'Área',
+        modeGroup: 'Modo de la brocha de área',
+        paint: 'Pintar',
+        erase: 'Borrar',
+        stampLabel: 'Sello',
+        radiusLabel: 'Radio',
+        densityLabel: 'Densidad',
+        minScaleLabel: 'Escala mínima',
+        maxScaleLabel: 'Escala máxima',
+        separationLabel: 'Separación mínima',
+        seedLabel: 'Semilla',
+        regenerateSeed: 'Regenerar semilla',
+        radiusValue: (value: string): string => `${value} px`,
+        densityValue: (value: string): string => `${value} sellos por 1000 px²`,
+        scaleValue: (value: string): string => `${value}×`,
+        separationValue: (value: string): string => `${value} px`,
+        seedValue: (value: string): string => value,
+        layerUnavailable: (layer: string): string =>
+          `La capa «${layer}» está oculta o bloqueada: la brocha de área no puede dibujar.`,
+        eraseHint:
+          'Arrastra para borrar lo intersectado de la capa activa; todo el gesto se deshace en un paso.',
+        announcedActivated: 'Brocha de área activada.',
+        announcedDeactivated: 'Brocha de área desactivada.',
+        announcedMode: (mode: string): string => `Modo de brocha: ${mode}.`,
+        announcedSeed: (seed: string): string => `Semilla ${seed}.`,
+      },
       empty: {
         badge: 'Lienzo vacío',
         description:
@@ -751,8 +780,7 @@ export const es = {
         updateError: 'No se pudieron guardar los cambios del asset.',
         deleteError: 'No se pudo eliminar el asset. Inténtalo de nuevo.',
         fallback: 'Sin miniatura',
-        selectNamed: (name: string): string =>
-          `Seleccionar el asset «${name}»`,
+        selectNamed: (name: string): string => `Seleccionar el asset «${name}»`,
         deselectNamed: (name: string): string =>
           `Quitar la selección de «${name}»`,
         deleteNamed: (name: string): string => `Eliminar el asset «${name}»`,
@@ -778,8 +806,7 @@ export const es = {
           `Asset «${name}» actualizado.`,
         announcedDeleted: (name: string): string =>
           `Asset «${name}» eliminado.`,
-        announcedActive: (name: string): string =>
-          `Asset activo: «${name}».`,
+        announcedActive: (name: string): string => `Asset activo: «${name}».`,
         announcedCleared: 'Asset activo quitado.',
         clearNamed: (name: string): string =>
           `Quitar el asset activo «${name}»`,

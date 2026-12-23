@@ -8,6 +8,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import axeCore from 'axe-core';
 import {
   afterEach,
   beforeAll,
@@ -21,6 +22,7 @@ import {
 import {
   RASTER_BRUSH_PRESET,
   type RasterActiveLayerStatus,
+  type RasterAreaBrushConfig,
   type RasterEditorActions,
   type RasterEditorState,
 } from '@/renderer/hooks/use-raster-editor';
@@ -198,6 +200,7 @@ function makeState(
     stroke: { active: false, layerId: null, brush: null, points: [] },
     path: { active: false, points: [], color: null, width: null },
     erase: { active: false, layerId: null, points: [], operations: [] },
+    area: { active: false, layerId: null, brush: null, points: [] },
     brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
@@ -262,6 +265,10 @@ function makeDocumentActions(
     addErasePoints: vi.fn(),
     commitErase: vi.fn(),
     cancelErase: vi.fn(),
+    beginArea: vi.fn(),
+    addAreaPoints: vi.fn(),
+    commitArea: vi.fn(),
+    cancelArea: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     captureThumbnail: vi.fn(),
@@ -3926,5 +3933,525 @@ describe('editor raster: capacidad del documento', () => {
     ).toHaveTextContent('no se pueden crear más elementos');
 
     raf.mockRestore();
+  });
+});
+
+describe('editor raster: brocha de área', () => {
+  const camera = fitCamera(SIZE, VIEWPORT);
+  // Configuración por defecto de la vista: el test la repite para comprobar
+  // que el gesto captura exactamente lo que muestran los controles.
+  const AREA_BRUSH: RasterAreaBrushConfig = {
+    stamp: 'forest',
+    density: 12,
+    radius: 24,
+    minScale: 0.6,
+    maxScale: 1.4,
+    minSeparation: 12,
+    seed: 1,
+  };
+
+  function areaView(
+    documentState: RasterEditorState,
+    documentActions: RasterEditorActions = makeDocumentActions(),
+  ) {
+    return (
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="empty"
+          camera={camera}
+          viewport={VIEWPORT}
+          actions={makeCameraActions()}
+          documentState={documentState}
+          documentActions={documentActions}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>
+    );
+  }
+
+  function areaSurface(): HTMLElement {
+    return screen.getByRole('group', {
+      name: COPY.canvasLabel('Costa raster'),
+    });
+  }
+
+  function activateArea(): void {
+    fireEvent.click(screen.getByRole('button', { name: COPY.area.toggle }));
+  }
+
+  function areaControl(
+    container: HTMLElement,
+    id: string,
+  ): HTMLInputElement | HTMLSelectElement {
+    const control = container.querySelector(`[data-raster-area="${id}"]`);
+
+    expect(control).not.toBeNull();
+
+    return control as HTMLInputElement | HTMLSelectElement;
+  }
+
+  /** Estado del gesto de área con la configuración por defecto de la vista. */
+  function areaState(
+    overrides: Partial<RasterEditorState['area']> = {},
+    brushOverrides: Partial<RasterAreaBrushConfig> = {},
+  ): RasterEditorState['area'] {
+    return {
+      active: true,
+      layerId: 'vegetation',
+      brush: { ...AREA_BRUSH, ...brushOverrides },
+      points: [
+        { x: 400, y: 300 },
+        { x: 600, y: 400 },
+      ],
+      ...overrides,
+    };
+  }
+
+  /** Centros de los sellos dibujados, en orden, para comparar repartos. */
+  function stampCenters(overlay: Element | null): string {
+    return Array.from(overlay?.querySelectorAll('circle') ?? [])
+      .map(
+        (circle) => `${circle.getAttribute('cx')},${circle.getAttribute('cy')}`,
+      )
+      .join(' ');
+  }
+
+  it('el modo Área muestra los controles y activa la capa del sello', async () => {
+    const user = userEvent.setup();
+    const actions = makeDocumentActions();
+    const { container } = renderView({ documentActions: actions });
+    const root = screen.getByTestId('raster-editor');
+
+    expect(root).toHaveAttribute('data-area-active', 'false');
+    expect(container.querySelector('[data-raster-area-controls]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: COPY.area.toggle }));
+
+    expect(root).toHaveAttribute('data-area-active', 'true');
+    expect(root).toHaveAttribute('data-area-tool', 'paint');
+    expect(root).toHaveAttribute('data-area-stamp', 'forest');
+    expect(
+      container.querySelector('[data-raster-area-controls]'),
+    ).not.toBeNull();
+    expect(actions.setActiveLayer).toHaveBeenCalledWith('vegetation');
+  });
+
+  it('Área y sello son excluyentes en ambos sentidos', async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    const root = screen.getByTestId('raster-editor');
+
+    await user.click(screen.getByRole('button', { name: COPY.area.toggle }));
+    expect(root).toHaveAttribute('data-area-active', 'true');
+
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+    expect(root).toHaveAttribute('data-area-active', 'false');
+    expect(root).toHaveAttribute('data-stamp-kind', 'forest');
+
+    await user.click(screen.getByRole('button', { name: COPY.area.toggle }));
+    expect(root).toHaveAttribute('data-area-active', 'true');
+    expect(root).not.toHaveAttribute('data-stamp-kind');
+  });
+
+  it('cada parámetro de los controles viaja al gesto iniciado', () => {
+    const actions = makeDocumentActions();
+    const { container } = renderView({ documentActions: actions });
+
+    activateArea();
+
+    fireEvent.change(areaControl(container, 'stamp'), {
+      target: { value: 'mountain' },
+    });
+    fireEvent.change(areaControl(container, 'radius'), {
+      target: { value: '40' },
+    });
+    fireEvent.change(areaControl(container, 'density'), {
+      target: { value: '30' },
+    });
+    fireEvent.change(areaControl(container, 'min-scale'), {
+      target: { value: '0.8' },
+    });
+    fireEvent.change(areaControl(container, 'max-scale'), {
+      target: { value: '2.5' },
+    });
+    fireEvent.change(areaControl(container, 'separation'), {
+      target: { value: '20' },
+    });
+
+    fireEvent.pointerDown(areaSurface(), {
+      button: 0,
+      pointerId: 3,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginArea).toHaveBeenCalledTimes(1);
+    expect(actions.beginArea).toHaveBeenCalledWith(
+      {
+        stamp: 'mountain',
+        density: 30,
+        radius: 40,
+        minScale: 0.8,
+        maxScale: 2.5,
+        minSeparation: 20,
+        seed: 1,
+      },
+      screenToDocument(camera, VIEWPORT, { x: 400, y: 250 }),
+    );
+  });
+
+  it('mantiene la coherencia entre escala mínima y máxima', () => {
+    const { container } = renderView();
+
+    activateArea();
+
+    const min = areaControl(container, 'min-scale') as HTMLInputElement;
+    const max = areaControl(container, 'max-scale') as HTMLInputElement;
+
+    // Subir la mínima por encima de la máxima arrastra la máxima.
+    fireEvent.change(min, { target: { value: '3' } });
+    expect(min.value).toBe('3');
+    expect(max.value).toBe('3');
+
+    // Bajar la máxima por debajo de la mínima arrastra la mínima.
+    fireEvent.change(max, { target: { value: '1' } });
+    expect(max.value).toBe('1');
+    expect(min.value).toBe('1');
+  });
+
+  it('regenerar semilla avanza de forma determinista desde la misma semilla', () => {
+    const { container } = renderView();
+    const root = screen.getByTestId('raster-editor');
+    const regenerate = (): void => {
+      fireEvent.click(
+        screen.getByRole('button', { name: COPY.area.regenerateSeed }),
+      );
+    };
+
+    activateArea();
+
+    const seedInput = areaControl(container, 'seed') as HTMLInputElement;
+
+    regenerate();
+    const first = root.getAttribute('data-area-seed');
+
+    regenerate();
+    const second = root.getAttribute('data-area-seed');
+
+    expect(first).not.toBe('1');
+    expect(second).not.toBe(first);
+
+    // Volver a la semilla inicial reproduce exactamente la misma secuencia.
+    fireEvent.change(seedInput, { target: { value: '1' } });
+    expect(root).toHaveAttribute('data-area-seed', '1');
+
+    regenerate();
+    expect(root).toHaveAttribute('data-area-seed', first ?? '');
+
+    regenerate();
+    expect(root).toHaveAttribute('data-area-seed', second ?? '');
+  });
+
+  it('el gesto pintar inicia, acumula y confirma el área una sola vez', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+    activateArea();
+
+    const surface = areaSurface();
+    const down = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+    const move = screenToDocument(camera, VIEWPORT, { x: 420, y: 270 });
+    const up = screenToDocument(camera, VIEWPORT, { x: 440, y: 290 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 5,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginArea).toHaveBeenCalledTimes(1);
+    expect(actions.beginArea).toHaveBeenCalledWith(
+      expect.objectContaining({ stamp: 'forest' }),
+      down,
+    );
+
+    fireEvent.pointerMove(surface, {
+      pointerId: 5,
+      clientX: 420,
+      clientY: 270,
+    });
+    expect(actions.addAreaPoints).toHaveBeenCalledWith([move]);
+
+    fireEvent.pointerUp(surface, {
+      pointerId: 5,
+      clientX: 440,
+      clientY: 290,
+    });
+    expect(actions.addAreaPoints).toHaveBeenCalledWith([up]);
+    // Un único commit por gesto: el hook agrupa los sellos en un paso.
+    expect(actions.commitArea).toHaveBeenCalledTimes(1);
+    expect(actions.beginStroke).not.toHaveBeenCalled();
+  });
+
+  it('Esc sale del modo área y cancela el gesto pendiente', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+    activateArea();
+
+    fireEvent.pointerDown(areaSurface(), {
+      button: 0,
+      pointerId: 6,
+      clientX: 400,
+      clientY: 250,
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(actions.cancelArea).toHaveBeenCalled();
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-area-active',
+      'false',
+    );
+  });
+
+  it('el modo borrar reutiliza el gesto de borrado de la capa activa', () => {
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
+    activateArea();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.area.erase }));
+
+    const surface = areaSurface();
+    const down = screenToDocument(camera, VIEWPORT, { x: 400, y: 250 });
+
+    fireEvent.pointerDown(surface, {
+      button: 0,
+      pointerId: 7,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginErase).toHaveBeenCalledWith(down);
+    expect(actions.beginArea).not.toHaveBeenCalled();
+
+    fireEvent.pointerUp(surface, {
+      pointerId: 7,
+      clientX: 440,
+      clientY: 290,
+    });
+
+    expect(actions.commitErase).toHaveBeenCalledTimes(1);
+  });
+
+  it('previsualiza el reparto solo al pintar y con gesto activo', () => {
+    const { container, rerender } = render(
+      areaView(makeState({ area: areaState() })),
+    );
+
+    activateArea();
+
+    const overlay = container.querySelector('[data-raster-area="overlay"]');
+    const stamps = Number(overlay?.getAttribute('data-raster-area-stamps'));
+
+    expect(overlay).not.toBeNull();
+    expect(stamps).toBeGreaterThan(0);
+    expect(overlay?.querySelectorAll('circle')).toHaveLength(stamps);
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-area-preview-stamps',
+      String(stamps),
+    );
+
+    // En modo borrar no hay reparto que previsualizar.
+    fireEvent.click(screen.getByRole('radio', { name: COPY.area.erase }));
+    expect(container.querySelector('[data-raster-area="overlay"]')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: COPY.area.paint }));
+
+    // Densidad 0: el overlay existe, pero no pide ni dibuja sellos.
+    rerender(areaView(makeState({ area: areaState({}, { density: 0 }) })));
+
+    const emptyOverlay = container.querySelector(
+      '[data-raster-area="overlay"]',
+    );
+
+    expect(emptyOverlay).toHaveAttribute('data-raster-area-stamps', '0');
+    expect(emptyOverlay?.querySelectorAll('circle')).toHaveLength(0);
+
+    // La semilla cambia el reparto: mismos parámetros, otra posición.
+    rerender(areaView(makeState({ area: areaState({}, { seed: 1 }) })));
+    const seedOne = stampCenters(
+      container.querySelector('[data-raster-area="overlay"]'),
+    );
+
+    rerender(areaView(makeState({ area: areaState({}, { seed: 2 }) })));
+    const seedTwo = stampCenters(
+      container.querySelector('[data-raster-area="overlay"]'),
+    );
+
+    expect(seedOne).not.toBe('');
+    expect(seedTwo).not.toBe(seedOne);
+
+    // El reparto puede pedir miles de sellos: el DOM se corta en 600.
+    rerender(
+      areaView(
+        makeState({
+          area: areaState(
+            {
+              points: [
+                { x: 0, y: 0 },
+                { x: SIZE.width, y: SIZE.height },
+              ],
+            },
+            { density: 100, minSeparation: 0 },
+          ),
+        }),
+      ),
+    );
+
+    const cappedOverlay = container.querySelector(
+      '[data-raster-area="overlay"]',
+    );
+
+    expect(
+      Number(cappedOverlay?.getAttribute('data-raster-area-stamps')),
+    ).toBeGreaterThan(600);
+    expect(cappedOverlay?.querySelectorAll('circle')).toHaveLength(600);
+  });
+
+  it('con la capa del sello oculta o bloqueada avisa y no inicia el gesto', async () => {
+    const actions = makeDocumentActions();
+    const { rerender } = render(
+      areaView(
+        makeState({
+          document: makeDocumentWithLayers({ vegetation: { visible: false } }),
+        }),
+        actions,
+      ),
+    );
+    const unavailable = COPY.area.layerUnavailable(
+      COPY.layers.names.vegetation,
+    );
+
+    activateArea();
+
+    expect(screen.getByRole('note')).toHaveTextContent(unavailable);
+
+    fireEvent.pointerDown(areaSurface(), {
+      button: 0,
+      pointerId: 8,
+      clientX: 400,
+      clientY: 250,
+    });
+
+    expect(actions.beginArea).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(
+        document.getElementById('wc-raster-editor-announcer'),
+      ).toHaveTextContent(unavailable);
+    });
+
+    rerender(
+      areaView(
+        makeState({
+          document: makeDocumentWithLayers({ vegetation: { locked: true } }),
+        }),
+        actions,
+      ),
+    );
+
+    expect(screen.getByRole('note')).toHaveTextContent(unavailable);
+
+    fireEvent.pointerDown(areaSurface(), {
+      button: 0,
+      pointerId: 9,
+      clientX: 420,
+      clientY: 260,
+    });
+
+    expect(actions.beginArea).not.toHaveBeenCalled();
+  });
+
+  it('deshabilita deshacer y rehacer mientras hay gesto de área', () => {
+    const { container, rerender } = render(
+      areaView(makeState({ canUndo: true, canRedo: true, area: areaState() })),
+    );
+
+    expect(
+      container.querySelector('[data-raster-action="undo"]'),
+    ).toBeDisabled();
+    expect(
+      container.querySelector('[data-raster-action="redo"]'),
+    ).toBeDisabled();
+
+    rerender(areaView(makeState({ canUndo: true, canRedo: true })));
+
+    expect(
+      container.querySelector('[data-raster-action="undo"]'),
+    ).toBeEnabled();
+    expect(
+      container.querySelector('[data-raster-action="redo"]'),
+    ).toBeEnabled();
+  });
+
+  it('expone el segmentado y los controles con nombres accesibles', () => {
+    render(areaView(makeState()));
+
+    activateArea();
+
+    const modeGroup = screen.getByRole('radiogroup', {
+      name: COPY.area.modeGroup,
+    });
+    const paint = within(modeGroup).getByRole('radio', {
+      name: COPY.area.paint,
+    });
+    const erase = within(modeGroup).getByRole('radio', {
+      name: COPY.area.erase,
+    });
+
+    expect(paint).toHaveAttribute('aria-checked', 'true');
+    expect(erase).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(erase);
+
+    expect(erase).toHaveAttribute('aria-checked', 'true');
+    expect(paint).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(paint);
+
+    for (const label of [
+      COPY.area.stampLabel,
+      COPY.area.radiusLabel,
+      COPY.area.densityLabel,
+      COPY.area.minScaleLabel,
+      COPY.area.maxScaleLabel,
+      COPY.area.separationLabel,
+      COPY.area.seedLabel,
+    ]) {
+      expect(screen.getByLabelText(label)).toBeInTheDocument();
+    }
+  });
+
+  it('no tiene violaciones críticas de axe con la brocha activa', async () => {
+    const { container } = render(areaView(makeState()));
+
+    activateArea();
+
+    const results = await axeCore.run(container, {
+      rules: { 'color-contrast': { enabled: false } },
+    });
+    const blocking = results.violations.filter(
+      (violation) =>
+        violation.impact === 'critical' || violation.impact === 'serious',
+    );
+
+    expect(blocking, JSON.stringify(blocking)).toEqual([]);
   });
 });
