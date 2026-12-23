@@ -1404,6 +1404,28 @@ describe('borrado por capa', () => {
     });
   }
 
+  /** Recorre un gesto de borrado completo sobre la capa activa. */
+  function eraseGesture(
+    result: { current: RasterEditorController },
+    points: readonly MapV4Point[],
+  ): void {
+    const [first, ...rest] = points;
+
+    if (first === undefined) {
+      return;
+    }
+
+    act(() => {
+      result.current.actions.beginErase(first);
+
+      if (rest.length > 0) {
+        result.current.actions.addErasePoints(rest);
+      }
+
+      result.current.actions.commitErase();
+    });
+  }
+
   it('borra solo las operaciones de la capa activa que intersectan el gesto', () => {
     const { result } = renderHook(() => useRasterEditor(options()), {
       wrapper,
@@ -1422,9 +1444,7 @@ describe('borrado por capa', () => {
 
     expect(result.current.state.document.operations).toHaveLength(2);
 
-    act(() => {
-      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
-    });
+    eraseGesture(result, [{ x: 110, y: 110 }]);
 
     const operations = result.current.state.document.operations;
 
@@ -1443,12 +1463,10 @@ describe('borrado por capa', () => {
 
     expect(result.current.state.document.operations).toHaveLength(3);
 
-    act(() => {
-      result.current.actions.eraseAt([
-        { x: 90, y: 90 },
-        { x: 210, y: 210 },
-      ]);
-    });
+    eraseGesture(result, [
+      { x: 90, y: 90 },
+      { x: 210, y: 210 },
+    ]);
 
     expect(result.current.state.document.operations).toHaveLength(1);
     expect(result.current.state.canUndo).toBe(true);
@@ -1478,27 +1496,21 @@ describe('borrado por capa', () => {
     act(() => {
       result.current.actions.setLayerLocked('terrain', true);
     });
-    act(() => {
-      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
-    });
+    eraseGesture(result, [{ x: 110, y: 110 }]);
     expect(result.current.state.document.operations).toHaveLength(1);
 
     act(() => {
       result.current.actions.setLayerLocked('terrain', false);
       result.current.actions.setLayerVisible('terrain', false);
     });
-    act(() => {
-      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
-    });
+    eraseGesture(result, [{ x: 110, y: 110 }]);
     expect(result.current.state.document.operations).toHaveLength(1);
 
     act(() => {
       result.current.actions.setLayerVisible('terrain', true);
       result.current.actions.setLayerOpacity('terrain', 0);
     });
-    act(() => {
-      result.current.actions.eraseAt([{ x: 110, y: 110 }]);
-    });
+    eraseGesture(result, [{ x: 110, y: 110 }]);
     expect(result.current.state.document.operations).toHaveLength(0);
   });
 
@@ -1511,9 +1523,7 @@ describe('borrado por capa', () => {
 
     const document = result.current.state.document;
 
-    act(() => {
-      result.current.actions.eraseAt([{ x: 900, y: 900 }]);
-    });
+    eraseGesture(result, [{ x: 900, y: 900 }]);
 
     expect(result.current.state.document).toBe(document);
   });
@@ -1532,13 +1542,75 @@ describe('borrado por capa', () => {
 
     act(() => {
       result.current.actions.setActiveLayer('vegetation');
-      result.current.actions.eraseAt([{ x: 100, y: 100 }]);
     });
+    eraseGesture(result, [{ x: 100, y: 100 }]);
 
     const operations = result.current.state.document.operations;
 
     expect(operations).toHaveLength(1);
     expect(operations[0]?.layerId).toBe('relief');
+  });
+
+  it('acumula las operaciones intersectadas durante el gesto sin tocar el documento', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+    commitStroke(result, { x: 300, y: 300 });
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginErase({ x: 101, y: 101 });
+    });
+
+    expect(result.current.state.erase.active).toBe(true);
+    expect(result.current.state.erase.operations).toHaveLength(1);
+
+    act(() => {
+      result.current.actions.addErasePoints([{ x: 301, y: 301 }]);
+    });
+
+    // El gesto acumula ambas operaciones y el documento sigue intacto hasta
+    // que el borrador se confirma.
+    expect(result.current.state.erase.operations).toHaveLength(2);
+    expect(result.current.state.document).toBe(document);
+  });
+
+  it('cancelar el borrador no modifica el documento ni el historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitStroke(result, { x: 100, y: 100 });
+
+    const document = result.current.state.document;
+    const canUndo = result.current.state.canUndo;
+
+    act(() => {
+      result.current.actions.beginErase({ x: 101, y: 101 });
+      result.current.actions.addErasePoints([{ x: 111, y: 111 }]);
+      // Con el gesto activo, undo no toca el historial.
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(1);
+
+    act(() => {
+      result.current.actions.cancelErase();
+    });
+
+    expect(result.current.state.erase.active).toBe(false);
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canUndo).toBe(canUndo);
+
+    // Un commit posterior no resucita el borrador cancelado.
+    act(() => {
+      result.current.actions.commitErase();
+    });
+
+    expect(result.current.state.document).toBe(document);
   });
 
   it('cambiar de capa no rompe undo/redo', () => {

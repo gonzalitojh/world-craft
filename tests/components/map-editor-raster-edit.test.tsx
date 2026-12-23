@@ -55,6 +55,7 @@ import {
   createDefaultMapV4Layers,
   createEmptyMapDocumentV4,
   type MapDocumentV4,
+  type MapV4BrushOperation,
   type MapV4Layer,
   type MapV4LayerId,
 } from '@/shared/maps/document-v4';
@@ -196,6 +197,7 @@ function makeState(
     },
     stroke: { active: false, layerId: null, brush: null, points: [] },
     path: { active: false, points: [], color: null, width: null },
+    erase: { active: false, layerId: null, points: [], operations: [] },
     brush: RASTER_BRUSH_PRESET,
     activeLayerId: 'terrain',
     activeLayerStatus: 'editable',
@@ -256,7 +258,10 @@ function makeDocumentActions(
     cancelPath: vi.fn(),
     placeLabel: vi.fn(),
     placeStamp: vi.fn(),
-    eraseAt: vi.fn(),
+    beginErase: vi.fn(),
+    addErasePoints: vi.fn(),
+    commitErase: vi.fn(),
+    cancelErase: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
     captureThumbnail: vi.fn(),
@@ -1509,7 +1514,9 @@ describe('editor raster: página con salida y conflicto', () => {
     };
     const MAP_KEY = tabKey(MAP_TAB);
 
-    function renderShell(): ReturnType<typeof renderHook<ReturnType<typeof useShellTabs>, unknown>> {
+    function renderShell(): ReturnType<
+      typeof renderHook<ReturnType<typeof useShellTabs>, unknown>
+    > {
       const shell = renderHook(() => useShellTabs());
 
       act(() => {
@@ -2620,7 +2627,7 @@ describe('editor raster: borrado', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.toolbar.erase }));
   }
 
-  it('activa el modo y un gesto llama a eraseAt una sola vez con las muestras', () => {
+  it('activa el modo y un gesto inicia, acumula y confirma una sola vez', () => {
     const actions = makeDocumentActions();
 
     renderView({ documentActions: actions });
@@ -2653,9 +2660,12 @@ describe('editor raster: borrado', () => {
       clientY: 290,
     });
 
+    expect(actions.beginErase).toHaveBeenCalledTimes(1);
+    expect(actions.beginErase).toHaveBeenCalledWith(down);
+    expect(actions.addErasePoints).toHaveBeenCalledWith([move]);
+    expect(actions.addErasePoints).toHaveBeenCalledWith([up]);
     // Un único commit por gesto: el hook agrupa el borrado en un paso.
-    expect(actions.eraseAt).toHaveBeenCalledTimes(1);
-    expect(actions.eraseAt).toHaveBeenCalledWith([down, move, up]);
+    expect(actions.commitErase).toHaveBeenCalledTimes(1);
     expect(actions.beginStroke).not.toHaveBeenCalled();
     expect(screen.getByTestId('raster-editor')).toHaveAttribute(
       'data-erase-points',
@@ -2679,7 +2689,7 @@ describe('editor raster: borrado', () => {
       clientY: 250,
     });
 
-    expect(actions.eraseAt).not.toHaveBeenCalled();
+    expect(actions.beginErase).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(
         document.getElementById('wc-raster-editor-announcer'),
@@ -2708,7 +2718,8 @@ describe('editor raster: borrado', () => {
     });
     fireEvent.pointerCancel(surface, { pointerId: 9 });
 
-    expect(actions.eraseAt).not.toHaveBeenCalled();
+    expect(actions.commitErase).not.toHaveBeenCalled();
+    expect(actions.cancelErase).toHaveBeenCalled();
     expect(screen.getByTestId('raster-editor')).toHaveAttribute(
       'data-erase-points',
       '0',
@@ -2722,7 +2733,7 @@ describe('editor raster: borrado', () => {
     });
     fireEvent.lostPointerCapture(surface, { pointerId: 10 });
 
-    expect(actions.eraseAt).not.toHaveBeenCalled();
+    expect(actions.commitErase).not.toHaveBeenCalled();
   });
 
   it('con la cuota llena el borrado sigue disponible', () => {
@@ -2757,11 +2768,13 @@ describe('editor raster: borrado', () => {
       clientY: 270,
     });
 
-    expect(actions.eraseAt).toHaveBeenCalledTimes(1);
+    expect(actions.commitErase).toHaveBeenCalledTimes(1);
   });
 
   it('Esc sale del modo y descarta el gesto pendiente', () => {
-    renderView();
+    const actions = makeDocumentActions();
+
+    renderView({ documentActions: actions });
     activateErase();
 
     const surface = eraseSurface();
@@ -2774,6 +2787,7 @@ describe('editor raster: borrado', () => {
     });
     fireEvent.keyDown(window, { key: 'Escape' });
 
+    expect(actions.cancelErase).toHaveBeenCalled();
     expect(screen.getByTestId('raster-editor')).toHaveAttribute(
       'data-erase-active',
       'false',
@@ -2782,6 +2796,57 @@ describe('editor raster: borrado', () => {
       'data-erase-points',
       '0',
     );
+  });
+
+  it('previsualiza las operaciones acumuladas con el damero del borrador', () => {
+    const operation: MapV4BrushOperation = {
+      id: 'erase-op',
+      kind: 'brush',
+      layerId: 'terrain',
+      points: [
+        { x: 200, y: 200 },
+        { x: 260, y: 240 },
+      ],
+      size: 24,
+      opacity: 0.8,
+      roughness: 0.3,
+      density: 0.5,
+      color: '#2e5b45',
+      variant: 0,
+      seed: 7,
+    };
+
+    const { container } = renderView({
+      documentState: makeState({
+        erase: {
+          active: true,
+          layerId: 'terrain',
+          points: [
+            { x: 200, y: 200 },
+            { x: 260, y: 240 },
+          ],
+          operations: [operation],
+        },
+      }),
+    });
+    activateErase();
+
+    const overlay = container.querySelector('[data-raster-erase="overlay"]');
+
+    expect(overlay).not.toBeNull();
+    expect(overlay).toHaveAttribute('data-raster-erase-operations', '1');
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-erase-operations',
+      '1',
+    );
+
+    const preview = container.querySelector(
+      '[data-raster-erase-operation="erase-op"]',
+    );
+
+    expect(preview).not.toBeNull();
+    // La zona a borrar se rellena con el damero, no con pintura sólida.
+    expect(preview?.getAttribute('fill')).toMatch(/^url\(#erase-checker-/);
   });
 });
 

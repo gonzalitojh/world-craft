@@ -129,6 +129,30 @@ const EMPTY_PATH: RasterPathState = Object.freeze({
   width: null,
 });
 
+/**
+ * Estado efímero del borrador de pincel.
+ *
+ * Acumula las operaciones de la capa capturada que el gesto ha intersectado:
+ * la vista las previsualiza como zona a borrar y solo el commit las elimina,
+ * en un único paso de historial. Cancelar o perder la captura descarta el
+ * borrador sin modificar el documento.
+ */
+export interface RasterEraseState {
+  readonly active: boolean;
+  /** Capa capturada al iniciar el gesto; `null` si no hay borrador. */
+  readonly layerId: MapV4LayerId | null;
+  readonly points: readonly MapV4Point[];
+  /** Operaciones intersectadas acumuladas que se eliminarán al confirmar. */
+  readonly operations: readonly MapV4Operation[];
+}
+
+const EMPTY_ERASE: RasterEraseState = Object.freeze({
+  active: false,
+  layerId: null,
+  points: Object.freeze([]),
+  operations: Object.freeze([]),
+});
+
 /** Configuración efímera del pincel. Se inicializa con RASTER_BRUSH_PRESET. */
 export interface RasterBrushConfig {
   readonly size: number;
@@ -711,6 +735,37 @@ function operationIntersectsGesture(
   );
 }
 
+/**
+ * Acumula las operaciones de una capa que intersectan el gesto de borrado.
+ *
+ * Conserva las ya acumuladas y añade solo las nuevas, de modo que el gesto
+ * pueda crecer punto a punto sin repetir operaciones ni perder las anteriores.
+ * Devuelve el mismo array cuando no hay novedades para no invalidar el estado.
+ */
+function collectEraseTargets(
+  document: MapDocumentV4,
+  layerId: MapV4LayerId,
+  gesture: readonly MapV4Point[],
+  radius: number,
+  already: readonly MapV4Operation[],
+): readonly MapV4Operation[] {
+  const seen = new Set(already.map((operation) => operation.id));
+  const collected: MapV4Operation[] = [...already];
+
+  for (const operation of document.operations) {
+    if (
+      operation.layerId === layerId &&
+      !seen.has(operation.id) &&
+      operationIntersectsGesture(operation, gesture, radius)
+    ) {
+      collected.push(operation);
+      seen.add(operation.id);
+    }
+  }
+
+  return collected.length === already.length ? already : collected;
+}
+
 /** Opciones del hook. */
 export interface UseRasterEditorOptions {
   readonly worldId: string;
@@ -732,6 +787,8 @@ export interface RasterEditorState {
   readonly stroke: RasterStrokeState;
   /** Borrador efímero de caminos. Solo de sesión. */
   readonly path: RasterPathState;
+  /** Borrador efímero de borrado. Solo de sesión. */
+  readonly erase: RasterEraseState;
   /** Configuración actual del pincel. Solo de sesión. */
   readonly brush: RasterBrushConfig;
   /** Capa que recibirá las próximas acciones de dibujo. Solo de sesión. */
@@ -817,13 +874,22 @@ export interface RasterEditorActions {
   /** Coloca un sello de bosque o montaña en la capa compatible. */
   readonly placeStamp: (kind: MapV4StampKind, point: MapV4Point) => void;
   /**
-   * Borra las operaciones de la capa activa que intersectan el gesto.
+   * Inicia un borrador de pincel sobre la capa activa.
    *
    * La capa debe existir, ser visible y no estar bloqueada; la opacidad no
-   * impide editar. Todo lo borrado se agrupa en un único paso de undo/redo y un
-   * gesto sin intersecciones no modifica el documento ni el historial.
+   * impide editar. El borrador acumula las operaciones intersectadas para
+   * previsualizarlas sin tocar el documento.
    */
-  readonly eraseAt: (points: readonly MapV4Point[]) => void;
+  readonly beginErase: (point: MapV4Point) => void;
+  /** Añade puntos al borrador y acumula las operaciones intersectadas. */
+  readonly addErasePoints: (points: readonly MapV4Point[]) => void;
+  /**
+   * Confirma el borrador: elimina las operaciones acumuladas en un único paso
+   * de undo/redo. Sin intersecciones no modifica el documento ni el historial.
+   */
+  readonly commitErase: () => void;
+  /** Cancela el borrador sin tocar el documento ni el historial. */
+  readonly cancelErase: () => void;
   /** Deshace la última operación confirmada de la sesión. */
   readonly undo: () => void;
   /** Rehace la última operación deshecha de la sesión. */
@@ -862,6 +928,7 @@ export function useRasterEditor({
   const measureRef = useRef<RasterMeasureState>(EMPTY_MEASURE);
   const strokeRef = useRef<RasterStrokeState>(EMPTY_STROKE);
   const pathRef = useRef<RasterPathState>(EMPTY_PATH);
+  const eraseRef = useRef<RasterEraseState>(EMPTY_ERASE);
   const pathPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const brushRef = useRef<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const manualSaveRef = useRef(false);
@@ -890,6 +957,7 @@ export function useRasterEditor({
     useState<RasterMeasureState>(EMPTY_MEASURE);
   const [stroke, setStrokeState] = useState<RasterStrokeState>(EMPTY_STROKE);
   const [pathState, setPathState] = useState<RasterPathState>(EMPTY_PATH);
+  const [eraseState, setEraseState] = useState<RasterEraseState>(EMPTY_ERASE);
   const [brush, setBrushState] =
     useState<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const [activeLayerId, setActiveLayerId] = useState<MapV4LayerId>(
@@ -1008,6 +1076,11 @@ export function useRasterEditor({
   const setPath = useCallback((next: RasterPathState): void => {
     pathRef.current = next;
     setPathState(next);
+  }, []);
+
+  const setErase = useCallback((next: RasterEraseState): void => {
+    eraseRef.current = next;
+    setEraseState(next);
   }, []);
 
   /**
@@ -1142,6 +1215,8 @@ export function useRasterEditor({
     // Un documento nuevo invalida cualquier trazo o borrador en curso.
     strokeRef.current = EMPTY_STROKE;
     setStrokeState(EMPTY_STROKE);
+    eraseRef.current = EMPTY_ERASE;
+    setEraseState(EMPTY_ERASE);
     pathRef.current = EMPTY_PATH;
     setPathState(EMPTY_PATH);
     pathPreviousLayerRef.current = null;
@@ -1647,6 +1722,8 @@ export function useRasterEditor({
         setMeasureState(EMPTY_MEASURE);
         strokeRef.current = EMPTY_STROKE;
         setStrokeState(EMPTY_STROKE);
+        eraseRef.current = EMPTY_ERASE;
+        setEraseState(EMPTY_ERASE);
         // La miniatura describe el documento anterior: se descarta su estado y
         // la última petición en cola. Con una captura en vuelo se conserva el
         // cerrojo: su resultado se descartará por identidad y su drenaje lo
@@ -2289,63 +2366,159 @@ export function useRasterEditor({
     [applyDocument, pushUndoEntry, syncHistoryFlags],
   );
 
-  const eraseAt = useCallback(
-    (points: readonly MapV4Point[]): void => {
+  const beginErase = useCallback(
+    (point: MapV4Point): void => {
+      const current = eraseRef.current;
+      // Igual que el trazo: la capa se captura al iniciar y el ref se lee al
+      // instante para respetar un cambio de capa del mismo lote.
       const layerId = activeLayerIdRef.current;
-      const document = documentRef.current;
+
+      if (current.active) {
+        return;
+      }
+
+      const canvas = documentRef.current.canvas;
+
+      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+        return;
+      }
 
       // Misma guarda que las herramientas de pintado: la capa debe existir,
       // ser visible y no estar bloqueada. La opacidad no impide editar.
-      if (resolveActiveLayerStatus(document, layerId) !== 'editable') {
+      if (
+        resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable'
+      ) {
         return;
       }
 
-      const canvas = document.canvas;
-      const gesture = points.filter((point) =>
-        isCanvasPoint(point, canvas.width, canvas.height),
-      );
+      const gesture = [{ x: point.x, y: point.y }];
 
-      if (gesture.length === 0) {
-        return;
-      }
-
-      const radius = brushRef.current.size / 2;
-      const removed = document.operations.filter(
-        (operation) =>
-          operation.layerId === layerId &&
-          operationIntersectsGesture(operation, gesture, radius),
-      );
-
-      if (removed.length === 0) {
-        return;
-      }
-
-      const removedIds = new Set(removed.map((operation) => operation.id));
-      const next: MapDocumentV4 = {
-        ...document,
-        operations: document.operations.filter(
-          (operation) => !removedIds.has(operation.id),
+      setErase({
+        active: true,
+        layerId,
+        points: gesture,
+        operations: collectEraseTargets(
+          documentRef.current,
+          layerId,
+          gesture,
+          brushRef.current.size / 2,
+          [],
         ),
-      };
-
-      // Un gesto de borrado es un único paso de historial: undo devuelve todas
-      // las operaciones y redo las vuelve a quitar juntas.
-      pushUndoEntry({ kind: 'removed', operations: removed });
-      redoStackRef.current = [];
-      syncHistoryFlags();
-      applyDocument(next);
-      announce(
-        messagesRef.current.maps.editor.announcedMultiRemoved(
-          formatsRef.current.formatNumber(removed.length),
-        ),
-      );
+      });
     },
-    [announce, applyDocument, pushUndoEntry, syncHistoryFlags],
+    [setErase],
   );
 
+  const addErasePoints = useCallback(
+    (points: readonly MapV4Point[]): void => {
+      const current = eraseRef.current;
+      const canvas = documentRef.current.canvas;
+      const layerId = current.layerId;
+
+      if (!current.active || layerId === null) {
+        return;
+      }
+
+      const next = [...current.points];
+
+      for (const point of points) {
+        if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+          continue;
+        }
+
+        const last = next[next.length - 1];
+
+        if (
+          last !== undefined &&
+          Math.hypot(point.x - last.x, point.y - last.y) < 0.5
+        ) {
+          continue;
+        }
+
+        next.push({ x: point.x, y: point.y });
+      }
+
+      // Sin puntos aceptados no se publica estado: evita renders innecesarios.
+      if (next.length === current.points.length) {
+        return;
+      }
+
+      setErase({
+        ...current,
+        points: next,
+        operations: collectEraseTargets(
+          documentRef.current,
+          layerId,
+          next,
+          brushRef.current.size / 2,
+          current.operations,
+        ),
+      });
+    },
+    [setErase],
+  );
+
+  const commitErase = useCallback((): void => {
+    const current = eraseRef.current;
+
+    if (!current.active || current.layerId === null) {
+      return;
+    }
+
+    // El gesto termina siempre, aunque la validación acabe descartándolo.
+    setErase(EMPTY_ERASE);
+
+    const document = documentRef.current;
+    const layerId = current.layerId;
+
+    // Si la capa dejó de ser editable durante el gesto, no se persiste.
+    if (resolveActiveLayerStatus(document, layerId) !== 'editable') {
+      return;
+    }
+
+    const presentIds = new Set(
+      document.operations.map((operation) => operation.id),
+    );
+    const removed = current.operations.filter((operation) =>
+      presentIds.has(operation.id),
+    );
+
+    if (removed.length === 0) {
+      return;
+    }
+
+    const removedIds = new Set(removed.map((operation) => operation.id));
+    const next: MapDocumentV4 = {
+      ...document,
+      operations: document.operations.filter(
+        (operation) => !removedIds.has(operation.id),
+      ),
+    };
+
+    // Un gesto de borrado es un único paso de historial: undo devuelve todas
+    // las operaciones y redo las vuelve a quitar juntas.
+    pushUndoEntry({ kind: 'removed', operations: removed });
+    redoStackRef.current = [];
+    syncHistoryFlags();
+    applyDocument(next);
+    announce(
+      messagesRef.current.maps.editor.announcedMultiRemoved(
+        formatsRef.current.formatNumber(removed.length),
+      ),
+    );
+  }, [announce, applyDocument, pushUndoEntry, setErase, syncHistoryFlags]);
+
+  const cancelErase = useCallback((): void => {
+    setErase(EMPTY_ERASE);
+  }, [setErase]);
+
   const undo = useCallback((): void => {
-    // Con un trazo o un borrador de caminos activo no se toca el historial.
-    if (strokeRef.current.active || pathRef.current.active) {
+    // Con un trazo, un borrador de caminos o un borrado activo no se toca el historial.
+    if (
+      strokeRef.current.active ||
+      pathRef.current.active ||
+      eraseRef.current.active
+    ) {
       return;
     }
 
@@ -2409,8 +2582,12 @@ export function useRasterEditor({
   }, [announce, applyDocument, syncHistoryFlags]);
 
   const redo = useCallback((): void => {
-    // Mismas guardas que undo: trazo o borrador de caminos activo, o conflicto.
-    if (strokeRef.current.active || pathRef.current.active) {
+    // Mismas guardas que undo: gesto activo o conflicto.
+    if (
+      strokeRef.current.active ||
+      pathRef.current.active ||
+      eraseRef.current.active
+    ) {
       return;
     }
 
@@ -2482,6 +2659,7 @@ export function useRasterEditor({
       measure,
       stroke,
       path: pathState,
+      erase: eraseState,
       brush,
       activeLayerId,
       activeLayerStatus,
@@ -2524,7 +2702,10 @@ export function useRasterEditor({
       cancelPath,
       placeLabel,
       placeStamp,
-      eraseAt,
+      beginErase,
+      addErasePoints,
+      commitErase,
+      cancelErase,
       undo,
       redo,
       captureThumbnail,

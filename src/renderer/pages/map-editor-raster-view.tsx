@@ -27,6 +27,7 @@ import {
   type MapV4Point,
   type MapV4StampKind,
 } from '../../shared/maps/document-v4';
+import { operationBoundsV4 } from '../../shared/maps/geometry-v4';
 import {
   type RasterCapacityQuota,
   type RasterEditorActions,
@@ -135,6 +136,17 @@ const SCALE_BAR_HEIGHT = 20;
 const PAN_STEP = 40;
 const PAN_STEP_LARGE = 160;
 
+/**
+ * Damero de la previsualización del borrador, en px de pantalla.
+ *
+ * Replica el damero de transparencia de la textura del borrador
+ * (`paintEraserTexture`, celda de 8 px): celdas alternas con dos opacidades
+ * para que la zona a borrar no se confunda con pintura.
+ */
+const ERASER_PREVIEW_CELL = 8;
+const ERASER_PREVIEW_TILE = ERASER_PREVIEW_CELL * 2;
+const ERASER_PREVIEW_COLOR = '#b3261e';
+
 /** Capas propietarias de las herramientas fijas, según el catálogo compartido. */
 const PATH_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('path');
 const LABEL_TOOL_LAYER_ID = resolveRasterToolOwnerLayerId('label');
@@ -224,6 +236,7 @@ export function MapEditorRasterView({
     measure,
     stroke,
     path,
+    erase,
     brush,
     activeLayerId,
     activeLayerStatus,
@@ -242,7 +255,6 @@ export function MapEditorRasterView({
   const [labelText, setLabelText] = useState('');
   const [labelError, setLabelError] = useState(false);
   const [eraseMode, setEraseMode] = useState(false);
-  const [erasePoints, setErasePoints] = useState<readonly MapV4Point[]>([]);
   const [activeAsset, setActiveAsset] = useState<MapAssetSummary | null>(null);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -253,7 +265,6 @@ export function MapEditorRasterView({
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
   const erasePointerRef = useRef<number | null>(null);
-  const erasePointsRef = useRef<readonly MapV4Point[]>([]);
   const stampPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const labelPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const strokeQueueRef = useRef<MapV4Point[]>([]);
@@ -263,6 +274,9 @@ export function MapEditorRasterView({
   const actualSizeHintId = useId();
   const saveConflictHintId = useId();
   const labelErrorId = useId();
+  // El id de `useId` puede traer caracteres que no son válidos en una
+  // referencia `url(#…)`; se sanea para usarlo como id del patrón del damero.
+  const erasePatternId = `erase-checker-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
   const ready = status === 'ready' || status === 'empty';
   const size: RasterDocumentSize = mapDocument.canvas;
@@ -336,7 +350,7 @@ export function MapEditorRasterView({
     .join(' ');
   const pathColor = path.color ?? brush.color;
   const pathWidth = (path.width ?? brush.size) * camera.scale;
-  const eraseScreenPoints = erasePoints.map((point) =>
+  const eraseScreenPoints = erase.points.map((point) =>
     documentToScreen(camera, viewport, point),
   );
   const erasePolyline = eraseScreenPoints
@@ -344,6 +358,27 @@ export function MapEditorRasterView({
     .join(' ');
   const eraseWidth = brush.size * camera.scale;
   const eraseRadius = Math.max(1, eraseWidth / 2);
+  // Zona a borrar acumulada por el gesto: la caja de cada operación
+  // intersectada en coordenadas de pantalla, rellena con el damero.
+  const erasePreviewRects = erase.operations.map((operation) => {
+    const bounds = operationBoundsV4(operation);
+    const topLeft = documentToScreen(camera, viewport, {
+      x: bounds.x,
+      y: bounds.y,
+    });
+    const bottomRight = documentToScreen(camera, viewport, {
+      x: bounds.x + bounds.width,
+      y: bounds.y + bounds.height,
+    });
+
+    return {
+      id: operation.id,
+      x: topLeft.x,
+      y: topLeft.y,
+      width: bottomRight.x - topLeft.x,
+      height: bottomRight.y - topLeft.y,
+    };
+  });
   const routesLayer = mapDocument.layers.find(
     (layer) => layer.id === PATH_TOOL_LAYER_ID,
   );
@@ -474,50 +509,14 @@ export function MapEditorRasterView({
   /** Descarta el gesto de borrado sin tocar el documento. */
   const clearEraseGesture = useCallback((): void => {
     erasePointerRef.current = null;
-    erasePointsRef.current = [];
-    setErasePoints([]);
-  }, []);
+    documentActions.cancelErase();
+  }, [documentActions]);
 
   /** Sale del modo borrado y descarta cualquier gesto pendiente. */
   const leaveEraseMode = useCallback((): void => {
     clearEraseGesture();
     setEraseMode(false);
   }, [clearEraseGesture]);
-
-  /** Acumula muestras válidas del gesto de borrado, deduplicadas por distancia. */
-  const appendErasePoints = useCallback(
-    (points: readonly MapV4Point[]): void => {
-      const current = erasePointsRef.current;
-      const added: MapV4Point[] = [];
-
-      for (const point of points) {
-        if (!isInsideDocument(point, size)) {
-          continue;
-        }
-
-        const last = added[added.length - 1] ?? current[current.length - 1];
-
-        if (
-          last !== undefined &&
-          Math.hypot(point.x - last.x, point.y - last.y) < 0.5
-        ) {
-          continue;
-        }
-
-        added.push({ x: point.x, y: point.y });
-      }
-
-      if (added.length === 0) {
-        return;
-      }
-
-      const next = [...current, ...added];
-
-      erasePointsRef.current = next;
-      setErasePoints(next);
-    },
-    [size],
-  );
 
   // El campo de texto es la entrada principal del modo Etiqueta: al activarlo
   // se lleva el foco allí para poder escribir sin un clic extra.
@@ -1065,8 +1064,7 @@ export function MapEditorRasterView({
 
       erasePointerRef.current = event.pointerId;
       event.currentTarget.setPointerCapture?.(event.pointerId);
-      erasePointsRef.current = [{ x: point.x, y: point.y }];
-      setErasePoints(erasePointsRef.current);
+      documentActions.beginErase(point);
 
       return;
     }
@@ -1175,7 +1173,7 @@ export function MapEditorRasterView({
     }
 
     if (erasePointerRef.current === event.pointerId) {
-      appendErasePoints(pointerSamplesToDocument(event));
+      documentActions.addErasePoints(pointerSamplesToDocument(event));
 
       return;
     }
@@ -1197,15 +1195,10 @@ export function MapEditorRasterView({
   const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (erasePointerRef.current === event.pointerId) {
       erasePointerRef.current = null;
-      appendErasePoints(pointerSamplesToDocument(event));
-
-      const points = erasePointsRef.current;
-
-      erasePointsRef.current = [];
-      setErasePoints([]);
+      documentActions.addErasePoints(pointerSamplesToDocument(event));
       // Un único commit por gesto: el hook agrupa todo el borrado en un paso
       // de undo/redo y descarta las operaciones de otras capas.
-      documentActions.eraseAt(points);
+      documentActions.commitErase();
 
       if (event.currentTarget.hasPointerCapture?.(event.pointerId) === true) {
         event.currentTarget.releasePointerCapture?.(event.pointerId);
@@ -1466,7 +1459,8 @@ export function MapEditorRasterView({
       data-path-active={pathActive ? 'true' : 'false'}
       data-path-points={path.points.length}
       data-erase-active={eraseMode ? 'true' : 'false'}
-      data-erase-points={erasePoints.length}
+      data-erase-points={erase.points.length}
+      data-erase-operations={erase.operations.length}
       data-measure-active={measureActive ? 'true' : 'false'}
       data-measure-mode={measure.mode}
       data-measure-points={measure.points.length}
@@ -1773,6 +1767,7 @@ export function MapEditorRasterView({
                 !documentState.canUndo ||
                 stroke.active ||
                 pathActive ||
+                erase.active ||
                 save.state === 'conflict'
               }
               aria-keyshortcuts="Control+Z Meta+Z"
@@ -1791,6 +1786,7 @@ export function MapEditorRasterView({
                 !documentState.canRedo ||
                 stroke.active ||
                 pathActive ||
+                erase.active ||
                 save.state === 'conflict'
               }
               aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
@@ -2173,18 +2169,71 @@ export function MapEditorRasterView({
                   </svg>
                 ) : null}
 
-                {eraseMode && erasePoints.length > 0 ? (
+                {eraseMode && eraseScreenPoints.length > 0 ? (
                   <svg
                     className="wc-raster-editor__measure"
                     data-raster-erase="overlay"
-                    data-raster-erase-points={erasePoints.length}
+                    data-raster-erase-points={eraseScreenPoints.length}
+                    data-raster-erase-operations={erase.operations.length}
                     aria-hidden="true"
                   >
+                    <defs>
+                      <pattern
+                        id={erasePatternId}
+                        width={ERASER_PREVIEW_TILE}
+                        height={ERASER_PREVIEW_TILE}
+                        patternUnits="userSpaceOnUse"
+                      >
+                        <rect
+                          width={ERASER_PREVIEW_CELL}
+                          height={ERASER_PREVIEW_CELL}
+                          fill={ERASER_PREVIEW_COLOR}
+                          fillOpacity="0.32"
+                        />
+                        <rect
+                          x={ERASER_PREVIEW_CELL}
+                          y={ERASER_PREVIEW_CELL}
+                          width={ERASER_PREVIEW_CELL}
+                          height={ERASER_PREVIEW_CELL}
+                          fill={ERASER_PREVIEW_COLOR}
+                          fillOpacity="0.32"
+                        />
+                        <rect
+                          x={ERASER_PREVIEW_CELL}
+                          width={ERASER_PREVIEW_CELL}
+                          height={ERASER_PREVIEW_CELL}
+                          fill={ERASER_PREVIEW_COLOR}
+                          fillOpacity="0.1"
+                        />
+                        <rect
+                          y={ERASER_PREVIEW_CELL}
+                          width={ERASER_PREVIEW_CELL}
+                          height={ERASER_PREVIEW_CELL}
+                          fill={ERASER_PREVIEW_COLOR}
+                          fillOpacity="0.1"
+                        />
+                      </pattern>
+                    </defs>
+                    {erasePreviewRects.map((rect) => (
+                      <rect
+                        key={rect.id}
+                        data-raster-erase-operation={rect.id}
+                        x={rect.x}
+                        y={rect.y}
+                        width={rect.width}
+                        height={rect.height}
+                        fill={`url(#${erasePatternId})`}
+                        stroke={ERASER_PREVIEW_COLOR}
+                        strokeOpacity="0.5"
+                        strokeDasharray="3 3"
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
                     {eraseScreenPoints.length >= 2 ? (
                       <polyline
                         points={erasePolyline}
                         fill="none"
-                        stroke="#b3261e"
+                        stroke={ERASER_PREVIEW_COLOR}
                         strokeOpacity="0.35"
                         strokeWidth={eraseWidth}
                         strokeLinecap="round"
@@ -2199,7 +2248,7 @@ export function MapEditorRasterView({
                         cy={point.y}
                         r={eraseRadius}
                         fill="none"
-                        stroke="#b3261e"
+                        stroke={ERASER_PREVIEW_COLOR}
                         strokeDasharray="3 3"
                       />
                     ))}
