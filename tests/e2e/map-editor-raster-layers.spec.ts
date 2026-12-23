@@ -153,25 +153,21 @@ test('editor raster: capas, escala, medida, guardado y reapertura', async ({
     test.skip(true, 'WebGL2 no disponible en este equipo.');
   }
 
-  // Caso normal a 1024×700: escala y barra de estado dentro del viewport.
+  // Caso normal a 1024×700: escala y píldora del pie dentro del viewport.
   await setViewport(electronApp, page, 1024, 700);
   await openScalePopover(page);
 
   const root = page.getByTestId('raster-editor');
   const rootBox = await root.boundingBox();
   const scaleBox = await scaleInput(page).boundingBox();
-  const statusBox = await page
-    .locator('.wc-raster-editor__statusbar')
-    .boundingBox();
+  const pillBox = await page.locator('.wc-raster-editor__pill').boundingBox();
 
   expect(rootBox).not.toBeNull();
   expect(scaleBox).not.toBeNull();
-  expect(statusBox).not.toBeNull();
+  expect(pillBox).not.toBeNull();
   expect((rootBox?.y ?? 0) + (rootBox?.height ?? 0)).toBeLessThanOrEqual(701);
   expect((scaleBox?.y ?? 0) + (scaleBox?.height ?? 0)).toBeLessThanOrEqual(701);
-  expect((statusBox?.y ?? 0) + (statusBox?.height ?? 0)).toBeLessThanOrEqual(
-    701,
-  );
+  expect((pillBox?.y ?? 0) + (pillBox?.height ?? 0)).toBeLessThanOrEqual(701);
 
   // El popover se cierra para no tapar las interacciones con el lienzo.
   await page.keyboard.press('Escape');
@@ -447,14 +443,15 @@ test('editor raster: panel de capas en 1024/1280/1600, ambos temas, axe y reduce
         expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
       }
 
-      // La ayuda no sobresale de la raíz del editor (o la página ha crecido).
+      // La píldora del pie no sobresale de la raíz del editor (o la página ha
+      // crecido).
       const editorBox = await page.getByTestId('raster-editor').boundingBox();
-      const helpBox = await page
-        .locator('.wc-raster-editor__help-row .wc-map-viewer__help')
+      const pillBox = await page
+        .locator('.wc-raster-editor__pill')
         .boundingBox();
 
-      if (editorBox !== null && helpBox !== null) {
-        expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(
+      if (editorBox !== null && pillBox !== null) {
+        expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(
           editorBox.y + editorBox.height + 1,
         );
       }

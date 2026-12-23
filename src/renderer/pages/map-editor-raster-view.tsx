@@ -3,9 +3,9 @@
  *
  * No conoce IPC ni WebGL: recibe la cámara, el estado del documento y las
  * acciones de la página. Reutiliza la armazón editorial del visor/editor
- * vectorial y añade la barra única de cámara y documento, el papel, la rejilla
- * DOM, el panel de capas y escala, la medida efímera y los estados. La pantalla
- * completa usa el hook compartido de #163.
+ * vectorial y añade la barra de documento, el pie flotante con la cámara y el
+ * estado, el papel, la rejilla DOM, el panel de capas y escala, la medida
+ * efímera y los estados. La pantalla completa usa el hook compartido de #163.
  */
 import {
   useCallback,
@@ -523,6 +523,7 @@ export function MapEditorRasterView({
   // hay una caja permanente sobre el lienzo.
   const [assetsOpen, setAssetsOpen] = useState(false);
   const [metadataOpen, setMetadataOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Borrador del campo de escala. Se conserva al cerrar el popover (Escape o
   // clic fuera) y solo se descarta al confirmar o cancelar explícitamente.
   const [scaleDraft, setScaleDraft] = useState<{
@@ -550,6 +551,7 @@ export function MapEditorRasterView({
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
   const metadataButtonRef = useRef<HTMLButtonElement | null>(null);
+  const shortcutsButtonRef = useRef<HTMLButtonElement | null>(null);
   const labelInputRef = useRef<HTMLInputElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
@@ -571,6 +573,7 @@ export function MapEditorRasterView({
   const propertiesTitleId = useId();
   const assetsDrawerId = useId();
   const metadataPanelId = useId();
+  const shortcutsPanelId = useId();
   const scaleInputId = useId();
   const scaleHelpId = useId();
   const scaleErrorId = useId();
@@ -2308,6 +2311,17 @@ export function MapEditorRasterView({
     status === 'webgl-unsupported' ||
     status === 'lost';
   const saveLabel = messages.maps.editor.save[save.state];
+  const helpText = measureActive
+    ? measure.mode === 'distance'
+      ? copy.measure.cursorHintDistance
+      : copy.measure.cursorHintArea
+    : copy.help;
+  const hasReadouts =
+    thumbnail !== 'idle' ||
+    capacityNotice.length > 0 ||
+    measureActive ||
+    pathActive ||
+    measure.finished;
 
   return (
     <div
@@ -2608,8 +2622,9 @@ export function MapEditorRasterView({
       {fatal ? null : (
         <div className="wc-raster-editor__toolbar" role="presentation">
           {/*
-           * Las herramientas de dibujo viven en el rail vertical derecho;
-           * la barra conserva el chip del asset activo junto a la cámara.
+           * Las herramientas de dibujo viven en el rail vertical derecho y la
+           * cámara en la píldora del pie; la barra conserva el chip del asset
+           * activo junto al tamaño real y la pantalla completa.
            */}
           {activeAsset !== null ? (
             <div
@@ -2662,36 +2677,6 @@ export function MapEditorRasterView({
             role="group"
             aria-label={copy.toolbar.viewGroup}
           >
-            <IconButton
-              label={copy.toolbar.zoomOut}
-              tooltip={copy.toolbar.withShortcut(copy.toolbar.zoomOut, '-')}
-              icon={<ZoomOutIcon />}
-              disabled={!ready || atMin}
-              aria-keyshortcuts="-"
-              data-raster-action="zoom-out"
-              onClick={actions.zoomOut}
-            />
-            <IconButton
-              label={copy.toolbar.zoomIn}
-              tooltip={copy.toolbar.withShortcut(copy.toolbar.zoomIn, '+')}
-              icon={<ZoomInIcon />}
-              disabled={!ready || atMax}
-              aria-keyshortcuts="+"
-              data-raster-action="zoom-in"
-              onClick={actions.zoomIn}
-            />
-            <IconButton
-              label={copy.toolbar.fit}
-              tooltip={copy.toolbar.withShortcut(copy.toolbar.fit, '0')}
-              icon={<FitIcon />}
-              disabled={!ready}
-              aria-keyshortcuts="0"
-              data-raster-action="fit"
-              onClick={() => {
-                actions.fit();
-                announce(copy.announce.fit);
-              }}
-            />
             <Button
               variant="ghost"
               size="sm"
@@ -2737,20 +2722,6 @@ export function MapEditorRasterView({
               disabled={!ready}
               aria-keyshortcuts="F11"
               onClick={fullscreen.toggle}
-            />
-            {/*
-             * La rejilla es una ayuda de lectura del lienzo: se integra en el
-             * grupo de cámara en lugar de mantener un grupo propio.
-             */}
-            <IconButton
-              label={copy.toolbar.grid}
-              tooltip={copy.toolbar.grid}
-              icon={<GridIcon />}
-              pressed={gridVisible}
-              disabled={!ready}
-              aria-pressed={gridVisible}
-              data-raster-action="grid"
-              onClick={toggleGrid}
             />
           </div>
 
@@ -3663,6 +3634,295 @@ export function MapEditorRasterView({
                   />
                 </div>
               ) : null}
+
+              {/*
+               * Pie flotante: píldora compacta con cámara, guardado y acceso a
+               * atajos, más los readouts transitorios en su propia región viva.
+               * Vive dentro del marco del lienzo (position: relative) para
+               * flotar solo sobre el papel, no sobre el rail ni el dock.
+               */}
+              <div
+                className="wc-raster-editor__footer"
+                data-raster-footer="true"
+              >
+                {hasReadouts ? (
+                  <div className="wc-raster-editor__statusbar">
+                    {/*
+                      El span con role="status" ya anuncia cada cambio de estado
+                      (pendiente → éxito/error), así que el texto no se duplica
+                      en el anunciador oculto.
+                    */}
+                    {thumbnail !== 'idle' ? (
+                      <span
+                        role="status"
+                        aria-atomic="true"
+                        data-raster-thumbnail-state={thumbnail}
+                      >
+                        {messages.maps.viewer.thumbnail[thumbnail]}
+                      </span>
+                    ) : null}
+                    {thumbnail === 'error' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        data-raster-action="retry-thumbnail"
+                        onClick={() => {
+                          documentActions.captureThumbnail();
+                        }}
+                      >
+                        {messages.maps.editor.save.retry}
+                      </Button>
+                    ) : null}
+                    {capacityNotice.length > 0 ? (
+                      <span
+                        data-raster-capacity-indicator={capacity.level}
+                        data-raster-capacity-quota={capacity.quota}
+                      >
+                        {capacityNotice}
+                      </span>
+                    ) : null}
+                    {measureActive ? (
+                      <span
+                        role="status"
+                        data-raster-measure-readout
+                        data-measure-pixels={
+                          measure.mode === 'distance'
+                            ? distance.pixels.toFixed(3)
+                            : undefined
+                        }
+                        data-measure-meters={
+                          measure.mode === 'distance'
+                            ? distance.meters.toFixed(3)
+                            : undefined
+                        }
+                        data-measure-square-pixels={
+                          measure.mode === 'area'
+                            ? area.squarePixels.toFixed(3)
+                            : undefined
+                        }
+                        data-measure-square-meters={
+                          measure.mode === 'area'
+                            ? area.squareMeters.toFixed(3)
+                            : undefined
+                        }
+                      >
+                        {measureReadout}
+                      </span>
+                    ) : null}
+                    {pathActive ? (
+                      <span role="status" data-raster-path-readout>
+                        {formats.plural(
+                          path.points.length,
+                          editorMeasure.points,
+                        )}
+                      </span>
+                    ) : null}
+                    {measure.finished ? (
+                      <>
+                        <span data-measure-finished>
+                          {copy.measure.finishedLabel}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-raster-action="clear-measure"
+                          onClick={documentActions.clearMeasure}
+                        >
+                          {copy.measure.clearAction}
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {fullscreen.mode === 'window' ? (
+                  <p
+                    className="wc-raster-editor__fullscreen-notice"
+                    data-fullscreen-notice="window"
+                  >
+                    {messages.maps.editor.fullscreen.windowFallback}
+                  </p>
+                ) : null}
+
+                <div className="wc-raster-editor__pill" data-raster-pill="true">
+                  <div
+                    className="wc-raster-editor__pill-group"
+                    role="group"
+                    aria-label={messages.maps.editor.toolbar.viewGroup}
+                  >
+                    <IconButton
+                      size="sm"
+                      label={copy.toolbar.zoomOut}
+                      tooltip={copy.toolbar.withShortcut(
+                        copy.toolbar.zoomOut,
+                        '-',
+                      )}
+                      icon={<ZoomOutIcon />}
+                      disabled={!ready || atMin}
+                      aria-keyshortcuts="-"
+                      data-raster-action="zoom-out"
+                      onClick={actions.zoomOut}
+                    />
+                    <span
+                      className="wc-raster-editor__pill-zoom"
+                      data-raster-zoom
+                    >
+                      {copy.status.zoom(String(zoomPercent(camera)))}
+                    </span>
+                    <IconButton
+                      size="sm"
+                      label={copy.toolbar.zoomIn}
+                      tooltip={copy.toolbar.withShortcut(
+                        copy.toolbar.zoomIn,
+                        '+',
+                      )}
+                      icon={<ZoomInIcon />}
+                      disabled={!ready || atMax}
+                      aria-keyshortcuts="+"
+                      data-raster-action="zoom-in"
+                      onClick={actions.zoomIn}
+                    />
+                    <IconButton
+                      size="sm"
+                      label={copy.toolbar.fit}
+                      tooltip={copy.toolbar.withShortcut(copy.toolbar.fit, '0')}
+                      icon={<FitIcon />}
+                      disabled={!ready}
+                      aria-keyshortcuts="0"
+                      data-raster-action="fit"
+                      onClick={() => {
+                        actions.fit();
+                        announce(copy.announce.fit);
+                      }}
+                    />
+                    <IconButton
+                      size="sm"
+                      label={copy.toolbar.grid}
+                      tooltip={copy.toolbar.grid}
+                      icon={<GridIcon />}
+                      pressed={gridVisible}
+                      disabled={!ready}
+                      aria-pressed={gridVisible}
+                      data-raster-action="grid"
+                      onClick={toggleGrid}
+                    />
+                  </div>
+
+                  <span
+                    className="wc-raster-editor__pill-divider"
+                    aria-hidden="true"
+                  />
+
+                  <div
+                    className="wc-raster-editor__pill-group"
+                    role="group"
+                    aria-label={messages.maps.editor.save.groupLabel}
+                  >
+                    <span
+                      className="wc-raster-editor__pill-save"
+                      data-save-state={save.state}
+                    >
+                      <span
+                        className="wc-raster-editor__pill-save-dot"
+                        aria-hidden="true"
+                      />
+                      <span className="wc-raster-editor__pill-save-text">
+                        {saveLabel}
+                      </span>
+                    </span>
+                    {save.state === 'conflict' && !conflictBannerVisible ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        data-raster-action="show-conflict"
+                        onClick={onResolveConflict}
+                      >
+                        {messages.maps.editor.save.resolveConflict}
+                      </Button>
+                    ) : null}
+                    {save.state === 'error' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        data-raster-action="retry-save"
+                        onClick={() => {
+                          void documentActions.retrySave();
+                        }}
+                      >
+                        {messages.maps.editor.save.retry}
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <span
+                    className="wc-raster-editor__pill-divider"
+                    aria-hidden="true"
+                  />
+
+                  <div
+                    className="wc-raster-editor__shortcuts"
+                    onBlur={(event) => {
+                      if (
+                        !event.currentTarget.contains(
+                          event.relatedTarget as Node | null,
+                        )
+                      ) {
+                        setShortcutsOpen(false);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Escape' && shortcutsOpen) {
+                        event.stopPropagation();
+                        setShortcutsOpen(false);
+                        shortcutsButtonRef.current?.focus();
+                      }
+                    }}
+                  >
+                    <button
+                      type="button"
+                      ref={shortcutsButtonRef}
+                      className="wc-raster-editor__pill-shortcuts"
+                      aria-expanded={shortcutsOpen}
+                      aria-controls={
+                        shortcutsOpen ? shortcutsPanelId : undefined
+                      }
+                      data-raster-action="shortcuts"
+                      onClick={() => {
+                        setShortcutsOpen((current) => !current);
+                      }}
+                    >
+                      {messages.maps.editor.shortcuts.open}
+                    </button>
+                    {shortcutsOpen ? (
+                      <div
+                        className="wc-raster-editor__shortcuts-popover"
+                        id={shortcutsPanelId}
+                        role="group"
+                        aria-label={messages.maps.editor.shortcuts.title}
+                      >
+                        <p className="wc-raster-editor__shortcuts-text">
+                          {helpText}
+                        </p>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          data-raster-action="close-shortcuts"
+                          onClick={() => {
+                            setShortcutsOpen(false);
+                            shortcutsButtonRef.current?.focus();
+                          }}
+                        >
+                          {messages.maps.editor.shortcuts.close}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                <p className="wc-visually-hidden" id={helpId}>
+                  {helpText}
+                </p>
+              </div>
             </div>
 
             {/*
@@ -3801,141 +4061,6 @@ export function MapEditorRasterView({
                 data-raster-action="navigate"
                 onClick={activateNavigate}
               />
-            </div>
-
-            <div className="wc-raster-editor__statusbar">
-              <span data-raster-zoom>
-                {copy.status.zoom(String(zoomPercent(camera)))}
-              </span>
-              <span>
-                {gridVisible ? copy.status.gridOn : copy.status.gridOff}
-              </span>
-              <span data-save-state={save.state}>
-                {copy.status.saveLabel}: {saveLabel}
-              </span>
-              {save.state === 'conflict' && !conflictBannerVisible ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="wc-raster-editor__conflict-resolve"
-                  data-raster-action="show-conflict"
-                  onClick={onResolveConflict}
-                >
-                  {messages.maps.editor.save.resolveConflict}
-                </Button>
-              ) : null}
-              {save.state === 'error' ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-raster-action="retry-save"
-                  onClick={() => {
-                    void documentActions.retrySave();
-                  }}
-                >
-                  {messages.maps.editor.save.retry}
-                </Button>
-              ) : null}
-              {/*
-                El span con role="status" ya anuncia cada cambio de estado
-                (pendiente → éxito/error), así que el texto no se duplica en
-                el anunciador oculto.
-              */}
-              {thumbnail !== 'idle' ? (
-                <span
-                  role="status"
-                  aria-atomic="true"
-                  data-raster-thumbnail-state={thumbnail}
-                >
-                  {messages.maps.viewer.thumbnail[thumbnail]}
-                </span>
-              ) : null}
-              {thumbnail === 'error' ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  data-raster-action="retry-thumbnail"
-                  onClick={() => {
-                    documentActions.captureThumbnail();
-                  }}
-                >
-                  {messages.maps.editor.save.retry}
-                </Button>
-              ) : null}
-              {capacityNotice.length > 0 ? (
-                <span
-                  data-raster-capacity-indicator={capacity.level}
-                  data-raster-capacity-quota={capacity.quota}
-                >
-                  {capacityNotice}
-                </span>
-              ) : null}
-              {measureActive ? (
-                <span
-                  role="status"
-                  data-raster-measure-readout
-                  data-measure-pixels={
-                    measure.mode === 'distance'
-                      ? distance.pixels.toFixed(3)
-                      : undefined
-                  }
-                  data-measure-meters={
-                    measure.mode === 'distance'
-                      ? distance.meters.toFixed(3)
-                      : undefined
-                  }
-                  data-measure-square-pixels={
-                    measure.mode === 'area'
-                      ? area.squarePixels.toFixed(3)
-                      : undefined
-                  }
-                  data-measure-square-meters={
-                    measure.mode === 'area'
-                      ? area.squareMeters.toFixed(3)
-                      : undefined
-                  }
-                >
-                  {measureReadout}
-                </span>
-              ) : null}
-              {pathActive ? (
-                <span role="status" data-raster-path-readout>
-                  {formats.plural(path.points.length, editorMeasure.points)}
-                </span>
-              ) : null}
-              {measure.finished ? (
-                <>
-                  <span data-measure-finished>
-                    {copy.measure.finishedLabel}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    data-raster-action="clear-measure"
-                    onClick={documentActions.clearMeasure}
-                  >
-                    {copy.measure.clearAction}
-                  </Button>
-                </>
-              ) : null}
-            </div>
-
-            <div className="wc-raster-editor__help-row">
-              <p className="wc-map-viewer__help" id={helpId}>
-                {measureActive
-                  ? measure.mode === 'distance'
-                    ? copy.measure.cursorHintDistance
-                    : copy.measure.cursorHintArea
-                  : copy.help}
-              </p>
-              {fullscreen.mode === 'window' ? (
-                <p
-                  className="wc-raster-editor__fullscreen-notice"
-                  data-fullscreen-notice="window"
-                >
-                  {messages.maps.editor.fullscreen.windowFallback}
-                </p>
-              ) : null}
             </div>
           </section>
         </div>

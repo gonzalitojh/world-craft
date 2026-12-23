@@ -23,7 +23,11 @@ import {
   type MapEditorRasterViewProps,
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
-import { fitCamera, type RasterCamera } from '@/renderer/raster/camera';
+import {
+  fitCamera,
+  zoomPercent,
+  type RasterCamera,
+} from '@/renderer/raster/camera';
 import type {
   MapAssetSummary,
   WorldCraftMapAssetsApi,
@@ -340,7 +344,6 @@ describe('editor raster: controles de cámara', () => {
     await waitFor(() => {
       expect(screen.getByText(COPY.announce.gridOff)).toBeInTheDocument();
     });
-    expect(screen.getByText(COPY.status.gridOff)).toBeInTheDocument();
   });
 
   it('los atajos del lienzo panean y cambian el zoom', () => {
@@ -1099,6 +1102,11 @@ describe('editor raster: ergonomía de la barra y paneles', () => {
     const viewGroup = screen.getByRole('group', {
       name: COPY.toolbar.viewGroup,
     });
+    // La cámara vive en la píldora del pie y usa el grupo compartido del
+    // editor; el grupo del toolbar conserva tamaño real y pantalla completa.
+    const pillViewGroup = screen.getByRole('group', {
+      name: EDITOR.toolbar.viewGroup,
+    });
     const panelsGroup = screen.getByRole('group', {
       name: EDITOR.toolbar.panelsGroup,
     });
@@ -1113,8 +1121,12 @@ describe('editor raster: ergonomía de la barra y paneles', () => {
       }),
     ).toBeInTheDocument();
     expect(
-      within(viewGroup).getByRole('button', { name: COPY.toolbar.grid }),
+      within(pillViewGroup).getByRole('button', { name: COPY.toolbar.grid }),
     ).toBeInTheDocument();
+    // La rejilla ya no se duplica en el grupo del toolbar superior.
+    expect(
+      within(viewGroup).queryByRole('button', { name: COPY.toolbar.grid }),
+    ).not.toBeInTheDocument();
 
     // Deshacer y Rehacer comparten el subgrupo Historial dentro de Documento.
     const historyGroup = within(documentGroup).getByRole('group', {
@@ -1304,6 +1316,220 @@ describe('editor raster: ergonomía de la barra y paneles', () => {
     expect(container.querySelector('[data-properties-panel]')).toBeNull();
     expect(container.querySelector('[data-layers-dock]')).toBeNull();
     expect(screen.getByTestId('raster-editor-canvas')).toBe(canvas);
+  });
+});
+
+describe('editor raster: píldora inferior', () => {
+  const EDITOR = messages.maps.editor;
+
+  /** Grupo de la píldora con los controles de cámara. */
+  const pillViewGroup = (): HTMLElement =>
+    screen.getByRole('group', { name: EDITOR.toolbar.viewGroup });
+
+  /** Grupo del popover de atajos, solo visible cuando está abierto. */
+  const shortcutsGroup = (): HTMLElement | null =>
+    screen.queryByRole('group', { name: EDITOR.shortcuts.title });
+
+  it('la píldora reúne cámara, zoom y estado de guardado dentro del lienzo', () => {
+    const { container } = renderView();
+    const pill = container.querySelector('[data-raster-pill]');
+    const canvasFrame = container.querySelector('.wc-map-viewer__canvas-frame');
+
+    // El pie flota dentro del marco del lienzo, no sobre el rail.
+    expect(pill).not.toBeNull();
+    expect(canvasFrame).not.toBeNull();
+    expect(canvasFrame?.contains(pill)).toBe(true);
+
+    const viewGroup = pillViewGroup();
+
+    for (const name of [
+      COPY.toolbar.zoomOut,
+      COPY.toolbar.zoomIn,
+      COPY.toolbar.fit,
+      COPY.toolbar.grid,
+    ]) {
+      expect(
+        within(viewGroup).getByRole('button', { name }),
+      ).toBeInTheDocument();
+    }
+
+    expect(container.querySelector('[data-raster-zoom]')?.textContent).toMatch(
+      /^Zoom \d+ %$/,
+    );
+
+    const saveState = pill?.querySelector('[data-save-state]');
+
+    expect(saveState).not.toBeNull();
+    expect(saveState).toHaveAttribute('data-save-state', 'idle');
+    expect(saveState).toHaveTextContent(EDITOR.save.idle);
+    expect(
+      within(pill as HTMLElement).getByRole('group', {
+        name: EDITOR.save.groupLabel,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('sin readouts transitorios no hay barra de estado; con la miniatura pendiente sí', () => {
+    const copy = messages.maps.viewer.thumbnail;
+    const { container, rerender } = renderView();
+
+    // El pie permanente es una sola píldora.
+    expect(container.querySelector('.wc-raster-editor__statusbar')).toBeNull();
+    expect(container.querySelector('[data-raster-pill]')).not.toBeNull();
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="ready"
+          camera={fitCamera(SIZE, { width: 1_000, height: 600 })}
+          viewport={{ width: 1_000, height: 600 }}
+          actions={makeActions()}
+          documentState={makeDocumentState({ thumbnail: 'pending' })}
+          documentActions={makeDocumentActions()}
+          exportPending={false}
+          onExport={vi.fn()}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const statusbar = container.querySelector('.wc-raster-editor__statusbar');
+
+    expect(statusbar).not.toBeNull();
+    expect(statusbar).toHaveTextContent(copy.pending);
+  });
+
+  it('el popover de atajos se abre, se cierra con su botón y con Escape', async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    const trigger = screen.getByRole('button', { name: EDITOR.shortcuts.open });
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(shortcutsGroup()).toBeNull();
+
+    await user.click(trigger);
+
+    const popover = screen.getByRole('group', {
+      name: EDITOR.shortcuts.title,
+    });
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(trigger).toHaveAttribute('aria-controls', popover.id);
+    expect(popover).toHaveTextContent(COPY.help);
+
+    await user.click(
+      within(popover).getByRole('button', { name: EDITOR.shortcuts.close }),
+    );
+
+    expect(shortcutsGroup()).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+
+    // Escape cierra igualmente, devuelve el foco y no llega a la ventana.
+    await user.click(trigger);
+    expect(shortcutsGroup()).not.toBeNull();
+
+    const windowKeyDown = vi.fn();
+
+    window.addEventListener('keydown', windowKeyDown);
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    window.removeEventListener('keydown', windowKeyDown);
+
+    expect(windowKeyDown).not.toHaveBeenCalled();
+    expect(shortcutsGroup()).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).toHaveFocus();
+  });
+
+  it('el popover de atajos se cierra al salir el foco del contenedor', async () => {
+    const user = userEvent.setup();
+
+    renderView();
+
+    const trigger = screen.getByRole('button', { name: EDITOR.shortcuts.open });
+
+    await user.click(trigger);
+    expect(shortcutsGroup()).not.toBeNull();
+
+    // Un control de la píldora queda fuera del contenedor de atajos.
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.zoomIn }));
+
+    expect(shortcutsGroup()).toBeNull();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('el readout de zoom de la píldora se actualiza al cambiar la cámara', () => {
+    const viewport = { width: 1_000, height: 600 };
+    const initialCamera = fitCamera(SIZE, viewport);
+    const zoomedCamera = fitCamera(SIZE, { width: 500, height: 300 });
+    const { container, rerender } = renderView({ camera: initialCamera });
+    const readout = (): string | null | undefined =>
+      container.querySelector('[data-raster-zoom]')?.textContent;
+
+    expect(readout()).toBe(
+      COPY.status.zoom(String(zoomPercent(initialCamera))),
+    );
+
+    rerender(
+      <I18nProvider locale="es">
+        <MapEditorRasterView
+          detail={makeDetail()}
+          status="ready"
+          camera={zoomedCamera}
+          viewport={viewport}
+          actions={makeActions()}
+          documentState={makeDocumentState()}
+          documentActions={makeDocumentActions()}
+          exportPending={false}
+          onExport={vi.fn()}
+          conflictBanner={null}
+          onResolveConflict={vi.fn()}
+          setCanvasRef={vi.fn()}
+          setOperationsCanvasRef={vi.fn()}
+          setContainerRef={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    expect(readout()).toBe(COPY.status.zoom(String(zoomPercent(zoomedCamera))));
+    expect(readout()).not.toBe(
+      COPY.status.zoom(String(zoomPercent(initialCamera))),
+    );
+  });
+
+  it('con la medida activa el popover muestra el hint de la mira', async () => {
+    const user = userEvent.setup();
+
+    renderView({
+      documentState: makeDocumentState({
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: EDITOR.shortcuts.open }),
+    );
+
+    const popover = screen.getByRole('group', {
+      name: EDITOR.shortcuts.title,
+    });
+
+    expect(popover).toHaveTextContent(COPY.measure.cursorHintDistance);
+    expect(popover).not.toHaveTextContent(COPY.help);
   });
 });
 

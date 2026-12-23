@@ -265,8 +265,8 @@
 
 /*
  * Stage en rejilla: el marco del lienzo ocupa la primera columna y el rail de
- * herramientas la segunda, fuera del papel. La barra de estado y la ayuda
- * cruzan ambas columnas por debajo.
+ * herramientas la segunda, fuera del papel. El pie flota dentro del marco del
+ * lienzo, así que la rejilla solo reserva espacio para lienzo y rail.
  */
 /* Solo el stage con lienzo usa la rejilla; el de error fatal sigue en flujo
  * normal para que su alerta no se estire a todo el alto. */
@@ -274,12 +274,9 @@
     > .wc-map-viewer__canvas-frame
   ) {
   display: grid;
-  grid-template-areas:
-    'frame rail'
-    'status status'
-    'help help';
+  grid-template-areas: 'frame rail';
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--space-2);
   min-height: 0;
   min-block-size: 21rem;
@@ -288,14 +285,6 @@
 
 .wc-raster-editor__stage > .wc-map-viewer__canvas-frame {
   grid-area: frame;
-}
-
-.wc-raster-editor__statusbar {
-  grid-area: status;
-}
-
-.wc-raster-editor__help-row {
-  grid-area: help;
 }
 
 /* --- Rail vertical de herramientas -------------------------------------- */
@@ -520,7 +509,8 @@
  * opuesto, así que ambos pueden estar abiertos sin solaparse; el rail de
  * herramientas ocupa su propia columna de la rejilla, fuera del marco. El
  * cuerpo scrollea por dentro para no desbordar el lienzo con los controles de
- * área.
+ * área. Se descuenta la franja del pie flotante (2.75rem) para que la píldora
+ * inferior no tape sus últimos controles.
  */
 .wc-raster-editor__properties {
   position: absolute;
@@ -529,7 +519,7 @@
   z-index: var(--z-raised);
   box-sizing: border-box;
   inline-size: min(19rem, calc(100% - var(--space-4)));
-  max-block-size: calc(100% - var(--space-4));
+  max-block-size: calc(100% - var(--space-4) - 2.75rem);
   box-shadow: var(--shadow-2);
 }
 
@@ -602,12 +592,6 @@
 
 .wc-raster-editor [data-raster-scale-summary] {
   overflow-wrap: anywhere;
-}
-
-.wc-raster-editor__conflict-resolve {
-  flex: 1 0 100%;
-  justify-content: flex-start;
-  padding-inline: 0;
 }
 
 .wc-raster-editor__panel-error {
@@ -822,37 +806,197 @@
   line-height: var(--leading-normal);
 }
 
-/* --- Barra de estado y ayuda -------------------------------------------- */
+/* --- Pie flotante: píldora, readouts y atajos ---------------------------- */
+
+/*
+ * El pie flota sobre el lienzo: no ocupa filas de la rejilla ni empuja el
+ * papel. Solo la píldora y sus controles reciben puntero; los readouts dejan
+ * pasar el dibujo salvo en sus botones.
+ */
+.wc-raster-editor__footer {
+  position: absolute;
+  inset-inline: var(--space-2);
+  inset-block-end: var(--space-2);
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  pointer-events: none;
+}
 
 .wc-raster-editor__statusbar {
   display: flex;
-  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-block-size: 1.75rem;
+  justify-content: center;
+  gap: var(--space-1) var(--space-3);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.wc-raster-editor__statusbar button {
+  pointer-events: auto;
+}
+
+.wc-raster-editor__pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  color: var(--fg);
+  pointer-events: auto;
+}
+
+.wc-raster-editor__pill-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-raster-editor__pill-zoom {
+  min-inline-size: 6ch;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
 }
 
-.wc-raster-editor__help-row {
-  display: flex;
+.wc-raster-editor__pill-divider {
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2) var(--space-4);
+  inline-size: 1px;
+  block-size: 1rem;
+  background-color: var(--border);
+}
+
+.wc-raster-editor__pill-save {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-inline-size: 12rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wc-raster-editor__pill-save-dot {
+  flex: 0 0 auto;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background-color: var(--muted);
+}
+
+/* El texto es el único que se encoge y trunca; el punto queda fijo. */
+.wc-raster-editor__pill-save-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-raster-editor__pill-save[data-save-state='saved']
+  .wc-raster-editor__pill-save-dot {
+  background-color: var(--success);
+}
+
+.wc-raster-editor__pill-save[data-save-state='dirty']
+  .wc-raster-editor__pill-save-dot,
+.wc-raster-editor__pill-save[data-save-state='saving']
+  .wc-raster-editor__pill-save-dot {
+  background-color: var(--warning);
+}
+
+.wc-raster-editor__pill-save[data-save-state='error']
+  .wc-raster-editor__pill-save-dot,
+.wc-raster-editor__pill-save[data-save-state='conflict']
+  .wc-raster-editor__pill-save-dot {
+  background-color: var(--danger);
+}
+
+.wc-raster-editor__shortcuts {
+  position: relative;
+  display: flex;
   min-width: 0;
 }
 
-.wc-raster-editor__help-row .wc-map-viewer__help {
-  flex: 1 1 24rem;
-  min-width: 0;
+.wc-raster-editor__pill-shortcuts {
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wc-raster-editor__pill-shortcuts:hover,
+.wc-raster-editor__pill-shortcuts:focus-visible {
+  border-color: var(--border);
+  background-color: var(--surface);
+  color: var(--fg);
+}
+
+.wc-raster-editor__pill-shortcuts[aria-expanded='true'] {
+  border-color: var(--border-strong);
+  background-color: var(--surface);
+  color: var(--fg);
+}
+
+.wc-raster-editor__shortcuts-popover {
+  position: absolute;
+  inset-block-end: calc(100% + var(--space-2));
+  inset-inline-end: 0;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  inline-size: min(30rem, calc(100vw - 2 * var(--space-4)));
+  max-block-size: min(50vh, 16rem);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-y: auto;
+  text-align: start;
+}
+
+.wc-raster-editor__shortcuts-text {
+  margin: 0;
 }
 
 .wc-raster-editor__fullscreen-notice {
-  flex: 1 1 100%;
+  max-inline-size: 100%;
   margin: 0;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--accent);
@@ -861,6 +1005,7 @@
   color: var(--fg);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
+  pointer-events: auto;
 }
 
 /* --- Biblioteca de assets ----------------------------------------------- */
@@ -1300,6 +1445,11 @@
 
   .wc-raster-editor__meta-trigger .wc-raster-editor__meta-item:first-child {
     display: none;
+  }
+
+  /* La píldora se alinea a la derecha para no cruzarse con el dock de capas. */
+  .wc-raster-editor__footer {
+    align-items: flex-end;
   }
 }
 
