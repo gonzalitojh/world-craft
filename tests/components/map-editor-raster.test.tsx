@@ -1219,3 +1219,370 @@ describe('editor raster: ergonomía de la barra y paneles', () => {
     expect(screen.getByTestId('raster-editor-canvas')).toBe(canvas);
   });
 });
+
+describe('editor raster: cabecera compacta', () => {
+  const EDITOR = messages.maps.editor;
+
+  /** Cabecera de la vista: la barra superior del editor raster. */
+  function headerOf(container: HTMLElement): HTMLElement {
+    const header = container.querySelector('header.wc-raster-editor__bar');
+
+    if (header === null) {
+      throw new Error('La cabecera raster no está en el DOM.');
+    }
+
+    return header as HTMLElement;
+  }
+
+  /** Disparador del popover de metadatos y escala. */
+  function metadataTrigger(container: HTMLElement): HTMLButtonElement {
+    const trigger = headerOf(container).querySelector(
+      '[data-raster-action="metadata"]',
+    );
+
+    if (trigger === null) {
+      throw new Error('El disparador de metadatos no está en la cabecera.');
+    }
+
+    return trigger as HTMLButtonElement;
+  }
+
+  it('mantiene Documento e Historial en la cabecera sin duplicarlos en la toolbar', () => {
+    const { container } = renderView();
+    const header = headerOf(container);
+    const toolbar = container.querySelector(
+      '.wc-raster-editor__toolbar',
+    ) as HTMLElement;
+
+    // El grupo Documento y su subgrupo Historial viven en la cabecera.
+    const documentGroup = within(header).getByRole('group', {
+      name: COPY.toolbar.documentGroup,
+    });
+
+    expect(
+      within(documentGroup).getByRole('group', {
+        name: EDITOR.toolbar.historyGroup,
+      }),
+    ).toBeInTheDocument();
+
+    // La toolbar inferior conserva Cartografía, Vista y Paneles…
+    expect(
+      within(toolbar).getByRole('group', {
+        name: EDITOR.toolbar.cartographyGroup,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(toolbar).getByRole('group', { name: COPY.toolbar.viewGroup }),
+    ).toBeInTheDocument();
+    expect(
+      within(toolbar).getByRole('group', {
+        name: EDITOR.toolbar.panelsGroup,
+      }),
+    ).toBeInTheDocument();
+
+    // …y no repite documento ni historial.
+    expect(
+      within(toolbar).queryByRole('group', {
+        name: COPY.toolbar.documentGroup,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(toolbar).queryByRole('group', {
+        name: EDITOR.toolbar.historyGroup,
+      }),
+    ).not.toBeInTheDocument();
+
+    // Cada acción de documento existe una sola vez en toda la vista.
+    for (const name of [
+      COPY.toolbar.save,
+      EDITOR.export.submit,
+      EDITOR.toolbar.undo,
+      EDITOR.toolbar.redo,
+    ]) {
+      expect(screen.getAllByRole('button', { name })).toHaveLength(1);
+    }
+  });
+
+  it('estructura la cabecera en una franja: identidad truncable y acciones al final', () => {
+    const { container } = renderView();
+    const header = headerOf(container);
+    const identity = header.children[0] as HTMLElement;
+    const actions = header.children[1] as HTMLElement;
+    const widthLabel = FORMATS.formatNumber(SIZE.width);
+    const heightLabel = FORMATS.formatNumber(SIZE.height);
+
+    // Una sola cabecera con dos zonas en la misma franja: identidad flexible
+    // y acciones al final. En jsdom no hay layout: que la franja no salte de
+    // línea a 1280 px depende del CSS (`flex-wrap: nowrap`), no de medidas
+    // reales comprobables aquí.
+    expect(header.children).toHaveLength(2);
+    expect(identity).toHaveClass('wc-raster-editor__identity');
+    expect(actions).toHaveClass('wc-raster-editor__bar-actions');
+
+    // El título es el encabezado accesible de la página; el tamaño queda en
+    // el disparador de metadatos, que puede ceder espacio con el título.
+    expect(
+      within(identity).getByRole('heading', {
+        level: 2,
+        name: 'Costa raster',
+      }),
+    ).toHaveClass('wc-map-viewer__title');
+
+    const trigger = metadataTrigger(container);
+
+    expect(trigger).toHaveAttribute(
+      'title',
+      COPY.canvasSummary(`${widthLabel} × ${heightLabel}`),
+    );
+    expect(
+      identity.querySelector('[data-raster-size="true"]'),
+    ).toHaveTextContent(COPY.status.size(widthLabel, heightLabel));
+
+    // Las acciones quedan después de la identidad en el DOM.
+    expect(
+      identity.compareDocumentPosition(actions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
+  it('el disparador de metadatos alterna aria-expanded y controla el popover', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView({ status: 'empty' });
+    const trigger = metadataTrigger(container);
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(trigger).not.toHaveAttribute('aria-controls');
+    expect(
+      container.querySelector('.wc-raster-editor__meta-popover'),
+    ).toBeNull();
+
+    await user.click(trigger);
+
+    const popover = screen.getByRole('group', { name: COPY.scale.title });
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(trigger).toHaveAttribute('aria-controls', popover.id);
+    expect(popover).toHaveClass('wc-raster-editor__meta-popover');
+
+    // La fila de metros por píxel está siempre presente…
+    expect(popover).toHaveTextContent(COPY.scale.label);
+    expect(popover).toHaveTextContent(
+      `${FORMATS.formatNumber(SIZE.metersPerPixel)} ${COPY.scale.unit}`,
+    );
+
+    // …y la escala gráfica aparece cuando la cámara produce una barra válida.
+    const bar = chooseScaleBar(
+      SIZE.metersPerPixel /
+        fitCamera(SIZE, { width: 1_000, height: 600 }).scale,
+    );
+
+    if (bar === null) {
+      throw new Error('Los datos de la prueba deben producir una barra.');
+    }
+
+    expect(popover).toHaveTextContent(EDITOR.scale.label);
+    expect(popover).toHaveTextContent(
+      formatScaleBarValue(
+        bar.meters,
+        FORMATS.formatNumber,
+        EDITOR.measure.unit,
+      ),
+    );
+
+    await user.click(trigger);
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('group', { name: COPY.scale.title }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('sin escala de cámara válida el popover solo muestra metros por píxel', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView({
+      camera: { centerX: 1_024, centerY: 576, scale: 0 },
+    });
+
+    await user.click(metadataTrigger(container));
+
+    const popover = screen.getByRole('group', { name: COPY.scale.title });
+
+    expect(popover).toHaveTextContent(COPY.scale.label);
+    expect(popover).not.toHaveTextContent(EDITOR.scale.label);
+  });
+
+  it('Escape cierra el popover de metadatos y devuelve el foco al disparador', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const trigger = metadataTrigger(container);
+
+    await user.click(trigger);
+    expect(trigger).toHaveFocus();
+    expect(
+      screen.getByRole('group', { name: COPY.scale.title }),
+    ).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('group', { name: COPY.scale.title }),
+    ).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('al salir el foco del popover se cierra', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const trigger = metadataTrigger(container);
+
+    await user.click(trigger);
+    expect(
+      screen.getByRole('group', { name: COPY.scale.title }),
+    ).toBeInTheDocument();
+
+    await user.tab();
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('group', { name: COPY.scale.title }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('conserva nombre accesible, atajos y estados de las acciones de documento', () => {
+    renderView({
+      documentState: makeDocumentState({ canUndo: true, canRedo: true }),
+    });
+
+    const save = screen.getByRole('button', { name: COPY.toolbar.save });
+    const exportButton = screen.getByRole('button', {
+      name: EDITOR.export.submit,
+    });
+    const undo = screen.getByRole('button', { name: EDITOR.toolbar.undo });
+    const redo = screen.getByRole('button', { name: EDITOR.toolbar.redo });
+
+    expect(save).toBeEnabled();
+    expect(exportButton).toBeEnabled();
+    expect(undo).toBeEnabled();
+    expect(redo).toBeEnabled();
+    expect(save).toHaveAttribute('aria-keyshortcuts', 'Control+S');
+    expect(undo).toHaveAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
+    expect(redo).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Control+Shift+Z Meta+Shift+Z Control+Y',
+    );
+  });
+
+  it('sin historial disponible Deshacer y Rehacer están deshabilitados', () => {
+    renderView();
+
+    expect(
+      screen.getByRole('button', { name: EDITOR.toolbar.undo }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: EDITOR.toolbar.redo }),
+    ).toBeDisabled();
+  });
+
+  it('en carga deshabilita Guardar, Exportar, Deshacer y Rehacer', () => {
+    renderView({
+      status: 'loading',
+      documentState: makeDocumentState({ canUndo: true, canRedo: true }),
+    });
+
+    for (const name of [
+      COPY.toolbar.save,
+      EDITOR.export.submit,
+      EDITOR.toolbar.undo,
+      EDITOR.toolbar.redo,
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+  });
+
+  it('el conflicto bloquea Guardar, Deshacer y Rehacer con su explicación', () => {
+    renderView({
+      documentState: makeDocumentState({
+        canUndo: true,
+        canRedo: true,
+        conflictRevision: 4,
+        save: {
+          state: 'conflict',
+          revision: 4,
+          dirty: true,
+          lastSavedAt: null,
+          attempts: 0,
+        },
+      }),
+    });
+
+    const save = screen.getByRole('button', { name: COPY.toolbar.save });
+
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute('title', COPY.save.conflictBlocked);
+    expect(save).toHaveAttribute('aria-describedby');
+    expect(
+      screen.getByRole('button', { name: EDITOR.toolbar.undo }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: EDITOR.toolbar.redo }),
+    ).toBeDisabled();
+  });
+
+  it('las acciones de documento e historial despachan solo su callback', async () => {
+    const user = userEvent.setup();
+    const documentActions = makeDocumentActions();
+    const onExport = vi.fn();
+    const documentState = makeDocumentState({ canUndo: true, canRedo: true });
+    const { container } = renderView({
+      documentActions,
+      documentState,
+      onExport,
+    });
+    const root = screen.getByTestId('raster-editor');
+
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.save }));
+    await user.click(
+      screen.getByRole('button', { name: EDITOR.export.submit }),
+    );
+    await user.click(screen.getByRole('button', { name: EDITOR.toolbar.undo }));
+    await user.click(screen.getByRole('button', { name: EDITOR.toolbar.redo }));
+
+    expect(documentActions.saveNow).toHaveBeenCalledTimes(1);
+    expect(onExport).toHaveBeenCalledTimes(1);
+    expect(documentActions.undo).toHaveBeenCalledTimes(1);
+    expect(documentActions.redo).toHaveBeenCalledTimes(1);
+
+    // La vista no despacha nada más del documento ni del historial.
+    expect(documentActions.setActiveLayer).not.toHaveBeenCalled();
+    expect(documentActions.commitStroke).not.toHaveBeenCalled();
+    expect(documentActions.toggleMeasure).not.toHaveBeenCalled();
+    expect(documentActions.cancelPath).not.toHaveBeenCalled();
+    expect(documentActions.setMetersPerPixel).not.toHaveBeenCalled();
+
+    // El estado recibido no se muta: las marcas de la raíz siguen igual.
+    expect(root).toHaveAttribute('data-save-state', 'idle');
+    expect(root).toHaveAttribute('data-measure-active', 'false');
+    expect(root).not.toHaveAttribute('data-stamp-kind');
+    expect(
+      container.querySelector('[data-raster-action="metadata"]'),
+    ).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('abrir y cerrar el popover de metadatos no toca documento ni historial', async () => {
+    const user = userEvent.setup();
+    const documentActions = makeDocumentActions();
+    const onExport = vi.fn();
+    const { container } = renderView({ documentActions, onExport });
+    const trigger = metadataTrigger(container);
+
+    await user.click(trigger);
+    await user.keyboard('{Escape}');
+
+    expect(documentActions.saveNow).not.toHaveBeenCalled();
+    expect(documentActions.undo).not.toHaveBeenCalled();
+    expect(documentActions.redo).not.toHaveBeenCalled();
+    expect(documentActions.setMetersPerPixel).not.toHaveBeenCalled();
+    expect(onExport).not.toHaveBeenCalled();
+  });
+});

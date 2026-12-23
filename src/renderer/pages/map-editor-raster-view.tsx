@@ -276,6 +276,24 @@ function PropertiesIcon() {
   );
 }
 
+/** Caret del disparador de metadatos de la cabecera compacta. */
+function CaretDownIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="m6 8 4 4 4-4" />
+    </svg>
+  );
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -432,6 +450,7 @@ export function MapEditorRasterView({
   // página), para que su selector de modo esté disponible.
   const [layersOpen, setLayersOpen] = useState(true);
   const [propertiesOpen, setPropertiesOpen] = useState(() => measure.active);
+  const [metadataOpen, setMetadataOpen] = useState(false);
   const [localAnnouncement, setLocalAnnouncement] = useState('');
   const [panning, setPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -450,6 +469,7 @@ export function MapEditorRasterView({
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const wheelRef = useRef<HTMLDivElement | null>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement | null>(null);
+  const metadataButtonRef = useRef<HTMLButtonElement | null>(null);
   const labelInputRef = useRef<HTMLInputElement | null>(null);
   const panOriginRef = useRef<RasterPoint | null>(null);
   const strokePointerRef = useRef<number | null>(null);
@@ -469,6 +489,7 @@ export function MapEditorRasterView({
   const layersPanelId = useId();
   const propertiesPanelId = useId();
   const propertiesTitleId = useId();
+  const metadataPanelId = useId();
   // El id de `useId` puede traer caracteres que no son válidos en una
   // referencia `url(#…)`; se sanea para usarlo como id del patrón del damero.
   const erasePatternId = `erase-checker-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -2085,115 +2106,183 @@ export function MapEditorRasterView({
       data-properties-open={propertiesOpen ? 'true' : 'false'}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-raster-editor__bar">
-        <div className="wc-map-viewer__identity">
+        <div className="wc-map-viewer__identity wc-raster-editor__identity">
           <h2 className="wc-map-viewer__title" id="wc-map-title" tabIndex={-1}>
             {title}
           </h2>
-          <p className="wc-map-viewer__meta">
-            <span className="wc-map-viewer__meta-item">
-              {messages.maps.form.typeRaster}
-            </span>
-            <span className="wc-map-viewer__meta-item" data-raster-size="true">
-              {sizeLabel}
-            </span>
-          </p>
+          <div
+            className="wc-raster-editor__meta"
+            onBlur={(event) => {
+              if (
+                !event.currentTarget.contains(
+                  event.relatedTarget as Node | null,
+                )
+              ) {
+                setMetadataOpen(false);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && metadataOpen) {
+                event.stopPropagation();
+                setMetadataOpen(false);
+                metadataButtonRef.current?.focus();
+              }
+            }}
+          >
+            <button
+              type="button"
+              className="wc-raster-editor__meta-trigger"
+              ref={metadataButtonRef}
+              aria-expanded={metadataOpen}
+              aria-controls={metadataOpen ? metadataPanelId : undefined}
+              title={copy.canvasSummary(sizePlain)}
+              data-raster-action="metadata"
+              onClick={() => {
+                setMetadataOpen((current) => !current);
+              }}
+            >
+              <span className="wc-raster-editor__meta-item">
+                {messages.maps.form.typeRaster}
+              </span>
+              <span
+                className="wc-raster-editor__meta-item"
+                data-raster-size="true"
+              >
+                {sizeLabel}
+              </span>
+              <span className="wc-raster-editor__meta-caret" aria-hidden="true">
+                <CaretDownIcon />
+              </span>
+            </button>
+            {metadataOpen ? (
+              <div
+                id={metadataPanelId}
+                className="wc-raster-editor__meta-popover"
+                role="group"
+                aria-label={copy.scale.title}
+              >
+                <p className="wc-raster-editor__meta-line">
+                  <span className="wc-raster-editor__meta-key">
+                    {copy.scale.label}
+                  </span>
+                  <span className="wc-raster-editor__meta-value">
+                    {formats.formatNumber(metersPerPixel)} {copy.scale.unit}
+                  </span>
+                </p>
+                {scaleLabel !== null ? (
+                  <p className="wc-raster-editor__meta-line">
+                    <span className="wc-raster-editor__meta-key">
+                      {editorScale.label}
+                    </span>
+                    <span className="wc-raster-editor__meta-value">
+                      {scaleLabel}
+                    </span>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         </div>
+
+        {fatal ? null : (
+          <div className="wc-raster-editor__bar-actions">
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={copy.toolbar.documentGroup}
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                className="wc-raster-editor__save"
+                disabled={!ready || save.state === 'conflict'}
+                aria-keyshortcuts="Control+S"
+                aria-describedby={
+                  save.state === 'conflict' ? saveConflictHintId : undefined
+                }
+                title={
+                  save.state === 'conflict'
+                    ? copy.save.conflictBlocked
+                    : undefined
+                }
+                data-raster-action="save"
+                onClick={() => {
+                  void documentActions.saveNow();
+                }}
+              >
+                <SaveIcon />
+                {copy.toolbar.save}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={exportPending}
+                disabled={!ready}
+                data-raster-action="export"
+                onClick={onExport}
+              >
+                {exportPending
+                  ? messages.maps.editor.export.pending
+                  : messages.maps.editor.export.submit}
+              </Button>
+              {/*
+               * Deshacer y Rehacer viven en el grupo de documento, pero se
+               * mantienen dentro de un subgrupo «Historial» para no perder el
+               * nombre accesible con el que se agrupan sus botones.
+               */}
+              <div
+                className="wc-raster-editor__toolbar-group"
+                role="group"
+                aria-label={messages.maps.editor.toolbar.historyGroup}
+              >
+                <IconButton
+                  label={messages.maps.editor.toolbar.undo}
+                  tooltip={copy.toolbar.withShortcut(
+                    messages.maps.editor.toolbar.undo,
+                    messages.maps.editor.shortcuts.keys.undo,
+                  )}
+                  icon={<UndoIcon />}
+                  disabled={
+                    !ready ||
+                    !documentState.canUndo ||
+                    stroke.active ||
+                    pathActive ||
+                    erase.active ||
+                    areaGesture.active ||
+                    save.state === 'conflict'
+                  }
+                  aria-keyshortcuts="Control+Z Meta+Z"
+                  data-raster-action="undo"
+                  onClick={documentActions.undo}
+                />
+                <IconButton
+                  label={messages.maps.editor.toolbar.redo}
+                  tooltip={copy.toolbar.withShortcut(
+                    messages.maps.editor.toolbar.redo,
+                    messages.maps.editor.shortcuts.keys.redo,
+                  )}
+                  icon={<RedoIcon />}
+                  disabled={
+                    !ready ||
+                    !documentState.canRedo ||
+                    stroke.active ||
+                    pathActive ||
+                    erase.active ||
+                    areaGesture.active ||
+                    save.state === 'conflict'
+                  }
+                  aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+                  data-raster-action="redo"
+                  onClick={documentActions.redo}
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </header>
 
       {fatal ? null : (
         <div className="wc-raster-editor__toolbar" role="presentation">
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={copy.toolbar.documentGroup}
-          >
-            <Button
-              variant="secondary"
-              size="sm"
-              className="wc-raster-editor__save"
-              disabled={!ready || save.state === 'conflict'}
-              aria-keyshortcuts="Control+S"
-              aria-describedby={
-                save.state === 'conflict' ? saveConflictHintId : undefined
-              }
-              title={
-                save.state === 'conflict'
-                  ? copy.save.conflictBlocked
-                  : undefined
-              }
-              data-raster-action="save"
-              onClick={() => {
-                void documentActions.saveNow();
-              }}
-            >
-              <SaveIcon />
-              {copy.toolbar.save}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              loading={exportPending}
-              disabled={!ready}
-              data-raster-action="export"
-              onClick={onExport}
-            >
-              {exportPending
-                ? messages.maps.editor.export.pending
-                : messages.maps.editor.export.submit}
-            </Button>
-            {/*
-             * Deshacer y Rehacer viven en el grupo de documento, pero se
-             * mantienen dentro de un subgrupo «Historial» para no perder el
-             * nombre accesible con el que se agrupan sus botones.
-             */}
-            <div
-              className="wc-raster-editor__toolbar-group"
-              role="group"
-              aria-label={messages.maps.editor.toolbar.historyGroup}
-            >
-              <IconButton
-                label={messages.maps.editor.toolbar.undo}
-                tooltip={copy.toolbar.withShortcut(
-                  messages.maps.editor.toolbar.undo,
-                  messages.maps.editor.shortcuts.keys.undo,
-                )}
-                icon={<UndoIcon />}
-                disabled={
-                  !ready ||
-                  !documentState.canUndo ||
-                  stroke.active ||
-                  pathActive ||
-                  erase.active ||
-                  areaGesture.active ||
-                  save.state === 'conflict'
-                }
-                aria-keyshortcuts="Control+Z Meta+Z"
-                data-raster-action="undo"
-                onClick={documentActions.undo}
-              />
-              <IconButton
-                label={messages.maps.editor.toolbar.redo}
-                tooltip={copy.toolbar.withShortcut(
-                  messages.maps.editor.toolbar.redo,
-                  messages.maps.editor.shortcuts.keys.redo,
-                )}
-                icon={<RedoIcon />}
-                disabled={
-                  !ready ||
-                  !documentState.canRedo ||
-                  stroke.active ||
-                  pathActive ||
-                  erase.active ||
-                  areaGesture.active ||
-                  save.state === 'conflict'
-                }
-                aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-                data-raster-action="redo"
-                onClick={documentActions.redo}
-              />
-            </div>
-          </div>
-
           {/*
            * Grupo de la herramienta activa: envuelve los subgrupos de sellos,
            * caminos, borrado y etiqueta, el botón de medida y el chip del asset.

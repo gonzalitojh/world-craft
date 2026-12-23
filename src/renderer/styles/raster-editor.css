@@ -26,8 +26,138 @@
 
 .wc-raster-editor__bar {
   min-block-size: 2.5rem;
-  gap: var(--space-3) var(--space-4);
+  flex-wrap: nowrap;
+  gap: var(--space-2) var(--space-3);
   align-items: center;
+}
+
+/* --- Cabecera compacta ---------------------------------------------------
+ * Una sola franja: identidad truncable, disparador de metadatos con popover y
+ * las acciones de documento/historial. El lienzo se queda con el resto. */
+
+.wc-raster-editor__identity {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.wc-raster-editor__identity .wc-map-viewer__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-lg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-raster-editor__meta {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.wc-raster-editor__meta-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-inline-size: 14rem;
+  min-width: 0;
+  padding: 2px var(--space-1);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wc-raster-editor__meta-trigger:hover,
+.wc-raster-editor__meta-trigger:focus-visible {
+  border-color: var(--border);
+  background-color: var(--surface-raised);
+}
+
+.wc-raster-editor__meta-trigger[aria-expanded='true'] {
+  border-color: var(--border-strong);
+  color: var(--fg);
+  background-color: var(--surface-raised);
+}
+
+.wc-raster-editor__meta-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wc-raster-editor__meta-item + .wc-raster-editor__meta-item {
+  flex: 0 1 auto;
+}
+
+.wc-raster-editor__meta-caret {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.wc-raster-editor__meta-caret svg {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  transition: transform 120ms ease;
+}
+
+.wc-raster-editor__meta-trigger[aria-expanded='true']
+  .wc-raster-editor__meta-caret
+  svg {
+  transform: rotate(180deg);
+}
+
+.wc-raster-editor__meta-popover {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-start: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 13rem;
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-2);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+
+.wc-raster-editor__meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.wc-raster-editor__meta-key {
+  color: var(--muted);
+}
+
+.wc-raster-editor__meta-value {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.wc-raster-editor__bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 /* --- Barra única de cámara ---------------------------------------------- */
@@ -1077,12 +1207,29 @@
   .wc-raster-editor__empty {
     max-inline-size: min(18rem, calc(100% - 2 * var(--space-4)));
   }
+
+  /* La franja sigue en una línea: el título cede y el disparador se acorta;
+   * las acciones de documento e historial conservan su texto accesible. */
+  .wc-raster-editor__identity .wc-map-viewer__title {
+    font-size: var(--text-md);
+  }
+
+  .wc-raster-editor__meta-trigger {
+    max-inline-size: 9rem;
+  }
+
+  .wc-raster-editor__meta-trigger .wc-raster-editor__meta-item:first-child {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* No hay animación de cámara ni transiciones que desactivar; se documenta
-   * para que una futura interacción no introduzca movimiento esencial. */
+  /* Sin animación de cámara; el caret del popover tampoco transiciona. */
   .wc-raster-editor__surface {
+    transition: none;
+  }
+
+  .wc-raster-editor__meta-caret svg {
     transition: none;
   }
 }
