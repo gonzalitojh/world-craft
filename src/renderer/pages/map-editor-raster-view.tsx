@@ -236,6 +236,46 @@ function ClearAssetIcon() {
   );
 }
 
+/** Icono de capas del conmutador del dock lateral. */
+function LayersIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="m10 3.2 6.5 3.6L10 10.4 3.5 6.8z" />
+      <path d="m4.2 10.2 5.8 3.2 5.8-3.2" />
+      <path d="m4.2 13.6 5.8 3.2 5.8-3.2" />
+    </svg>
+  );
+}
+
+/** Icono de controles del conmutador del panel de propiedades. */
+function PropertiesIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M3.5 6.5h13M3.5 13.5h13" />
+      <circle cx="7.5" cy="6.5" r="2" />
+      <circle cx="12.5" cy="13.5" r="2" />
+    </svg>
+  );
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -387,6 +427,11 @@ export function MapEditorRasterView({
   } = documentState;
   const addStrokePoints = documentActions.addStrokePoints;
   const [gridVisible, setGridVisible] = useState(true);
+  // Paneles flotantes del editor: las capas arrancan abiertas. Propiedades
+  // nace abierto si la medida ya está activa al montar (restaurada desde la
+  // página), para que su selector de modo esté disponible.
+  const [layersOpen, setLayersOpen] = useState(true);
+  const [propertiesOpen, setPropertiesOpen] = useState(() => measure.active);
   const [localAnnouncement, setLocalAnnouncement] = useState('');
   const [panning, setPanning] = useState(false);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -421,6 +466,9 @@ export function MapEditorRasterView({
   const saveConflictHintId = useId();
   const labelErrorId = useId();
   const areaLayerHintId = useId();
+  const layersPanelId = useId();
+  const propertiesPanelId = useId();
+  const propertiesTitleId = useId();
   // El id de `useId` puede traer caracteres que no son válidos en una
   // referencia `url(#…)`; se sanea para usarlo como id del patrón del damero.
   const erasePatternId = `erase-checker-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -732,6 +780,14 @@ export function MapEditorRasterView({
 
     documentActions.toggleMeasure();
 
+    // La medida vive en el panel de propiedades: se abre al activarla (botón o
+    // atajo M). Se hace en el handler y no en un efecto: abrir estado dentro de
+    // un efecto provoca renders en cascada y el lint del proyecto lo rechaza.
+    // Cerrar el panel a mano con la medida activa no lo reabre.
+    if (!measure.active) {
+      setPropertiesOpen(true);
+    }
+
     // El teclado de la mira necesita el foco en el lienzo; se respeta el foco
     // de un campo de texto para no sacar al usuario de la escala o el nombre.
     if (!isEditableTarget(window.document.activeElement)) {
@@ -744,6 +800,7 @@ export function MapEditorRasterView({
     leaveEraseMode,
     leaveLabelMode,
     leaveStampMode,
+    measure.active,
     pathActive,
   ]);
 
@@ -880,6 +937,9 @@ export function MapEditorRasterView({
 
     labelPreviousLayerRef.current = baseLayer;
     setLabelError(false);
+    // El campo de texto vive en el panel de propiedades: se abre en el mismo
+    // gesto para que el input exista en este render y el foco funcione.
+    setPropertiesOpen(true);
     setLabelMode(true);
 
     // Se selecciona annotations sin cambiar su visibilidad ni su bloqueo: si
@@ -936,6 +996,8 @@ export function MapEditorRasterView({
     }
 
     areaPreviousLayerRef.current = baseLayer;
+    // Los controles de la brocha viven en el panel de propiedades.
+    setPropertiesOpen(true);
     setAreaMode(true);
     documentActions.setActiveLayer(resolveRasterStampLayerId(areaConfig.stamp));
 
@@ -1601,7 +1663,18 @@ export function MapEditorRasterView({
       if (isInsideDocument(point, size) && annotationsEditable) {
         if (normalizeMapV4Text(labelText).length === 0) {
           setLabelError(true);
-          labelInputRef.current?.focus();
+          // El aviso y el campo viven en el panel de propiedades: si el
+          // usuario lo cerró, se reabre. El foco se difiere al siguiente
+          // frame solo cuando el input todavía no está montado.
+          setPropertiesOpen(true);
+
+          if (labelInputRef.current === null) {
+            window.requestAnimationFrame(() => {
+              labelInputRef.current?.focus();
+            });
+          } else {
+            labelInputRef.current.focus();
+          }
         } else {
           documentActions.placeLabel(labelText, point);
           announce(editorLabel.announcedAdded);
@@ -2008,6 +2081,8 @@ export function MapEditorRasterView({
       data-fullscreen={fullscreen.mode === null ? 'false' : 'true'}
       data-fullscreen-mode={fullscreen.mode ?? undefined}
       data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
+      data-layers-open={layersOpen ? 'true' : 'false'}
+      data-properties-open={propertiesOpen ? 'true' : 'false'}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-raster-editor__bar">
         <div className="wc-map-viewer__identity">
@@ -2066,6 +2141,160 @@ export function MapEditorRasterView({
                 ? messages.maps.editor.export.pending
                 : messages.maps.editor.export.submit}
             </Button>
+            {/*
+             * Deshacer y Rehacer viven en el grupo de documento, pero se
+             * mantienen dentro de un subgrupo «Historial» para no perder el
+             * nombre accesible con el que se agrupan sus botones.
+             */}
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={messages.maps.editor.toolbar.historyGroup}
+            >
+              <IconButton
+                label={messages.maps.editor.toolbar.undo}
+                tooltip={copy.toolbar.withShortcut(
+                  messages.maps.editor.toolbar.undo,
+                  messages.maps.editor.shortcuts.keys.undo,
+                )}
+                icon={<UndoIcon />}
+                disabled={
+                  !ready ||
+                  !documentState.canUndo ||
+                  stroke.active ||
+                  pathActive ||
+                  erase.active ||
+                  areaGesture.active ||
+                  save.state === 'conflict'
+                }
+                aria-keyshortcuts="Control+Z Meta+Z"
+                data-raster-action="undo"
+                onClick={documentActions.undo}
+              />
+              <IconButton
+                label={messages.maps.editor.toolbar.redo}
+                tooltip={copy.toolbar.withShortcut(
+                  messages.maps.editor.toolbar.redo,
+                  messages.maps.editor.shortcuts.keys.redo,
+                )}
+                icon={<RedoIcon />}
+                disabled={
+                  !ready ||
+                  !documentState.canRedo ||
+                  stroke.active ||
+                  pathActive ||
+                  erase.active ||
+                  areaGesture.active ||
+                  save.state === 'conflict'
+                }
+                aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+                data-raster-action="redo"
+                onClick={documentActions.redo}
+              />
+            </div>
+          </div>
+
+          {/*
+           * Grupo de la herramienta activa: envuelve los subgrupos de sellos,
+           * caminos, borrado y etiqueta, el botón de medida y el chip del asset.
+           * Su nombre no repite el de ningún subgrupo.
+           */}
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
+            aria-label={messages.maps.editor.toolbar.cartographyGroup}
+          >
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={copy.toolbar.stampGroup}
+            >
+              <Button
+                variant={stampKind === 'forest' ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={stampKind === 'forest'}
+                disabled={!ready || capacityFull}
+                data-raster-action="stamp-forest"
+                data-stamp-kind="forest"
+                onClick={() => toggleStamp('forest')}
+              >
+                {copy.toolbar.forest}
+              </Button>
+              <Button
+                variant={stampKind === 'mountain' ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={stampKind === 'mountain'}
+                disabled={!ready || capacityFull}
+                data-raster-action="stamp-mountain"
+                data-stamp-kind="mountain"
+                onClick={() => toggleStamp('mountain')}
+              >
+                {copy.toolbar.mountain}
+              </Button>
+              <Button
+                variant={areaMode ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={areaMode}
+                disabled={!ready}
+                data-raster-action="area"
+                onClick={toggleArea}
+              >
+                {copy.area.toggle}
+              </Button>
+            </div>
+
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={copy.layers.names.routes}
+            >
+              <Button
+                variant={pathActive ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={pathActive}
+                disabled={!ready || !routesEditable || capacityFull}
+                aria-keyshortcuts="Enter Escape"
+                data-raster-action="path"
+                onClick={togglePath}
+              >
+                {messages.maps.editor.toolbar.line}
+              </Button>
+            </div>
+
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={copy.toolbar.eraseGroup}
+            >
+              <Button
+                variant={eraseMode ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={eraseMode}
+                disabled={!ready}
+                data-raster-action="erase"
+                onClick={toggleErase}
+              >
+                {copy.toolbar.erase}
+              </Button>
+            </div>
+
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={editorLabel.title}
+            >
+              <Button
+                variant={labelMode ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={labelMode}
+                disabled={!ready || capacityFull}
+                data-raster-action="label"
+                onClick={toggleLabel}
+              >
+                {editorLabel.title}
+              </Button>
+            </div>
+
             <Button
               variant={measureActive ? 'secondary' : 'ghost'}
               size="sm"
@@ -2077,517 +2306,52 @@ export function MapEditorRasterView({
             >
               {copy.toolbar.measure}
             </Button>
-            {measureActive ? (
+
+            {activeAsset !== null ? (
               <div
-                className="wc-raster-editor__measure-mode"
-                role="radiogroup"
-                aria-label={editorMeasure.modeGroup}
-                data-measure-mode-selector="true"
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== 'ArrowLeft' &&
-                    event.key !== 'ArrowRight' &&
-                    event.key !== 'ArrowUp' &&
-                    event.key !== 'ArrowDown'
-                  ) {
-                    return;
-                  }
-
-                  event.preventDefault();
-
-                  const next =
-                    measure.mode === 'distance' ? 'area' : 'distance';
-                  const group = event.currentTarget;
-
-                  documentActions.setMeasureMode(next);
-                  window.requestAnimationFrame(() => {
-                    group
-                      .querySelector<HTMLElement>(
-                        `[data-measure-mode-option="${next}"]`,
-                      )
-                      ?.focus();
-                  });
-                }}
+                className="wc-raster-editor__toolbar-group"
+                role="group"
+                aria-label={copy.assets.toolGroup}
               >
-                {(['distance', 'area'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={measure.mode === mode}
-                    tabIndex={measure.mode === mode ? 0 : -1}
-                    className="wc-raster-editor__mode-option"
-                    data-measure-mode-option={mode}
-                    onClick={() => {
-                      documentActions.setMeasureMode(mode);
-                    }}
-                  >
-                    {mode === 'distance'
-                      ? editorMeasure.distance
-                      : editorMeasure.area}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={copy.toolbar.stampGroup}
-          >
-            <Button
-              variant={stampKind === 'forest' ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={stampKind === 'forest'}
-              disabled={!ready || capacityFull}
-              data-raster-action="stamp-forest"
-              data-stamp-kind="forest"
-              onClick={() => toggleStamp('forest')}
-            >
-              {copy.toolbar.forest}
-            </Button>
-            <Button
-              variant={stampKind === 'mountain' ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={stampKind === 'mountain'}
-              disabled={!ready || capacityFull}
-              data-raster-action="stamp-mountain"
-              data-stamp-kind="mountain"
-              onClick={() => toggleStamp('mountain')}
-            >
-              {copy.toolbar.mountain}
-            </Button>
-            <Button
-              variant={areaMode ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={areaMode}
-              disabled={!ready}
-              data-raster-action="area"
-              onClick={toggleArea}
-            >
-              {copy.area.toggle}
-            </Button>
-          </div>
-
-          {areaMode ? (
-            <div
-              className="wc-raster-editor__toolbar-group"
-              role="group"
-              aria-label={copy.area.group}
-              aria-describedby={areaLayerEditable ? undefined : areaLayerHintId}
-              data-raster-area-controls="true"
-            >
-              <div
-                className="wc-raster-editor__measure-mode"
-                role="radiogroup"
-                aria-label={copy.area.modeGroup}
-                data-area-mode-selector="true"
-                onKeyDown={(event) => {
-                  if (
-                    event.key !== 'ArrowLeft' &&
-                    event.key !== 'ArrowRight' &&
-                    event.key !== 'ArrowUp' &&
-                    event.key !== 'ArrowDown'
-                  ) {
-                    return;
-                  }
-
-                  event.preventDefault();
-
-                  const next: RasterAreaTool =
-                    areaTool === 'paint' ? 'erase' : 'paint';
-                  const group = event.currentTarget;
-
-                  changeAreaTool(next);
-                  window.requestAnimationFrame(() => {
-                    group
-                      .querySelector<HTMLElement>(
-                        `[data-area-mode-option="${next}"]`,
-                      )
-                      ?.focus();
-                  });
-                }}
-              >
-                {(['paint', 'erase'] as const).map((tool) => (
-                  <button
-                    key={tool}
-                    type="button"
-                    role="radio"
-                    aria-checked={areaTool === tool}
-                    tabIndex={areaTool === tool ? 0 : -1}
-                    className="wc-raster-editor__mode-option"
-                    data-area-mode-option={tool}
-                    onClick={() => {
-                      changeAreaTool(tool);
-                    }}
-                  >
-                    {tool === 'paint' ? copy.area.paint : copy.area.erase}
-                  </button>
-                ))}
-              </div>
-              {areaTool === 'paint' ? (
-                <>
-                  <label>
-                    <span>{copy.area.stampLabel}</span>
-                    <select
-                      value={areaConfig.stamp}
-                      aria-label={copy.area.stampLabel}
-                      data-raster-area="stamp"
-                      disabled={areaControlsDisabled}
-                      onChange={(event) => {
-                        setAreaStamp(
-                          event.target.value === 'mountain'
-                            ? 'mountain'
-                            : 'forest',
-                        );
-                      }}
-                    >
-                      <option value="forest">{copy.toolbar.forest}</option>
-                      <option value="mountain">{copy.toolbar.mountain}</option>
-                    </select>
-                  </label>
-                  <AreaRangeControl
-                    id="radius"
-                    label={copy.area.radiusLabel}
-                    value={areaConfig.radius}
-                    min={AREA_RADIUS_MIN}
-                    max={AREA_RADIUS_MAX}
-                    step={1}
-                    valueText={copy.area.radiusValue(
-                      formats.formatNumber(areaConfig.radius),
-                    )}
-                    disabled={areaControlsDisabled}
-                    onChange={setAreaRadius}
-                  />
-                  <AreaRangeControl
-                    id="density"
-                    label={copy.area.densityLabel}
-                    value={areaConfig.density}
-                    min={AREA_DENSITY_MIN}
-                    max={AREA_DENSITY_MAX}
-                    step={1}
-                    valueText={copy.area.densityValue(
-                      formats.formatNumber(areaConfig.density),
-                    )}
-                    disabled={areaControlsDisabled}
-                    onChange={setAreaDensity}
-                  />
-                  <AreaRangeControl
-                    id="min-scale"
-                    label={copy.area.minScaleLabel}
-                    value={areaConfig.minScale}
-                    min={AREA_SCALE_MIN}
-                    max={AREA_SCALE_MAX}
-                    step={0.1}
-                    valueText={copy.area.scaleValue(
-                      formats.formatNumber(areaConfig.minScale),
-                    )}
-                    disabled={areaControlsDisabled}
-                    onChange={setAreaMinScale}
-                  />
-                  <AreaRangeControl
-                    id="max-scale"
-                    label={copy.area.maxScaleLabel}
-                    value={areaConfig.maxScale}
-                    min={AREA_SCALE_MIN}
-                    max={AREA_SCALE_MAX}
-                    step={0.1}
-                    valueText={copy.area.scaleValue(
-                      formats.formatNumber(areaConfig.maxScale),
-                    )}
-                    disabled={areaControlsDisabled}
-                    onChange={setAreaMaxScale}
-                  />
-                  <AreaRangeControl
-                    id="separation"
-                    label={copy.area.separationLabel}
-                    value={areaConfig.minSeparation}
-                    min={AREA_SEPARATION_MIN}
-                    max={AREA_SEPARATION_MAX}
-                    step={1}
-                    valueText={copy.area.separationValue(
-                      formats.formatNumber(areaConfig.minSeparation),
-                    )}
-                    disabled={areaControlsDisabled}
-                    onChange={setAreaSeparation}
-                  />
-                  <label>
-                    <span>{copy.area.seedLabel}</span>
-                    <input
-                      type="number"
-                      min={AREA_SEED_MIN}
-                      max={AREA_SEED_MAX}
-                      step={1}
-                      value={areaConfig.seed}
-                      aria-label={copy.area.seedLabel}
-                      data-raster-area="seed"
-                      disabled={areaControlsDisabled}
-                      onChange={(event) => {
-                        setAreaSeed(Number(event.target.value));
-                      }}
-                    />
-                  </label>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={areaControlsDisabled}
-                    data-raster-action="area-regenerate-seed"
-                    onClick={regenerateAreaSeed}
-                  >
-                    {copy.area.regenerateSeed}
-                  </Button>
-                </>
-              ) : (
-                <span>{copy.area.eraseHint}</span>
-              )}
-              {!areaLayerEditable ? (
-                <span role="note" id={areaLayerHintId}>
-                  {copy.area.layerUnavailable(copy.layers.names[areaLayerId])}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {activeAsset !== null ? (
-            <div
-              className="wc-raster-editor__toolbar-group"
-              role="group"
-              aria-label={copy.assets.toolGroup}
-            >
-              <div
-                className="wc-raster-editor__active-asset"
-                data-active-asset={activeAsset.id}
-                data-asset-category={activeAsset.category}
-                data-asset-pivot-x={String(activeAsset.pivot.x)}
-                data-asset-pivot-y={String(activeAsset.pivot.y)}
-              >
-                <span
-                  className="wc-raster-editor__active-asset-preview"
-                  aria-hidden="true"
+                <div
+                  className="wc-raster-editor__active-asset"
+                  data-active-asset={activeAsset.id}
+                  data-asset-category={activeAsset.category}
+                  data-asset-pivot-x={String(activeAsset.pivot.x)}
+                  data-asset-pivot-y={String(activeAsset.pivot.y)}
                 >
                   <span
-                    className="wc-raster-editor__asset-pivot-marker"
-                    data-pivot-marker="true"
-                    style={{
-                      left: `${Math.round(activeAsset.pivot.x * 100)}%`,
-                      top: `${Math.round(activeAsset.pivot.y * 100)}%`,
+                    className="wc-raster-editor__active-asset-preview"
+                    aria-hidden="true"
+                  >
+                    <span
+                      className="wc-raster-editor__asset-pivot-marker"
+                      data-pivot-marker="true"
+                      style={{
+                        left: `${Math.round(activeAsset.pivot.x * 100)}%`,
+                        top: `${Math.round(activeAsset.pivot.y * 100)}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="wc-raster-editor__active-asset-label">
+                    {copy.assets.activeChip(
+                      activeAsset.name,
+                      copy.assets.categories[activeAsset.category],
+                    )}
+                  </span>
+                  <IconButton
+                    size="sm"
+                    label={copy.assets.clearNamed(activeAsset.name)}
+                    tooltip={copy.assets.clearNamed(activeAsset.name)}
+                    icon={<ClearAssetIcon />}
+                    data-asset-action="clear"
+                    onClick={() => {
+                      handleSelectAsset(null);
                     }}
                   />
-                </span>
-                <span className="wc-raster-editor__active-asset-label">
-                  {copy.assets.activeChip(
-                    activeAsset.name,
-                    copy.assets.categories[activeAsset.category],
-                  )}
-                </span>
-                <IconButton
-                  size="sm"
-                  label={copy.assets.clearNamed(activeAsset.name)}
-                  tooltip={copy.assets.clearNamed(activeAsset.name)}
-                  icon={<ClearAssetIcon />}
-                  data-asset-action="clear"
-                  onClick={() => {
-                    handleSelectAsset(null);
-                  }}
-                />
+                </div>
               </div>
-            </div>
-          ) : null}
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={copy.layers.names.routes}
-          >
-            <Button
-              variant={pathActive ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={pathActive}
-              disabled={!ready || !routesEditable || capacityFull}
-              aria-keyshortcuts="Enter Escape"
-              data-raster-action="path"
-              onClick={togglePath}
-            >
-              {messages.maps.editor.toolbar.line}
-            </Button>
-          </div>
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={copy.toolbar.eraseGroup}
-          >
-            <Button
-              variant={eraseMode ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={eraseMode}
-              disabled={!ready}
-              data-raster-action="erase"
-              onClick={toggleErase}
-            >
-              {copy.toolbar.erase}
-            </Button>
-          </div>
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={editorLabel.title}
-          >
-            <Button
-              variant={labelMode ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={labelMode}
-              disabled={!ready || capacityFull}
-              data-raster-action="label"
-              onClick={toggleLabel}
-            >
-              {editorLabel.title}
-            </Button>
-            {labelMode ? (
-              <label>
-                <span>{editorLabel.textLabel}</span>
-                <input
-                  ref={labelInputRef}
-                  type="text"
-                  value={labelText}
-                  // Nunca se interpreta como HTML: el texto se pinta con
-                  // `fillText` y el esquema lo normaliza a texto plano.
-                  maxLength={MAP_DOCUMENT_V4_LIMITS.maxTextLength}
-                  aria-label={editorLabel.textLabel}
-                  aria-invalid={labelError ? true : undefined}
-                  aria-describedby={labelError ? labelErrorId : undefined}
-                  data-raster-label="text"
-                  disabled={!ready || capacityFull}
-                  onChange={(event) => {
-                    setLabelText(event.target.value);
-                    setLabelError(false);
-                  }}
-                />
-              </label>
             ) : null}
-            {labelMode && labelError ? (
-              <span role="alert" id={labelErrorId}>
-                {editorLabel.textRequired}
-              </span>
-            ) : null}
-          </div>
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={messages.maps.editor.toolbar.historyGroup}
-          >
-            <IconButton
-              label={messages.maps.editor.toolbar.undo}
-              tooltip={copy.toolbar.withShortcut(
-                messages.maps.editor.toolbar.undo,
-                messages.maps.editor.shortcuts.keys.undo,
-              )}
-              icon={<UndoIcon />}
-              disabled={
-                !ready ||
-                !documentState.canUndo ||
-                stroke.active ||
-                pathActive ||
-                erase.active ||
-                areaGesture.active ||
-                save.state === 'conflict'
-              }
-              aria-keyshortcuts="Control+Z Meta+Z"
-              data-raster-action="undo"
-              onClick={documentActions.undo}
-            />
-            <IconButton
-              label={messages.maps.editor.toolbar.redo}
-              tooltip={copy.toolbar.withShortcut(
-                messages.maps.editor.toolbar.redo,
-                messages.maps.editor.shortcuts.keys.redo,
-              )}
-              icon={<RedoIcon />}
-              disabled={
-                !ready ||
-                !documentState.canRedo ||
-                stroke.active ||
-                pathActive ||
-                erase.active ||
-                areaGesture.active ||
-                save.state === 'conflict'
-              }
-              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-              data-raster-action="redo"
-              onClick={documentActions.redo}
-            />
-          </div>
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={messages.maps.editor.toolbar.drawGroup}
-            data-raster-brush="true"
-          >
-            <label>
-              <span>{editorLabel.sizeLabel}</span>
-              <input
-                type="range"
-                min={0.5}
-                max={1024}
-                step={0.5}
-                value={brush.size}
-                aria-label={editorLabel.sizeLabel}
-                aria-valuetext={editorLabel.sizeValue(
-                  formats.formatNumber(brush.size),
-                )}
-                data-raster-brush="size"
-                disabled={!ready}
-                onChange={(event) => {
-                  documentActions.setBrushSize(Number(event.target.value));
-                }}
-              />
-              <span aria-hidden="true">
-                {editorLabel.sizeValue(formats.formatNumber(brush.size))}
-              </span>
-            </label>
-            <label>
-              <span>{editorLabel.colorLabel}</span>
-              <input
-                type="color"
-                value={brush.color}
-                aria-label={editorLabel.colorLabel}
-                data-raster-brush="color"
-                disabled={!ready}
-                onChange={(event) => {
-                  documentActions.setBrushColor(event.target.value);
-                }}
-              />
-            </label>
-            <label>
-              <span>{copy.layers.opacityShort}</span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={1}
-                value={Math.round(brush.opacity * 100)}
-                aria-label={copy.layers.opacityShort}
-                aria-valuetext={copy.layers.opacityValue(
-                  formats.formatNumber(Math.round(brush.opacity * 100)),
-                )}
-                data-raster-brush="opacity"
-                disabled={!ready}
-                onChange={(event) => {
-                  documentActions.setBrushOpacity(
-                    Number(event.target.value) / 100,
-                  );
-                }}
-              />
-              <span aria-hidden="true">
-                {copy.layers.opacityValue(
-                  formats.formatNumber(Math.round(brush.opacity * 100)),
-                )}
-              </span>
-            </label>
           </div>
 
           <div
@@ -2671,13 +2435,10 @@ export function MapEditorRasterView({
               aria-keyshortcuts="F11"
               onClick={fullscreen.toggle}
             />
-          </div>
-
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={copy.toolbar.grid}
-          >
+            {/*
+             * La rejilla es una ayuda de lectura del lienzo: se integra en el
+             * grupo de cámara en lugar de mantener un grupo propio.
+             */}
             <IconButton
               label={copy.toolbar.grid}
               tooltip={copy.toolbar.grid}
@@ -2687,6 +2448,35 @@ export function MapEditorRasterView({
               aria-pressed={gridVisible}
               data-raster-action="grid"
               onClick={toggleGrid}
+            />
+          </div>
+
+          <div
+            className="wc-raster-editor__toolbar-group"
+            role="group"
+            aria-label={messages.maps.editor.toolbar.panelsGroup}
+          >
+            <IconButton
+              label={copy.layers.title}
+              tooltip={copy.layers.title}
+              icon={<LayersIcon />}
+              aria-expanded={layersOpen}
+              aria-controls={layersOpen ? layersPanelId : undefined}
+              data-raster-action="toggle-layers"
+              onClick={() => {
+                setLayersOpen((current) => !current);
+              }}
+            />
+            <IconButton
+              label={messages.maps.editor.properties.title}
+              tooltip={messages.maps.editor.properties.title}
+              icon={<PropertiesIcon />}
+              aria-expanded={propertiesOpen}
+              aria-controls={propertiesOpen ? propertiesPanelId : undefined}
+              data-raster-action="toggle-properties"
+              onClick={() => {
+                setPropertiesOpen((current) => !current);
+              }}
             />
           </div>
         </div>
@@ -3145,6 +2935,420 @@ export function MapEditorRasterView({
               <p className="wc-visually-hidden" id={summaryId}>
                 {copy.canvasSummary(sizePlain)}
               </p>
+
+              {/*
+               * Paneles flotantes anclados al marco del lienzo (no a la stage):
+               * así nunca tapan la barra de estado ni la fila de ayuda, que
+               * siguen en flujo por debajo del marco. Todos son cajas
+               * absolutas de ancho acotado: fuera de su caja el canvas sigue
+               * recibiendo los punteros.
+               */}
+              <MapAssetsPanel
+                worldId={detail.worldId}
+                selectedAssetId={activeAsset?.id ?? null}
+                onSelectAsset={handleSelectAsset}
+              />
+
+              {/*
+               * Panel de propiedades flotante sobre el lienzo. Se monta solo
+               * cuando está abierto (no se oculta con `hidden`): sus controles
+               * avanzados no deben existir en el DOM cerrado.
+               */}
+              {propertiesOpen ? (
+                <section
+                  id={propertiesPanelId}
+                  className="wc-raster-editor__panel wc-raster-editor__properties"
+                  data-properties-panel="true"
+                  aria-labelledby={propertiesTitleId}
+                >
+                  <h3
+                    className="wc-raster-editor__panel-title"
+                    id={propertiesTitleId}
+                  >
+                    {messages.maps.editor.properties.title}
+                  </h3>
+                  <div className="wc-raster-editor__properties-body">
+                    <div
+                      className="wc-raster-editor__toolbar-group"
+                      role="group"
+                      aria-label={messages.maps.editor.toolbar.drawGroup}
+                      data-raster-brush="true"
+                    >
+                      <label>
+                        <span>{editorLabel.sizeLabel}</span>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={1024}
+                          step={0.5}
+                          value={brush.size}
+                          aria-label={editorLabel.sizeLabel}
+                          aria-valuetext={editorLabel.sizeValue(
+                            formats.formatNumber(brush.size),
+                          )}
+                          data-raster-brush="size"
+                          disabled={!ready}
+                          onChange={(event) => {
+                            documentActions.setBrushSize(
+                              Number(event.target.value),
+                            );
+                          }}
+                        />
+                        <span aria-hidden="true">
+                          {editorLabel.sizeValue(
+                            formats.formatNumber(brush.size),
+                          )}
+                        </span>
+                      </label>
+                      <label>
+                        <span>{editorLabel.colorLabel}</span>
+                        <input
+                          type="color"
+                          value={brush.color}
+                          aria-label={editorLabel.colorLabel}
+                          data-raster-brush="color"
+                          disabled={!ready}
+                          onChange={(event) => {
+                            documentActions.setBrushColor(event.target.value);
+                          }}
+                        />
+                      </label>
+                      <label>
+                        <span>{copy.layers.opacityShort}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          value={Math.round(brush.opacity * 100)}
+                          aria-label={copy.layers.opacityShort}
+                          aria-valuetext={copy.layers.opacityValue(
+                            formats.formatNumber(
+                              Math.round(brush.opacity * 100),
+                            ),
+                          )}
+                          data-raster-brush="opacity"
+                          disabled={!ready}
+                          onChange={(event) => {
+                            documentActions.setBrushOpacity(
+                              Number(event.target.value) / 100,
+                            );
+                          }}
+                        />
+                        <span aria-hidden="true">
+                          {copy.layers.opacityValue(
+                            formats.formatNumber(
+                              Math.round(brush.opacity * 100),
+                            ),
+                          )}
+                        </span>
+                      </label>
+                    </div>
+
+                    {measureActive ? (
+                      <div
+                        className="wc-raster-editor__measure-mode"
+                        role="radiogroup"
+                        aria-label={editorMeasure.modeGroup}
+                        data-measure-mode-selector="true"
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== 'ArrowLeft' &&
+                            event.key !== 'ArrowRight' &&
+                            event.key !== 'ArrowUp' &&
+                            event.key !== 'ArrowDown'
+                          ) {
+                            return;
+                          }
+
+                          event.preventDefault();
+
+                          const next =
+                            measure.mode === 'distance' ? 'area' : 'distance';
+                          const group = event.currentTarget;
+
+                          documentActions.setMeasureMode(next);
+                          window.requestAnimationFrame(() => {
+                            group
+                              .querySelector<HTMLElement>(
+                                `[data-measure-mode-option="${next}"]`,
+                              )
+                              ?.focus();
+                          });
+                        }}
+                      >
+                        {(['distance', 'area'] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="radio"
+                            aria-checked={measure.mode === mode}
+                            tabIndex={measure.mode === mode ? 0 : -1}
+                            className="wc-raster-editor__mode-option"
+                            data-measure-mode-option={mode}
+                            onClick={() => {
+                              documentActions.setMeasureMode(mode);
+                            }}
+                          >
+                            {mode === 'distance'
+                              ? editorMeasure.distance
+                              : editorMeasure.area}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+
+                    {areaMode ? (
+                      <div
+                        className="wc-raster-editor__toolbar-group"
+                        role="group"
+                        aria-label={copy.area.group}
+                        aria-describedby={
+                          areaLayerEditable ? undefined : areaLayerHintId
+                        }
+                        data-raster-area-controls="true"
+                      >
+                        <div
+                          className="wc-raster-editor__measure-mode"
+                          role="radiogroup"
+                          aria-label={copy.area.modeGroup}
+                          data-area-mode-selector="true"
+                          onKeyDown={(event) => {
+                            if (
+                              event.key !== 'ArrowLeft' &&
+                              event.key !== 'ArrowRight' &&
+                              event.key !== 'ArrowUp' &&
+                              event.key !== 'ArrowDown'
+                            ) {
+                              return;
+                            }
+
+                            event.preventDefault();
+
+                            const next: RasterAreaTool =
+                              areaTool === 'paint' ? 'erase' : 'paint';
+                            const group = event.currentTarget;
+
+                            changeAreaTool(next);
+                            window.requestAnimationFrame(() => {
+                              group
+                                .querySelector<HTMLElement>(
+                                  `[data-area-mode-option="${next}"]`,
+                                )
+                                ?.focus();
+                            });
+                          }}
+                        >
+                          {(['paint', 'erase'] as const).map((tool) => (
+                            <button
+                              key={tool}
+                              type="button"
+                              role="radio"
+                              aria-checked={areaTool === tool}
+                              tabIndex={areaTool === tool ? 0 : -1}
+                              className="wc-raster-editor__mode-option"
+                              data-area-mode-option={tool}
+                              onClick={() => {
+                                changeAreaTool(tool);
+                              }}
+                            >
+                              {tool === 'paint'
+                                ? copy.area.paint
+                                : copy.area.erase}
+                            </button>
+                          ))}
+                        </div>
+                        {areaTool === 'paint' ? (
+                          <>
+                            <label>
+                              <span>{copy.area.stampLabel}</span>
+                              <select
+                                value={areaConfig.stamp}
+                                aria-label={copy.area.stampLabel}
+                                data-raster-area="stamp"
+                                disabled={areaControlsDisabled}
+                                onChange={(event) => {
+                                  setAreaStamp(
+                                    event.target.value === 'mountain'
+                                      ? 'mountain'
+                                      : 'forest',
+                                  );
+                                }}
+                              >
+                                <option value="forest">
+                                  {copy.toolbar.forest}
+                                </option>
+                                <option value="mountain">
+                                  {copy.toolbar.mountain}
+                                </option>
+                              </select>
+                            </label>
+                            <AreaRangeControl
+                              id="radius"
+                              label={copy.area.radiusLabel}
+                              value={areaConfig.radius}
+                              min={AREA_RADIUS_MIN}
+                              max={AREA_RADIUS_MAX}
+                              step={1}
+                              valueText={copy.area.radiusValue(
+                                formats.formatNumber(areaConfig.radius),
+                              )}
+                              disabled={areaControlsDisabled}
+                              onChange={setAreaRadius}
+                            />
+                            <AreaRangeControl
+                              id="density"
+                              label={copy.area.densityLabel}
+                              value={areaConfig.density}
+                              min={AREA_DENSITY_MIN}
+                              max={AREA_DENSITY_MAX}
+                              step={1}
+                              valueText={copy.area.densityValue(
+                                formats.formatNumber(areaConfig.density),
+                              )}
+                              disabled={areaControlsDisabled}
+                              onChange={setAreaDensity}
+                            />
+                            <AreaRangeControl
+                              id="min-scale"
+                              label={copy.area.minScaleLabel}
+                              value={areaConfig.minScale}
+                              min={AREA_SCALE_MIN}
+                              max={AREA_SCALE_MAX}
+                              step={0.1}
+                              valueText={copy.area.scaleValue(
+                                formats.formatNumber(areaConfig.minScale),
+                              )}
+                              disabled={areaControlsDisabled}
+                              onChange={setAreaMinScale}
+                            />
+                            <AreaRangeControl
+                              id="max-scale"
+                              label={copy.area.maxScaleLabel}
+                              value={areaConfig.maxScale}
+                              min={AREA_SCALE_MIN}
+                              max={AREA_SCALE_MAX}
+                              step={0.1}
+                              valueText={copy.area.scaleValue(
+                                formats.formatNumber(areaConfig.maxScale),
+                              )}
+                              disabled={areaControlsDisabled}
+                              onChange={setAreaMaxScale}
+                            />
+                            <AreaRangeControl
+                              id="separation"
+                              label={copy.area.separationLabel}
+                              value={areaConfig.minSeparation}
+                              min={AREA_SEPARATION_MIN}
+                              max={AREA_SEPARATION_MAX}
+                              step={1}
+                              valueText={copy.area.separationValue(
+                                formats.formatNumber(areaConfig.minSeparation),
+                              )}
+                              disabled={areaControlsDisabled}
+                              onChange={setAreaSeparation}
+                            />
+                            <label>
+                              <span>{copy.area.seedLabel}</span>
+                              <input
+                                type="number"
+                                min={AREA_SEED_MIN}
+                                max={AREA_SEED_MAX}
+                                step={1}
+                                value={areaConfig.seed}
+                                aria-label={copy.area.seedLabel}
+                                data-raster-area="seed"
+                                disabled={areaControlsDisabled}
+                                onChange={(event) => {
+                                  setAreaSeed(Number(event.target.value));
+                                }}
+                              />
+                            </label>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={areaControlsDisabled}
+                              data-raster-action="area-regenerate-seed"
+                              onClick={regenerateAreaSeed}
+                            >
+                              {copy.area.regenerateSeed}
+                            </Button>
+                          </>
+                        ) : (
+                          <span>{copy.area.eraseHint}</span>
+                        )}
+                        {!areaLayerEditable ? (
+                          <span role="note" id={areaLayerHintId}>
+                            {copy.area.layerUnavailable(
+                              copy.layers.names[areaLayerId],
+                            )}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+
+                    {labelMode ? (
+                      <>
+                        <label>
+                          <span>{editorLabel.textLabel}</span>
+                          <input
+                            ref={labelInputRef}
+                            type="text"
+                            value={labelText}
+                            // Nunca se interpreta como HTML: el texto se pinta
+                            // con `fillText` y el esquema lo normaliza a texto
+                            // plano.
+                            maxLength={MAP_DOCUMENT_V4_LIMITS.maxTextLength}
+                            aria-label={editorLabel.textLabel}
+                            aria-invalid={labelError ? true : undefined}
+                            aria-describedby={
+                              labelError ? labelErrorId : undefined
+                            }
+                            data-raster-label="text"
+                            disabled={!ready || capacityFull}
+                            onChange={(event) => {
+                              setLabelText(event.target.value);
+                              setLabelError(false);
+                            }}
+                          />
+                        </label>
+                        {labelError ? (
+                          <span role="alert" id={labelErrorId}>
+                            {editorLabel.textRequired}
+                          </span>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                </section>
+              ) : null}
+
+              {/*
+               * Dock de capas flotante a la derecha del lienzo. El panel
+               * interior conserva su rol complementary, su aria-label y su
+               * alto completo; al cerrarse se desmonta en lugar de ocultarse.
+               */}
+              {layersOpen ? (
+                <div
+                  className="wc-raster-editor__layers-dock"
+                  id={layersPanelId}
+                  data-layers-dock="true"
+                >
+                  <RasterLayersPanel
+                    layers={mapDocument.layers}
+                    canvas={mapDocument.canvas}
+                    activeLayerId={activeLayerId}
+                    activeLayerStatus={activeLayerStatus}
+                    onSelectLayer={documentActions.setActiveLayer}
+                    onToggleVisible={documentActions.setLayerVisible}
+                    onToggleLocked={documentActions.setLayerLocked}
+                    onOpacityChange={documentActions.setLayerOpacity}
+                    onOpacityCommit={documentActions.announceLayerOpacity}
+                    onMove={documentActions.moveLayer}
+                    onMetersPerPixelChange={documentActions.setMetersPerPixel}
+                  />
+                </div>
+              ) : null}
             </div>
 
             <div className="wc-raster-editor__statusbar">
@@ -3281,27 +3485,7 @@ export function MapEditorRasterView({
                 </p>
               ) : null}
             </div>
-
-            <MapAssetsPanel
-              worldId={detail.worldId}
-              selectedAssetId={activeAsset?.id ?? null}
-              onSelectAsset={handleSelectAsset}
-            />
           </section>
-
-          <RasterLayersPanel
-            layers={mapDocument.layers}
-            canvas={mapDocument.canvas}
-            activeLayerId={activeLayerId}
-            activeLayerStatus={activeLayerStatus}
-            onSelectLayer={documentActions.setActiveLayer}
-            onToggleVisible={documentActions.setLayerVisible}
-            onToggleLocked={documentActions.setLayerLocked}
-            onOpacityChange={documentActions.setLayerOpacity}
-            onOpacityCommit={documentActions.announceLayerOpacity}
-            onMove={documentActions.moveLayer}
-            onMetersPerPixelChange={documentActions.setMetersPerPixel}
-          />
         </div>
       )}
 

@@ -1724,8 +1724,26 @@ describe('editor raster: página con salida y conflicto', () => {
 describe('editor raster: controles de pincel', () => {
   const LABEL = messages.maps.editor.label;
 
-  it('expone tamaño, color y opacidad accesibles dentro del grupo de pincel', () => {
+  /**
+   * Abre el panel de propiedades: los ajustes avanzados del pincel viven ahí
+   * y el panel arranca cerrado. Espera a que sus controles estén montados.
+   */
+  async function openProperties(
+    user: ReturnType<typeof userEvent.setup>,
+  ): Promise<void> {
+    await user.click(
+      screen.getByRole('button', {
+        name: messages.maps.editor.properties.title,
+      }),
+    );
+    await screen.findByRole('slider', { name: LABEL.sizeLabel });
+  }
+
+  it('expone tamaño, color y opacidad accesibles dentro del grupo de pincel', async () => {
+    const user = userEvent.setup();
     const { container } = renderView();
+
+    await openProperties(user);
 
     const size = screen.getByRole('slider', { name: LABEL.sizeLabel });
     const opacity = screen.getByRole('slider', {
@@ -1748,10 +1766,12 @@ describe('editor raster: controles de pincel', () => {
     expect((color as HTMLInputElement).value).toBe('#2e5b45');
   });
 
-  it('despacha tamaño, opacidad y color a las acciones del documento', () => {
+  it('despacha tamaño, opacidad y color a las acciones del documento', async () => {
+    const user = userEvent.setup();
     const actions = makeDocumentActions();
 
     renderView({ documentActions: actions });
+    await openProperties(user);
 
     fireEvent.change(screen.getByRole('slider', { name: LABEL.sizeLabel }), {
       target: { value: '48' },
@@ -1795,7 +1815,8 @@ describe('editor raster: controles de pincel', () => {
     expect(overlay).toHaveAttribute('data-raster-stroke-opacity', '0.8');
   });
 
-  it('sin trazo activo los controles muestran la configuración actual', () => {
+  it('sin trazo activo los controles muestran la configuración actual', async () => {
+    const user = userEvent.setup();
     const { container } = renderView({
       documentState: makeState({
         brush: {
@@ -1806,6 +1827,8 @@ describe('editor raster: controles de pincel', () => {
         },
       }),
     });
+
+    await openProperties(user);
 
     expect(
       container.querySelector('[data-raster-stroke="overlay"]'),

@@ -52,7 +52,9 @@
   min-width: 0;
 }
 
-.wc-raster-editor__toolbar-group + .wc-raster-editor__toolbar-group {
+.wc-raster-editor__toolbar
+  .wc-raster-editor__toolbar-group
+  + .wc-raster-editor__toolbar-group {
   margin-inline-start: var(--space-1);
   padding-inline-start: var(--space-2);
   border-inline-start: 1px solid var(--border);
@@ -117,9 +119,14 @@
 
 /* --- Cuerpo, lienzo y panel --------------------------------------------- */
 
+/*
+ * Una sola columna: el lienzo ocupa todo el ancho y las capas viven en un dock
+ * flotante a la derecha. Los paneles nunca empujan el lienzo, así que el
+ * tamaño de la stage no cambia al abrirlos o cerrarlos.
+ */
 .wc-raster-editor__body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 17rem;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   gap: var(--space-3);
   min-width: 0;
@@ -303,6 +310,60 @@
   border-radius: var(--radius-md);
   background-color: var(--surface);
   overflow: hidden;
+}
+
+/*
+ * Dock de capas: flota a la derecha del marco del lienzo, de arriba abajo, sin
+ * ocupar espacio en el flujo. El aside interior se estira al alto del dock y
+ * conserva su propio scroll en la lista de capas. El dock no captura punteros:
+ * solo lo hace el panel, de modo que fuera de su caja el canvas sigue
+ * recibiendo los clics.
+ */
+.wc-raster-editor__layers-dock {
+  position: absolute;
+  inset-block: var(--space-2);
+  inset-inline-end: var(--space-2);
+  z-index: var(--z-raised);
+  display: flex;
+  box-sizing: border-box;
+  inline-size: min(17.5rem, calc(100% - var(--space-4)));
+  min-inline-size: 0;
+  min-block-size: 0;
+  pointer-events: none;
+}
+
+.wc-raster-editor__layers-dock > .wc-raster-editor__panel {
+  flex: 1 1 auto;
+  inline-size: 100%;
+  min-block-size: 0;
+  box-shadow: var(--shadow-2);
+  pointer-events: auto;
+}
+
+/*
+ * Panel de propiedades: flota abajo a la izquierda del marco del lienzo con el
+ * mismo ancho que la biblioteca de assets. El cuerpo scrollea por dentro para
+ * no desbordar el lienzo cuando se acumulan los controles de la brocha de área.
+ */
+.wc-raster-editor__properties {
+  position: absolute;
+  inset-block-end: var(--space-2);
+  inset-inline-start: var(--space-2);
+  z-index: var(--z-raised);
+  box-sizing: border-box;
+  inline-size: min(19rem, calc(100% - var(--space-4)));
+  max-block-size: 48%;
+  box-shadow: var(--shadow-2);
+}
+
+.wc-raster-editor__properties-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-block-size: 0;
+  padding-inline-end: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .wc-raster-editor__panel-section {
@@ -542,11 +603,12 @@
   font-size: var(--text-xs);
 }
 
-/* Chip de lienzo vacío: informativo, no modal y sin CTA. */
+/* Chip de lienzo vacío: informativo, no modal y sin CTA. Se centra arriba
+ * para no quedar debajo de la biblioteca de assets (arriba a la izquierda). */
 .wc-raster-editor__empty {
   position: absolute;
   inset-block-start: var(--space-3);
-  inset-inline-start: var(--space-3);
+  inset-inline-start: 50%;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -558,6 +620,7 @@
   color: var(--fg);
   pointer-events: none;
   overflow-wrap: anywhere;
+  transform: translateX(-50%);
 }
 
 .wc-raster-editor__empty-title {
@@ -616,25 +679,24 @@
 /* --- Biblioteca de assets ----------------------------------------------- */
 
 /*
- * Panel flotante sobre el lienzo: la stage es su anclaje y el canvas no
- * encoge al abrirlo. Se superpone por encima del papel con `--z-raised`, muy
- * por debajo de los diálogos nativos (top layer, `--z-dialog`).
+ * Biblioteca de assets: panel flotante arriba a la izquierda del marco del
+ * lienzo. El marco es su anclaje (position: relative) y el canvas no encoge al
+ * abrirlo. Se superpone por encima del papel con `--z-raised`, muy por debajo
+ * de los diálogos nativos (top layer, `--z-dialog`). El alto máximo, en
+ * porcentaje del marco, deja sitio al panel de propiedades (abajo) y su cuerpo
+ * tiene scroll interno.
  */
-.wc-raster-editor .wc-map-viewer__stage {
-  position: relative;
-}
-
 .wc-raster-editor__assets {
   position: absolute;
   inset-block-start: var(--space-2);
-  inset-inline-end: var(--space-2);
+  inset-inline-start: var(--space-2);
   z-index: var(--z-raised);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   box-sizing: border-box;
   inline-size: min(19rem, calc(100% - var(--space-4)));
-  max-block-size: calc(100% - var(--space-4));
+  max-block-size: 42%;
   padding: var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -970,8 +1032,7 @@
   overflow: hidden;
 }
 
-.wc-raster-editor__active-asset-preview
-  .wc-raster-editor__asset-pivot-marker {
+.wc-raster-editor__active-asset-preview .wc-raster-editor__asset-pivot-marker {
   inline-size: 0.5rem;
   block-size: 0.5rem;
   border-width: 1px;
@@ -1007,18 +1068,8 @@
 }
 
 @media (min-width: 1280px) {
-  .wc-raster-editor__body {
-    grid-template-columns: minmax(0, 1fr) 17.5rem;
-  }
-
   .wc-raster-editor__actual-size {
     min-inline-size: 4.75rem;
-  }
-}
-
-@media (min-width: 1600px) {
-  .wc-raster-editor__body {
-    grid-template-columns: minmax(0, 1fr) 20rem;
   }
 }
 

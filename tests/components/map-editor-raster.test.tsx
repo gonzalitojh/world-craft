@@ -1050,3 +1050,172 @@ describe('editor raster: biblioteca de assets', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('editor raster: ergonomía de la barra y paneles', () => {
+  const EDITOR = messages.maps.editor;
+  const propertiesToggle = (): HTMLElement =>
+    screen.getByRole('button', { name: EDITOR.properties.title });
+  const layersToggle = (): HTMLElement =>
+    screen.getByRole('button', { name: COPY.layers.title });
+
+  it('agrupa Documento, Sellos, Cartografía, Vista y Paneles con sus controles', () => {
+    renderView();
+
+    const documentGroup = screen.getByRole('group', {
+      name: COPY.toolbar.documentGroup,
+    });
+    const stampGroup = screen.getByRole('group', {
+      name: COPY.toolbar.stampGroup,
+    });
+    const cartographyGroup = screen.getByRole('group', {
+      name: EDITOR.toolbar.cartographyGroup,
+    });
+    const viewGroup = screen.getByRole('group', {
+      name: COPY.toolbar.viewGroup,
+    });
+    const panelsGroup = screen.getByRole('group', {
+      name: EDITOR.toolbar.panelsGroup,
+    });
+
+    // Los ajustes esenciales están a la vista sin abrir Propiedades.
+    expect(
+      within(stampGroup).getByRole('button', { name: COPY.toolbar.forest }),
+    ).toBeInTheDocument();
+    expect(
+      within(cartographyGroup).getByRole('button', {
+        name: COPY.toolbar.measure,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(viewGroup).getByRole('button', { name: COPY.toolbar.grid }),
+    ).toBeInTheDocument();
+
+    // Deshacer y Rehacer comparten el subgrupo Historial dentro de Documento.
+    const historyGroup = within(documentGroup).getByRole('group', {
+      name: EDITOR.toolbar.historyGroup,
+    });
+
+    expect(
+      within(historyGroup).getByRole('button', { name: EDITOR.toolbar.undo }),
+    ).toBeInTheDocument();
+    expect(
+      within(historyGroup).getByRole('button', { name: EDITOR.toolbar.redo }),
+    ).toBeInTheDocument();
+
+    expect(
+      within(panelsGroup).getByRole('button', { name: COPY.layers.title }),
+    ).toBeInTheDocument();
+    expect(
+      within(panelsGroup).getByRole('button', {
+        name: EDITOR.properties.title,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('el conmutador de Propiedades alterna aria-expanded, la raíz y el panel', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const root = screen.getByTestId('raster-editor');
+    const toggle = propertiesToggle();
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(root).toHaveAttribute('data-properties-open', 'false');
+    expect(container.querySelector('[data-properties-panel]')).toBeNull();
+    expect(container.querySelector('[data-raster-brush="true"]')).toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(root).toHaveAttribute('data-properties-open', 'true');
+    expect(container.querySelector('[data-properties-panel]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-raster-brush="true"]'),
+    ).not.toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(root).toHaveAttribute('data-properties-open', 'false');
+    expect(container.querySelector('[data-properties-panel]')).toBeNull();
+    expect(container.querySelector('[data-raster-brush="true"]')).toBeNull();
+  });
+
+  it('activar Área o Etiqueta abre Propiedades con sus controles', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+
+    await user.click(screen.getByRole('button', { name: COPY.area.toggle }));
+
+    expect(container.querySelector('[data-properties-panel]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-raster-area-controls]'),
+    ).not.toBeNull();
+    expect(propertiesToggle()).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(screen.getByRole('button', { name: EDITOR.label.title }));
+
+    // Etiqueta sale de Área; Propiedades sigue abierto y su input conserva
+    // el foco para escribir sin un clic extra.
+    expect(container.querySelector('[data-raster-area-controls]')).toBeNull();
+
+    const input = screen.getByLabelText(EDITOR.label.textLabel);
+
+    expect(input).toHaveAttribute('data-raster-label', 'text');
+    expect(input).toHaveFocus();
+  });
+
+  it('el conmutador de Capas desmonta y remonta el panel', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const root = screen.getByTestId('raster-editor');
+    const toggle = layersToggle();
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(root).toHaveAttribute('data-layers-open', 'true');
+    expect(
+      container.querySelector('[data-raster-panel="true"]'),
+    ).not.toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(root).toHaveAttribute('data-layers-open', 'false');
+    expect(container.querySelector('[data-raster-panel="true"]')).toBeNull();
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(root).toHaveAttribute('data-layers-open', 'true');
+    expect(
+      container.querySelector('[data-raster-panel="true"]'),
+    ).not.toBeNull();
+  });
+
+  it('mantiene el canvas estable y los paneles fuera del grid del cuerpo', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const canvas = screen.getByTestId('raster-editor-canvas');
+    const body = container.querySelector(
+      '.wc-raster-editor__body',
+    ) as HTMLElement;
+
+    await user.click(propertiesToggle());
+
+    // Con Propiedades y Capas abiertos, ambos paneles cuelgan del stage:
+    // no son hermanos de grid del lienzo dentro del cuerpo del editor.
+    for (const selector of ['[data-properties-panel]', '[data-layers-dock]']) {
+      const panel = body.querySelector(selector);
+
+      expect(panel).not.toBeNull();
+      expect(panel?.parentElement).not.toBe(body);
+      expect(Array.from(body.children)).not.toContain(panel);
+    }
+
+    await user.click(propertiesToggle());
+    await user.click(layersToggle());
+
+    expect(container.querySelector('[data-properties-panel]')).toBeNull();
+    expect(container.querySelector('[data-layers-dock]')).toBeNull();
+    expect(screen.getByTestId('raster-editor-canvas')).toBe(canvas);
+  });
+});
