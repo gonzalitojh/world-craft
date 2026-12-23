@@ -355,7 +355,9 @@ describe('editor raster: panel de capas', () => {
     expect(
       container.querySelector('[data-raster-panel="true"]'),
     ).not.toBeNull();
-    expect(panel).toHaveTextContent(COPY.layers.orderNote);
+    // La cabecera resume las capas visibles; la nota de ayuda se retiró (#478).
+    expect(panel).toHaveTextContent(COPY.layers.summary('6', '6'));
+    expect(panel).not.toHaveTextContent(COPY.layers.orderNote);
     expect(rows[0]).not.toHaveTextContent(COPY.layers.hidden);
     expect(rows[0]).not.toHaveTextContent(COPY.layers.locked);
     expect(rows[0]).toHaveTextContent(COPY.layers.opacityValue('100'));

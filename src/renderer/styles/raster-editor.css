@@ -251,7 +251,7 @@
 
 /*
  * Una sola columna: el lienzo ocupa todo el ancho y las capas viven en un dock
- * flotante a la derecha. Los paneles nunca empujan el lienzo, así que el
+ * flotante a la izquierda. Los paneles nunca empujan el lienzo, así que el
  * tamaño de la stage no cambia al abrirlos o cerrarlos.
  */
 .wc-raster-editor__body {
@@ -513,20 +513,20 @@
 }
 
 /*
- * Dock de capas: flota a la derecha del marco del lienzo, de arriba abajo, sin
- * ocupar espacio en el flujo. El aside interior se estira al alto del dock y
- * conserva su propio scroll en la lista de capas. El dock no captura punteros:
- * solo lo hace el panel, de modo que fuera de su caja el canvas sigue
+ * Dock de capas: flota a la izquierda del marco del lienzo, de arriba abajo,
+ * sin ocupar espacio en el flujo. El aside interior se estira al alto del dock
+ * y conserva su propio scroll en la lista de capas. El dock no captura
+ * punteros: solo lo hace el panel, de modo que fuera de su caja el canvas sigue
  * recibiendo los clics.
  */
 .wc-raster-editor__layers-dock {
   position: absolute;
   inset-block: var(--space-2);
-  inset-inline-end: var(--space-2);
+  inset-inline-start: var(--space-2);
   z-index: var(--z-raised);
   display: flex;
   box-sizing: border-box;
-  inline-size: min(17.5rem, calc(100% - var(--space-4)));
+  inline-size: min(15rem, calc(100% - var(--space-4)));
   min-inline-size: 0;
   min-block-size: 0;
   pointer-events: none;
@@ -541,10 +541,19 @@
 }
 
 /*
+ * Convivencia transitoria (#478): mientras el dock de capas ocupa el borde
+ * izquierdo, la biblioteca de assets se aparta a su derecha para no quedar
+ * debajo. En #480 la biblioteca pasa al inspector y esta regla se retira.
+ */
+.wc-raster-editor[data-layers-open='true'] .wc-raster-editor__assets {
+  inset-inline-start: calc(min(15rem, 100% - var(--space-4)) + var(--space-3));
+}
+
+/*
  * Inspector contextual de herramienta: tarjeta compacta flotante anclada
- * arriba a la derecha del marco del lienzo. Cuando el dock de capas está
- * abierto se desplaza a su izquierda para no solaparse; el rail de
- * herramientas vive fuera del marco, en su propia columna de la rejilla. El
+ * arriba a la derecha del marco del lienzo. El dock de capas vive en el borde
+ * opuesto, así que ambos pueden estar abiertos sin solaparse; el rail de
+ * herramientas ocupa su propia columna de la rejilla, fuera del marco. El
  * cuerpo scrollea por dentro para no desbordar el lienzo con los controles de
  * área.
  */
@@ -557,14 +566,6 @@
   inline-size: min(19rem, calc(100% - var(--space-4)));
   max-block-size: calc(100% - var(--space-4));
   box-shadow: var(--shadow-2);
-}
-
-/*
- * El dock de capas ocupa el borde derecho del marco: el inspector se aparta
- * exactamente su ancho más un hueco para que ambos queden visibles.
- */
-.wc-raster-editor[data-layers-open='true'] .wc-raster-editor__properties {
-  inset-inline-end: calc(min(17.5rem, 100% - var(--space-4)) + var(--space-3));
 }
 
 .wc-raster-editor__properties-tool {
@@ -626,7 +627,6 @@
 }
 
 .wc-raster-editor__panel-summary,
-.wc-raster-editor__panel-note,
 .wc-raster-editor__panel-hint {
   color: var(--muted);
   font-size: var(--text-sm);
@@ -660,11 +660,11 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: calc(var(--space-1) / 2);
+  gap: 2px;
   min-width: 0;
   min-height: 0;
   margin: var(--space-1) 0 0;
-  padding: 2px 0;
+  padding: 0;
   min-block-size: 9.5rem;
   max-block-size: 14rem;
   overflow-y: auto;
@@ -674,7 +674,6 @@
 
 .wc-raster-editor__layer {
   min-width: 0;
-  padding-block: 2px;
   border-radius: var(--radius-sm);
 }
 
@@ -694,7 +693,7 @@
 .wc-raster-editor__layer-row {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 2px;
   min-width: 0;
   padding-inline: 2px;
 }
@@ -733,10 +732,11 @@
 .wc-raster-editor__layer-state {
   display: block;
   min-width: 0;
-  padding: 0 2px var(--space-1);
+  padding: 0 2px;
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+  line-height: var(--leading-snug);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -756,11 +756,12 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0 var(--space-2);
-  padding: 0 2px var(--space-1);
+  gap: 0 var(--space-1);
+  padding: 0 2px;
   min-width: 0;
   color: var(--muted);
   font-size: var(--text-xs);
+  line-height: 1;
 }
 
 .wc-raster-editor__layer-opacity-label {

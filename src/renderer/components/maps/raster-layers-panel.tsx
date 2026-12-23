@@ -201,7 +201,6 @@ export function RasterLayersPanel({
             )}
           </p>
         </div>
-        <p className="wc-raster-editor__panel-note">{copy.layers.orderNote}</p>
 
         <ul className="wc-raster-editor__layer-list">
           {frontToBack.map((layer) => {

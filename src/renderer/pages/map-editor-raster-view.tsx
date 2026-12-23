@@ -3431,7 +3431,7 @@ export function MapEditorRasterView({
               ) : null}
 
               {/*
-               * Dock de capas flotante a la derecha del lienzo. El panel
+               * Dock de capas flotante a la izquierda del lienzo. El panel
                * interior conserva su rol complementary, su aria-label y su
                * alto completo; al cerrarse se desmonta en lugar de ocultarse.
                */}
