@@ -6,6 +6,7 @@ import { I18nProvider } from '@/renderer/i18n/provider';
 import {
   RASTER_BRUSH_PRESET,
   useRasterEditor,
+  type RasterAreaBrushConfig,
   type RasterEditorController,
 } from '@/renderer/hooks/use-raster-editor';
 import type { MapAutosaveSnapshot } from '@/renderer/maps/editor/autosave';
@@ -25,6 +26,7 @@ import {
   type MapV4StampOperation,
 } from '@/shared/maps/document-v4';
 import { hashMapString } from '@/shared/maps/deterministic';
+import { scatterMapV4Stamps } from '@/shared/maps/scatter-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
 const BASE_DOCUMENT = createEmptyMapDocumentV4();
@@ -1990,6 +1992,637 @@ describe('sellos', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('brocha de área', () => {
+  beforeEach(() => {
+    Object.defineProperty(window, 'worldCraft', {
+      configurable: true,
+      value: {
+        maps: {
+          save: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
+          })),
+          get: vi.fn(async () => ({
+            ok: true,
+            data: makeSavedDetail(2),
+          })),
+          create: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'created', map: makeSavedDetail(1) },
+          })),
+          setThumbnail: vi.fn(async () => ({
+            ok: true,
+            data: { status: 'saved', map: makeSavedDetail(2) },
+          })),
+        },
+      },
+    });
+  });
+
+  /** Configuración fija del gesto: radio 16 expande el bbox 16 px por lado. */
+  const AREA_CONFIG: RasterAreaBrushConfig = {
+    stamp: 'forest',
+    density: 0.4,
+    radius: 16,
+    minScale: 0.75,
+    maxScale: 1.25,
+    minSeparation: 10,
+    seed: 42,
+  };
+
+  /** Documento con una capa concreta oculta y/o bloqueada. */
+  function documentWithLayer(
+    layerId: MapV4LayerId,
+    overrides: Partial<{ visible: boolean; locked: boolean }>,
+  ): MapDocumentV4 {
+    return createEmptyMapDocumentV4({
+      layers: createDefaultMapV4Layers().map((layer) =>
+        layer.id === layerId ? { ...layer, ...overrides } : layer,
+      ),
+    });
+  }
+
+  /** Redondeo a 3 decimales que el hook aplica al tamaño del sello de área. */
+  function roundAreaStampSize(value: number): number {
+    const rounded = Math.round(value * 1_000) / 1_000;
+
+    return rounded === 0 ? 0 : rounded;
+  }
+
+  /** Recorre un gesto de área completo sobre vegetation y lo confirma. */
+  function commitAreaGesture(
+    result: { current: RasterEditorController },
+    points: readonly MapV4Point[],
+  ): void {
+    const [first, ...rest] = points;
+
+    if (first === undefined) {
+      return;
+    }
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, first);
+
+      if (rest.length > 0) {
+        result.current.actions.addAreaPoints(rest);
+      }
+
+      result.current.actions.commitArea();
+    });
+  }
+
+  it('confirma varios sellos dispersos en un único paso de historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const initialDocument = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+    });
+
+    expect(result.current.state.area).toEqual({
+      active: true,
+      layerId: 'vegetation',
+      brush: AREA_CONFIG,
+      points: [{ x: 100, y: 100 }],
+    });
+    expect(result.current.state.document).toBe(initialDocument);
+
+    act(() => {
+      result.current.actions.addAreaPoints([
+        { x: 300, y: 100 },
+        { x: 300, y: 300 },
+      ]);
+    });
+
+    expect(result.current.state.area.points).toEqual([
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+    ]);
+    // El gesto no modifica el documento hasta confirmar.
+    expect(result.current.state.document).toBe(initialDocument);
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    expect(result.current.state.area.active).toBe(false);
+
+    const operations = result.current.state.document.operations;
+    // bbox de los puntos (100..300) expandido por el radio y sin recorte.
+    const expected = scatterMapV4Stamps({
+      area: { x: 84, y: 84, width: 232, height: 232 },
+      ...AREA_CONFIG,
+    });
+
+    expect(expected.stamps.length).toBeGreaterThan(1);
+    expect(operations).toHaveLength(expected.stamps.length);
+
+    operations.forEach((operation, index) => {
+      const scattered = expected.stamps[index];
+
+      if (operation.kind !== 'stamp' || scattered === undefined) {
+        throw new Error(
+          'El lote confirmado no coincide con el reparto esperado.',
+        );
+      }
+
+      expect(operation).toMatchObject({
+        kind: 'stamp',
+        layerId: 'vegetation',
+        stamp: 'forest',
+        x: scattered.x,
+        y: scattered.y,
+        rotation: scattered.rotation,
+        variant: scattered.variant,
+      });
+      expect(operation.size).toBe(
+        roundAreaStampSize(2 * AREA_CONFIG.radius * scattered.scale),
+      );
+    });
+
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+  });
+
+  it('captura la configuración al iniciar y no la relee durante el gesto', () => {
+    // Configuración mutable: simula que la vista cambia la selección de la
+    // brocha mientras el gesto sigue activo.
+    type MutableAreaConfig = {
+      -readonly [Key in keyof RasterAreaBrushConfig]: RasterAreaBrushConfig[Key];
+    };
+
+    const config: MutableAreaConfig = { ...AREA_CONFIG };
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginArea(config, { x: 100, y: 100 });
+      result.current.actions.addAreaPoints([
+        { x: 300, y: 100 },
+        { x: 300, y: 300 },
+      ]);
+    });
+
+    config.seed = 7;
+    config.radius = 4;
+
+    // El gesto conserva la instantánea del inicio, no la configuración mutada.
+    expect(result.current.state.area.brush).toEqual(AREA_CONFIG);
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    const operations = result.current.state.document.operations;
+    // El reparto esperado usa la semilla y el radio ORIGINALES (42 y 16).
+    const expected = scatterMapV4Stamps({
+      area: { x: 84, y: 84, width: 232, height: 232 },
+      ...AREA_CONFIG,
+    });
+
+    expect(operations).toHaveLength(expected.stamps.length);
+    operations.forEach((operation, index) => {
+      const scattered = expected.stamps[index];
+
+      if (operation.kind !== 'stamp' || scattered === undefined) {
+        throw new Error(
+          'El lote confirmado no coincide con el reparto esperado.',
+        );
+      }
+
+      expect(operation).toMatchObject({
+        x: scattered.x,
+        y: scattered.y,
+        rotation: scattered.rotation,
+        variant: scattered.variant,
+      });
+      expect(operation.size).toBe(
+        roundAreaStampSize(2 * AREA_CONFIG.radius * scattered.scale),
+      );
+    });
+  });
+
+  it('un Ctrl+Z retira todo el lote y rehacer lo restaura', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitAreaGesture(result, [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+    ]);
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations.length).toBeGreaterThan(1);
+    expect(result.current.state.canUndo).toBe(true);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    // Un solo Ctrl+Z retira el lote completo del gesto.
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    const restored = result.current.state.document.operations;
+
+    // Rehacer devuelve exactamente los mismos sellos, IDs incluidos.
+    expect(restored.map((operation) => operation.id)).toEqual(
+      operations.map((operation) => operation.id),
+    );
+    expect(restored).toEqual(operations);
+    expect(result.current.state.canUndo).toBe(true);
+    expect(result.current.state.canRedo).toBe(false);
+  });
+
+  it('redo con un gesto de área activo no toca el historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    commitAreaGesture(result, [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+    ]);
+
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.canRedo).toBe(true);
+
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 500, y: 500 });
+      result.current.actions.addAreaPoints([{ x: 700, y: 700 }]);
+    });
+
+    expect(result.current.state.area.active).toBe(true);
+
+    act(() => {
+      // Con el gesto activo, redo tampoco toca el historial.
+      result.current.actions.redo();
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canRedo).toBe(true);
+
+    act(() => {
+      result.current.actions.cancelArea();
+    });
+  });
+
+  it('cancelar no toca documento ni historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    // Un primer gesto confirmado deja historial disponible.
+    commitAreaGesture(result, [
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      { x: 300, y: 300 },
+    ]);
+
+    expect(result.current.state.canUndo).toBe(true);
+
+    const document = result.current.state.document;
+    const operations = document.operations;
+    const canUndo = result.current.state.canUndo;
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 500, y: 500 });
+      result.current.actions.addAreaPoints([{ x: 700, y: 500 }]);
+    });
+
+    expect(result.current.state.area.active).toBe(true);
+
+    act(() => {
+      // Con el gesto activo, undo no toca el historial.
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toBe(operations);
+    expect(result.current.state.canUndo).toBe(canUndo);
+
+    act(() => {
+      result.current.actions.cancelArea();
+    });
+
+    expect(result.current.state.area).toEqual({
+      active: false,
+      layerId: null,
+      brush: null,
+      points: [],
+    });
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.canUndo).toBe(canUndo);
+
+    // Un commit posterior no resucita el gesto cancelado.
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toBe(operations);
+  });
+
+  it('capa oculta o bloqueada no inicia el gesto', () => {
+    for (const overrides of [
+      { visible: false },
+      { locked: true },
+      { visible: false, locked: true },
+    ]) {
+      const document = documentWithLayer('vegetation', overrides);
+      const { result, unmount } = renderHook(
+        () => useRasterEditor(options({ initialDocument: document })),
+        { wrapper },
+      );
+
+      act(() => {
+        result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+      });
+
+      expect(result.current.state.area.active).toBe(false);
+
+      act(() => {
+        result.current.actions.commitArea();
+      });
+
+      // Sin efectos: misma referencia de documento y sin historial.
+      expect(result.current.state.document).toBe(document);
+      expect(result.current.state.document.operations).toHaveLength(0);
+      expect(result.current.state.area.active).toBe(false);
+      expect(result.current.state.canUndo).toBe(false);
+      expect(result.current.state.canRedo).toBe(false);
+      unmount();
+    }
+  });
+
+  it('beginArea con un punto fuera del canvas no inicia el gesto', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+    const { width } = MAP_DOCUMENT_V4_CANVAS_PRESET;
+
+    act(() => {
+      for (const point of [
+        { x: -1, y: 10 },
+        { x: 10, y: -1 },
+        { x: Number.NaN, y: 10 },
+        { x: width + 1, y: 10 },
+      ]) {
+        result.current.actions.beginArea(AREA_CONFIG, point);
+      }
+    });
+
+    expect(result.current.state.area.active).toBe(false);
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canUndo).toBe(false);
+  });
+
+  it('bloquear u ocultar la capa durante el gesto lo descarta', () => {
+    const locked = renderHook(() => useRasterEditor(options()), { wrapper });
+
+    act(() => {
+      locked.result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+      locked.result.current.actions.addAreaPoints([{ x: 300, y: 300 }]);
+    });
+
+    expect(locked.result.current.state.area.active).toBe(true);
+
+    act(() => {
+      locked.result.current.actions.setLayerLocked('vegetation', true);
+    });
+
+    expect(locked.result.current.state.area.active).toBe(false);
+
+    const lockedDocument = locked.result.current.state.document;
+
+    act(() => {
+      locked.result.current.actions.commitArea();
+    });
+
+    expect(locked.result.current.state.document).toBe(lockedDocument);
+    expect(locked.result.current.state.document.operations).toHaveLength(0);
+    locked.unmount();
+
+    const hidden = renderHook(() => useRasterEditor(options()), { wrapper });
+
+    act(() => {
+      hidden.result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+      hidden.result.current.actions.addAreaPoints([{ x: 300, y: 300 }]);
+    });
+
+    expect(hidden.result.current.state.area.active).toBe(true);
+
+    act(() => {
+      hidden.result.current.actions.setLayerVisible('vegetation', false);
+    });
+
+    expect(hidden.result.current.state.area.active).toBe(false);
+
+    const hiddenDocument = hidden.result.current.state.document;
+
+    act(() => {
+      hidden.result.current.actions.commitArea();
+    });
+
+    expect(hidden.result.current.state.document).toBe(hiddenDocument);
+    expect(hidden.result.current.state.document.operations).toHaveLength(0);
+    hidden.unmount();
+  });
+
+  it('cambiar de capa activa durante el gesto lo descarta', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const document = result.current.state.document;
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+      result.current.actions.addAreaPoints([
+        { x: 300, y: 100 },
+        { x: 300, y: 300 },
+      ]);
+    });
+
+    expect(result.current.state.area.active).toBe(true);
+
+    act(() => {
+      result.current.actions.setActiveLayer('water');
+    });
+
+    expect(result.current.state.area.active).toBe(false);
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canUndo).toBe(false);
+  });
+
+  it('adoptar otro documento descarta el gesto de área en curso', () => {
+    const next = createEmptyMapDocumentV4({
+      canvas: { metersPerPixel: 9 },
+    });
+    const { result, rerender } = renderHook(
+      (initialDocument) => useRasterEditor(options({ initialDocument })),
+      { wrapper, initialProps: BASE_DOCUMENT },
+    );
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+      result.current.actions.addAreaPoints([
+        { x: 300, y: 100 },
+        { x: 300, y: 300 },
+      ]);
+    });
+
+    expect(result.current.state.area.active).toBe(true);
+
+    // Sin cambios locales pendientes, la página adopta el documento nuevo.
+    rerender(next);
+
+    expect(result.current.state.document).toBe(next);
+    expect(result.current.state.area.active).toBe(false);
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    // El gesto descartado no añade nada sobre el documento adoptado.
+    expect(result.current.state.document).toBe(next);
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canUndo).toBe(false);
+  });
+
+  it('un lote rechazado no modifica documento ni historial', () => {
+    const initialDocument = documentWithStampOperations(
+      MAP_DOCUMENT_V4_LIMITS.maxStampOperations - 1,
+    );
+    const { result } = renderHook(
+      () => useRasterEditor(options({ initialDocument })),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 100, y: 100 });
+      result.current.actions.addAreaPoints([
+        { x: 300, y: 100 },
+        { x: 300, y: 300 },
+      ]);
+    });
+
+    expect(result.current.state.area.active).toBe(true);
+
+    const document = result.current.state.document;
+    const operations = document.operations;
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    // El reparto supera la cuota de sellos: se rechaza el lote entero.
+    expect(result.current.state.area.active).toBe(false);
+    expect(result.current.state.document).toBe(document);
+    expect(result.current.state.document.operations).toBe(operations);
+    expect(result.current.state.document.operations).toHaveLength(
+      MAP_DOCUMENT_V4_LIMITS.maxStampOperations - 1,
+    );
+    expect(result.current.state.canUndo).toBe(false);
+  });
+
+  it('ignora puntos fuera del canvas y recorta el área a sus límites', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+    const { width, height } = MAP_DOCUMENT_V4_CANVAS_PRESET;
+
+    act(() => {
+      result.current.actions.beginArea(AREA_CONFIG, { x: 4, y: 4 });
+      result.current.actions.addAreaPoints([
+        { x: -10, y: 50 },
+        { x: 50, y: -10 },
+        { x: width + 10, y: 50 },
+        { x: 50, y: height + 10 },
+        { x: Number.NaN, y: 10 },
+        { x: 10, y: Number.POSITIVE_INFINITY },
+        { x: 100, y: 100 },
+      ]);
+    });
+
+    // Solo se acumulan los puntos finitos dentro del canvas.
+    expect(result.current.state.area.points).toEqual([
+      { x: 4, y: 4 },
+      { x: 100, y: 100 },
+    ]);
+
+    act(() => {
+      result.current.actions.commitArea();
+    });
+
+    const operations = result.current.state.document.operations;
+
+    expect(operations.length).toBeGreaterThan(0);
+
+    for (const operation of operations) {
+      if (operation.kind !== 'stamp') {
+        throw new Error('El lote confirmado contiene una operación no sello.');
+      }
+
+      expect(operation.x).toBeGreaterThanOrEqual(0);
+      expect(operation.y).toBeGreaterThanOrEqual(0);
+      expect(operation.x).toBeLessThanOrEqual(width);
+      expect(operation.y).toBeLessThanOrEqual(height);
+    }
+
+    // bbox (4..100) expandido por el radio y recortado al canvas: 0..116.
+    const expected = scatterMapV4Stamps({
+      area: { x: 0, y: 0, width: 116, height: 116 },
+      ...AREA_CONFIG,
+    });
+
+    expect(operations).toHaveLength(expected.stamps.length);
+    operations.forEach((operation, index) => {
+      const scattered = expected.stamps[index];
+
+      if (operation.kind !== 'stamp' || scattered === undefined) {
+        throw new Error(
+          'El lote confirmado no coincide con el reparto esperado.',
+        );
+      }
+
+      expect(operation.x).toBe(scattered.x);
+      expect(operation.y).toBe(scattered.y);
+    });
+
+    expect(result.current.state.canUndo).toBe(true);
   });
 });
 

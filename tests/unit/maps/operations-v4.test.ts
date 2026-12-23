@@ -14,6 +14,7 @@ import {
 import { hashMapString } from '@/shared/maps/deterministic';
 import {
   addMapV4Operation,
+  addMapV4Operations,
   createMapV4Operation,
   removeMapV4Operation,
   type MapV4OperationInput,
@@ -605,6 +606,181 @@ describe('operaciones v4: add', () => {
     expect(operations[0]?.points).toBe(firstPointsRef);
     expect(operations[0]?.points).toHaveLength(4_096);
   }, 30_000);
+});
+
+describe('operaciones v4: add en lote', () => {
+  it('devuelve el mismo documento cuando el lote está vacío', () => {
+    const document = createEmptyMapDocumentV4({
+      operations: [brushOperation('existing')],
+    });
+    const before = snapshot(document);
+
+    const unchanged = expectDocumentOk(addMapV4Operations(document, []));
+
+    expect(unchanged).toBe(document);
+    expect(unchanged.operations).toBe(document.operations);
+    expect(document).toEqual(before);
+  });
+
+  it('añade el lote al final en orden sin mutar documento ni operaciones', () => {
+    const document = createEmptyMapDocumentV4({
+      operations: [stampOperation('existing')],
+    });
+    const batch: MapV4Operation[] = [
+      brushOperation('batch-brush'),
+      stampOperation('batch-stamp'),
+      pathOperation('batch-path'),
+    ];
+    const documentBefore = snapshot(document);
+    const batchBefore = snapshot(batch);
+    const operationsRef = document.operations;
+
+    const added = expectDocumentOk(addMapV4Operations(document, batch));
+
+    expect(added).not.toBe(document);
+    expect(added.operations).not.toBe(operationsRef);
+    expect(added.operations).not.toBe(batch);
+    expect(added.operations.map((item) => item.id)).toEqual([
+      'existing',
+      'batch-brush',
+      'batch-stamp',
+      'batch-path',
+    ]);
+    expect(added.operations.slice(1).map((item) => item.kind)).toEqual([
+      'brush',
+      'stamp',
+      'path',
+    ]);
+    expect(added.operations[1]).not.toBe(batch[0]);
+    expect(document.operations).toBe(operationsRef);
+    expect(document).toEqual(documentBefore);
+    expect(batch).toEqual(batchBefore);
+  });
+
+  it('rechaza el lote entero si una operación intermedia es inválida', () => {
+    const document = createEmptyMapDocumentV4();
+    const before = snapshot(document);
+
+    expectDocumentError(
+      addMapV4Operations(document, [
+        brushOperation('batch-ok-1'),
+        stampOperation('batch-ok-2'),
+        brushOperation('batch-bad', { size: 0 }),
+        pathOperation('batch-ok-4'),
+      ]),
+      'MAP_DOCUMENT_V4_INVALID',
+      'operations[2].size',
+    );
+    expect(document).toEqual(before);
+  });
+
+  it('rechaza un ID duplicado dentro del lote y señala la operación repetida', () => {
+    const document = createEmptyMapDocumentV4();
+    const before = snapshot(document);
+
+    expectDocumentError(
+      addMapV4Operations(document, [
+        brushOperation('repeated-id'),
+        stampOperation('unique-id'),
+        pathOperation('repeated-id'),
+      ]),
+      'MAP_DOCUMENT_V4_INVALID',
+      'operations[2].id',
+    );
+    expect(document).toEqual(before);
+  });
+
+  it('rechaza un lote que supera el máximo de sellos sin añadir nada', () => {
+    const document = createEmptyMapDocumentV4({
+      operations: stampOperations(MAP_DOCUMENT_V4_LIMITS.maxStampOperations),
+    });
+    const operationsRef = document.operations;
+
+    expectDocumentError(
+      addMapV4Operations(document, [stampOperation('stamp-extra')]),
+      'MAP_DOCUMENT_V4_TOO_MANY_STAMPS',
+      'operations',
+    );
+    expect(document.operations).toBe(operationsRef);
+    expect(document.operations).toHaveLength(
+      MAP_DOCUMENT_V4_LIMITS.maxStampOperations,
+    );
+  });
+
+  it('llena el máximo global de operaciones con el lote y rechaza una más', () => {
+    const belowLimit = createEmptyMapDocumentV4({
+      operations: pathOperations(MAP_DOCUMENT_V4_LIMITS.maxOperations - 1),
+    });
+
+    const filled = expectDocumentOk(
+      addMapV4Operations(belowLimit, [pathOperation('path-last')]),
+    );
+
+    expect(filled.operations).toHaveLength(MAP_DOCUMENT_V4_LIMITS.maxOperations);
+
+    const atLimit = createEmptyMapDocumentV4({
+      operations: pathOperations(MAP_DOCUMENT_V4_LIMITS.maxOperations),
+    });
+    const operationsRef = atLimit.operations;
+
+    expectDocumentError(
+      addMapV4Operations(atLimit, [pathOperation('path-extra')]),
+      'MAP_DOCUMENT_V4_TOO_MANY_OPERATIONS',
+      'operations',
+    );
+    expect(atLimit.operations).toBe(operationsRef);
+    expect(atLimit.operations).toHaveLength(
+      MAP_DOCUMENT_V4_LIMITS.maxOperations,
+    );
+  }, 30_000);
+
+  it('normaliza todas las operaciones del lote en el documento devuelto', () => {
+    const document = createEmptyMapDocumentV4();
+
+    const added = expectDocumentOk(
+      addMapV4Operations(document, [
+        brushOperation('normalized-brush', {
+          points: [{ x: 12.3456, y: 7.8912 }],
+          color: '#AABBCC',
+        }),
+        stampOperation('normalized-stamp', {
+          x: 300.1234,
+          y: 199.9876,
+          rotation: 7,
+        }),
+        pathOperation('normalized-path', {
+          points: [{ x: 1.2345, y: 2.3456 }],
+          color: '#8C6D2F',
+        }),
+      ]),
+    );
+    const brushStored = added.operations[0];
+    const stampStored = added.operations[1];
+    const pathStored = added.operations[2];
+
+    if (
+      brushStored === undefined ||
+      stampStored === undefined ||
+      pathStored === undefined
+    ) {
+      throw new Error('Se esperaban tres operaciones añadidas.');
+    }
+
+    const brush = expectBrush(brushStored);
+    const stamp = expectStamp(stampStored);
+
+    if (pathStored.kind !== 'path') {
+      throw new Error('Se esperaba una operación path.');
+    }
+
+    expect(brush.points).toEqual([{ x: 12.346, y: 7.891 }]);
+    expect(brush.color).toBe('#aabbcc');
+    expect(stamp.x).toBe(300.123);
+    expect(stamp.y).toBe(199.988);
+    expect(stamp.rotation).toBe(0.716815);
+    expect(pathStored.points).toEqual([{ x: 1.235, y: 2.346 }]);
+    expect(pathStored.color).toBe('#8c6d2f');
+  });
 });
 
 describe('operaciones v4: remove', () => {

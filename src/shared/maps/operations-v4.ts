@@ -116,6 +116,38 @@ export function addMapV4Operation(
 }
 
 /**
+ * Añade un lote de operaciones ya construidas al final del documento.
+ *
+ * Es todo o nada: compone un único documento candidato con todas las
+ * operaciones del lote y delega la decisión en `validateMapDocumentV4` una sola
+ * vez. Esa única validación cubre todos los rechazos posibles del lote: IDs
+ * duplicados entre sí o con los existentes, capa incompatible, límites de
+ * trazos, sellos y operaciones totales, y tamaño máximo de bytes. Si algo falla
+ * devuelve `{ ok: false, error }` y no modifica nada; nunca trunca ni descarta
+ * operaciones en silencio.
+ *
+ * Un lote vacío devuelve `{ ok: true, document }` con la misma referencia del
+ * documento: añadir nada no puede romper la validez de un documento v4 válido,
+ * así que no hace falta revalidar ni copiar.
+ *
+ * No muta `document` ni `operations`: el documento devuelto es nuevo y
+ * normalizado, igual que en `addMapV4Operation`.
+ */
+export function addMapV4Operations(
+  document: MapDocumentV4,
+  operations: readonly MapV4Operation[],
+): MapDocumentV4Result {
+  if (operations.length === 0) {
+    return { ok: true, document };
+  }
+
+  return validateMapDocumentV4({
+    ...document,
+    operations: [...document.operations, ...operations],
+  });
+}
+
+/**
  * Quita la operación con el ID indicado.
  *
  * Es inmutable: si el ID no existe devuelve exactamente el mismo documento

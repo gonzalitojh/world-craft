@@ -28,9 +28,11 @@ import {
 } from '../../shared/maps/geometry-v4';
 import {
   addMapV4Operation,
+  addMapV4Operations,
   createMapV4Operation,
   removeMapV4Operation,
 } from '../../shared/maps/operations-v4';
+import { scatterMapV4Stamps } from '../../shared/maps/scatter-v4';
 import type { MapStyle } from '../../shared/maps/style';
 import { useI18n } from '../i18n/provider';
 import {
@@ -151,6 +153,56 @@ const EMPTY_ERASE: RasterEraseState = Object.freeze({
   layerId: null,
   points: Object.freeze([]),
   operations: Object.freeze([]),
+});
+
+/**
+ * Configuración de la brocha de área.
+ *
+ * Se captura al iniciar el gesto y no se relee durante el arrastre: el
+ * reparto confirmado usa exactamente estos parámetros aunque la vista cambie
+ * la selección mientras el gesto sigue activo.
+ */
+export interface RasterAreaBrushConfig {
+  /** Tipo de sello que reparte el gesto. */
+  readonly stamp: MapV4StampKind;
+  /** Sellos pedidos por cada 1 000 px² del área. */
+  readonly density: number;
+  /** Radio base del sello en píxeles. */
+  readonly radius: number;
+  /** Escala mínima (inclusive) del sello. */
+  readonly minScale: number;
+  /** Escala máxima (inclusive) del sello. */
+  readonly maxScale: number;
+  /** Distancia mínima centro-centro entre sellos, en píxeles. */
+  readonly minSeparation: number;
+  /** Semilla del PRNG del reparto. */
+  readonly seed: number;
+}
+
+/** Capa que puede recibir sellos de área: vegetación o relieve. */
+export type RasterAreaLayerId = 'vegetation' | 'relief';
+
+/**
+ * Estado efímero del gesto de brocha de área.
+ *
+ * Acumula los puntos del arrastre y la configuración capturada al iniciar: el
+ * commit reparte sellos deterministas sobre el área dibujada y solo entonces
+ * toca documento e historial. Cancelar descarta el borrador sin cambios.
+ */
+export interface RasterAreaState {
+  readonly active: boolean;
+  /** Capa capturada al iniciar el gesto; `null` si no hay gesto. */
+  readonly layerId: RasterAreaLayerId | null;
+  /** Configuración capturada al iniciar el gesto; `null` si no hay gesto. */
+  readonly brush: RasterAreaBrushConfig | null;
+  readonly points: readonly MapV4Point[];
+}
+
+const EMPTY_AREA: RasterAreaState = Object.freeze({
+  active: false,
+  layerId: null,
+  brush: null,
+  points: Object.freeze([]),
 });
 
 /** Configuración efímera del pincel. Se inicializa con RASTER_BRUSH_PRESET. */
@@ -308,6 +360,11 @@ const RASTER_LABEL_SIZE_MIN = 1;
 /** Cota superior del tamaño de una etiqueta según el esquema v4. */
 const RASTER_LABEL_SIZE_MAX = 512;
 
+/** Cota inferior del tamaño de un sello de área según el esquema v4. */
+const RASTER_AREA_STAMP_SIZE_MIN = 1;
+/** Cota superior del tamaño de un sello de área según el esquema v4. */
+const RASTER_AREA_STAMP_SIZE_MAX = 4_096;
+
 /** Redondea a 3 decimales igual que el esquema v4. */
 function roundRasterBrushValue(value: number): number {
   const factor = 10 ** MAP_DOCUMENT_V4_COORDINATE_DECIMALS;
@@ -389,7 +446,7 @@ function isBrushLayerId(layerId: MapV4LayerId): layerId is 'terrain' | 'water' {
  */
 function resolveStampLayerId(
   kind: MapV4StampKind,
-): 'vegetation' | 'relief' | null {
+): RasterAreaLayerId | null {
   const layerId = resolveRasterStampLayerId(kind);
 
   return layerId === 'vegetation' || layerId === 'relief' ? layerId : null;
@@ -409,6 +466,29 @@ function isCanvasPoint(
     point.x <= width &&
     point.y <= height
   );
+}
+
+/**
+ * Recorta un rectángulo a los límites del canvas.
+ *
+ * Devuelve `null` si el recorte no deja ancho o alto positivos: un gesto pegado
+ * al borde puede quedar fuera tras expandirlo por el radio del sello.
+ */
+function clipBoundsToCanvas(
+  rect: MapV4Rect,
+  width: number,
+  height: number,
+): MapV4Rect | null {
+  const left = Math.max(0, rect.x);
+  const top = Math.max(0, rect.y);
+  const right = Math.min(width, rect.x + rect.width);
+  const bottom = Math.min(height, rect.y + rect.height);
+
+  if (right - left <= 0 || bottom - top <= 0) {
+    return null;
+  }
+
+  return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
 /** Deriva el ancho de un camino del tamaño del pincel, acotado al rango v4. */
@@ -789,6 +869,8 @@ export interface RasterEditorState {
   readonly path: RasterPathState;
   /** Borrador efímero de borrado. Solo de sesión. */
   readonly erase: RasterEraseState;
+  /** Borrador efímero de la brocha de área. Solo de sesión. */
+  readonly area: RasterAreaState;
   /** Configuración actual del pincel. Solo de sesión. */
   readonly brush: RasterBrushConfig;
   /** Capa que recibirá las próximas acciones de dibujo. Solo de sesión. */
@@ -890,6 +972,25 @@ export interface RasterEditorActions {
   readonly commitErase: () => void;
   /** Cancela el borrador sin tocar el documento ni el historial. */
   readonly cancelErase: () => void;
+  /**
+   * Inicia un gesto de brocha de área.
+   *
+   * La capa destino se deriva del sello y debe ser editable; la configuración
+   * se captura al iniciar y no se relee durante el arrastre.
+   */
+  readonly beginArea: (
+    config: RasterAreaBrushConfig,
+    point: MapV4Point,
+  ) => void;
+  /** Añade puntos al gesto de área, filtrados y deduplicados. */
+  readonly addAreaPoints: (points: readonly MapV4Point[]) => void;
+  /**
+   * Confirma el gesto: reparte sellos deterministas sobre el área dibujada y
+   * los añade en un único paso de historial. Sin sellos no hace nada.
+   */
+  readonly commitArea: () => void;
+  /** Cancela el gesto sin tocar el documento ni el historial. */
+  readonly cancelArea: () => void;
   /** Deshace la última operación confirmada de la sesión. */
   readonly undo: () => void;
   /** Rehace la última operación deshecha de la sesión. */
@@ -929,6 +1030,7 @@ export function useRasterEditor({
   const strokeRef = useRef<RasterStrokeState>(EMPTY_STROKE);
   const pathRef = useRef<RasterPathState>(EMPTY_PATH);
   const eraseRef = useRef<RasterEraseState>(EMPTY_ERASE);
+  const areaRef = useRef<RasterAreaState>(EMPTY_AREA);
   const pathPreviousLayerRef = useRef<MapV4LayerId | null>(null);
   const brushRef = useRef<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const manualSaveRef = useRef(false);
@@ -958,6 +1060,7 @@ export function useRasterEditor({
   const [stroke, setStrokeState] = useState<RasterStrokeState>(EMPTY_STROKE);
   const [pathState, setPathState] = useState<RasterPathState>(EMPTY_PATH);
   const [eraseState, setEraseState] = useState<RasterEraseState>(EMPTY_ERASE);
+  const [areaState, setAreaState] = useState<RasterAreaState>(EMPTY_AREA);
   const [brush, setBrushState] =
     useState<RasterBrushConfig>(RASTER_BRUSH_PRESET);
   const [activeLayerId, setActiveLayerId] = useState<MapV4LayerId>(
@@ -1082,6 +1185,20 @@ export function useRasterEditor({
     eraseRef.current = next;
     setEraseState(next);
   }, []);
+
+  const setArea = useCallback((next: RasterAreaState): void => {
+    areaRef.current = next;
+    setAreaState(next);
+  }, []);
+
+  /** Descarta el gesto de área sin tocar el documento ni el historial. */
+  const discardAreaDraft = useCallback((): void => {
+    if (!areaRef.current.active) {
+      return;
+    }
+
+    setArea(EMPTY_AREA);
+  }, [setArea]);
 
   /**
    * Descarta el borrador de caminos sin restaurar la capa anterior.
@@ -1212,13 +1329,16 @@ export function useRasterEditor({
 
     documentRef.current = initialDocument;
     setDocumentState(initialDocument);
-    // Un documento nuevo invalida cualquier trazo o borrador en curso.
+    // Un documento nuevo invalida cualquier trazo, borrador o gesto de área
+    // en curso.
     strokeRef.current = EMPTY_STROKE;
     setStrokeState(EMPTY_STROKE);
     eraseRef.current = EMPTY_ERASE;
     setEraseState(EMPTY_ERASE);
     pathRef.current = EMPTY_PATH;
     setPathState(EMPTY_PATH);
+    areaRef.current = EMPTY_AREA;
+    setAreaState(EMPTY_AREA);
     pathPreviousLayerRef.current = null;
     // La miniatura describe el documento anterior: se descarta su estado y
     // la última petición en cola. Con una captura en vuelo se conserva el
@@ -1281,8 +1401,13 @@ export function useRasterEditor({
       if (layerId !== RASTER_PATH_LAYER_ID) {
         discardPathDraft();
       }
+
+      // Cambiar de capa descarta el gesto de área si apuntaba a otra.
+      if (areaRef.current.active && areaRef.current.layerId !== layerId) {
+        discardAreaDraft();
+      }
     },
-    [discardPathDraft],
+    [discardAreaDraft, discardPathDraft],
   );
 
   const setBrush = useCallback((next: RasterBrushConfig): void => {
@@ -1360,6 +1485,15 @@ export function useRasterEditor({
         discardPathDraft();
       }
 
+      // Ocultar la capa del gesto de área descarta su borrador.
+      if (
+        !visible &&
+        areaRef.current.active &&
+        areaRef.current.layerId === layerId
+      ) {
+        discardAreaDraft();
+      }
+
       const layers = messagesRef.current.maps.raster.layers;
 
       announce(
@@ -1368,7 +1502,7 @@ export function useRasterEditor({
           : layers.announcedHidden(layerName(layerId)),
       );
     },
-    [announce, applyDocument, discardPathDraft, layerName],
+    [announce, applyDocument, discardAreaDraft, discardPathDraft, layerName],
   );
 
   const setLayerLocked = useCallback(
@@ -1386,6 +1520,15 @@ export function useRasterEditor({
         discardPathDraft();
       }
 
+      // Bloquear la capa del gesto de área descarta su borrador.
+      if (
+        locked &&
+        areaRef.current.active &&
+        areaRef.current.layerId === layerId
+      ) {
+        discardAreaDraft();
+      }
+
       const layers = messagesRef.current.maps.raster.layers;
 
       announce(
@@ -1394,7 +1537,7 @@ export function useRasterEditor({
           : layers.announcedUnlocked(layerName(layerId)),
       );
     },
-    [announce, applyDocument, discardPathDraft, layerName],
+    [announce, applyDocument, discardAreaDraft, discardPathDraft, layerName],
   );
 
   const setLayerOpacity = useCallback(
@@ -1724,6 +1867,8 @@ export function useRasterEditor({
         setStrokeState(EMPTY_STROKE);
         eraseRef.current = EMPTY_ERASE;
         setEraseState(EMPTY_ERASE);
+        areaRef.current = EMPTY_AREA;
+        setAreaState(EMPTY_AREA);
         // La miniatura describe el documento anterior: se descarta su estado y
         // la última petición en cola. Con una captura en vuelo se conserva el
         // cerrojo: su resultado se descartará por identidad y su drenaje lo
@@ -2512,12 +2657,198 @@ export function useRasterEditor({
     setErase(EMPTY_ERASE);
   }, [setErase]);
 
+  const beginArea = useCallback(
+    (config: RasterAreaBrushConfig, point: MapV4Point): void => {
+      const current = areaRef.current;
+
+      if (current.active) {
+        return;
+      }
+
+      const layerId = resolveStampLayerId(config.stamp);
+
+      if (layerId === null) {
+        return;
+      }
+
+      const canvas = documentRef.current.canvas;
+
+      if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+        return;
+      }
+
+      if (
+        resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable' ||
+        isRasterCapacityFull(documentRef.current)
+      ) {
+        return;
+      }
+
+      // La configuración se copia: el gesto no relee la selección de la vista.
+      setArea({
+        active: true,
+        layerId,
+        brush: { ...config },
+        points: [{ x: point.x, y: point.y }],
+      });
+    },
+    [setArea],
+  );
+
+  const addAreaPoints = useCallback(
+    (points: readonly MapV4Point[]): void => {
+      const current = areaRef.current;
+      const canvas = documentRef.current.canvas;
+
+      if (!current.active) {
+        return;
+      }
+
+      const next = [...current.points];
+
+      for (const point of points) {
+        if (!isCanvasPoint(point, canvas.width, canvas.height)) {
+          continue;
+        }
+
+        if (next.length >= MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation) {
+          break;
+        }
+
+        const last = next[next.length - 1];
+
+        if (
+          last !== undefined &&
+          Math.hypot(point.x - last.x, point.y - last.y) < 0.5
+        ) {
+          continue;
+        }
+
+        next.push({ x: point.x, y: point.y });
+      }
+
+      // Sin puntos aceptados no se publica estado: evita renders innecesarios.
+      if (next.length === current.points.length) {
+        return;
+      }
+
+      setArea({ ...current, points: next });
+    },
+    [setArea],
+  );
+
+  const commitArea = useCallback((): void => {
+    const current = areaRef.current;
+
+    if (!current.active) {
+      return;
+    }
+
+    // El gesto termina siempre, aunque la validación acabe descartándolo.
+    setArea(EMPTY_AREA);
+
+    const layerId = current.layerId;
+    const brushSnapshot = current.brush;
+
+    // La capa pudo cambiar durante el gesto: si dejó de ser editable o el
+    // documento agotó su capacidad, el reparto se descarta sin persistir.
+    if (
+      layerId === null ||
+      brushSnapshot === null ||
+      resolveActiveLayerStatus(documentRef.current, layerId) !== 'editable' ||
+      isRasterCapacityFull(documentRef.current)
+    ) {
+      return;
+    }
+
+    const bounds = pointsBoundsV4(current.points);
+
+    if (bounds === null) {
+      return;
+    }
+
+    const canvas = documentRef.current.canvas;
+    const area = clipBoundsToCanvas(
+      expandBoundsV4(bounds, brushSnapshot.radius),
+      canvas.width,
+      canvas.height,
+    );
+
+    if (area === null) {
+      return;
+    }
+
+    const scattered = scatterMapV4Stamps({
+      area,
+      stamp: brushSnapshot.stamp,
+      density: brushSnapshot.density,
+      radius: brushSnapshot.radius,
+      minScale: brushSnapshot.minScale,
+      maxScale: brushSnapshot.maxScale,
+      minSeparation: brushSnapshot.minSeparation,
+      seed: brushSnapshot.seed,
+    });
+
+    if (scattered.stamps.length === 0) {
+      return;
+    }
+
+    const created: MapV4Operation[] = [];
+
+    for (const stamp of scattered.stamps) {
+      const result = createMapV4Operation(
+        {
+          kind: 'stamp',
+          layerId,
+          stamp: brushSnapshot.stamp,
+          x: stamp.x,
+          y: stamp.y,
+          size: Math.min(
+            RASTER_AREA_STAMP_SIZE_MAX,
+            Math.max(
+              RASTER_AREA_STAMP_SIZE_MIN,
+              roundRasterBrushValue(brushSnapshot.radius * stamp.scale * 2),
+            ),
+          ),
+          rotation: stamp.rotation,
+          variant: stamp.variant,
+        },
+        createRasterOperationId,
+      );
+
+      // Todo o nada: un sello inválido descarta el lote completo sin tocar
+      // documento ni historial.
+      if (!result.ok) {
+        return;
+      }
+
+      created.push(result.operation);
+    }
+
+    const added = addMapV4Operations(documentRef.current, created);
+
+    if (!added.ok) {
+      return;
+    }
+
+    pushUndoEntry({ kind: 'added', operations: created });
+    redoStackRef.current = [];
+    syncHistoryFlags();
+    applyDocument(added.document);
+  }, [applyDocument, pushUndoEntry, setArea, syncHistoryFlags]);
+
+  const cancelArea = useCallback((): void => {
+    setArea(EMPTY_AREA);
+  }, [setArea]);
+
   const undo = useCallback((): void => {
-    // Con un trazo, un borrador de caminos o un borrado activo no se toca el historial.
+    // Con un trazo, un borrador de caminos, un borrado o un gesto de área
+    // activo no se toca el historial.
     if (
       strokeRef.current.active ||
       pathRef.current.active ||
-      eraseRef.current.active
+      eraseRef.current.active ||
+      areaRef.current.active
     ) {
       return;
     }
@@ -2586,7 +2917,8 @@ export function useRasterEditor({
     if (
       strokeRef.current.active ||
       pathRef.current.active ||
-      eraseRef.current.active
+      eraseRef.current.active ||
+      areaRef.current.active
     ) {
       return;
     }
@@ -2660,6 +2992,7 @@ export function useRasterEditor({
       stroke,
       path: pathState,
       erase: eraseState,
+      area: areaState,
       brush,
       activeLayerId,
       activeLayerStatus,
@@ -2706,6 +3039,10 @@ export function useRasterEditor({
       addErasePoints,
       commitErase,
       cancelErase,
+      beginArea,
+      addAreaPoints,
+      commitArea,
+      cancelArea,
       undo,
       redo,
       captureThumbnail,
