@@ -1265,12 +1265,20 @@ describe('editor raster: cabecera compacta', () => {
       }),
     ).toBeInTheDocument();
 
-    // La toolbar inferior conserva Cartografía, Vista y Paneles…
+    // Las herramientas se mudan al rail vertical derecho…
+    const rail = container.querySelector(
+      '.wc-raster-editor__rail',
+    ) as HTMLElement;
+
+    expect(rail).toHaveAttribute('role', 'group');
+    expect(rail).toHaveAccessibleName(EDITOR.toolbar.cartographyGroup);
     expect(
-      within(toolbar).getByRole('group', {
+      within(toolbar).queryByRole('group', {
         name: EDITOR.toolbar.cartographyGroup,
       }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
+
+    // …y la toolbar inferior conserva Vista y Paneles.
     expect(
       within(toolbar).getByRole('group', { name: COPY.toolbar.viewGroup }),
     ).toBeInTheDocument();
@@ -1584,5 +1592,150 @@ describe('editor raster: cabecera compacta', () => {
     expect(documentActions.redo).not.toHaveBeenCalled();
     expect(documentActions.setMetersPerPixel).not.toHaveBeenCalled();
     expect(onExport).not.toHaveBeenCalled();
+  });
+});
+
+describe('editor raster: rail vertical de herramientas', () => {
+  const EDITOR = messages.maps.editor;
+
+  function railOf(container: HTMLElement): HTMLElement {
+    const rail = container.querySelector('.wc-raster-editor__rail');
+
+    if (rail === null) {
+      throw new Error('El rail de herramientas no está en el DOM.');
+    }
+
+    return rail as HTMLElement;
+  }
+
+  const TOOL_NAMES = [
+    COPY.toolbar.forest,
+    COPY.toolbar.mountain,
+    COPY.area.toggle,
+    EDITOR.toolbar.line,
+    COPY.toolbar.erase,
+    EDITOR.label.title,
+    COPY.toolbar.measure,
+    COPY.toolbar.navigate,
+  ];
+
+  it('reúne las ocho herramientas en el rail y ninguna en la toolbar', () => {
+    const { container } = renderView();
+    const rail = railOf(container);
+    const toolbar = container.querySelector(
+      '.wc-raster-editor__toolbar',
+    ) as HTMLElement;
+
+    for (const name of TOOL_NAMES) {
+      expect(within(rail).getByRole('button', { name })).toHaveAttribute(
+        'aria-pressed',
+      );
+      expect(
+        within(toolbar).queryByRole('button', { name }),
+      ).not.toBeInTheDocument();
+    }
+
+    // Navegar es el modo neutro inicial: ninguna otra herramienta está activa.
+    expect(
+      within(rail).getByRole('button', { name: COPY.toolbar.navigate }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    for (const name of TOOL_NAMES.slice(0, -1)) {
+      expect(within(rail).getByRole('button', { name })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+    }
+  });
+
+  it('mantiene una sola herramienta activa y Navegar las limpia sin tocar el historial', async () => {
+    const user = userEvent.setup();
+    const documentActions = makeDocumentActions();
+    const { container } = renderView({ documentActions });
+    const rail = railOf(container);
+    const button = (name: string): HTMLElement =>
+      within(rail).getByRole('button', { name });
+    const forest = button(COPY.toolbar.forest);
+    const mountain = button(COPY.toolbar.mountain);
+    const area = button(COPY.area.toggle);
+    const erase = button(COPY.toolbar.erase);
+    const label = button(EDITOR.label.title);
+    const navigate = button(COPY.toolbar.navigate);
+
+    await user.click(forest);
+    expect(forest).toHaveAttribute('aria-pressed', 'true');
+    expect(navigate).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(mountain);
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
+    expect(mountain).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(area);
+    expect(mountain).toHaveAttribute('aria-pressed', 'false');
+    expect(area).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(erase);
+    expect(area).toHaveAttribute('aria-pressed', 'false');
+    expect(erase).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(label);
+    expect(erase).toHaveAttribute('aria-pressed', 'false');
+    expect(label).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(navigate);
+    expect(label).toHaveAttribute('aria-pressed', 'false');
+    expect(navigate).toHaveAttribute('aria-pressed', 'true');
+
+    // Los modos de borrado y etiqueta también se descartan al navegar.
+    expect(documentActions.cancelErase).toHaveBeenCalled();
+
+    // Ningún gesto ni operación del documento y nada al historial.
+    expect(documentActions.placeStamp).not.toHaveBeenCalled();
+    expect(documentActions.beginArea).not.toHaveBeenCalled();
+    expect(documentActions.undo).not.toHaveBeenCalled();
+    expect(documentActions.redo).not.toHaveBeenCalled();
+  });
+
+  it('Navegar cancela el borrador de camino y desactiva Medir', async () => {
+    const user = userEvent.setup();
+    const documentActions = makeDocumentActions();
+    const { container } = renderView({
+      documentActions,
+      documentState: makeDocumentState({
+        path: { active: true, points: [], color: null, width: null },
+        measure: {
+          active: true,
+          mode: 'distance',
+          points: [],
+          finished: false,
+        },
+      }),
+    });
+
+    await user.click(
+      within(railOf(container)).getByRole('button', {
+        name: COPY.toolbar.navigate,
+      }),
+    );
+
+    expect(documentActions.cancelPath).toHaveBeenCalledTimes(1);
+    expect(documentActions.toggleMeasure).toHaveBeenCalledTimes(1);
+    expect(documentActions.undo).not.toHaveBeenCalled();
+    expect(documentActions.redo).not.toHaveBeenCalled();
+  });
+
+  it('los conmutadores del rail responden a Intro y Espacio', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const forest = within(railOf(container)).getByRole('button', {
+      name: COPY.toolbar.forest,
+    });
+
+    forest.focus();
+    await user.keyboard('{Enter}');
+    expect(forest).toHaveAttribute('aria-pressed', 'true');
+
+    await user.keyboard(' ');
+    expect(forest).toHaveAttribute('aria-pressed', 'false');
   });
 });

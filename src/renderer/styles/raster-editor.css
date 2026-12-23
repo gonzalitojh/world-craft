@@ -263,11 +263,81 @@
   min-block-size: 27rem;
 }
 
-.wc-raster-editor__stage {
+/*
+ * Stage en rejilla: el marco del lienzo ocupa la primera columna y el rail de
+ * herramientas la segunda, fuera del papel. La barra de estado y la ayuda
+ * cruzan ambas columnas por debajo.
+ */
+/* Solo el stage con lienzo usa la rejilla; el de error fatal sigue en flujo
+ * normal para que su alerta no se estire a todo el alto. */
+.wc-map-viewer__stage.wc-raster-editor__stage:has(
+    > .wc-map-viewer__canvas-frame
+  ) {
+  display: grid;
+  grid-template-areas:
+    'frame rail'
+    'status status'
+    'help help';
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   gap: var(--space-2);
   min-height: 0;
   min-block-size: 21rem;
   min-width: 0;
+}
+
+.wc-raster-editor__stage > .wc-map-viewer__canvas-frame {
+  grid-area: frame;
+}
+
+.wc-raster-editor__statusbar {
+  grid-area: status;
+}
+
+.wc-raster-editor__help-row {
+  grid-area: help;
+}
+
+/* --- Rail vertical de herramientas -------------------------------------- */
+
+/*
+ * Rail fijo a la derecha del lienzo: una columna de iconos conmutadores.
+ * Ocupa su propia columna de la rejilla, de modo que nunca se superpone al
+ * papel ni a los paneles flotantes del marco. El estado activo se pinta por
+ * `aria-pressed`, no solo por color: fondo y tinta de acento.
+ */
+.wc-raster-editor__rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wc-raster-editor__rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Separación entre herramientas y subgrupos, también con los `Tooltip`. */
+.wc-raster-editor__rail > * + * {
+  margin-block-start: var(--space-1);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-raster-editor__rail .wc-icon-button[aria-pressed='true'] {
+  background-color: var(--accent-surface);
+  color: var(--accent-strong);
 }
 
 .wc-raster-editor .wc-map-viewer__canvas-frame {
@@ -1206,6 +1276,12 @@
 @media (max-width: 1120px) {
   .wc-raster-editor__empty {
     max-inline-size: min(18rem, calc(100% - 2 * var(--space-4)));
+  }
+
+  /* El rail cede relleno antes que ancho útil del lienzo. */
+  .wc-raster-editor__rail {
+    gap: 1px;
+    padding: 2px;
   }
 
   /* La franja sigue en una línea: el título cede y el disparador se acorta;

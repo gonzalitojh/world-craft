@@ -78,10 +78,18 @@ import { EditorAlert } from '../components/maps/editor-alert';
 import { MapAssetsPanel } from '../components/maps/map-assets-panel';
 import { RasterLayersPanel } from '../components/maps/raster-layers-panel';
 import {
+  AreaBrushIcon,
+  EraseIcon,
   ExitFullscreenIcon,
   FitIcon,
+  ForestIcon,
   FullscreenIcon,
   GridIcon,
+  LabelIcon,
+  LineToolIcon,
+  MeasureIcon,
+  MountainIcon,
+  NavigateIcon,
   RedoIcon,
   SaveIcon,
   UndoIcon,
@@ -558,6 +566,14 @@ export function MapEditorRasterView({
   const strokeDot =
     strokeScreenPoints.length === 1 ? strokeScreenPoints[0] : undefined;
   const pathActive = path.active;
+  // Modo neutro del rail: ninguna herramienta de dibujo (ni la medida) activa.
+  const navigateActive =
+    stampKind === null &&
+    !areaMode &&
+    !pathActive &&
+    !eraseMode &&
+    !labelMode &&
+    !measureActive;
   const pathScreenPoints = path.points.map((point) =>
     documentToScreen(camera, viewport, point),
   );
@@ -1044,6 +1060,38 @@ export function MapEditorRasterView({
     pathActive,
     stampKind,
     toggleMeasure,
+  ]);
+
+  /**
+   * Modo neutro del rail: sale de todas las herramientas de dibujo sin tocar
+   * el documento ni el historial, y deja el lienzo en su paneo normal.
+   */
+  const activateNavigate = useCallback((): void => {
+    leaveAreaMode();
+    leaveEraseMode();
+    leaveLabelMode();
+    leaveStampMode();
+
+    if (pathActive) {
+      documentActions.cancelPath();
+    }
+
+    if (measure.active) {
+      documentActions.toggleMeasure();
+    }
+
+    if (!isEditableTarget(window.document.activeElement)) {
+      focusSurface();
+    }
+  }, [
+    documentActions,
+    focusSurface,
+    leaveAreaMode,
+    leaveEraseMode,
+    leaveLabelMode,
+    leaveStampMode,
+    measure.active,
+    pathActive,
   ]);
 
   const setAreaStamp = useCallback(
@@ -2284,164 +2332,54 @@ export function MapEditorRasterView({
       {fatal ? null : (
         <div className="wc-raster-editor__toolbar" role="presentation">
           {/*
-           * Grupo de la herramienta activa: envuelve los subgrupos de sellos,
-           * caminos, borrado y etiqueta, el botón de medida y el chip del asset.
-           * Su nombre no repite el de ningún subgrupo.
+           * Las herramientas de dibujo viven en el rail vertical derecho;
+           * la barra conserva el chip del asset activo junto a la cámara.
            */}
-          <div
-            className="wc-raster-editor__toolbar-group"
-            role="group"
-            aria-label={messages.maps.editor.toolbar.cartographyGroup}
-          >
+          {activeAsset !== null ? (
             <div
               className="wc-raster-editor__toolbar-group"
               role="group"
-              aria-label={copy.toolbar.stampGroup}
+              aria-label={copy.assets.toolGroup}
             >
-              <Button
-                variant={stampKind === 'forest' ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={stampKind === 'forest'}
-                disabled={!ready || capacityFull}
-                data-raster-action="stamp-forest"
-                data-stamp-kind="forest"
-                onClick={() => toggleStamp('forest')}
-              >
-                {copy.toolbar.forest}
-              </Button>
-              <Button
-                variant={stampKind === 'mountain' ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={stampKind === 'mountain'}
-                disabled={!ready || capacityFull}
-                data-raster-action="stamp-mountain"
-                data-stamp-kind="mountain"
-                onClick={() => toggleStamp('mountain')}
-              >
-                {copy.toolbar.mountain}
-              </Button>
-              <Button
-                variant={areaMode ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={areaMode}
-                disabled={!ready}
-                data-raster-action="area"
-                onClick={toggleArea}
-              >
-                {copy.area.toggle}
-              </Button>
-            </div>
-
-            <div
-              className="wc-raster-editor__toolbar-group"
-              role="group"
-              aria-label={copy.layers.names.routes}
-            >
-              <Button
-                variant={pathActive ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={pathActive}
-                disabled={!ready || !routesEditable || capacityFull}
-                aria-keyshortcuts="Enter Escape"
-                data-raster-action="path"
-                onClick={togglePath}
-              >
-                {messages.maps.editor.toolbar.line}
-              </Button>
-            </div>
-
-            <div
-              className="wc-raster-editor__toolbar-group"
-              role="group"
-              aria-label={copy.toolbar.eraseGroup}
-            >
-              <Button
-                variant={eraseMode ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={eraseMode}
-                disabled={!ready}
-                data-raster-action="erase"
-                onClick={toggleErase}
-              >
-                {copy.toolbar.erase}
-              </Button>
-            </div>
-
-            <div
-              className="wc-raster-editor__toolbar-group"
-              role="group"
-              aria-label={editorLabel.title}
-            >
-              <Button
-                variant={labelMode ? 'secondary' : 'ghost'}
-                size="sm"
-                aria-pressed={labelMode}
-                disabled={!ready || capacityFull}
-                data-raster-action="label"
-                onClick={toggleLabel}
-              >
-                {editorLabel.title}
-              </Button>
-            </div>
-
-            <Button
-              variant={measureActive ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={measureActive}
-              aria-keyshortcuts="M"
-              disabled={!ready}
-              data-raster-action="measure"
-              onClick={toggleMeasure}
-            >
-              {copy.toolbar.measure}
-            </Button>
-
-            {activeAsset !== null ? (
               <div
-                className="wc-raster-editor__toolbar-group"
-                role="group"
-                aria-label={copy.assets.toolGroup}
+                className="wc-raster-editor__active-asset"
+                data-active-asset={activeAsset.id}
+                data-asset-category={activeAsset.category}
+                data-asset-pivot-x={String(activeAsset.pivot.x)}
+                data-asset-pivot-y={String(activeAsset.pivot.y)}
               >
-                <div
-                  className="wc-raster-editor__active-asset"
-                  data-active-asset={activeAsset.id}
-                  data-asset-category={activeAsset.category}
-                  data-asset-pivot-x={String(activeAsset.pivot.x)}
-                  data-asset-pivot-y={String(activeAsset.pivot.y)}
+                <span
+                  className="wc-raster-editor__active-asset-preview"
+                  aria-hidden="true"
                 >
                   <span
-                    className="wc-raster-editor__active-asset-preview"
-                    aria-hidden="true"
-                  >
-                    <span
-                      className="wc-raster-editor__asset-pivot-marker"
-                      data-pivot-marker="true"
-                      style={{
-                        left: `${Math.round(activeAsset.pivot.x * 100)}%`,
-                        top: `${Math.round(activeAsset.pivot.y * 100)}%`,
-                      }}
-                    />
-                  </span>
-                  <span className="wc-raster-editor__active-asset-label">
-                    {copy.assets.activeChip(
-                      activeAsset.name,
-                      copy.assets.categories[activeAsset.category],
-                    )}
-                  </span>
-                  <IconButton
-                    size="sm"
-                    label={copy.assets.clearNamed(activeAsset.name)}
-                    tooltip={copy.assets.clearNamed(activeAsset.name)}
-                    icon={<ClearAssetIcon />}
-                    data-asset-action="clear"
-                    onClick={() => {
-                      handleSelectAsset(null);
+                    className="wc-raster-editor__asset-pivot-marker"
+                    data-pivot-marker="true"
+                    style={{
+                      left: `${Math.round(activeAsset.pivot.x * 100)}%`,
+                      top: `${Math.round(activeAsset.pivot.y * 100)}%`,
                     }}
                   />
-                </div>
+                </span>
+                <span className="wc-raster-editor__active-asset-label">
+                  {copy.assets.activeChip(
+                    activeAsset.name,
+                    copy.assets.categories[activeAsset.category],
+                  )}
+                </span>
+                <IconButton
+                  size="sm"
+                  label={copy.assets.clearNamed(activeAsset.name)}
+                  tooltip={copy.assets.clearNamed(activeAsset.name)}
+                  icon={<ClearAssetIcon />}
+                  data-asset-action="clear"
+                  onClick={() => {
+                    handleSelectAsset(null);
+                  }}
+                />
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           <div
             className="wc-raster-editor__toolbar-group"
@@ -3438,6 +3376,125 @@ export function MapEditorRasterView({
                   />
                 </div>
               ) : null}
+            </div>
+
+            {/*
+             * Rail vertical derecho: las ocho herramientas en una columna
+             * fija, fuera del marco del lienzo para no tapar el papel ni los
+             * paneles flotantes. Conserva los grupos, guardas y estados de
+             * cada botón; Navegar los desactiva todos y deja el paneo normal.
+             */}
+            <div
+              className="wc-raster-editor__rail"
+              role="group"
+              aria-label={messages.maps.editor.toolbar.cartographyGroup}
+              data-raster-rail="true"
+            >
+              <div
+                className="wc-raster-editor__rail-group"
+                role="group"
+                aria-label={copy.toolbar.stampGroup}
+              >
+                <IconButton
+                  label={copy.toolbar.forest}
+                  tooltip={copy.toolbar.forest}
+                  icon={<ForestIcon />}
+                  pressed={stampKind === 'forest'}
+                  disabled={!ready || capacityFull}
+                  data-raster-action="stamp-forest"
+                  data-stamp-kind="forest"
+                  onClick={() => toggleStamp('forest')}
+                />
+                <IconButton
+                  label={copy.toolbar.mountain}
+                  tooltip={copy.toolbar.mountain}
+                  icon={<MountainIcon />}
+                  pressed={stampKind === 'mountain'}
+                  disabled={!ready || capacityFull}
+                  data-raster-action="stamp-mountain"
+                  data-stamp-kind="mountain"
+                  onClick={() => toggleStamp('mountain')}
+                />
+                <IconButton
+                  label={copy.area.toggle}
+                  tooltip={copy.area.toggle}
+                  icon={<AreaBrushIcon />}
+                  pressed={areaMode}
+                  disabled={!ready}
+                  data-raster-action="area"
+                  onClick={toggleArea}
+                />
+              </div>
+
+              <div
+                className="wc-raster-editor__rail-group"
+                role="group"
+                aria-label={copy.layers.names.routes}
+              >
+                <IconButton
+                  label={messages.maps.editor.toolbar.line}
+                  tooltip={messages.maps.editor.toolbar.line}
+                  icon={<LineToolIcon />}
+                  pressed={pathActive}
+                  disabled={!ready || !routesEditable || capacityFull}
+                  aria-keyshortcuts="Enter Escape"
+                  data-raster-action="path"
+                  onClick={togglePath}
+                />
+              </div>
+
+              <div
+                className="wc-raster-editor__rail-group"
+                role="group"
+                aria-label={copy.toolbar.eraseGroup}
+              >
+                <IconButton
+                  label={copy.toolbar.erase}
+                  tooltip={copy.toolbar.erase}
+                  icon={<EraseIcon />}
+                  pressed={eraseMode}
+                  disabled={!ready}
+                  data-raster-action="erase"
+                  onClick={toggleErase}
+                />
+              </div>
+
+              <div
+                className="wc-raster-editor__rail-group"
+                role="group"
+                aria-label={editorLabel.title}
+              >
+                <IconButton
+                  label={editorLabel.title}
+                  tooltip={editorLabel.title}
+                  icon={<LabelIcon />}
+                  pressed={labelMode}
+                  disabled={!ready || capacityFull}
+                  data-raster-action="label"
+                  onClick={toggleLabel}
+                />
+              </div>
+
+              <IconButton
+                label={copy.toolbar.measure}
+                tooltip={copy.toolbar.withShortcut(copy.toolbar.measure, 'M')}
+                icon={<MeasureIcon />}
+                pressed={measureActive}
+                disabled={!ready}
+                aria-keyshortcuts="M"
+                data-raster-action="measure"
+                onClick={toggleMeasure}
+              />
+
+              <IconButton
+                label={copy.toolbar.navigate}
+                tooltip={copy.toolbar.navigate}
+                icon={<NavigateIcon />}
+                pressed={navigateActive}
+                disabled={!ready}
+                data-raster-action="navigate"
+                onClick={activateNavigate}
+              />
             </div>
 
             <div className="wc-raster-editor__statusbar">

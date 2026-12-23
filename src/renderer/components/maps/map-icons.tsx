@@ -251,3 +251,75 @@ export function ShortcutsIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** Cuatro direcciones: modo neutro del rail, sin herramienta de dibujo. */
+export function NavigateIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M10 3.2v13.6M3.2 10h13.6" />
+      <path d="m7.8 5.4 2.2-2.2 2.2 2.2M7.8 14.6l2.2 2.2 2.2-2.2M5.4 7.8 3.2 10l2.2 2.2M14.6 7.8l2.2 2.2-2.2 2.2" />
+    </Icon>
+  );
+}
+
+/** Dos pinos de distinto tamaño: sello de bosque. */
+export function ForestIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M7 3.6 3.6 9h6.8z" />
+      <path d="M7 7.2 4.2 11.6h5.6z" />
+      <path d="M7 11.6v4.6" />
+      <path d="m14.2 7.2-2.5 3.9h5z" />
+      <path d="m14.2 10.2-2.1 3.3h4.2z" />
+      <path d="M14.2 13.5v2.7" />
+    </Icon>
+  );
+}
+
+/** Cordillera con cima nevada: sello de montaña. */
+export function MountainIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m2.8 15.4 4.6-7 2.9 4.2 2.2-3.2 4.7 6z" />
+      <path d="m12.4 10.2 1.1-1.6 1.5 2" opacity="0.6" />
+    </Icon>
+  );
+}
+
+/** Reparto de puntos alrededor de un centro: brocha de área. */
+export function AreaBrushIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="10" cy="10" r="2" />
+      <circle cx="10" cy="4.6" r="1" />
+      <circle cx="10" cy="15.4" r="1" />
+      <circle cx="4.6" cy="10" r="1" />
+      <circle cx="15.4" cy="10" r="1" />
+      <circle cx="6.2" cy="6.2" r="1" />
+      <circle cx="13.8" cy="6.2" r="1" />
+      <circle cx="6.2" cy="13.8" r="1" />
+      <circle cx="13.8" cy="13.8" r="1" />
+    </Icon>
+  );
+}
+
+/** Goma inclinada: borrar trazos. */
+export function EraseIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="m4.4 11.2 6.5-6.5a1.6 1.6 0 0 1 2.3 0l1.9 1.9a1.6 1.6 0 0 1 0 2.3L9.4 15.6H6.6z" />
+      <path d="M7.7 16.4h8.1" />
+      <path d="m8.3 7.3 4.4 4.4" opacity="0.6" />
+    </Icon>
+  );
+}
+
+/** Etiqueta colgante: herramienta de anotación con texto. */
+export function LabelIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4.8 3.6h4l7.6 7.6a1.6 1.6 0 0 1 0 2.3l-3.9 3.9a1.6 1.6 0 0 1-2.3 0L3.6 9.8v-5a1.2 1.2 0 0 1 1.2-1.2z" />
+      <circle cx="7" cy="7" r="1.1" />
+    </Icon>
+  );
+}

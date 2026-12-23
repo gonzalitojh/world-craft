@@ -610,6 +610,7 @@ export const es = {
         mountain: 'Montaña',
         erase: 'Borrar trazos',
         eraseGroup: 'Herramienta de borrado',
+        navigate: 'Navegar',
         withShortcut: (label: string, keys: string): string =>
           `${label} · ${keys}`,
       },
