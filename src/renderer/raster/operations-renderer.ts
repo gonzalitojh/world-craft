@@ -47,6 +47,7 @@ import {
   type RasterCamera,
   type RasterViewport,
 } from './camera';
+import { createCoastRenderer } from './coast-renderer';
 import { RASTER_MAX_DPR } from './webgl2-renderer';
 
 /** Escena que dibuja el renderer en cada fotograma. */
@@ -424,6 +425,7 @@ export function createRasterOperationsRenderer(
       return document.createElement('canvas');
     });
 
+  const coasts = createCoastRenderer({ createCanvas: createOffscreenCanvas });
   const brushCaches = new Map<RasterBrushLayerId, BrushLayerCache>();
   const brushTextures = createBrushTexturePatternCache({
     createCanvas: createOffscreenCanvas,
@@ -784,6 +786,8 @@ export function createRasterOperationsRenderer(
           return;
         }
 
+        coasts.update(document);
+
         for (const layer of document.layers) {
           if (layer.visible === false) {
             continue;
@@ -797,6 +801,8 @@ export function createRasterOperationsRenderer(
             if (brushCanvas !== null) {
               context.drawImage(brushCanvas, 0, 0);
             }
+
+            coasts.drawLayer(context, layer.id);
 
             continue;
           }
@@ -823,6 +829,7 @@ export function createRasterOperationsRenderer(
       }
 
       brushCaches.clear();
+      coasts.dispose();
 
       if (paintBuffer !== null) {
         paintBuffer.canvas.width = 0;

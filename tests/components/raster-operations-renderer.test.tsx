@@ -17,10 +17,7 @@ import {
   type RasterCamera,
   type RasterViewport,
 } from '@/renderer/raster/camera';
-import {
-  mapBrushDabs,
-  type MapBrushDab,
-} from '@/shared/maps/deterministic';
+import { mapBrushDabs, type MapBrushDab } from '@/shared/maps/deterministic';
 import {
   MAP_DOCUMENT_V4_LAYER_IDS,
   createEmptyMapDocumentV4,
@@ -1081,13 +1078,15 @@ describe('renderer de operaciones: pincel', () => {
     renderer.resize(1_000, 600, 1);
     renderer.draw(sceneWith(document));
 
-    // Orden canónico de capas: cache de terrain, buffer compartido y cache de
-    // water. No se crea un segundo buffer.
-    expect(offscreens).toHaveLength(3);
+    // El update de costas corre antes del bucle de capas y crea sus 2 canvas
+    // efecto (terreno y agua) en cuanto la máscara mezcla tierra y agua; tras
+    // ellos, orden canónico de capas: cache de terrain, buffer compartido y
+    // cache de water. No se crea un segundo buffer de pintura.
+    expect(offscreens).toHaveLength(5);
 
-    const terrainLayer = offscreens[0];
-    const buffer = offscreens[1];
-    const waterLayer = offscreens[2];
+    const terrainLayer = offscreens[2];
+    const buffer = offscreens[3];
+    const waterLayer = offscreens[4];
 
     if (
       terrainLayer === undefined ||
