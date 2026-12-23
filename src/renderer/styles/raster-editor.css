@@ -541,19 +541,37 @@
 }
 
 /*
- * Panel de propiedades: flota abajo a la izquierda del marco del lienzo con el
- * mismo ancho que la biblioteca de assets. El cuerpo scrollea por dentro para
- * no desbordar el lienzo cuando se acumulan los controles de la brocha de área.
+ * Inspector contextual de herramienta: tarjeta compacta flotante anclada
+ * arriba a la derecha del marco del lienzo. Cuando el dock de capas está
+ * abierto se desplaza a su izquierda para no solaparse; el rail de
+ * herramientas vive fuera del marco, en su propia columna de la rejilla. El
+ * cuerpo scrollea por dentro para no desbordar el lienzo con los controles de
+ * área.
  */
 .wc-raster-editor__properties {
   position: absolute;
-  inset-block-end: var(--space-2);
-  inset-inline-start: var(--space-2);
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
   z-index: var(--z-raised);
   box-sizing: border-box;
   inline-size: min(19rem, calc(100% - var(--space-4)));
-  max-block-size: 48%;
+  max-block-size: calc(100% - var(--space-4));
   box-shadow: var(--shadow-2);
+}
+
+/*
+ * El dock de capas ocupa el borde derecho del marco: el inspector se aparta
+ * exactamente su ancho más un hueco para que ambos queden visibles.
+ */
+.wc-raster-editor[data-layers-open='true'] .wc-raster-editor__properties {
+  inset-inline-end: calc(min(17.5rem, 100% - var(--space-4)) + var(--space-3));
+}
+
+.wc-raster-editor__properties-tool {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+  text-align: end;
 }
 
 .wc-raster-editor__properties-body {
@@ -1282,6 +1300,11 @@
   .wc-raster-editor__rail {
     gap: 1px;
     padding: 2px;
+  }
+
+  /* Inspector más estrecho para convivir con la biblioteca y el dock. */
+  .wc-raster-editor__properties {
+    inline-size: min(16rem, calc(100% - var(--space-4)));
   }
 
   /* La franja sigue en una línea: el título cede y el disparador se acorta;

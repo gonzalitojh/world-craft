@@ -574,6 +574,49 @@ export function MapEditorRasterView({
     !eraseMode &&
     !labelMode &&
     !measureActive;
+  // Herramienta activa derivada del estado existente: el inspector contextual
+  // no guarda una copia propia, solo decide qué controles ya existentes monta.
+  const activeTool =
+    stampKind ??
+    (areaMode
+      ? 'area'
+      : pathActive
+        ? 'path'
+        : eraseMode
+          ? 'erase'
+          : labelMode
+            ? 'label'
+            : measureActive
+              ? 'measure'
+              : 'navigate');
+  const activeToolLabel =
+    activeTool === 'area'
+      ? copy.area.toggle
+      : activeTool === 'path'
+        ? messages.maps.editor.toolbar.line
+        : activeTool === 'erase'
+          ? copy.toolbar.erase
+          : activeTool === 'label'
+            ? editorLabel.title
+            : activeTool === 'measure'
+              ? copy.toolbar.measure
+              : activeTool === 'forest'
+                ? copy.toolbar.forest
+                : activeTool === 'mountain'
+                  ? copy.toolbar.mountain
+                  : copy.toolbar.navigate;
+  // El pincel libre sigue disponible en el modo neutro y lo usan Línea,
+  // Borrar trazos y Etiqueta. Medir y Área tienen sus propios parámetros.
+  const brushInspectorVisible =
+    activeTool === 'navigate' ||
+    activeTool === 'path' ||
+    activeTool === 'erase' ||
+    activeTool === 'label';
+  const brushColorVisible =
+    activeTool === 'navigate' ||
+    activeTool === 'path' ||
+    activeTool === 'label';
+  const brushOpacityVisible = activeTool === 'navigate';
   const pathScreenPoints = path.points.map((point) =>
     documentToScreen(camera, viewport, point),
   );
@@ -862,6 +905,7 @@ export function MapEditorRasterView({
     }
 
     setEraseMode(true);
+    setPropertiesOpen(true);
   }, [
     documentActions,
     eraseMode,
@@ -906,6 +950,9 @@ export function MapEditorRasterView({
     }
 
     setStampKind(kind);
+    // El inspector contextual se abre al elegir la herramienta; cerrarlo a
+    // mano no la desactiva.
+    setPropertiesOpen(true);
     documentActions.setActiveLayer(resolveRasterStampLayerId(kind));
   };
 
@@ -927,6 +974,7 @@ export function MapEditorRasterView({
     }
 
     documentActions.startPath();
+    setPropertiesOpen(true);
 
     // El borrador captura nuevos puntos con clics: el lienzo debe tener foco
     // para que Enter y Escape lleguen a la superficie.
@@ -2152,6 +2200,7 @@ export function MapEditorRasterView({
       data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
       data-layers-open={layersOpen ? 'true' : 'false'}
       data-properties-open={propertiesOpen ? 'true' : 'false'}
+      data-active-tool={activeTool}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-raster-editor__bar">
         <div className="wc-map-viewer__identity wc-raster-editor__identity">
@@ -2988,93 +3037,112 @@ export function MapEditorRasterView({
                   data-properties-panel="true"
                   aria-labelledby={propertiesTitleId}
                 >
-                  <h3
-                    className="wc-raster-editor__panel-title"
-                    id={propertiesTitleId}
-                  >
-                    {messages.maps.editor.properties.title}
-                  </h3>
-                  <div className="wc-raster-editor__properties-body">
-                    <div
-                      className="wc-raster-editor__toolbar-group"
-                      role="group"
-                      aria-label={messages.maps.editor.toolbar.drawGroup}
-                      data-raster-brush="true"
+                  <div className="wc-raster-editor__panel-heading">
+                    <h3
+                      className="wc-raster-editor__panel-title"
+                      id={propertiesTitleId}
                     >
-                      <label>
-                        <span>{editorLabel.sizeLabel}</span>
-                        <input
-                          type="range"
-                          min={0.5}
-                          max={1024}
-                          step={0.5}
-                          value={brush.size}
-                          aria-label={editorLabel.sizeLabel}
-                          aria-valuetext={editorLabel.sizeValue(
-                            formats.formatNumber(brush.size),
-                          )}
-                          data-raster-brush="size"
-                          disabled={!ready}
-                          onChange={(event) => {
-                            documentActions.setBrushSize(
-                              Number(event.target.value),
-                            );
-                          }}
-                        />
-                        <span aria-hidden="true">
-                          {editorLabel.sizeValue(
-                            formats.formatNumber(brush.size),
-                          )}
-                        </span>
-                      </label>
-                      <label>
-                        <span>{editorLabel.colorLabel}</span>
-                        <input
-                          type="color"
-                          value={brush.color}
-                          aria-label={editorLabel.colorLabel}
-                          data-raster-brush="color"
-                          disabled={!ready}
-                          onChange={(event) => {
-                            documentActions.setBrushColor(event.target.value);
-                          }}
-                        />
-                      </label>
-                      <label>
-                        <span>{copy.layers.opacityShort}</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={1}
-                          value={Math.round(brush.opacity * 100)}
-                          aria-label={copy.layers.opacityShort}
-                          aria-valuetext={copy.layers.opacityValue(
-                            formats.formatNumber(
-                              Math.round(brush.opacity * 100),
-                            ),
-                          )}
-                          data-raster-brush="opacity"
-                          disabled={!ready}
-                          onChange={(event) => {
-                            documentActions.setBrushOpacity(
-                              Number(event.target.value) / 100,
-                            );
-                          }}
-                        />
-                        <span aria-hidden="true">
-                          {copy.layers.opacityValue(
-                            formats.formatNumber(
-                              Math.round(brush.opacity * 100),
-                            ),
-                          )}
-                        </span>
-                      </label>
-                    </div>
+                      {messages.maps.editor.properties.title}
+                    </h3>
+                    <span
+                      className="wc-raster-editor__properties-tool"
+                      data-active-tool={activeTool}
+                    >
+                      {activeToolLabel}
+                    </span>
+                  </div>
+                  <div
+                    className="wc-raster-editor__properties-body"
+                    data-active-tool={activeTool}
+                  >
+                    {brushInspectorVisible ? (
+                      <div
+                        className="wc-raster-editor__toolbar-group wc-raster-editor__panel-section"
+                        role="group"
+                        aria-label={messages.maps.editor.toolbar.drawGroup}
+                        data-raster-brush="true"
+                      >
+                        <label>
+                          <span>{editorLabel.sizeLabel}</span>
+                          <input
+                            type="range"
+                            min={0.5}
+                            max={1024}
+                            step={0.5}
+                            value={brush.size}
+                            aria-label={editorLabel.sizeLabel}
+                            aria-valuetext={editorLabel.sizeValue(
+                              formats.formatNumber(brush.size),
+                            )}
+                            data-raster-brush="size"
+                            disabled={!ready}
+                            onChange={(event) => {
+                              documentActions.setBrushSize(
+                                Number(event.target.value),
+                              );
+                            }}
+                          />
+                          <span aria-hidden="true">
+                            {editorLabel.sizeValue(
+                              formats.formatNumber(brush.size),
+                            )}
+                          </span>
+                        </label>
+                        {brushColorVisible ? (
+                          <label>
+                            <span>{editorLabel.colorLabel}</span>
+                            <input
+                              type="color"
+                              value={brush.color}
+                              aria-label={editorLabel.colorLabel}
+                              data-raster-brush="color"
+                              disabled={!ready}
+                              onChange={(event) => {
+                                documentActions.setBrushColor(
+                                  event.target.value,
+                                );
+                              }}
+                            />
+                          </label>
+                        ) : null}
+                        {brushOpacityVisible ? (
+                          <label>
+                            <span>{copy.layers.opacityShort}</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={Math.round(brush.opacity * 100)}
+                              aria-label={copy.layers.opacityShort}
+                              aria-valuetext={copy.layers.opacityValue(
+                                formats.formatNumber(
+                                  Math.round(brush.opacity * 100),
+                                ),
+                              )}
+                              data-raster-brush="opacity"
+                              disabled={!ready}
+                              onChange={(event) => {
+                                documentActions.setBrushOpacity(
+                                  Number(event.target.value) / 100,
+                                );
+                              }}
+                            />
+                            <span aria-hidden="true">
+                              {copy.layers.opacityValue(
+                                formats.formatNumber(
+                                  Math.round(brush.opacity * 100),
+                                ),
+                              )}
+                            </span>
+                          </label>
+                        ) : null}
+                      </div>
+                    ) : null}
 
                     {measureActive ? (
                       <div
-                        className="wc-raster-editor__measure-mode"
+                        className="wc-raster-editor__measure-mode wc-raster-editor__panel-section"
                         role="radiogroup"
                         aria-label={editorMeasure.modeGroup}
                         data-measure-mode-selector="true"
@@ -3127,7 +3195,7 @@ export function MapEditorRasterView({
 
                     {areaMode ? (
                       <div
-                        className="wc-raster-editor__toolbar-group"
+                        className="wc-raster-editor__toolbar-group wc-raster-editor__panel-section"
                         role="group"
                         aria-label={copy.area.group}
                         aria-describedby={
@@ -3315,7 +3383,7 @@ export function MapEditorRasterView({
                     ) : null}
 
                     {labelMode ? (
-                      <>
+                      <div className="wc-raster-editor__panel-section">
                         <label>
                           <span>{editorLabel.textLabel}</span>
                           <input
@@ -3344,7 +3412,19 @@ export function MapEditorRasterView({
                             {editorLabel.textRequired}
                           </span>
                         ) : null}
-                      </>
+                      </div>
+                    ) : null}
+
+                    {!brushInspectorVisible &&
+                    !measureActive &&
+                    !areaMode &&
+                    !labelMode ? (
+                      <p
+                        className="wc-raster-editor__panel-hint"
+                        data-inspector-empty="true"
+                      >
+                        {activeToolLabel}
+                      </p>
                     ) : null}
                   </div>
                 </section>

@@ -1164,6 +1164,67 @@ describe('editor raster: ergonomía de la barra y paneles', () => {
     expect(input).toHaveFocus();
   });
 
+  it('el inspector contextual muestra solo los parámetros de la herramienta activa', async () => {
+    const user = userEvent.setup();
+    const { container } = renderView();
+    const root = screen.getByTestId('raster-editor');
+
+    // Sello: sin parámetros propios (el asset se elige en su biblioteca).
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+
+    expect(root).toHaveAttribute('data-active-tool', 'forest');
+    expect(container.querySelector('[data-raster-brush="true"]')).toBeNull();
+    expect(
+      container.querySelector('[data-inspector-empty="true"]'),
+    ).not.toBeNull();
+
+    // Cerrar el inspector no desactiva la herramienta; reabrirlo la conserva.
+    await user.click(propertiesToggle());
+
+    expect(container.querySelector('[data-properties-panel]')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: COPY.toolbar.forest }),
+    ).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(propertiesToggle());
+
+    expect(root).toHaveAttribute('data-active-tool', 'forest');
+
+    // Borrar trazos usa el tamaño del pincel, no su color ni su opacidad.
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.erase }));
+
+    expect(root).toHaveAttribute('data-active-tool', 'erase');
+    expect(
+      container.querySelector('[data-raster-brush="size"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-raster-brush="color"]')).toBeNull();
+    expect(container.querySelector('[data-raster-brush="opacity"]')).toBeNull();
+
+    // Etiqueta suma su campo de texto y conserva tamaño y color del pincel.
+    await user.click(screen.getByRole('button', { name: EDITOR.label.title }));
+
+    expect(root).toHaveAttribute('data-active-tool', 'label');
+    expect(
+      container.querySelector('[data-raster-brush="size"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-raster-brush="color"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-raster-brush="opacity"]')).toBeNull();
+    expect(
+      container.querySelector('[data-raster-label="text"]'),
+    ).not.toBeNull();
+
+    // Área sustituye el pincel por sus propios parámetros.
+    await user.click(screen.getByRole('button', { name: COPY.area.toggle }));
+
+    expect(root).toHaveAttribute('data-active-tool', 'area');
+    expect(container.querySelector('[data-raster-brush="true"]')).toBeNull();
+    expect(
+      container.querySelector('[data-raster-area-controls]'),
+    ).not.toBeNull();
+  });
+
   it('el conmutador de Capas desmonta y remonta el panel', async () => {
     const user = userEvent.setup();
     const { container } = renderView();
