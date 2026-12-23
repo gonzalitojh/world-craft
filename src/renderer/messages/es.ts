@@ -718,6 +718,74 @@ export const es = {
         description:
           'La tarjeta gráfica ha perdido el contexto del lienzo. El mapa y sus datos están guardados; puedes volver a comprobarlo.',
       },
+      assets: {
+        title: 'Biblioteca de assets',
+        panelLabel: 'Biblioteca de assets del mapa',
+        collapse: 'Plegar la biblioteca',
+        expand: 'Desplegar la biblioteca',
+        toolGroup: 'Asset activo',
+        filterGroup: 'Filtrar por categoría',
+        filters: {
+          all: 'Todas',
+        },
+        categories: {
+          stamp: 'Sello',
+          texture: 'Textura',
+          symbol: 'Símbolo',
+        },
+        count: (visible: string, total: string): string =>
+          `${visible} de ${total} assets`,
+        listLabel: 'Assets del mundo',
+        loading: 'Cargando la biblioteca…',
+        unavailable:
+          'La biblioteca de assets no está disponible en esta ventana.',
+        loadError: 'No se pudieron cargar los assets de este mundo.',
+        retry: 'Volver a intentar',
+        empty:
+          'Este mundo todavía no tiene assets. Importa una imagen para empezar.',
+        emptyFiltered: 'No hay assets en esta categoría.',
+        import: 'Importar…',
+        importHint: 'Elige una categoría concreta para importar.',
+        importing: 'Importando…',
+        importError: 'No se pudo importar el asset. Inténtalo de nuevo.',
+        updateError: 'No se pudieron guardar los cambios del asset.',
+        deleteError: 'No se pudo eliminar el asset. Inténtalo de nuevo.',
+        fallback: 'Sin miniatura',
+        selectNamed: (name: string): string =>
+          `Seleccionar el asset «${name}»`,
+        deselectNamed: (name: string): string =>
+          `Quitar la selección de «${name}»`,
+        deleteNamed: (name: string): string => `Eliminar el asset «${name}»`,
+        editorTitle: 'Detalles del asset',
+        nameLabel: 'Nombre',
+        nameRequired: 'Escribe un nombre para el asset.',
+        categoryLabel: 'Categoría',
+        pivotLabel: 'Punto de anclaje',
+        pivotXLabel: 'Anclaje horizontal',
+        pivotYLabel: 'Anclaje vertical',
+        pivotValue: (percent: string): string => `${percent} %`,
+        pivotHint:
+          'El anclaje decide qué punto de la imagen queda sobre el mapa. Se guarda al soltar el control.',
+        deleteTitle: (name: string): string => `Eliminar «${name}»`,
+        deleteBody:
+          'El asset se eliminará de forma permanente de este mundo; no se podrá recuperar.',
+        deleteSubmit: 'Eliminar asset',
+        deleteCancel: 'Cancelar',
+        deleting: 'Eliminando el asset…',
+        announcedImported: (name: string): string =>
+          `Asset «${name}» importado.`,
+        announcedUpdated: (name: string): string =>
+          `Asset «${name}» actualizado.`,
+        announcedDeleted: (name: string): string =>
+          `Asset «${name}» eliminado.`,
+        announcedActive: (name: string): string =>
+          `Asset activo: «${name}».`,
+        announcedCleared: 'Asset activo quitado.',
+        clearNamed: (name: string): string =>
+          `Quitar el asset activo «${name}»`,
+        activeChip: (name: string, category: string): string =>
+          `${name} · ${category}`,
+      },
     },
     duplicate: {
       title: (name: string): string => `Duplicar «${name}»`,

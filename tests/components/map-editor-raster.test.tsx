@@ -6,7 +6,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFormatters } from '@/renderer/i18n/formats';
 import { I18nProvider } from '@/renderer/i18n/provider';
@@ -24,7 +24,12 @@ import {
   type RasterViewActions,
 } from '@/renderer/pages/map-editor-raster-view';
 import { fitCamera, type RasterCamera } from '@/renderer/raster/camera';
+import type {
+  MapAssetSummary,
+  WorldCraftMapAssetsApi,
+} from '@/shared/contracts/map-assets';
 import type { MapDetail } from '@/shared/contracts/maps';
+import { ipcOk } from '@/shared/contracts/result';
 import {
   MAP_DOCUMENT_V4_LIMITS,
   createEmptyMapDocumentV4,
@@ -931,5 +936,108 @@ describe('editor raster: estado de la miniatura', () => {
         name: messages.maps.editor.save.retry,
       }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('editor raster: biblioteca de assets', () => {
+  const ASSET: MapAssetSummary = {
+    id: 'asset-raster-1',
+    worldId: 'world-1',
+    name: 'Sello del faro',
+    category: 'stamp',
+    pivot: { x: 0.25, y: 0.75 },
+    thumbnailAssetId: 'thumb-raster-1',
+    image: { width: 320, height: 240, mimeType: 'image/png', byteSize: 4_096 },
+    createdAt: 1_760_000_000_000,
+    updatedAt: 1_760_000_000_000,
+  };
+
+  /** Instala solo la API de assets que consume el panel. */
+  function installMapAssetsApi(): WorldCraftMapAssetsApi {
+    const mapAssets: WorldCraftMapAssetsApi = {
+      list: async () => ipcOk<readonly MapAssetSummary[]>([ASSET]),
+      import: async () => ipcOk({ status: 'cancelled' as const }),
+      update: async () => ipcOk({ status: 'updated' as const, asset: ASSET }),
+      delete: async () => ipcOk({ status: 'deleted' as const }),
+    };
+
+    Object.defineProperty(window, 'worldCraft', {
+      configurable: true,
+      value: { mapAssets },
+    });
+
+    return mapAssets;
+  }
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'worldCraft');
+  });
+
+  it('monta el panel de assets dentro de la vista', async () => {
+    installMapAssetsApi();
+
+    const { container } = renderView();
+
+    expect(container.querySelector('[data-assets-panel]')).not.toBeNull();
+    expect(
+      screen.getByRole('complementary', { name: COPY.assets.panelLabel }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('list', { name: COPY.assets.listLabel }),
+    ).toBeInTheDocument();
+  });
+
+  it('elegir un asset pinta el chip y su botón lo retira', async () => {
+    const user = userEvent.setup();
+
+    installMapAssetsApi();
+
+    renderView();
+
+    const root = screen.getByTestId('raster-editor');
+
+    expect(root).not.toHaveAttribute('data-active-asset-id');
+
+    await screen.findByRole('list', { name: COPY.assets.listLabel });
+    await user.click(
+      screen.getByRole('button', { name: COPY.assets.selectNamed(ASSET.name) }),
+    );
+
+    expect(root).toHaveAttribute('data-active-asset-id', ASSET.id);
+    expect(root).toHaveAttribute('data-active-asset-category', ASSET.category);
+
+    const chip = root.querySelector(`[data-active-asset="${ASSET.id}"]`);
+
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveAttribute('data-asset-pivot-x', '0.25');
+    expect(chip).toHaveAttribute('data-asset-pivot-y', '0.75');
+    expect(
+      screen.getByRole('group', { name: COPY.assets.toolGroup }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByText(COPY.assets.announcedActive(ASSET.name)),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.assets.clearNamed(ASSET.name) }),
+    );
+
+    expect(root).not.toHaveAttribute('data-active-asset-id');
+    expect(chip).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.getByText(COPY.assets.announcedCleared),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('sin API de assets la vista sigue renderizando y el panel avisa', () => {
+    renderView();
+
+    expect(screen.getByTestId('raster-editor')).toBeInTheDocument();
+    expect(screen.getByText(COPY.assets.unavailable)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

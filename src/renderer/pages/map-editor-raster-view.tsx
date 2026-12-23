@@ -18,6 +18,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import type { MapAssetSummary } from '../../shared/contracts/map-assets';
 import type { MapDetail } from '../../shared/contracts/maps';
 import {
   MAP_DOCUMENT_V4_LIMITS,
@@ -65,6 +66,7 @@ import { chooseScaleBar } from '../maps/editor/scale-bar';
 import { Button } from '../components/button';
 import { IconButton } from '../components/icon-button';
 import { EditorAlert } from '../components/maps/editor-alert';
+import { MapAssetsPanel } from '../components/maps/map-assets-panel';
 import { RasterLayersPanel } from '../components/maps/raster-layers-panel';
 import {
   ExitFullscreenIcon,
@@ -154,6 +156,23 @@ const CAPACITY_WARNING_SUFFIX = 'Te acercas al límite; guardar puede fallar.';
 const CAPACITY_FULL_SUFFIX =
   'Límite alcanzado; no se pueden crear más elementos.';
 
+/** Icono de quitado del asset activo: la × no depende de una fuente. */
+function ClearAssetIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M5 5l10 10M15 5L5 15" />
+    </svg>
+  );
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -224,6 +243,7 @@ export function MapEditorRasterView({
   const [labelError, setLabelError] = useState(false);
   const [eraseMode, setEraseMode] = useState(false);
   const [erasePoints, setErasePoints] = useState<readonly MapV4Point[]>([]);
+  const [activeAsset, setActiveAsset] = useState<MapAssetSummary | null>(null);
   const [measureCursor, setMeasureCursor] = useState<MapV4Point | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -395,6 +415,24 @@ export function MapEditorRasterView({
       setLocalAnnouncement(message);
     });
   }, []);
+
+  /**
+   * Fija el asset activo de la herramienta y lo anuncia.
+   *
+   * La vista no habla con IPC: el panel resuelve el catálogo y aquí solo se
+   * guarda el resumen elegido para el chip de la barra de herramientas.
+   */
+  const handleSelectAsset = useCallback(
+    (asset: MapAssetSummary | null): void => {
+      setActiveAsset(asset);
+      announce(
+        asset === null
+          ? copy.assets.announcedCleared
+          : copy.assets.announcedActive(asset.name),
+      );
+    },
+    [announce, copy.assets],
+  );
 
   const toggleGrid = (): void => {
     const next = !gridVisible;
@@ -1422,6 +1460,8 @@ export function MapEditorRasterView({
       data-save-state={save.state}
       data-conflict={conflictRevision === null ? 'false' : 'true'}
       data-stamp-kind={stampKind ?? undefined}
+      data-active-asset-id={activeAsset?.id ?? undefined}
+      data-active-asset-category={activeAsset?.category ?? undefined}
       data-label-active={labelMode ? 'true' : 'false'}
       data-path-active={pathActive ? 'true' : 'false'}
       data-path-points={path.points.length}
@@ -1590,6 +1630,52 @@ export function MapEditorRasterView({
               {copy.toolbar.mountain}
             </Button>
           </div>
+
+          {activeAsset !== null ? (
+            <div
+              className="wc-raster-editor__toolbar-group"
+              role="group"
+              aria-label={copy.assets.toolGroup}
+            >
+              <div
+                className="wc-raster-editor__active-asset"
+                data-active-asset={activeAsset.id}
+                data-asset-category={activeAsset.category}
+                data-asset-pivot-x={String(activeAsset.pivot.x)}
+                data-asset-pivot-y={String(activeAsset.pivot.y)}
+              >
+                <span
+                  className="wc-raster-editor__active-asset-preview"
+                  aria-hidden="true"
+                >
+                  <span
+                    className="wc-raster-editor__asset-pivot-marker"
+                    data-pivot-marker="true"
+                    style={{
+                      left: `${Math.round(activeAsset.pivot.x * 100)}%`,
+                      top: `${Math.round(activeAsset.pivot.y * 100)}%`,
+                    }}
+                  />
+                </span>
+                <span className="wc-raster-editor__active-asset-label">
+                  {copy.assets.activeChip(
+                    activeAsset.name,
+                    copy.assets.categories[activeAsset.category],
+                  )}
+                </span>
+                <IconButton
+                  size="sm"
+                  label={copy.assets.clearNamed(activeAsset.name)}
+                  tooltip={copy.assets.clearNamed(activeAsset.name)}
+                  icon={<ClearAssetIcon />}
+                  data-asset-action="clear"
+                  onClick={() => {
+                    handleSelectAsset(null);
+                  }}
+                />
+              </div>
+            </div>
+          ) : null}
 
           <div
             className="wc-raster-editor__toolbar-group"
@@ -2369,6 +2455,12 @@ export function MapEditorRasterView({
                 </p>
               ) : null}
             </div>
+
+            <MapAssetsPanel
+              worldId={detail.worldId}
+              selectedAssetId={activeAsset?.id ?? null}
+              onSelectAsset={handleSelectAsset}
+            />
           </section>
 
           <RasterLayersPanel

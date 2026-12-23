@@ -613,6 +613,379 @@
   overflow-wrap: anywhere;
 }
 
+/* --- Biblioteca de assets ----------------------------------------------- */
+
+/*
+ * Panel flotante sobre el lienzo: la stage es su anclaje y el canvas no
+ * encoge al abrirlo. Se superpone por encima del papel con `--z-raised`, muy
+ * por debajo de los diálogos nativos (top layer, `--z-dialog`).
+ */
+.wc-raster-editor .wc-map-viewer__stage {
+  position: relative;
+}
+
+.wc-raster-editor__assets {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  inline-size: min(19rem, calc(100% - var(--space-4)));
+  max-block-size: calc(100% - var(--space-4));
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-2);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+
+.wc-raster-editor__assets[data-assets-open='false'] {
+  gap: 0;
+  padding-block: var(--space-1);
+}
+
+.wc-raster-editor__assets-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.wc-raster-editor__assets-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-content);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: anywhere;
+}
+
+.wc-raster-editor__assets-count {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.wc-raster-editor__assets-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding-inline-end: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wc-raster-editor__assets-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.wc-raster-editor__assets .wc-button svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+.wc-raster-editor__assets-hint {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.wc-raster-editor__assets-error {
+  min-width: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.wc-raster-editor__assets-error-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+/* Filtros por categoría: botones con `aria-pressed`; el contador es texto. */
+.wc-raster-editor__asset-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wc-raster-editor__asset-filter {
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.wc-raster-editor__asset-filter-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.wc-raster-editor__asset-filter[aria-pressed='true']
+  .wc-raster-editor__asset-filter-count {
+  color: inherit;
+}
+
+/* Lista con scroll interno: el panel nunca tapa la barra de estado. */
+.wc-raster-editor__asset-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  min-height: 0;
+  max-block-size: 13rem;
+  margin: 0;
+  padding: 2px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-2);
+  list-style: none;
+}
+
+.wc-raster-editor__asset {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.wc-raster-editor__asset:hover {
+  background-color: var(--surface-raised);
+}
+
+.wc-raster-editor__asset[data-selected='true'] {
+  background-color: var(--accent-surface);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.wc-raster-editor__asset-select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wc-raster-editor__asset-select:hover .wc-raster-editor__asset-name,
+.wc-raster-editor__asset-select:focus-visible .wc-raster-editor__asset-name {
+  text-decoration: underline;
+}
+
+.wc-raster-editor__asset-thumb {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.wc-raster-editor__asset-thumb-image {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.wc-raster-editor__asset-fallback {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.wc-raster-editor__asset-info {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wc-raster-editor__asset-name {
+  min-width: 0;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wc-raster-editor__asset-category {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+/* Editor del asset seleccionado: vista previa con anclaje y campos. */
+.wc-raster-editor__asset-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-raster-editor__asset-editor-title {
+  font-family: var(--font-content);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.wc-raster-editor__asset-preview {
+  position: relative;
+  block-size: 6.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.wc-raster-editor__asset-preview-image {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.wc-raster-editor__asset-preview .wc-raster-editor__asset-fallback {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: 2rem;
+  block-size: 2rem;
+  transform: translate(-50%, -50%);
+}
+
+/*
+ * Marcador del punto de anclaje: se coloca con `left`/`top` en porcentaje y se
+ * centra con `transform`. El anillo de contraste lo hace visible sobre
+ * cualquier imagen, en ambos temas.
+ */
+.wc-raster-editor__asset-pivot-marker {
+  position: absolute;
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+  transform: translate(-50%, -50%);
+  border: 2px solid var(--accent-contrast);
+  border-radius: 50%;
+  background-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  pointer-events: none;
+}
+
+.wc-raster-editor__asset-pivot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wc-raster-editor__asset-pivot-title {
+  padding: 0;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.wc-raster-editor__asset-pivot-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.wc-raster-editor__asset-pivot-row input[type='range'] {
+  inline-size: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.wc-raster-editor__asset-pivot-value {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+/* Chip del asset activo en la barra de herramientas. */
+.wc-raster-editor__active-asset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 2px var(--space-1) 2px 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--accent-surface);
+  color: var(--fg);
+  font-size: var(--text-xs);
+}
+
+.wc-raster-editor__active-asset-preview {
+  position: relative;
+  flex: 0 0 auto;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-sunken);
+  overflow: hidden;
+}
+
+.wc-raster-editor__active-asset-preview
+  .wc-raster-editor__asset-pivot-marker {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-width: 1px;
+  box-shadow: none;
+}
+
+.wc-raster-editor__active-asset-label {
+  min-width: 0;
+  max-inline-size: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* --- Pantalla completa -------------------------------------------------- */
 
 /* Mismo patrón que el editor vectorial (#163): la raíz se fija sobre el shell
