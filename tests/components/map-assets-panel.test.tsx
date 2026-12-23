@@ -593,6 +593,30 @@ describe('panel de assets del editor raster', () => {
     expect(panel()).toHaveAttribute('data-assets-state', 'ready');
   });
 
+  it('embebido en un cajón, la cabecera lo cierra sin plegar por dentro', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    installMapAssetsApi();
+    renderPanel({ onClose });
+    await awaitCatalog();
+
+    const close = screen.getByRole('button', { name: COPY.collapse });
+
+    expect(close).toHaveAttribute('data-assets-action', 'close');
+    expect(panel()).toHaveAttribute('data-assets-embedded', 'true');
+    expect(panel()).toHaveAttribute('data-assets-open', 'true');
+
+    await user.click(close);
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // El panel no se pliega por dentro: su desmontaje lo decide el cajón.
+    expect(
+      screen.getByRole('button', { name: COPY.import }),
+    ).toBeInTheDocument();
+    expect(panel()).toHaveAttribute('data-assets-open', 'true');
+  });
+
   it('plegar la biblioteca oculta el cuerpo y desplegarla lo restaura', async () => {
     const user = userEvent.setup();
 

@@ -515,15 +515,6 @@
 }
 
 /*
- * Convivencia transitoria (#478): mientras el dock de capas ocupa el borde
- * izquierdo, la biblioteca de assets se aparta a su derecha para no quedar
- * debajo. En #480 la biblioteca pasa al inspector y esta regla se retira.
- */
-.wc-raster-editor[data-layers-open='true'] .wc-raster-editor__assets {
-  inset-inline-start: calc(min(15rem, 100% - var(--space-4)) + var(--space-3));
-}
-
-/*
  * Inspector contextual de herramienta: tarjeta compacta flotante anclada
  * arriba a la derecha del marco del lienzo. El dock de capas vive en el borde
  * opuesto, así que ambos pueden estar abiertos sin solaparse; el rail de
@@ -551,6 +542,7 @@
 
 .wc-raster-editor__properties-body {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: var(--space-3);
   min-block-size: 0;
@@ -874,37 +866,43 @@
 /* --- Biblioteca de assets ----------------------------------------------- */
 
 /*
- * Biblioteca de assets: panel flotante arriba a la izquierda del marco del
- * lienzo. El marco es su anclaje (position: relative) y el canvas no encoge al
- * abrirlo. Se superpone por encima del papel con `--z-raised`, muy por debajo
- * de los diálogos nativos (top layer, `--z-dialog`). El alto máximo, en
- * porcentaje del marco, deja sitio al panel de propiedades (abajo) y su cuerpo
- * tiene scroll interno.
+ * Biblioteca de assets embebida en el inspector (#480): ya no flota sobre el
+ * lienzo. Ocupa el ancho del cajón que la contiene y su cuerpo de lista es el
+ * único que scrollea, de modo que abrir y cerrar la biblioteca nunca empuja
+ * el marco del lienzo.
  */
 .wc-raster-editor__assets {
-  position: absolute;
-  inset-block-start: var(--space-2);
-  inset-inline-start: var(--space-2);
-  z-index: var(--z-raised);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   box-sizing: border-box;
-  inline-size: min(19rem, calc(100% - var(--space-4)));
-  max-block-size: 42%;
-  padding: var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background-color: var(--surface);
-  box-shadow: var(--shadow-2);
+  min-inline-size: 0;
+  min-block-size: 0;
   color: var(--fg);
   font-size: var(--text-sm);
-  overflow: hidden;
 }
 
 .wc-raster-editor__assets[data-assets-open='false'] {
   gap: 0;
-  padding-block: var(--space-1);
+}
+
+/*
+ * Cajón de assets dentro del inspector: se separa del cuerpo de propiedades
+ * con una línea y se reparte la altura flexible del panel. Se desmonta al
+ * cerrarse, así que no queda ninguna caja permanente sobre el canvas.
+ */
+.wc-raster-editor__assets-drawer {
+  display: flex;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 9rem;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+
+.wc-raster-editor__assets-drawer > .wc-raster-editor__assets {
+  flex: 1 1 auto;
+  inline-size: 100%;
 }
 
 .wc-raster-editor__assets-heading {
@@ -934,6 +932,7 @@
 
 .wc-raster-editor__assets-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-2);
   min-height: 0;
@@ -1279,9 +1278,14 @@
     padding: 2px;
   }
 
-  /* Inspector más estrecho para convivir con la biblioteca y el dock. */
+  /* Inspector más estrecho para no comerse el lienzo en ventanas medianas. */
   .wc-raster-editor__properties {
     inline-size: min(16rem, calc(100% - var(--space-4)));
+  }
+
+  /* El cajón conserva una altura mínima usable en ventanas medianas. */
+  .wc-raster-editor__assets-drawer {
+    min-block-size: 7rem;
   }
 
   /* La franja sigue en una línea: el título cede y el disparador se acorta;

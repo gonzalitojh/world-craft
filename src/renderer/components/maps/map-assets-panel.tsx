@@ -36,6 +36,12 @@ export interface MapAssetsPanelProps {
   readonly worldId: string;
   readonly selectedAssetId: string | null;
   readonly onSelectAsset: (asset: MapAssetSummary | null) => void;
+  /**
+   * Cierra el cajón que contiene el panel. Cuando se pasa, el cuerpo queda
+   * siempre desplegado y el botón de la cabecera cierra el cajón completo en
+   * lugar de plegar solo la lista.
+   */
+  readonly onClose?: () => void;
 }
 
 /** Filtro activo: una categoría concreta o todas. */
@@ -76,6 +82,21 @@ function ChevronIcon({ open }: { readonly open: boolean }) {
       focusable="false"
     >
       <path d={open ? 'm5 12.5 5-5 5 5' : 'm5 7.5 5 5 5-5'} />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      focusable="false"
+    >
+      <path d="M5 5l10 10M15 5 5 15" />
     </svg>
   );
 }
@@ -148,12 +169,17 @@ export function MapAssetsPanel({
   worldId,
   selectedAssetId,
   onSelectAsset,
+  onClose,
 }: MapAssetsPanelProps) {
   const { messages, formats } = useI18n();
   const copy = messages.maps.raster.assets;
   const bodyId = useId();
   const importHintId = useId();
+  const embedded = onClose !== undefined;
   const [open, setOpen] = useState(true);
+  // Embebido en un cajón, el panel no se pliega por dentro: el botón de la
+  // cabecera cierra el cajón entero y su desmontaje libera el espacio.
+  const bodyOpen = embedded || open;
   const [revision, setRevision] = useState(0);
   const [assetsSnapshot, setAssetsSnapshot] = useState<AssetsSnapshot | null>(
     null,
@@ -550,11 +576,16 @@ export function MapAssetsPanel({
       className="wc-raster-editor__assets"
       aria-label={copy.panelLabel}
       data-assets-panel="true"
-      data-assets-open={open ? 'true' : 'false'}
+      data-assets-open={bodyOpen ? 'true' : 'false'}
+      data-assets-embedded={embedded ? 'true' : undefined}
       data-assets-state={state}
     >
       <div className="wc-raster-editor__assets-heading">
-        <h3 className="wc-raster-editor__assets-title">{copy.title}</h3>
+        {embedded ? (
+          <h4 className="wc-raster-editor__assets-title">{copy.title}</h4>
+        ) : (
+          <h3 className="wc-raster-editor__assets-title">{copy.title}</h3>
+        )}
         <p className="wc-raster-editor__assets-count">
           {copy.count(
             formats.formatNumber(filtered.length),
@@ -563,19 +594,24 @@ export function MapAssetsPanel({
         </p>
         <IconButton
           size="sm"
-          label={open ? copy.collapse : copy.expand}
-          tooltip={open ? copy.collapse : copy.expand}
-          icon={<ChevronIcon open={open} />}
-          aria-expanded={open}
+          label={bodyOpen ? copy.collapse : copy.expand}
+          tooltip={bodyOpen ? copy.collapse : copy.expand}
+          icon={embedded ? <CloseIcon /> : <ChevronIcon open={open} />}
+          aria-expanded={bodyOpen}
           aria-controls={bodyId}
-          data-assets-action="toggle"
+          data-assets-action={embedded ? 'close' : 'toggle'}
           onClick={() => {
+            if (onClose !== undefined) {
+              onClose();
+              return;
+            }
+
             setOpen((current) => !current);
           }}
         />
       </div>
 
-      {open ? (
+      {bodyOpen ? (
         <div className="wc-raster-editor__assets-body" id={bodyId}>
           <div
             className="wc-raster-editor__asset-filters"

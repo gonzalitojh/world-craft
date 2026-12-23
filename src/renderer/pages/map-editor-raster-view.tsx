@@ -286,6 +286,27 @@ function PropertiesIcon() {
   );
 }
 
+/** Icono de la biblioteca de assets del rail. */
+function AssetsIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <rect x="2.8" y="5.4" width="11.4" height="9.2" rx="1.2" />
+      <circle cx="6.4" cy="8.6" r="1" />
+      <path d="m4.4 13.2 2.8-2.8 2 2 1.8-1.8 2 2.2" />
+      <path d="M16.2 7.2v6.2a1.4 1.4 0 0 1-1.4 1.4H7.4" />
+    </svg>
+  );
+}
+
 /** Caret del disparador de metadatos de la cabecera compacta. */
 function CaretDownIcon() {
   return (
@@ -498,6 +519,9 @@ export function MapEditorRasterView({
   // página), para que su selector de modo esté disponible.
   const [layersOpen, setLayersOpen] = useState(true);
   const [propertiesOpen, setPropertiesOpen] = useState(() => measure.active);
+  // Cajón de la biblioteca de assets dentro del inspector. Nace cerrado: ya no
+  // hay una caja permanente sobre el lienzo.
+  const [assetsOpen, setAssetsOpen] = useState(false);
   const [metadataOpen, setMetadataOpen] = useState(false);
   // Borrador del campo de escala. Se conserva al cerrar el popover (Escape o
   // clic fuera) y solo se descarta al confirmar o cancelar explícitamente.
@@ -545,6 +569,7 @@ export function MapEditorRasterView({
   const layersPanelId = useId();
   const propertiesPanelId = useId();
   const propertiesTitleId = useId();
+  const assetsDrawerId = useId();
   const metadataPanelId = useId();
   const scaleInputId = useId();
   const scaleHelpId = useId();
@@ -847,6 +872,31 @@ export function MapEditorRasterView({
     [announce, copy.assets],
   );
 
+  /** El cajón solo está a la vista si el inspector que lo contiene lo está. */
+  const assetsVisible = propertiesOpen && assetsOpen;
+
+  const closeAssets = useCallback((): void => {
+    setAssetsOpen(false);
+  }, []);
+
+  /**
+   * Alterna la biblioteca dentro del inspector.
+   *
+   * Si ya está visible la cierra; en cualquier otro caso abre el inspector y
+   * el cajón en un solo gesto, para que el botón del rail funcione también
+   * con el panel de propiedades cerrado.
+   */
+  const toggleAssets = useCallback((): void => {
+    if (propertiesOpen && assetsOpen) {
+      setAssetsOpen(false);
+
+      return;
+    }
+
+    setAssetsOpen(true);
+    setPropertiesOpen(true);
+  }, [assetsOpen, propertiesOpen]);
+
   const toggleGrid = (): void => {
     const next = !gridVisible;
 
@@ -1044,8 +1094,10 @@ export function MapEditorRasterView({
 
     setStampKind(kind);
     // El inspector contextual se abre al elegir la herramienta; cerrarlo a
-    // mano no la desactiva.
+    // mano no la desactiva. El sello necesita un asset, así que la biblioteca
+    // se muestra en el mismo gesto.
     setPropertiesOpen(true);
+    setAssetsOpen(true);
     documentActions.setActiveLayer(resolveRasterStampLayerId(kind));
   };
 
@@ -2297,6 +2349,7 @@ export function MapEditorRasterView({
       data-fullscreen-pending={fullscreen.pending ? 'true' : undefined}
       data-layers-open={layersOpen ? 'true' : 'false'}
       data-properties-open={propertiesOpen ? 'true' : 'false'}
+      data-assets-open={assetsVisible ? 'true' : 'false'}
       data-active-tool={activeTool}
     >
       <header className="wc-page__header wc-map-viewer__bar wc-raster-editor__bar">
@@ -2725,7 +2778,16 @@ export function MapEditorRasterView({
               aria-controls={propertiesOpen ? propertiesPanelId : undefined}
               data-raster-action="toggle-properties"
               onClick={() => {
-                setPropertiesOpen((current) => !current);
+                if (propertiesOpen) {
+                  // El cajón vive dentro del inspector: al cerrarlo se
+                  // desmonta también para no dejar estado abierto invisible.
+                  setAssetsOpen(false);
+                  setPropertiesOpen(false);
+
+                  return;
+                }
+
+                setPropertiesOpen(true);
               }}
             />
           </div>
@@ -3145,19 +3207,6 @@ export function MapEditorRasterView({
               </p>
 
               {/*
-               * Paneles flotantes anclados al marco del lienzo (no a la stage):
-               * así nunca tapan la barra de estado ni la fila de ayuda, que
-               * siguen en flujo por debajo del marco. Todos son cajas
-               * absolutas de ancho acotado: fuera de su caja el canvas sigue
-               * recibiendo los punteros.
-               */}
-              <MapAssetsPanel
-                worldId={detail.worldId}
-                selectedAssetId={activeAsset?.id ?? null}
-                onSelectAsset={handleSelectAsset}
-              />
-
-              {/*
                * Panel de propiedades flotante sobre el lienzo. Se monta solo
                * cuando está abierto (no se oculta con `hidden`): sus controles
                * avanzados no deben existir en el DOM cerrado.
@@ -3559,6 +3608,34 @@ export function MapEditorRasterView({
                       </p>
                     ) : null}
                   </div>
+
+                  {/*
+                   * Cajón de la biblioteca de assets dentro del inspector.
+                   * Mantiene las props y los callbacks del panel: el cajón
+                   * solo decide dónde se monta y cuándo se cierra.
+                   */}
+                  {assetsOpen ? (
+                    <div
+                      className="wc-raster-editor__assets-drawer"
+                      id={assetsDrawerId}
+                      data-assets-drawer="true"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          // El cajón es lo más interno: Escape lo cierra sin
+                          // cancelar el gesto del lienzo.
+                          event.stopPropagation();
+                          closeAssets();
+                        }
+                      }}
+                    >
+                      <MapAssetsPanel
+                        worldId={detail.worldId}
+                        selectedAssetId={activeAsset?.id ?? null}
+                        onSelectAsset={handleSelectAsset}
+                        onClose={closeAssets}
+                      />
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
 
@@ -3589,10 +3666,11 @@ export function MapEditorRasterView({
             </div>
 
             {/*
-             * Rail vertical derecho: las ocho herramientas en una columna
-             * fija, fuera del marco del lienzo para no tapar el papel ni los
-             * paneles flotantes. Conserva los grupos, guardas y estados de
-             * cada botón; Navegar los desactiva todos y deja el paneo normal.
+             * Rail vertical derecho: las ocho herramientas y el disparador de
+             * la biblioteca de assets en una columna fija, fuera del marco del
+             * lienzo para no tapar el papel ni los paneles flotantes. Conserva
+             * los grupos, guardas y estados de cada botón; Navegar los
+             * desactiva todos y deja el paneo normal.
              */}
             <div
               className="wc-raster-editor__rail"
@@ -3633,6 +3711,24 @@ export function MapEditorRasterView({
                   disabled={!ready}
                   data-raster-action="area"
                   onClick={toggleArea}
+                />
+              </div>
+
+              <div
+                className="wc-raster-editor__rail-group"
+                role="group"
+                aria-label={copy.assets.title}
+              >
+                <IconButton
+                  label={copy.assets.title}
+                  tooltip={copy.assets.title}
+                  icon={<AssetsIcon />}
+                  aria-expanded={assetsVisible}
+                  aria-controls={assetsVisible ? assetsDrawerId : undefined}
+                  disabled={!ready}
+                  data-raster-action="assets"
+                  data-assets-toggle="true"
+                  onClick={toggleAssets}
                 />
               </div>
 

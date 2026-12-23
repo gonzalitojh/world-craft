@@ -940,11 +940,25 @@ describe('editor raster: biblioteca de assets', () => {
     Reflect.deleteProperty(window, 'worldCraft');
   });
 
-  it('monta el panel de assets dentro de la vista', async () => {
+  it('abre la biblioteca desde el rail dentro del inspector y la cierra', async () => {
+    const user = userEvent.setup();
+
     installMapAssetsApi();
 
     const { container } = renderView();
+    const root = screen.getByTestId('raster-editor');
+    const toggle = screen.getByRole('button', { name: COPY.assets.title });
 
+    // Ya no hay una caja permanente sobre el lienzo.
+    expect(container.querySelector('[data-assets-panel]')).toBeNull();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(root).toHaveAttribute('data-assets-open', 'false');
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(root).toHaveAttribute('data-assets-open', 'true');
+    expect(container.querySelector('[data-assets-drawer]')).not.toBeNull();
     expect(container.querySelector('[data-assets-panel]')).not.toBeNull();
     expect(
       screen.getByRole('complementary', { name: COPY.assets.panelLabel }),
@@ -952,6 +966,54 @@ describe('editor raster: biblioteca de assets', () => {
     expect(
       await screen.findByRole('list', { name: COPY.assets.listLabel }),
     ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: COPY.assets.collapse }),
+    );
+
+    expect(container.querySelector('[data-assets-panel]')).toBeNull();
+    expect(root).toHaveAttribute('data-assets-open', 'false');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('Escape cierra el cajón cuando el foco está dentro', async () => {
+    const user = userEvent.setup();
+
+    installMapAssetsApi();
+
+    const { container } = renderView();
+
+    await user.click(screen.getByRole('button', { name: COPY.assets.title }));
+    await screen.findByRole('list', { name: COPY.assets.listLabel });
+
+    screen
+      .getByRole('button', { name: `${COPY.assets.filters.all} (1)` })
+      .focus();
+    await user.keyboard('{Escape}');
+
+    expect(container.querySelector('[data-assets-panel]')).toBeNull();
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-assets-open',
+      'false',
+    );
+  });
+
+  it('elegir un sello abre la biblioteca en el inspector', async () => {
+    const user = userEvent.setup();
+
+    installMapAssetsApi();
+
+    renderView();
+
+    expect(document.querySelector('[data-assets-panel]')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: COPY.toolbar.forest }));
+
+    expect(document.querySelector('[data-assets-panel]')).not.toBeNull();
+    expect(screen.getByTestId('raster-editor')).toHaveAttribute(
+      'data-assets-open',
+      'true',
+    );
   });
 
   it('elegir un asset pinta el chip y su botón lo retira', async () => {
@@ -965,6 +1027,7 @@ describe('editor raster: biblioteca de assets', () => {
 
     expect(root).not.toHaveAttribute('data-active-asset-id');
 
+    await user.click(screen.getByRole('button', { name: COPY.assets.title }));
     await screen.findByRole('list', { name: COPY.assets.listLabel });
     await user.click(
       screen.getByRole('button', { name: COPY.assets.selectNamed(ASSET.name) }),
@@ -1000,10 +1063,15 @@ describe('editor raster: biblioteca de assets', () => {
     });
   });
 
-  it('sin API de assets la vista sigue renderizando y el panel avisa', () => {
+  it('sin API de assets la vista sigue renderizando y el panel avisa', async () => {
+    const user = userEvent.setup();
+
     renderView();
 
     expect(screen.getByTestId('raster-editor')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: COPY.assets.title }));
+
     expect(screen.getByText(COPY.assets.unavailable)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
