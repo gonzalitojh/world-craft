@@ -28,7 +28,11 @@ import {
   type MapV4Point,
   type MapV4StampOperation,
 } from '@/shared/maps/document-v4';
-import { hashMapString } from '@/shared/maps/deterministic';
+import {
+  MAP_V4_BRUSH_MAX_DABS,
+  hashMapString,
+  mapBrushDabs,
+} from '@/shared/maps/deterministic';
 import { scatterMapV4Stamps } from '@/shared/maps/scatter-v4';
 import { createDefaultMapStyle } from '@/shared/maps/style';
 
@@ -936,6 +940,153 @@ describe('trazo de pincel', () => {
     });
     expect(result.current.state.document).toBe(document);
     expect(result.current.state.save.dirty).toBe(false);
+  });
+});
+
+describe('commit del trazo en varios trozos', () => {
+  /** Zigzag dentro del canvas que supera varias veces el presupuesto de un trozo. */
+  const LONG_STROKE_POINTS: readonly MapV4Point[] = [
+    { x: 1_000, y: 500 },
+    { x: 10, y: 500 },
+    { x: 1_000, y: 10 },
+    { x: 10, y: 10 },
+    { x: 1_000, y: 500 },
+    { x: 10, y: 500 },
+  ];
+
+  /** Operaciones brush del documento en el orden en que se crearon. */
+  function brushOperations(result: {
+    current: RasterEditorController;
+  }): MapV4BrushOperation[] {
+    return result.current.state.document.operations.filter(
+      (operation): operation is MapV4BrushOperation =>
+        operation.kind === 'brush',
+    );
+  }
+
+  it('no parte un trazo normal con el pincel por defecto', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+      result.current.actions.addStrokePoints([
+        { x: 500, y: 300 },
+        { x: 900, y: 100 },
+      ]);
+      result.current.actions.commitStroke();
+    });
+
+    expect(brushOperations(result)).toHaveLength(1);
+  });
+
+  it('parte un trazo largo con pincel pequeño en varias operaciones agrupadas en un paso de historial', () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(1);
+    });
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+      result.current.actions.addStrokePoints(LONG_STROKE_POINTS);
+      result.current.actions.commitStroke();
+    });
+
+    const operations = brushOperations(result);
+
+    expect(operations.length).toBeGreaterThan(1);
+
+    // Todas las operaciones del gesto comparten la instantánea del pincel.
+    for (const operation of operations) {
+      expect(operation).toMatchObject({
+        kind: 'brush',
+        layerId: 'terrain',
+        size: 1,
+        opacity: RASTER_BRUSH_PRESET.opacity,
+        roughness: RASTER_BRUSH_PRESET.roughness,
+        density: RASTER_BRUSH_PRESET.density,
+        color: RASTER_BRUSH_PRESET.color,
+        variant: RASTER_BRUSH_PRESET.variant,
+      });
+      expect(operation.points.length).toBeLessThanOrEqual(
+        MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+      );
+    }
+
+    // Los trozos consecutivos comparten el punto de corte.
+    for (let index = 1; index < operations.length; index += 1) {
+      const previous = operations[index - 1];
+      const current = operations[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('operación inesperada fuera de rango');
+      }
+
+      expect(current.points[0]).toEqual(
+        previous.points[previous.points.length - 1],
+      );
+    }
+
+    // Cada operación respeta el tope de dabs y sus discos se solapan.
+    for (const operation of operations) {
+      const dabs = mapBrushDabs(operation);
+      const radius = operation.size / 2;
+
+      expect(dabs.length).toBeLessThanOrEqual(MAP_V4_BRUSH_MAX_DABS);
+
+      for (let index = 1; index < dabs.length; index += 1) {
+        const previous = dabs[index - 1];
+        const current = dabs[index];
+
+        if (previous === undefined || current === undefined) {
+          throw new Error('dab inesperado fuera de rango');
+        }
+
+        const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+        // Sin huecos: la distancia entre dabs queda por debajo del diámetro.
+        expect(gap).toBeLessThan(2 * radius);
+      }
+    }
+
+    // Un único undo revierte todas las operaciones del gesto.
+    act(() => {
+      result.current.actions.undo();
+    });
+
+    expect(result.current.state.document.operations).toHaveLength(0);
+    expect(result.current.state.canRedo).toBe(true);
+
+    // Y un único redo las restaura todas.
+    act(() => {
+      result.current.actions.redo();
+    });
+
+    expect(brushOperations(result)).toEqual(operations);
+  });
+
+  it('deja el autosave dirty tras el commit múltiple', async () => {
+    const { result } = renderHook(() => useRasterEditor(options()), {
+      wrapper,
+    });
+
+    act(() => {
+      result.current.actions.setBrushSize(1);
+    });
+    act(() => {
+      result.current.actions.beginStroke({ x: 10, y: 10 });
+      result.current.actions.addStrokePoints(LONG_STROKE_POINTS);
+      result.current.actions.commitStroke();
+    });
+
+    expect(brushOperations(result).length).toBeGreaterThan(1);
+
+    await waitFor(() => {
+      expect(result.current.state.save.dirty).toBe(true);
+    });
   });
 });
 

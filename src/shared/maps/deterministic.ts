@@ -149,6 +149,25 @@ function hashDabUnit(seed: number, index: number, salt: number): number {
 }
 
 /**
+ * Espaciado entre dabs consecutivos para un radio base y una densidad dados.
+ *
+ * Nunca supera la mitad del radio, de modo que los discos de dabs seguidos se
+ * solapan aunque los puntos de entrada estén muy separados (muestras
+ * coalescidas de un trazo rápido). El suelo de 0,5 px evita disparar la cuenta
+ * de dabs con radios despreciables. La densidad se acota a `[0,1]` y los
+ * valores no finitos caen a sus mínimos (radio 0,5, densidad 0,1).
+ */
+export function mapBrushDabSpacing(
+  baseRadius: number,
+  density: number,
+): number {
+  const radius = Number.isFinite(baseRadius) ? Math.max(0.5, baseRadius) : 0.5;
+  const safeDensity = clamp(density, 0.1, 1);
+
+  return Math.max(0.5, Math.min((radius * 0.2) / safeDensity, radius * 0.5));
+}
+
+/**
  * Dabs deterministas de un trazo libre.
  *
  * Los dabs se reparten sobre la **longitud de arco acumulada** de toda la
@@ -161,7 +180,9 @@ function hashDabUnit(seed: number, index: number, salt: number): number {
  * El tope `MAP_V4_BRUSH_MAX_DABS` se reconcilia con
  * `MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation` ampliando el espaciado de
  * forma uniforme, nunca truncando el tramo central: si se alcanza el tope, el
- * trazo sigue cubriendo la polilínea completa con menos dabs.
+ * trazo sigue cubriendo la polilínea completa con menos dabs. Para trazos muy
+ * largos, `splitMapBrushPoints` los parte en trozos que no necesitan esa
+ * ampliación y conservan el espaciado original.
  *
  * La rugosidad usa el PRNG de la operación para desplazar ligeramente el centro
  * y variar radio y alfa de los dabs intermedios; además deriva de `seed` y del
@@ -183,7 +204,6 @@ export function mapBrushDabs(
 
   const baseRadius = Math.max(0.5, operation.size / 2);
   const roughness = clamp(operation.roughness, 0, 1);
-  const density = clamp(operation.density, 0.1, 1);
 
   if (points.length === 1) {
     return [{ x: first.x, y: first.y, radius: baseRadius, alpha: 1 }];
@@ -212,10 +232,7 @@ export function mapBrushDabs(
 
   // El espaciado se mantiene por debajo de 0,5·r incluso con densidad mínima
   // para que la unión de dabs no muestre muescas.
-  const desiredSpacing = Math.max(
-    0.5,
-    Math.min((baseRadius * 0.2) / density, baseRadius * 0.5),
-  );
+  const desiredSpacing = mapBrushDabSpacing(baseRadius, operation.density);
   const maxIntervals = Math.min(
     MAP_V4_BRUSH_MAX_DABS - 1,
     MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation - 1,
@@ -322,6 +339,123 @@ export function mapBrushDabs(
   }
 
   return dabs;
+}
+
+/**
+ * Parte una polilínea en trozos que `mapBrushDabs` puede muestrear sin ampliar
+ * el espaciado por el tope de dabs.
+ *
+ * Garantías:
+ * - Cada trozo tiene como máximo `maxPoints` puntos y una longitud acumulada
+ *   ≤ `(maxDabs - 1) * spacing`, con `spacing = mapBrushDabSpacing(...)`; así
+ *   `ceil(longitud / spacing) <= maxDabs - 1` y no aparecen huecos por el tope.
+ * - Los trozos consecutivos comparten el punto de corte (el último de uno es el
+ *   primero del siguiente) para que la unión de discos sea continua.
+ * - Es puro y determinista: no muta `points` y devuelve arrays nuevos; si todo
+ *   cabe en un trozo, devuelve `[points]` sin copiar.
+ * - Los segmentos de longitud cero (puntos duplicados) no provocan bucles y se
+ *   conservan mientras haya presupuesto de puntos.
+ */
+export function splitMapBrushPoints(
+  points: readonly MapV4Point[],
+  size: number,
+  density: number,
+  maxDabs: number = MAP_V4_BRUSH_MAX_DABS,
+  maxPoints: number = MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+): readonly (readonly MapV4Point[])[] {
+  if (points.length === 0) {
+    return [];
+  }
+
+  const spacing = mapBrushDabSpacing(Math.max(0.5, size / 2), density);
+  // Un trozo necesita al menos un segmento (2 puntos) y un intervalo de dab.
+  const pointBudget = Number.isFinite(maxPoints)
+    ? Math.max(2, Math.floor(maxPoints))
+    : MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation;
+  const intervalBudget = Number.isFinite(maxDabs)
+    ? Math.max(1, Math.floor(maxDabs) - 1)
+    : MAP_V4_BRUSH_MAX_DABS - 1;
+  const maxChunkLength = intervalBudget * spacing;
+
+  const first = points[0];
+
+  if (first === undefined) {
+    return [];
+  }
+
+  let totalLength = 0;
+
+  for (let index = 1; index < points.length; index += 1) {
+    const previous = points[index - 1];
+    const current = points[index];
+
+    if (previous !== undefined && current !== undefined) {
+      totalLength += distance(previous, current);
+    }
+  }
+
+  if (totalLength <= maxChunkLength && points.length <= pointBudget) {
+    return [points];
+  }
+
+  const chunks: MapV4Point[][] = [];
+  let chunk: MapV4Point[] = [first];
+  let chunkLength = 0;
+
+  for (let index = 1; index < points.length; index += 1) {
+    const target = points[index];
+
+    if (target === undefined) {
+      continue;
+    }
+
+    let start = chunk[chunk.length - 1] ?? first;
+    let segmentLength = distance(start, target);
+
+    // Cada vuelta consume longitud del segmento o cierra el trozo, de modo que
+    // el bucle termina: `maxChunkLength` es positivo (spacing ≥ 0,5).
+    for (;;) {
+      if (chunk.length >= pointBudget) {
+        chunks.push(chunk);
+        chunk = [start];
+        chunkLength = 0;
+      }
+
+      const remaining = maxChunkLength - chunkLength;
+
+      if (segmentLength <= remaining) {
+        chunk.push(target);
+        chunkLength += segmentLength;
+        break;
+      }
+
+      if (remaining <= 0) {
+        chunks.push(chunk);
+        chunk = [start];
+        chunkLength = 0;
+        continue;
+      }
+
+      // El segmento no cabe en lo que queda: se corta por interpolación lineal
+      // para no perder longitud entre trozos.
+      const t = remaining / segmentLength;
+      const cut: MapV4Point = {
+        x: start.x + (target.x - start.x) * t,
+        y: start.y + (target.y - start.y) * t,
+      };
+
+      chunk.push(cut);
+      chunks.push(chunk);
+      chunk = [cut];
+      chunkLength = 0;
+      start = cut;
+      segmentLength = distance(start, target);
+    }
+  }
+
+  chunks.push(chunk);
+
+  return chunks;
 }
 
 /** Sinónimo explícito de `mapBrushDabs` para consumidores de v4. */

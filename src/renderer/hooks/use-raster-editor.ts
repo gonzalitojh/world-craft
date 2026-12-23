@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { MapDetail } from '../../shared/contracts/maps';
+import { splitMapBrushPoints } from '../../shared/maps/deterministic';
 import {
   MAP_DOCUMENT_V4_COORDINATE_DECIMALS,
   MAP_DOCUMENT_V4_LIMITS,
@@ -984,6 +985,14 @@ export interface RasterEditorActions {
    * muestra descartada ni por lote vacío.
    */
   readonly addStrokePoints: (points: readonly MapV4Point[]) => void;
+  /**
+   * Confirma el trazo activo como un único paso de historial.
+   *
+   * Un gesto largo puede necesitar más dabs de los que admite una operación de
+   * pincel: entonces se materializa en varias operaciones (una por trozo) que
+   * `undo`/`redo` agrupan como una sola entrada, de modo que un único deshacer
+   * revierte el trazo completo.
+   */
   readonly commitStroke: () => void;
   readonly cancelStroke: () => void;
   /**
@@ -2261,6 +2270,14 @@ export function useRasterEditor({
     [addStrokePoints],
   );
 
+  /**
+   * Confirma el trazo activo como un único paso de historial.
+   *
+   * Las muestras del gesto se parten con `splitMapBrushPoints` en trozos que
+   * `mapBrushDabs` puede pintar sin ampliar el espaciado por el tope de dabs:
+   * así un trazo rápido y largo no muestra huecos. Cada trozo es una operación
+   * de pincel y todas se agregan en una sola entrada de undo/redo.
+   */
   const commitStroke = useCallback((): void => {
     const current = strokeRef.current;
 
@@ -2292,29 +2309,49 @@ export function useRasterEditor({
       return;
     }
 
-    const created = createMapV4Operation(
-      {
-        kind: 'brush',
-        layerId,
-        points: current.points,
-        ...brushSnapshot,
-      },
-      createRasterOperationId,
+    // Los trozos consecutivos comparten el punto de corte, así que la unión de
+    // sus dabs sigue siendo continua aunque se confirmen por separado.
+    const chunks = splitMapBrushPoints(
+      current.points,
+      brushSnapshot.size,
+      brushSnapshot.density,
     );
+    const operations: MapV4Operation[] = [];
 
-    if (!created.ok) {
+    for (const chunk of chunks) {
+      const created = createMapV4Operation(
+        {
+          kind: 'brush',
+          layerId,
+          points: chunk,
+          ...brushSnapshot,
+        },
+        createRasterOperationId,
+      );
+
+      // Todo o nada: un trozo inválido descarta el gesto completo sin tocar
+      // documento ni historial.
+      if (!created.ok) {
+        return;
+      }
+
+      operations.push(created.operation);
+    }
+
+    if (operations.length === 0) {
       return;
     }
 
-    const added = addMapV4Operation(documentRef.current, created.operation);
+    const added = addMapV4Operations(documentRef.current, operations);
 
     if (!added.ok) {
       return;
     }
 
-    // Solo se registra en el historial cuando `applyDocument` se va a ejecutar
-    // (la operación recién creada produce un documento nuevo).
-    pushUndoEntry({ kind: 'added', operations: [created.operation] });
+    // Una única entrada agrupa todas las operaciones del gesto: un solo undo
+    // revierte el trazo completo. Solo se registra cuando `applyDocument` se va
+    // a ejecutar (las operaciones recién creadas producen un documento nuevo).
+    pushUndoEntry({ kind: 'added', operations });
     redoStackRef.current = [];
     syncHistoryFlags();
     applyDocument(added.document);

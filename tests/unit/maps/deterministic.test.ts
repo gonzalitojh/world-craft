@@ -4,12 +4,15 @@ import {
   MAP_V4_BRUSH_MAX_DABS,
   createMapRandom,
   hashMapString,
+  mapBrushDabSpacing,
   mapBrushDabs,
   mapBrushDabsV4,
+  splitMapBrushPoints,
 } from '@/shared/maps/deterministic';
 import {
   MAP_DOCUMENT_V4_LIMITS,
   type MapV4BrushOperation,
+  type MapV4Point,
 } from '@/shared/maps/document-v4';
 
 /** Primeros valores de Mulberry32 con semilla 1234 (vector dorado). */
@@ -725,5 +728,311 @@ describe('variación de rotación y escala por dab', () => {
       expect(dab.radius).toBeCloseTo(reference.radius, 9);
       expect(dab.alpha).toBeCloseTo(reference.alpha, 9);
     });
+  });
+});
+
+describe('espaciado de dabs del pincel', () => {
+  it('nunca supera la mitad del radio y respeta el suelo de 0,5 px', () => {
+    for (const radius of [1, 2, 5, 10, 30, 60, 512]) {
+      for (const density of [0.1, 0.25, 0.5, 0.75, 1]) {
+        const spacing = mapBrushDabSpacing(radius, density);
+
+        expect(spacing).toBeGreaterThanOrEqual(0.5);
+        expect(spacing).toBeLessThanOrEqual(radius * 0.5 + 1e-12);
+      }
+    }
+
+    // Con radios por debajo de 1 manda el suelo: nunca menos de 0,5 px.
+    expect(mapBrushDabSpacing(0.5, 1)).toBe(0.5);
+    expect(mapBrushDabSpacing(0.1, 1)).toBe(0.5);
+  });
+
+  it('decrece al aumentar la densidad', () => {
+    const densities = [0.1, 0.2, 0.3, 0.5, 0.7, 1];
+    let previous = Number.POSITIVE_INFINITY;
+
+    for (const density of densities) {
+      const spacing = mapBrushDabSpacing(5, density);
+
+      expect(spacing).toBeLessThanOrEqual(previous);
+      previous = spacing;
+    }
+
+    expect(mapBrushDabSpacing(5, 0.1)).toBeGreaterThan(
+      mapBrushDabSpacing(5, 1),
+    );
+  });
+
+  it('acota la densidad fuera de rango a [0,1; 1]', () => {
+    expect(mapBrushDabSpacing(10, 0)).toBe(mapBrushDabSpacing(10, 0.1));
+    expect(mapBrushDabSpacing(10, -5)).toBe(mapBrushDabSpacing(10, 0.1));
+    expect(mapBrushDabSpacing(10, 2)).toBe(mapBrushDabSpacing(10, 1));
+    // radio 10: densidad 1 → min(2, 5) = 2; densidad 0,1 → min(20, 5) = 5.
+    expect(mapBrushDabSpacing(10, 1)).toBe(2);
+    expect(mapBrushDabSpacing(10, 0.1)).toBe(5);
+  });
+
+  it('cae a los mínimos con entradas no finitas', () => {
+    const spacings = [
+      mapBrushDabSpacing(Number.NaN, 0.5),
+      mapBrushDabSpacing(Number.POSITIVE_INFINITY, 0.5),
+      mapBrushDabSpacing(-3, 0.5),
+      mapBrushDabSpacing(10, Number.NaN),
+      mapBrushDabSpacing(10, Number.POSITIVE_INFINITY),
+    ];
+
+    for (const spacing of spacings) {
+      expect(Number.isFinite(spacing)).toBe(true);
+      expect(spacing).toBeGreaterThanOrEqual(0.5);
+    }
+  });
+});
+
+describe('equivalencia entre trazo rápido y lento', () => {
+  const FAST_LINE = [
+    { x: 0, y: 0 },
+    { x: 1_000, y: 0 },
+  ] as const;
+  const SLOW_LINE = Array.from({ length: 101 }, (_, index) => ({
+    x: index * 10,
+    y: 0,
+  }));
+
+  it('da la misma secuencia de dabs con 2 muestras que con 101 equidistantes: el espaciado depende de la longitud de arco, no del número de muestras', () => {
+    const base = { size: 20, density: 1, roughness: 0, seed: 21 } as const;
+    const fast = mapBrushDabs(brushOperation({ ...base, points: FAST_LINE }));
+    const slow = mapBrushDabs(brushOperation({ ...base, points: SLOW_LINE }));
+
+    expect(slow).toEqual(fast);
+  });
+
+  it('mantiene la equivalencia con rugosidad: misma longitud y cada dab a menos de 1e-9', () => {
+    const base = { size: 20, density: 1, roughness: 0.7, seed: 21 } as const;
+    const fast = mapBrushDabs(brushOperation({ ...base, points: FAST_LINE }));
+    const slow = mapBrushDabs(brushOperation({ ...base, points: SLOW_LINE }));
+
+    expect(slow).toHaveLength(fast.length);
+
+    fast.forEach((dab, index) => {
+      const other = slow[index];
+
+      if (other === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      expect(other.x).toBeCloseTo(dab.x, 9);
+      expect(other.y).toBeCloseTo(dab.y, 9);
+    });
+  });
+
+  it('solapa los discos de dabs consecutivos en un zigzag con rugosidad máxima', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 120, y: 160 },
+      { x: 0, y: 320 },
+      { x: 120, y: 480 },
+      { x: 0, y: 640 },
+    ];
+    const size = 40;
+    const baseRadius = size / 2;
+    const density = 0.5;
+    const dabs = mapBrushDabs(
+      brushOperation({ points, size, density, roughness: 1, seed: 4 }),
+    );
+    const spacing = mapBrushDabSpacing(baseRadius, density);
+    const maxJitter = baseRadius * 0.1 * Math.SQRT2;
+
+    expect(dabs.length).toBeGreaterThan(10);
+    // Espaciado más dos desplazamientos máximos sigue por debajo del diámetro.
+    expect(spacing + 2 * maxJitter).toBeLessThan(2 * baseRadius);
+
+    for (let index = 1; index < dabs.length; index += 1) {
+      const previous = dabs[index - 1];
+      const current = dabs[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('dab inesperado fuera de rango');
+      }
+
+      const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+      expect(gap).toBeLessThanOrEqual(spacing + 2 * maxJitter + 1e-9);
+      // Los discos consecutivos se tocan: no hay huecos en el trazo.
+      expect(gap).toBeLessThan(2 * baseRadius);
+    }
+  });
+
+  it('no cambia la secuencia al intercalar puntos duplicados', () => {
+    const duplicated = LONG_POINTS.flatMap((point) => [point, point]);
+    const base = { size: 40, density: 1, roughness: 0, seed: 5 } as const;
+
+    expect(
+      mapBrushDabs(brushOperation({ ...base, points: duplicated })),
+    ).toEqual(mapBrushDabs(brushOperation({ ...base, points: LONG_POINTS })));
+  });
+
+  it('acota espaciado y número de dabs con densidad y tamaño extremos', () => {
+    const points = [
+      { x: 0, y: 0 },
+      { x: 2_000, y: 0 },
+    ];
+
+    for (const size of [0.5, 1_024]) {
+      for (const density of [0.1, 1]) {
+        const radius = Math.max(0.5, size / 2);
+        const spacing = mapBrushDabSpacing(radius, density);
+        const dabs = mapBrushDabs(
+          brushOperation({ points, size, density, roughness: 0 }),
+        );
+
+        // El suelo de 0,5 px solo puede superar 0,5·r con el radio mínimo.
+        expect(spacing).toBeLessThanOrEqual(
+          Math.max(0.5, radius * 0.5) + 1e-12,
+        );
+        expect(dabs.length).toBeLessThanOrEqual(MAP_V4_BRUSH_MAX_DABS);
+        expect(dabs.at(-1)).toEqual({ x: 2_000, y: 0, radius, alpha: 1 });
+      }
+    }
+  });
+});
+
+describe('partición del trazo en trozos', () => {
+  /** Longitud de arco de una polilínea. */
+  function polylineLength(points: readonly MapV4Point[]): number {
+    let total = 0;
+
+    for (let index = 1; index < points.length; index += 1) {
+      const previous = points[index - 1];
+      const current = points[index];
+
+      if (previous !== undefined && current !== undefined) {
+        total += Math.hypot(current.x - previous.x, current.y - previous.y);
+      }
+    }
+
+    return total;
+  }
+
+  /** Zigzag largo que supera varias veces el presupuesto de un trozo. */
+  const LONG_ZIGZAG: readonly MapV4Point[] = Array.from(
+    { length: 1_200 },
+    (_, index) => ({ x: index * 4, y: (index % 2) * 10 }),
+  );
+
+  it('devuelve el mismo array cuando el trazo cabe en un trozo', () => {
+    const points = [
+      { x: 10, y: 10 },
+      { x: 60, y: 40 },
+    ];
+    const chunks = splitMapBrushPoints(points, 24, 0.5);
+
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toBe(points);
+  });
+
+  it('parte un trazo largo con pincel pequeño sin ampliar el espaciado', () => {
+    const chunks = splitMapBrushPoints(LONG_ZIGZAG, 1, 1);
+    const spacing = mapBrushDabSpacing(0.5, 1);
+
+    expect(chunks.length).toBeGreaterThan(1);
+
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(
+        MAP_DOCUMENT_V4_LIMITS.maxPointsPerOperation,
+      );
+
+      const dabs = mapBrushDabs(
+        brushOperation({ points: chunk, size: 1, density: 1, roughness: 0 }),
+      );
+
+      expect(dabs.length).toBeLessThanOrEqual(MAP_V4_BRUSH_MAX_DABS);
+
+      for (let index = 1; index < dabs.length; index += 1) {
+        const previous = dabs[index - 1];
+        const current = dabs[index];
+
+        if (previous === undefined || current === undefined) {
+          throw new Error('dab inesperado fuera de rango');
+        }
+
+        const gap = Math.hypot(current.x - previous.x, current.y - previous.y);
+
+        expect(gap).toBeLessThanOrEqual(spacing + 1e-9);
+      }
+    }
+  });
+
+  it('comparte el punto de corte entre trozos consecutivos', () => {
+    const chunks = splitMapBrushPoints(LONG_ZIGZAG, 1, 1);
+
+    expect(chunks.length).toBeGreaterThan(1);
+
+    for (let index = 1; index < chunks.length; index += 1) {
+      const previous = chunks[index - 1];
+      const current = chunks[index];
+
+      if (previous === undefined || current === undefined) {
+        throw new Error('trozo inesperado fuera de rango');
+      }
+
+      expect(current[0]).toBe(previous[previous.length - 1]);
+    }
+  });
+
+  it('cubre la polilínea completa: la suma de longitudes coincide con la total', () => {
+    const chunks = splitMapBrushPoints(LONG_ZIGZAG, 1, 1);
+    const total = polylineLength(LONG_ZIGZAG);
+    let covered = 0;
+
+    expect(chunks.length).toBeGreaterThan(1);
+
+    for (const chunk of chunks) {
+      covered += polylineLength(chunk);
+    }
+
+    expect(covered).toBeCloseTo(total, 6);
+  });
+
+  it('es determinista y no muta la entrada', () => {
+    const points = LONG_ZIGZAG.map((point) => Object.freeze({ ...point }));
+    const frozen = Object.freeze(points);
+    const snapshot = points.map((point) => ({ ...point }));
+    const first = splitMapBrushPoints(frozen, 1, 1);
+    const second = splitMapBrushPoints(frozen, 1, 1);
+
+    expect(second).toEqual(first);
+    expect(points).toEqual(snapshot);
+    // Al partirse, los trozos son arrays nuevos, no la entrada.
+    expect(first[0]).not.toBe(frozen);
+  });
+
+  it('termina con puntos duplicados y maxPoints pequeño conservando la cobertura', () => {
+    const points: MapV4Point[] = [];
+
+    for (let index = 0; index < 40; index += 1) {
+      const point = { x: index * 10, y: (index % 2) * 5 };
+
+      points.push(point, point);
+    }
+
+    const chunks = splitMapBrushPoints(points, 1, 1, MAP_V4_BRUSH_MAX_DABS, 8);
+
+    expect(chunks.length).toBeGreaterThan(1);
+
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(8);
+    }
+
+    expect(chunks[0]?.[0]).toEqual(points[0]);
+    expect(chunks.at(-1)?.at(-1)).toEqual(points.at(-1));
+
+    const total = polylineLength(points);
+    let covered = 0;
+
+    for (const chunk of chunks) {
+      covered += polylineLength(chunk);
+    }
+
+    expect(covered).toBeCloseTo(total, 6);
   });
 });
